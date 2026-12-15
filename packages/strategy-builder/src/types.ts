@@ -102,7 +102,8 @@ export interface PlatformChange {
 }
 
 export type ProposalLevel = 1 | 2 | 3 | 4;
-export type ProposalKind = 'change' | 'connector' | 'building_block' | 'platform_change';
+export type ProposalKind =
+  'change' | 'connector' | 'building_block' | 'platform_change' | 'interface';
 
 export interface AssistantProposal {
   id: string;
@@ -125,6 +126,7 @@ export interface AssistantProposal {
   platformChange?: PlatformChange;
   approval?: { right: string };
   flows?: Record<string, unknown>[];
+  blocks?: string[];
 }
 
 export interface ImprovedInstructions {
@@ -180,6 +182,10 @@ export interface AvailableBlock {
   description?: string;
   dataLocation?: Residency | null;
   capabilities?: string[];
+  /** For a platform tool: the strategies that can use it (#669). Any strategy when left out. */
+  strategies?: string[];
+  /** For a platform tool: what the service must have first, such as a dataset (#669). */
+  needs?: string[];
 }
 
 export interface RefusedBlock {
@@ -205,9 +211,16 @@ export interface RecipeInfo {
   settings: unknown;
 }
 
+export interface InterfaceBlock {
+  id: string;
+  name: { nb: string; en: string };
+  covers: { nb: string; en: string }[];
+}
+
 export interface BuilderContext {
   available: AvailableBlock[];
   recipes?: RecipeInfo[];
+  interfaceBlocks?: InterfaceBlock[];
   refused: RefusedBlock[];
   blockedResidencies: BlockedResidency[];
   tenantName?: string;

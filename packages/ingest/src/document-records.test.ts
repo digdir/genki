@@ -1,9 +1,11 @@
 import type { EmbeddingPort } from '@genai/port-embedding';
 import { describe, expect, it, vi } from 'vitest';
+import { heading, para, unitsOf, type Spec } from './parts.test-utils.js';
 import {
   indexRecord,
   ingestListing,
   metadataHash,
+  pushRecord,
   planRun,
   type DocumentRecords,
   type ListedDocument,
@@ -47,6 +49,17 @@ describe('planRun', () => {
     expect(deletes(second)).toEqual(['b']);
     expect(second.process).toContain('b');
     expect(second.counts.deleted).toBe(1);
+  });
+
+  it('an unchanged record takes the earlier ids its listing now carries, without being processed', () => {
+    const plan = planRun([{ ...listed('a'), earlierIds: ['377252'] }], [owned('a')], {
+      complete: true,
+      deletes: 'listed',
+    });
+
+    expect(plan.writes).toEqual([{ kind: 'seen', id: 'a', earlierIds: ['377252'] }]);
+    expect(plan.process).toEqual([]);
+    expect(plan.counts.unchanged).toBe(1);
   });
 
   it('an incomplete listing deletes nothing', () => {
@@ -242,6 +255,31 @@ describe('planRun', () => {
   });
 });
 
+describe('a pipeline taking over a copied dataset', () => {
+  it('a pipeline that takes over a copied dataset processes each listed document as changed', () => {
+    // Same metadata and files as the copy wrote: the pipeline still writes it again as its own.
+    const plan = planRun([listed('kudos:a')], [owned('kudos:a', { copied: true })], {
+      complete: true,
+      deletes: 'listed',
+    });
+    expect(plan.writes.map((w) => w.kind)).toEqual(['changed']);
+    expect(plan.counts).toEqual({ new: 0, changed: 1, deleted: 0, unchanged: 0 });
+    expect(plan.process).toEqual(['kudos:a']);
+  });
+
+  it('a pipeline that takes over a copied dataset leaves the copied documents it does not list', () => {
+    const copied = owned('kudos:old', { copied: true, missing: 5 });
+    for (let run = 0; run < 3; run++) {
+      const plan = planRun([listed('kudos:a')], [owned('kudos:a'), copied], {
+        complete: true,
+        deletes: 'listed',
+      });
+      expect(plan.writes.filter((w) => 'id' in w && w.id === 'kudos:old')).toEqual([]);
+      expect(plan.counts.deleted).toBe(0);
+    }
+  });
+});
+
 describe('ingestListing', () => {
   it('an unchanged document is neither fetched nor written', async () => {
     const load = vi.fn();
@@ -270,5 +308,778 @@ describe('ingestListing', () => {
     const plan = apply.mock.calls[0]?.[0].plan;
     expect(plan?.process).toEqual([]);
     expect(plan?.writes).toEqual([{ kind: 'seen', id: 'a' }]);
+  });
+});
+
+describe('pushRecord', () => {
+  it('a push writes its document whatever a full run wrote after the push read the records', async () => {
+    const apply = vi.fn<DocumentRecords['apply']>(async () => undefined);
+    const records = {
+      owned: async () => [owned('a', { change: 5 })],
+      apply,
+    } as unknown as DocumentRecords;
+    const documents = async function* () {
+      yield listed('a', 'sha-newer');
+    };
+    for (const listing of [
+      { deletes: 'explicit' as const, complete: () => true, documents },
+      { deletes: 'explicit' as const, complete: () => true, documents: async function* () {} },
+    ])
+      await pushRecord({
+        records,
+        listing,
+        dataset: 'digdir/docs',
+        pipeline: 'docs',
+        generation: 'g-1',
+        record: 'a',
+        send: async () => undefined,
+      });
+    // A write with `read` gives way to a record changed since; a push's listing is the newest.
+    const writes = apply.mock.calls.flatMap((call) => call[0].plan.writes);
+    expect(writes.map((w) => w.kind)).toEqual(['changed', 'delete']);
+    expect(writes.filter((w) => 'read' in w)).toEqual([]);
+  });
+});
+
+describe('the index job', () => {
+  it('a document with zero chunks is skipped as no_chunks, not stored', async () => {
+    const results: unknown[] = [];
+    const stored = vi.fn();
+    const record = {
+      number: '8',
+      dataset: 'digdir/docs',
+      id: 'a',
+      record: { path: '/docs/a.md' },
+      state: null,
+      change: 1,
+      gone: 0,
+    };
+    const records = {
+      find: async () => record,
+      replace: async (_r: unknown, _g: string, result: unknown) => {
+        results.push(result);
+        return true;
+      },
+      fail: async () => undefined,
+      writable: async () => true,
+      heldVectors: async () => new Map(),
+    } as unknown as DocumentRecords;
+    const outcome = await indexRecord({
+      records,
+      listing: {
+        deletes: 'listed',
+        load: async () => ({
+          key: 'a',
+          docNum: 'a',
+          texts: ['# A\n\nKort.'],
+          stored: () => ({ id: 'a', title: 'A' }),
+          storedChunks: (chunks) => chunks.map((c) => ({ ...c })),
+        }),
+      },
+      dataset: 'digdir/docs',
+      run: 'run-1',
+      record: '8',
+      generation: 'g-1',
+      // Every chunk is shorter than the minimum, so the chunking keeps none.
+      chunking: {
+        strategy: { kind: 'header-based' },
+        minimumLength: 1000,
+        maximumLength: 4000,
+        metadataStyle: 'pr',
+      },
+      onStored: stored,
+    });
+    expect(outcome).toBe('skipped');
+    expect(results).toEqual([{ skip: 'no_chunks' }]);
+    expect(stored).not.toHaveBeenCalled();
+  });
+
+  it("a document's listed url is written when its stored fields have none", async () => {
+    const written: { url?: string }[] = [];
+    const record = {
+      number: '5',
+      dataset: 'digdir/kudos',
+      id: 'kudos:a',
+      record: { uuid: 'a' },
+      state: null,
+      change: 1,
+      gone: 0,
+    };
+    const records = {
+      find: async () => record,
+      replace: async (_r: unknown, _g: string, result: { document?: { url?: string } }) => {
+        if (result.document) written.push(result.document);
+        return true;
+      },
+      fail: async () => undefined,
+      writable: async () => true,
+    } as unknown as DocumentRecords;
+
+    await indexRecord({
+      records,
+      listing: {
+        deletes: 'listed',
+        load: async () => ({
+          key: 'kudos:a',
+          docNum: 'kudos:a',
+          texts: ['# A\n\nInnhold.'],
+          url: 'https://kudos.dfo.no/dokument/a',
+          stored: () => ({ id: 'kudos:a', title: 'A', orgs_long: ['Etaten'] }),
+          storedChunks: (chunks) => chunks.map((c) => ({ ...c })),
+        }),
+      },
+      dataset: 'digdir/kudos',
+      run: 'run-1',
+      record: '5',
+      generation: 'g-1',
+      chunking: {
+        strategy: { kind: 'header-based' },
+        minimumLength: 1,
+        maximumLength: 4000,
+        metadataStyle: 'pr',
+      },
+    });
+
+    expect(written.map((d) => d.url)).toEqual(['https://kudos.dfo.no/dokument/a']);
+  });
+  describe('stored vectors', () => {
+    const record = {
+      number: '5',
+      dataset: 'digdir/kudos',
+      id: 'kudos:a',
+      record: { uuid: 'a' },
+      state: null,
+      change: 1,
+      gone: 0,
+    };
+    type Written = { chunks: { text: string; position: number; vector?: number[] }[] };
+
+    /** Indexes `text` once, with the vectors `held` as the generation's, and answers what it embedded and wrote. */
+    const index = async (text: string, held: Map<string, number[]>) => {
+      const embedded: string[] = [];
+      const written: Written[] = [];
+      const records = {
+        find: async () => record,
+        heldVectors: async () => held,
+        replace: async (_r: unknown, _g: string, result: { document?: Written }) => {
+          if (result.document) written.push(result.document);
+          return true;
+        },
+        fail: async () => undefined,
+        writable: async () => true,
+      } as unknown as DocumentRecords;
+      await indexRecord({
+        records,
+        listing: {
+          deletes: 'listed',
+          load: async () => ({
+            key: 'kudos:a',
+            docNum: 'kudos:a',
+            texts: [text],
+            stored: () => ({ id: 'kudos:a', title: 'A' }),
+            storedChunks: (chunks) => chunks.map((c) => ({ ...c })),
+          }),
+        },
+        dataset: 'digdir/kudos',
+        run: 'run-1',
+        record: '5',
+        generation: 'g-1',
+        chunking: {
+          strategy: { kind: 'header-based' },
+          minimumLength: 1,
+          maximumLength: 4000,
+          metadataStyle: 'pr',
+        },
+        embedder: {
+          info: () => ({ id: 'fake', dimensions: 2 }),
+          embed: async (inputs: string[]) => {
+            embedded.push(...inputs);
+            return { vectors: inputs.map((t) => [t.length, embedded.length]) };
+          },
+        } as unknown as EmbeddingPort,
+      });
+      const [doc] = written;
+      if (!doc) throw new Error('nothing written');
+      return { embedded, doc };
+    };
+    const vectorsOf = (doc: Written) =>
+      new Map(doc.chunks.map((c) => [c.text, c.vector as number[]]));
+
+    it('a re-indexed document embeds only the chunk texts its generation does not hold for it', async () => {
+      const first = await index('# Innledning\n\nFørste del.\n\n# Drift\n\nAndre del.', new Map());
+      const again = await index(
+        '# Innledning\n\nFørste del.\n\n# Drift\n\nAndre del.\n\n# Annen rapportering\n\nEiendomsforvaltning.',
+        vectorsOf(first.doc),
+      );
+
+      expect(again.embedded).toHaveLength(1);
+      expect(again.embedded[0]).toContain('Eiendomsforvaltning.');
+      for (const chunk of first.doc.chunks)
+        expect(again.doc.chunks.find((c) => c.text === chunk.text)?.vector).toEqual(chunk.vector);
+    });
+
+    it('a held vector is reused when its chunk moved to another position', async () => {
+      const first = await index('# Drift\n\nAndre del.', new Map());
+      const again = await index(
+        '# Innledning\n\nFørste del.\n\n# Drift\n\nAndre del.',
+        vectorsOf(first.doc),
+      );
+
+      const [held] = first.doc.chunks;
+      const moved = again.doc.chunks.find((c) => c.text === held?.text);
+      expect(moved?.position).not.toBe(held?.position);
+      expect(moved?.vector).toEqual(held?.vector);
+      expect(again.embedded).toHaveLength(1);
+    });
+  });
+
+  describe('step timing (issue 1376)', () => {
+    /** Indexes one record on a clock that only the fakes move, and answers the ms told per step. */
+    const timedSteps = async (copied: boolean) => {
+      let clock = 0;
+      const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+      const steps: Record<string, number> = {};
+      try {
+        const records = {
+          find: async () => ({
+            number: '6',
+            dataset: 'digdir/docs',
+            id: 'a',
+            record: { path: '/docs/a.md' },
+            state: null,
+            change: 1,
+            gone: 0,
+          }),
+          heldVectors: async () => {
+            clock += 1;
+            return new Map();
+          },
+          replace: async () => {
+            clock += 300;
+            return true;
+          },
+          fail: async () => undefined,
+          writable: async () => true,
+        } as unknown as DocumentRecords;
+        await indexRecord({
+          records,
+          listing: {
+            deletes: 'listed',
+            load: async () => {
+              clock += 40;
+              return copied
+                ? {
+                    copied: {
+                      id: 'a',
+                      fields: {},
+                      chunks: [{ id: 'c', position: 0, text: 'En kopiert bit.' }],
+                      phrases: [],
+                    },
+                  }
+                : {
+                    key: 'a',
+                    docNum: 'a',
+                    texts: ['# A\n\nInnhold.'],
+                    stored: () => ({ id: 'a', title: 'A' }),
+                    storedChunks: (chunks) => chunks.map((c) => ({ ...c })),
+                  };
+            },
+          },
+          dataset: 'digdir/docs',
+          run: 'run-1',
+          record: '6',
+          generation: 'g-1',
+          chunking: {
+            strategy: { kind: 'header-based' },
+            minimumLength: 1,
+            maximumLength: 4000,
+            metadataStyle: 'pr',
+          },
+          embedder: {
+            info: () => ({ id: 'fake', dimensions: 2 }),
+            embed: async (inputs: string[]) => {
+              clock += 200;
+              return { vectors: inputs.map(() => [0.1, 0.2]) };
+            },
+          } as unknown as EmbeddingPort,
+          onStep: (step, ms) => void (steps[step] = (steps[step] ?? 0) + ms),
+        });
+      } finally {
+        now.mockRestore();
+      }
+      return steps;
+    };
+
+    it("a job's fetch, embed and store time reach onStep, the generation's write included", async () => {
+      expect(await timedSteps(false)).toEqual({ fetch: 40, embed: 200, store: 301 });
+    });
+
+    it("a copied document's embed and store time reach onStep", async () => {
+      expect(await timedSteps(true)).toEqual({ fetch: 40, embed: 200, store: 300 });
+    });
+  });
+});
+
+describe('chunks by section from conversion parts (issue 636)', () => {
+  const record = {
+    number: '7',
+    dataset: 'digdir/kudos-seksjoner',
+    id: 'kudos:s',
+    record: { uuid: 's' },
+    state: null,
+    change: 1,
+    gone: 0,
+  };
+  interface WrittenChunk {
+    text: string;
+    vector?: number[];
+    contextLine?: string;
+    headingPath?: string[];
+    textStart?: number;
+  }
+
+  /** Indexes one PDF's parts with `kind`, as `title`, and answers what was embedded and written. */
+  const index = async (
+    specs: Spec[],
+    options: {
+      kind?: 'parts-section' | 'parts-unit' | 'page';
+      title?: string;
+      held?: Map<string, number[]>;
+    } = {},
+  ) => {
+    const embedded: string[] = [];
+    const written: { chunks: WrittenChunk[] }[] = [];
+    const records = {
+      find: async () => record,
+      heldVectors: async () => options.held ?? new Map(),
+      replace: async (
+        _r: unknown,
+        _g: string,
+        result: { document?: { chunks: WrittenChunk[] } },
+      ) => {
+        if (result.document) written.push(result.document);
+        return true;
+      },
+      fail: async () => undefined,
+      writable: async () => true,
+    } as unknown as DocumentRecords;
+    const title = options.title ?? 'Årsrapport for Lånekassen';
+    await indexRecord({
+      records,
+      listing: {
+        deletes: 'listed',
+        load: async () => ({
+          key: 'kudos:s',
+          docNum: 'kudos:s',
+          texts: ['ikke lest'],
+          files: [
+            {
+              name: 'rapport.pdf',
+              sha256: 'a'.repeat(64),
+              pages: ['ikke lest'],
+              parts: { conversion: '9', derivation: 'docling-parts', units: unitsOf(specs) },
+            },
+          ],
+          stored: () => ({ id: 'kudos:s', title }),
+          storedChunks: (chunks) => chunks.map((c) => ({ ...c })),
+        }),
+      },
+      dataset: 'digdir/kudos-seksjoner',
+      run: 'run-1',
+      record: '7',
+      generation: 'g-1',
+      chunking: {
+        strategy: { kind: options.kind ?? 'parts-section', splitMaxLength: 4000 },
+        minimumLength: 1,
+        maximumLength: 4000,
+        metadataStyle: 'pr',
+      },
+      embedder: {
+        info: () => ({ id: 'fake', dimensions: 2 }),
+        embed: async (inputs: string[]) => {
+          embedded.push(...inputs);
+          return { vectors: inputs.map((t) => [t.length, embedded.length]) };
+        },
+      } as unknown as EmbeddingPort,
+    });
+    const [doc] = written;
+    if (!doc) throw new Error('nothing written');
+    return { embedded, chunks: doc.chunks };
+  };
+  const report = [
+    para('Forord.'),
+    heading('Tilskudd', 1),
+    heading('Fordeling', 2),
+    para('Midlene gikk til elever.'),
+  ];
+
+  it('the context line is embedded and searched but not shown', async () => {
+    const { embedded, chunks } = await index(report);
+
+    expect(chunks.map((c) => [c.text, c.contextLine])).toEqual([
+      ['Forord.', 'Årsrapport for Lånekassen'],
+      [
+        'Tilskudd\n\nFordeling\n\nMidlene gikk til elever.',
+        'Årsrapport for Lånekassen > Tilskudd > Fordeling',
+      ],
+    ]);
+    expect(embedded).toEqual([
+      'Årsrapport for Lånekassen\n\nForord.',
+      'Årsrapport for Lånekassen > Tilskudd > Fordeling\n\nTilskudd\n\nFordeling\n\nMidlene gikk til elever.',
+    ]);
+    expect(chunks[1]?.headingPath).toEqual(['Tilskudd', 'Fordeling']);
+  });
+
+  it('a chunk whose context line changed is embedded again', async () => {
+    const first = await index(report);
+    const held = new Map(
+      first.chunks.map((c) => [`${c.contextLine}\n\n${c.text}`, c.vector as number[]]),
+    );
+
+    const same = await index(report, { held });
+    const renamed = await index(report, { held, title: 'Årsmelding for Lånekassen' });
+
+    expect(same.embedded).toEqual([]);
+    expect(same.chunks.map((c) => c.vector)).toEqual(first.chunks.map((c) => c.vector));
+    expect(renamed.embedded).toHaveLength(2);
+    expect(renamed.embedded.every((t) => t.startsWith('Årsmelding for Lånekassen'))).toBe(true);
+  });
+
+  it('two chunks with the same text under different headings get their own vectors', async () => {
+    // A part over the limit ends each section's first chunk, so the same paragraph follows alone.
+    const long = Array.from({ length: 800 }, () => 'tekst').join(' ');
+    const { chunks } = await index([
+      heading('Drift', 1),
+      para(long),
+      para('Ingen avvik.'),
+      heading('Investeringer', 1),
+      para(long),
+      para('Ingen avvik.'),
+    ]);
+
+    const same = chunks.filter((c) => c.text === 'Ingen avvik.');
+    expect(same.map((c) => c.contextLine)).toEqual([
+      'Årsrapport for Lånekassen > Drift',
+      'Årsrapport for Lånekassen > Investeringer',
+    ]);
+    expect(same[0]?.vector).not.toEqual(same[1]?.vector);
+  });
+
+  it('a pipeline with the page or parts-unit strategy chunks as before', async () => {
+    const { embedded, chunks } = await index(report, { kind: 'parts-unit' });
+
+    expect(chunks.map((c) => c.text)).toEqual([
+      'Forord.\n\nTilskudd\n\nFordeling\n\nMidlene gikk til elever.',
+    ]);
+    expect(chunks.every((c) => c.contextLine === undefined)).toBe(true);
+    expect(embedded).toEqual(chunks.map((c) => c.text));
+
+    const pages = await index(report, { kind: 'page' });
+
+    expect(pages.chunks.map((c) => c.text)).toEqual(['ikke lest']);
+    expect(pages.chunks.every((c) => c.contextLine === undefined)).toBe(true);
+    expect(pages.embedded).toEqual(pages.chunks.map((c) => c.text));
+  });
+});
+
+describe('the heading split for files without parts (issue 1275)', () => {
+  const record = {
+    number: '8',
+    dataset: 'digdir/innspill',
+    id: 'upload:innspill',
+    record: { id: 'innspill' },
+    state: null,
+    change: 1,
+    gone: 0,
+  };
+  interface WrittenChunk {
+    text: string;
+    file?: string;
+    pageFrom?: number;
+    conversion?: string;
+    headingPath?: string[];
+    contextLine?: string;
+    position: number;
+    id: string;
+  }
+  const pdf = {
+    name: 'vedlegg.pdf',
+    sha256: 'b'.repeat(64),
+    pages: [],
+    parts: {
+      conversion: '11',
+      derivation: 'docling-parts',
+      units: unitsOf([heading('Tilskudd', 1), para('Midlene gikk til elever.')]),
+    },
+  };
+  const word =
+    'Svar fra Lånekassen\n\n# Bakgrunn\n\nVi har lest strategien.\n\n# Innspill\n\nMer om KI.';
+  const wordFile = { name: 'svar.docx', sha256: 'c'.repeat(64), pages: [word] };
+
+  /** Indexes one document of `texts` and `files`, and answers its written chunks and counts. */
+  const index = async (
+    texts: string[],
+    files: { name: string; sha256: string; pages: string[]; parts?: typeof pdf.parts }[],
+    fallback: boolean,
+    maximumLength = 4000,
+    reads?: { converter: string; derivation: string; version: number }[],
+  ) => {
+    const written: { chunks: WrittenChunk[] }[] = [];
+    const stored: { chunks: number; parts?: string[]; fellBack?: number }[] = [];
+    const records = {
+      find: async () => record,
+      heldVectors: async () => new Map(),
+      replace: async (
+        _r: unknown,
+        _g: string,
+        result: { document?: { chunks: WrittenChunk[] } },
+      ) => {
+        if (result.document) written.push(result.document);
+        return true;
+      },
+      fail: async () => undefined,
+      writable: async () => true,
+    } as unknown as DocumentRecords;
+    await indexRecord({
+      records,
+      listing: {
+        deletes: 'listed',
+        load: async () => ({
+          key: 'upload:innspill',
+          docNum: 'upload:innspill',
+          texts,
+          files,
+          stored: () => ({ id: 'upload:innspill', title: 'Innspill til KI-strategien' }),
+          storedChunks: (chunks) => chunks.map((c) => ({ ...c })),
+        }),
+      },
+      dataset: 'digdir/innspill',
+      run: 'run-1',
+      record: '8',
+      generation: 'g-1',
+      chunking: {
+        strategy: { kind: 'parts-section', splitMaxLength: 4000 },
+        minimumLength: 1,
+        maximumLength,
+        metadataStyle: 'pr',
+        ...(fallback ? { fallback: 'header-based' as const } : {}),
+        ...(reads ? { reads } : {}),
+      },
+      onStored: (chunks, parts, fellBack) =>
+        stored.push({ chunks, ...(parts ? { parts } : {}), ...(fellBack ? { fellBack } : {}) }),
+    });
+    return { chunks: written[0]?.chunks ?? [], stored };
+  };
+
+  it('a file with no parts is chunked with the heading split, not refused', async () => {
+    const { chunks } = await index([word], [wordFile], true);
+
+    expect(chunks.map((c) => [c.text, c.file, c.pageFrom])).toEqual([
+      ['Svar fra Lånekassen', 'svar.docx', 1],
+      ['Vi har lest strategien.', 'svar.docx', 1],
+      ['Mer om KI.', 'svar.docx', 1],
+    ]);
+    expect(chunks.map((c) => c.headingPath)).toEqual([undefined, ['Bakgrunn'], ['Innspill']]);
+    // Today's heading split exactly: no context line, no conversion.
+    expect(chunks.every((c) => c.contextLine === undefined && c.conversion === undefined)).toBe(
+      true,
+    );
+  });
+
+  it('a Markdown file in a parts-section pipeline is chunked with the heading split', async () => {
+    // A Markdown or HTML document names no converted file: its text is read as it is.
+    const { chunks } = await index(['# Innspill\n\nKI i skolen.'], [], true);
+
+    expect(chunks.map((c) => [c.text, c.file, c.headingPath])).toEqual([
+      ['KI i skolen.', 'text-1', ['Innspill']],
+    ]);
+  });
+
+  /** A recipe kept since markdown-parts: it names the derivation among those it reads (issue 1524). */
+  const withMarkdownParts = [
+    { converter: 'docling', derivation: 'docling-parts', version: 3 },
+    { converter: 'markdown', derivation: 'markdown-parts', version: 1 },
+  ];
+  const row = [
+    '**Tilskudd til skolen**',
+    '',
+    '# Ordningen',
+    '',
+    'Midlene går til elever.',
+    '',
+    'Søknad',
+    '------',
+    '',
+    'Slik søker du.',
+  ].join('\n');
+
+  it('a Parquet row is cut by its markdown headings with the heading path kept', async () => {
+    const { chunks, stored } = await index([row], [], true, 4000, withMarkdownParts);
+
+    expect(chunks.map((c) => [c.text, c.headingPath, c.contextLine])).toEqual([
+      ['**Tilskudd til skolen**', undefined, 'Innspill til KI-strategien'],
+      [
+        'Ordningen\n\nMidlene går til elever.',
+        ['Ordningen'],
+        'Innspill til KI-strategien > Ordningen',
+      ],
+      [
+        'Søknad\n\nSlik søker du.',
+        ['Ordningen', 'Søknad'],
+        'Innspill til KI-strategien > Ordningen > Søknad',
+      ],
+    ]);
+    expect(chunks.map((c) => c.file)).toEqual(['text-1', 'text-1', 'text-1']);
+    expect(stored).toEqual([{ chunks: 3, parts: ['markdown-parts'] }]);
+  });
+
+  it('a Parquet row with no heading is one chunk of markdown parts under no heading path', async () => {
+    const { chunks, stored } = await index(
+      ['**Tilskudd til skolen**\n\nMidlene går til elever.'],
+      [],
+      true,
+      4000,
+      withMarkdownParts,
+    );
+
+    expect(chunks.map((c) => [c.text, c.headingPath])).toEqual([
+      ['**Tilskudd til skolen**\n\nMidlene går til elever.', undefined],
+    ]);
+    expect(stored).toEqual([{ chunks: 1, parts: ['markdown-parts'] }]);
+  });
+
+  it('a chunk of markdown parts is no longer than the split length or the length filter', async () => {
+    const paragraph = 'Midlene går til elever i hele landet.\n'.repeat(300);
+    const table = [
+      '| Fylke | Sum |',
+      '| --- | --- |',
+      ...Array.from({ length: 1000 }, (_, i) => `| Fylke ${i} | ${i} |`),
+    ].join('\n');
+    const line = 'ø'.repeat(9000);
+    const text = `# Ordningen\n\n${paragraph}\n${table}\n\n${line}`;
+
+    for (const maximumLength of [4000, 1500]) {
+      const { chunks } = await index([text], [], true, maximumLength, withMarkdownParts);
+
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(Math.max(...chunks.map((c) => c.text.length))).toBeLessThanOrEqual(maximumLength);
+      expect(chunks.every((c) => c.headingPath?.join() === 'Ordningen')).toBe(true);
+      // Nothing is lost: every line is in a chunk.
+      expect(chunks.map((c) => c.text.replace(/\n/g, '')).join('')).toBe(
+        text.replace('# ', '').replace(/\n/g, ''),
+      );
+    }
+  });
+
+  it('an .md file in a new dataset is cut by section from markdown-parts', async () => {
+    const { chunks } = await index(
+      ['# Innspill\n\nKI i skolen.\n\n## Personvern\n\n```\n# ikke en overskrift\n```'],
+      [],
+      true,
+      4000,
+      withMarkdownParts,
+    );
+
+    expect(chunks.map((c) => [c.text, c.headingPath])).toEqual([
+      ['Innspill\n\nKI i skolen.', ['Innspill']],
+      ['Personvern\n\n```\n# ikke en overskrift\n```', ['Innspill', 'Personvern']],
+    ]);
+  });
+
+  it('a generation kept before markdown-parts keeps the heading split', async () => {
+    const before = [{ converter: 'docling', derivation: 'docling-parts', version: 3 }];
+    const { chunks, stored } = await index([row], [], true, 4000, before);
+
+    expect(chunks.map((c) => [c.text, c.headingPath, c.contextLine])).toEqual([
+      ['**Tilskudd til skolen**', undefined, undefined],
+      ['Midlene går til elever.\n\nSøknad\n------\n\nSlik søker du.', ['Ordningen'], undefined],
+    ]);
+    expect(stored).toEqual([{ chunks: 2, parts: [], fellBack: 1 }]);
+  });
+
+  it('a file read without parts keeps the heading split, also where the recipe reads markdown-parts', async () => {
+    const { chunks } = await index([word], [wordFile], true, 4000, withMarkdownParts);
+
+    expect(chunks.map((c) => [c.text, c.headingPath])).toEqual([
+      ['Svar fra Lånekassen', undefined],
+      ['Vi har lest strategien.', ['Bakgrunn']],
+      ['Mer om KI.', ['Innspill']],
+    ]);
+  });
+
+  it('a document with a PDF and a Word file gets parts chunks for the PDF and heading chunks for the Word file', async () => {
+    const { chunks, stored } = await index(
+      ['Tilskudd\n\nMidlene gikk til elever.', word],
+      [pdf, wordFile],
+      true,
+    );
+
+    expect(chunks.map((c) => [c.text, c.file, c.conversion])).toEqual([
+      ['Tilskudd\n\nMidlene gikk til elever.', 'vedlegg.pdf', '11'],
+      ['Svar fra Lånekassen', 'svar.docx', undefined],
+      ['Vi har lest strategien.', 'svar.docx', undefined],
+      ['Mer om KI.', 'svar.docx', undefined],
+    ]);
+    expect(chunks[0]?.contextLine).toBe('Innspill til KI-strategien > Tilskudd');
+    expect(chunks.map((c) => c.position)).toEqual([0, 1, 2, 3]);
+    expect(new Set(chunks.map((c) => c.id)).size).toBe(4);
+    expect(stored).toEqual([{ chunks: 4, parts: ['docling-parts'], fellBack: 1 }]);
+  });
+
+  it('a section longer than the maximum length is split, not dropped', async () => {
+    const long = Array.from({ length: 60 }, (_, i) => `Avsnitt ${i} om tilskudd til skolene.`);
+    const text = `# Bakgrunn\n\n${long.join('\n\n')}`;
+    const { chunks } = await index([text], [{ ...wordFile, pages: [text] }], true, 1000);
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((c) => c.text.length <= 1000)).toBe(true);
+    expect(chunks.map((c) => c.text).join('\n\n')).toContain('Avsnitt 59 om tilskudd');
+  });
+
+  it('a fallback chunk is placed in its own file, not in an earlier file with the same first line', async () => {
+    const first = { name: 'sammendrag.docx', sha256: 'd'.repeat(64), pages: ['Sammendrag'] };
+    const second = {
+      name: 'rapport.docx',
+      sha256: 'e'.repeat(64),
+      pages: ['Sammendrag\n\nMidlene gikk til elever.'],
+    };
+    const { chunks } = await index(
+      [
+        'Tilskudd\n\nMidlene gikk til elever.',
+        'Sammendrag',
+        'Sammendrag\n\nMidlene gikk til elever.',
+      ],
+      [pdf, first, second],
+      true,
+    );
+
+    expect(chunks.map((c) => [c.text, c.file])).toEqual([
+      ['Tilskudd\n\nMidlene gikk til elever.', 'vedlegg.pdf'],
+      ['Sammendrag', 'sammendrag.docx'],
+      ['Sammendrag\n\nMidlene gikk til elever.', 'rapport.docx'],
+    ]);
+  });
+
+  it('a fallback chunk that matches no line of its text stays in its own file', async () => {
+    const odd = { name: 'notat.docx', sha256: 'f'.repeat(64), pages: ['---'] };
+    const { chunks } = await index(
+      ['Tilskudd\n\nMidlene gikk til elever.', '---'],
+      [pdf, odd],
+      true,
+    );
+
+    expect(chunks.map((c) => c.file)).toEqual(['vedlegg.pdf', 'notat.docx']);
+  });
+
+  it('a file with parts past the document texts is still chunked', async () => {
+    const { chunks } = await index([word], [wordFile, pdf], true);
+
+    expect(chunks.map((c) => c.file)).toContain('vedlegg.pdf');
+  });
+
+  it('a generation whose recipe names no fallback keeps refusing a file without parts', async () => {
+    await expect(index([word], [wordFile], false)).rejects.toThrow(
+      'a parts chunking read a file with no stored parts',
+    );
   });
 });

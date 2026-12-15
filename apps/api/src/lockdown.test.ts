@@ -13,9 +13,11 @@ import { InMemoryExecutionStore, InMemoryIngestionBackend, IngestionService } fr
 import {
   configuredCredentialScope,
   entraNotTrustedType,
-  lockdownUserScope,
+  serviceEntraScope,
+  memberEntraScope,
   lockedEnvironmentType,
   mayUseModels,
+  refuseLockedRoutes,
   trustedEntraScope,
   withCredentialOrigin,
 } from './lockdown.js';
@@ -25,6 +27,9 @@ import {
   admitMaskinportenClients,
   maskinportenClientsModule,
 } from './maskinporten-clients.js';
+import { actAsPlatformApp } from './bff/acting.js';
+import { isRecorderSession, recorderSessionPrincipal } from './bff/recorder.js';
+import { Hono } from 'hono';
 import type { ModuleDeps } from './platform-modules.js';
 import { InMemoryTenantApiKeys, portalAdminHandlers } from './routes/portal-routes.js';
 import { digdir, files, principals as testPrincipals, testService } from './testkit.js';
@@ -47,7 +52,46 @@ const principals: Record<string, Principal> = {
     assurance: 'entraid',
     tenant: digdir,
     authorizedFor: [{ org: digdir, actions: [...PLATFORM_RIGHTS] }],
-    scopes: [lockdownUserScope],
+    scopes: [memberEntraScope],
+  },
+  employee: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'employee-subject',
+    assurance: 'entraid',
+    tenant: digdir,
+    client: 'ka-web',
+    authorizedFor: [{ org: digdir, actions: ['use-services'] }],
+    scopes: [serviceEntraScope],
+    confinedTo: { tenant: digdir, service: 'klarsprak', client: 'ka-web' },
+  },
+  testIdThroughFrontend: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'testid-subject',
+    tenant: digdir,
+    client: 'ka-web',
+    authorizedFor: [{ org: digdir, actions: ['use-services'] }],
+    confinedTo: { tenant: digdir, service: 'klarsprak', client: 'ka-web' },
+  },
+  recorder: recorderSessionPrincipal(
+    {
+      tenant: digdir,
+      client: 'ka-web',
+      service: 'klarsprak',
+      demo: 'ka-tour',
+      recording: '00000000-0000-4000-8000-000000000001',
+    },
+    'urn:altinn:resource:digdir-genai-platform',
+  ),
+  unconfinedEmployee: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'employee-subject',
+    assurance: 'entraid',
+    tenant: digdir,
+    authorizedFor: [{ org: digdir, actions: ['use-services'] }],
+    scopes: [serviceEntraScope],
   },
 };
 const operators = operatorDirectory({});
@@ -114,7 +158,7 @@ const boot = async (lockdown: boolean) => {
       models: {
         endpoints: {
           fake: {
-            protocol: 'openai-chat',
+            families: { openai: '' },
             baseURL: `${model.url}/v1`,
             auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
           },
@@ -187,6 +231,7 @@ const boot = async (lockdown: boolean) => {
       lockdown,
       loginRefusal: async (request) =>
         request.headers.get('authorization')?.includes('.') ? 'entra_not_trusted' : undefined,
+      platformClientIds: ['portal-web'],
     },
   });
   platform.mount(app, admin);
@@ -219,7 +264,7 @@ const boot = async (lockdown: boolean) => {
     await send(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'entra', {
       method: 'PUT',
       body: {
-        engine: 'typesense',
+        engine: 'http-search',
         baseURL: 'https://sok.testetaten.example.no',
         auth: { kind: 'bearer', secret: `secret://tenant/${digdir}/search-token` },
       },
@@ -230,7 +275,7 @@ const boot = async (lockdown: boolean) => {
         id: 'sider',
         name: 'Nettsider',
         residency: 'norway',
-        index: { endpoint: 'sok', collections: { docs: 'sider_docs', chunks: 'sider_chunks' } },
+        index: { endpoint: 'sok' },
       },
       reason,
     });
@@ -366,6 +411,40 @@ describe('lockdown', () => {
     expect(JSON.stringify(await other.json())).not.toContain('Hei.');
     expect([401, 403]).toContain(ingested.status);
     expect(ingestion.jobs).toHaveLength(0);
+  });
+
+  it('shows on each key in lockdown whether it may use models there', async () => {
+    const { createKey, keys, send } = await boot(true);
+    const { apiKey } = await createKey('entra');
+    await keys.add({
+      id: 'eldre',
+      name: 'Eldre nøkkel',
+      digest: apiKeyDigest('gp_from-before'),
+      tenant: digdir,
+      scopes: ['query'],
+      datasets: [],
+      agents: [],
+      service: 'klarsprak',
+    });
+
+    const listed = await json<{ keys: { id: string; modelsInLockdown?: boolean }[] }>(
+      await send(`/tenants/${digdir}/services/klarsprak/api-keys`, 'entra'),
+    );
+    const admitted = Object.fromEntries(listed.keys.map((k) => [k.id, k.modelsInLockdown]));
+
+    expect(admitted).toEqual({ [apiKey.id]: true, eldre: false, 'ka-backend': true });
+  });
+
+  it('says nothing about models on keys when the environment is not locked', async () => {
+    const { createKey, send } = await boot(false);
+    await createKey('kari');
+
+    const listed = await json<{ keys: Record<string, unknown>[] }>(
+      await send(`/tenants/${digdir}/access`, 'kari'),
+    );
+
+    expect(listed.keys.length).toBeGreaterThan(0);
+    for (const key of listed.keys) expect(key).not.toHaveProperty('modelsInLockdown');
   });
 
   it('cannot set the admission through the request body', async () => {
@@ -550,8 +629,12 @@ describe('lockdown', () => {
     `/tenants/${digdir}/datasets/sider/engine-switches`,
     `/tenants/${digdir}/datasets/sider/engine-switches/1/retry`,
     `/tenants/${digdir}/datasets/sider/engine-switches/1/activate`,
+    `/tenants/${digdir}/datasets/sider/engine-switches/1/readmit`,
+    `/tenants/${digdir}/datasets/sider/pipelines/nettsider/executions/a1/readmit`,
     `/operator/datasets/sider/engine-switches`,
     `/operator/datasets/sider/engine-switches/1/activate`,
+    `/operator/datasets/sider/engine-switches/1/readmit`,
+    `/operator/datasets/sider/pipelines/nettsider/executions/a1/readmit`,
     `/tenants/${digdir}/datasets/sider/enrichment/hypothetical-questions/apply`,
     `/tenants/${digdir}/connectors/kobling/sync`,
   ])('refuses new embeddings for a person in lockdown (%s)', async (path) => {
@@ -692,7 +775,7 @@ describe('lockdown', () => {
     const endpointTest = (as: string) =>
       send('/operator/knowledge/endpoints/test', as, {
         body: {
-          engine: 'typesense',
+          engine: 'http-search',
           baseURL: 'http://127.0.0.1:9',
           auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
         },
@@ -711,7 +794,7 @@ describe('lockdown', () => {
 
     const res = await send('/operator/knowledge/endpoints/test', 'operator', {
       body: {
-        engine: 'typesense',
+        engine: 'http-search',
         baseURL: 'http://127.0.0.1:9',
         auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
       },
@@ -772,6 +855,7 @@ describe('lockdown', () => {
       organisations: [
         { orgNumber: digdir, name: expect.any(String), rights: [...PLATFORM_RIGHTS] },
       ],
+      operator: true,
     });
   });
 
@@ -786,7 +870,7 @@ describe('lockdown', () => {
     expect(res.status).toBe(403);
     expect(await json(res)).toMatchObject({
       type: entraNotTrustedType,
-      title: expect.stringContaining('Entra ID'),
+      title: 'Innloggingen din gir ikke tilgang til genki',
     });
   });
 
@@ -840,6 +924,257 @@ describe('lockdown', () => {
         { orgNumber: digdir, name: expect.any(String), rights: [...PLATFORM_RIGHTS] },
       ],
     });
+  });
+
+  const registerServiceClient = async (send: Awaited<ReturnType<typeof boot>>['send']) => {
+    const saved = await send(`/tenants/${digdir}/clients/ka-web`, 'entra', {
+      method: 'PUT',
+      body: {
+        metadata: { name: 'Kunnskapsassistenten' },
+        spec: {
+          service: 'klarsprak',
+          kind: 'browser',
+          url: 'https://ka.example',
+          channels: ['openai', 'mcp', 'conversations', 'feedback'],
+          allowedOrigins: ['https://ka.example'],
+          oidc: { clientId: 'ka-web', redirectUris: ['https://ka.example/auth/callback'] },
+        },
+      },
+      reason,
+    });
+    expect(saved.status).toBe(200);
+  };
+
+  it('lets a service-group member invoke the published service its client is registered for', async () => {
+    const { chat, model, send } = await boot(true);
+    await registerServiceClient(send);
+
+    const ran = await chat('employee');
+    const conversations = await send('/api/conversations', 'employee');
+
+    expect(ran.status).toBe(200);
+    expect(model.seen.length).toBeGreaterThan(0);
+    expect(conversations.status).toBe(200);
+  });
+
+  it('lets a service-group member stop a run it started through /v1', async () => {
+    const { chat, send } = await boot(true);
+    await registerServiceClient(send);
+    const ran = await chat('employee');
+
+    const stopped = await send(`/v1/tasks/${ran.headers.get('genai-task')}/cancel`, 'employee', {
+      body: {},
+    });
+
+    expect(stopped.status).toBe(409);
+    expect(await json(stopped)).toMatchObject({ error: { code: 'run_finished' } });
+  });
+
+  it('refuses a service-group member every other service, write, build, publish, ingestion, key and operator route', async () => {
+    const { chat, dataset, execute, ingestion, model, send } = await boot(true);
+    await registerServiceClient(send);
+    await dataset();
+    const writes: [string, string, unknown][] = [
+      ['POST', `/tenants/${digdir}/definitions`, testService('ny')],
+      ['PUT', `/tenants/${digdir}/services/klarsprak/draft`, {}],
+      ['PUT', `/tenants/${digdir}/services/klarsprak/lifecycle`, { state: 'paused' }],
+      ['PUT', `/tenants/${digdir}/clients/ka-web`, {}],
+      ['POST', `/tenants/${digdir}/services/klarsprak/api-keys`, { name: 'Nøkkel' }],
+      ['POST', `/tenants/${digdir}/playground/runs`, {}],
+      ['POST', `/tenants/${digdir}/definitions/test-run`, {}],
+      ['POST', `/tenants/${digdir}/services/klarsprak/eval-runs`, {}],
+      ['POST', `/tenants/${digdir}/services/klarsprak/assistant/turns`, {}],
+      ['POST', `/tenants/${digdir}/datasets`, { id: 'mer' }],
+      ['PUT', `/tenants/${digdir}/me/preferences`, {}],
+      ['POST', '/operator/quality/matrix/runs', {}],
+    ];
+    const reads = [
+      `/tenants/${digdir}/definitions`,
+      `/tenants/${digdir}/api-keys`,
+      '/operator/tenants',
+      '/operator/operations',
+    ];
+    const seen = model.seen.length;
+
+    const other = await chat('employee', 'annen');
+    const ingested = await execute('employee');
+    const written = await Promise.all(
+      writes.map(([method, path, body]) => send(path, 'employee', { method, body, reason })),
+    );
+    const read = await Promise.all(reads.map((path) => send(path, 'employee')));
+
+    expect(other.status).toBeGreaterThanOrEqual(400);
+    expect(ingested.status).toBeGreaterThanOrEqual(400);
+    for (const res of [...written, ...read]) expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(model.seen.length).toBe(seen);
+    expect(ingestion.jobs).toEqual([]);
+  });
+
+  it("tells a person a service's frontend does not let in that the assistant is for Digdir employees, in their language", async () => {
+    const { app, chat, model, send } = await boot(true);
+    await registerServiceClient(send);
+    const seen = model.seen.length;
+
+    const refused = await chat('testIdThroughFrontend');
+    const inEnglish = await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer testIdThroughFrontend',
+        'content-type': 'application/json',
+        'accept-language': 'en',
+      },
+      body: JSON.stringify({
+        model: 'klarsprak__default',
+        messages: [{ role: 'user', content: 'hei' }],
+      }),
+    });
+
+    expect(refused.status).toBe(403);
+    expect(await json(refused)).toEqual({
+      type: lockedEnvironmentType,
+      status: 403,
+      title: 'Denne assistenten er bare åpen for ansatte i Digdir',
+      detail: expect.stringContaining('Logg inn med Digdir-kontoen din (Entra ID)'),
+    });
+    expect(await json(inEnglish)).toMatchObject({
+      title: 'This assistant is only open to Digdir employees',
+      detail: expect.stringContaining('Log in with your Digdir account (Entra ID)'),
+    });
+    expect(model.seen.length).toBe(seen);
+  });
+
+  it("tells an Entra login refused through a service's frontend that the assistant is for Digdir employees, and a platform login the plain words", async () => {
+    const { app } = await boot(true);
+    const login = (client: string) =>
+      app.request(`/v1/models`, {
+        headers: {
+          authorization: `Bearer ${new UnsecuredJWT({ acr: 'entraid', sub: 'outsider', client_id: client }).encode()}`,
+        },
+      });
+
+    const throughService = await login('ka-web');
+    const throughPortal = await login('portal-web');
+
+    expect(throughService.status).toBe(403);
+    expect(await json(throughService)).toMatchObject({
+      type: entraNotTrustedType,
+      title: 'Denne assistenten er bare åpen for ansatte i Digdir',
+    });
+    expect(await json(throughPortal)).toMatchObject({
+      type: entraNotTrustedType,
+      title: 'Innloggingen din gir ikke tilgang til genki',
+    });
+  });
+
+  it('gives a TestID login refused because only Entra groups give rights the same clear problem', async () => {
+    const { app } = await boot(true);
+    const token = new UnsecuredJWT({ acr: 'idporten-loa-substantial', sub: 'kari' }).encode();
+
+    const res = await app.request(`/tenants/${digdir}/definitions`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+
+    expect(res.status).toBe(403);
+    expect(await json(res)).toMatchObject({ type: entraNotTrustedType });
+  });
+
+  it('gives an Entra login refused in a portal or console session the platform words', async () => {
+    const { app } = await boot(true);
+    const token = new UnsecuredJWT({
+      acr: 'entraid',
+      sub: 'outsider',
+      client_id: 'genki-platform-login',
+    }).encode();
+    const res = await actAsPlatformApp('console', () =>
+      app.request(`/v1/models`, { headers: { authorization: `Bearer ${token}` } }),
+    );
+    expect(await json(res)).toMatchObject({
+      type: entraNotTrustedType,
+      title: 'Innloggingen din gir ikke tilgang til genki',
+    });
+  });
+
+  it('gives a service-group scope without a confining client no models and no changes', async () => {
+    const { chat, dataset, execute, send } = await boot(true);
+    await dataset();
+
+    const ran = await chat('unconfinedEmployee');
+    const ingested = await execute('unconfinedEmployee');
+    const changed = await send(
+      `/tenants/${digdir}/services/klarsprak/api-keys`,
+      'unconfinedEmployee',
+      {
+        body: { name: 'Nøkkel' },
+        reason,
+      },
+    );
+
+    for (const res of [ran, ingested, changed]) {
+      expect(res.status).toBe(403);
+      expect(await json(res)).toMatchObject({ type: lockedEnvironmentType });
+    }
+  });
+
+  it('keeps a recorder session on its one service and read-only, also when lockdown is off', async () => {
+    for (const lockdown of [true, false]) {
+      const { chat, model, send } = await boot(lockdown);
+      await registerServiceClient(send);
+
+      const ran = await chat('recorder');
+      const conversations = await send('/api/conversations', 'recorder');
+      const seen = model.seen.length;
+      const other = await chat('recorder', 'annen');
+      const written = await Promise.all(
+        [
+          ['PUT', `/tenants/${digdir}/services/klarsprak/draft`, {}],
+          ['PUT', `/tenants/${digdir}/clients/ka-web`, {}],
+          ['POST', `/tenants/${digdir}/services/klarsprak/api-keys`, { name: 'Nøkkel' }],
+          ['POST', `/tenants/${digdir}/playground/runs`, {}],
+          ['POST', `/tenants/${digdir}/datasets`, { id: 'mer' }],
+        ].map(([method, path, body]) =>
+          send(path as string, 'recorder', { method: method as string, body, reason }),
+        ),
+      );
+      const operator = await send('/operator/tenants', 'recorder');
+      expect(ran.status).toBe(200);
+      expect(conversations.status).toBe(200);
+      expect(other.status).toBeGreaterThanOrEqual(400);
+      for (const res of [...written, operator]) expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(model.seen.length).toBe(seen);
+    }
+  });
+
+  it('refuses a recorder session every model run, ingestion and change outside its service when lockdown is off, and no one else', async () => {
+    const app = new Hono();
+    app.use(
+      '*',
+      refuseLockedRoutes(
+        async (request) => principals[request.headers.get('authorization')?.slice(7) ?? ''],
+        isRecorderSession,
+      ),
+    );
+    for (const path of [
+      '/tenants/:tenant/playground/runs',
+      '/tenants/:tenant/datasets/:id/search',
+      '/tenants/:tenant/datasets/:dataset/pipelines/:id/execute',
+      '/tenants/:tenant/definitions',
+      '/v1/chat/completions',
+    ])
+      app.post(path, (c) => c.json({ ok: true }));
+    const post = (path: string, as: string) =>
+      app.request(path, { method: 'POST', headers: { authorization: `Bearer ${as}` } });
+    const closed = [
+      `/tenants/${digdir}/playground/runs`,
+      `/tenants/${digdir}/datasets/sider/search`,
+      `/tenants/${digdir}/datasets/sider/pipelines/nettsider/execute`,
+      `/tenants/${digdir}/definitions`,
+    ];
+
+    for (const path of closed) {
+      expect((await post(path, 'recorder')).status).toBe(403);
+      expect((await post(path, 'kari')).status).toBe(200);
+    }
+    expect((await post('/v1/chat/completions', 'recorder')).status).toBe(200);
   });
 
   it('lets people run services when lockdown is off', async () => {

@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import { createApiClient } from '../../api';
 import { RightsProvider } from '../../Shell';
 import { LiveChanges } from '../changes/LiveChanges';
-import { LiveNewService } from '../services/LiveNewService';
 import { LiveTransfer } from '../settings/LiveTransfer';
-import { DefinitionEditor } from './DefinitionEditor';
 import { TestRun } from './TestRun';
-import { Versions } from './Versions';
 
 const asManager = (ui: ReactNode) => (
   <RightsProvider value={['manage-services']}>{ui}</RightsProvider>
@@ -17,6 +14,14 @@ const asManager = (ui: ReactNode) => (
 
 document.getAnimations ??= () => [];
 afterEach(cleanup);
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 
 const tenant = '991825827';
 const definition = (instructions: string, version: number) => ({
@@ -93,88 +98,7 @@ const history = () => ({
   },
   versions: [versionRow(1, 'Første'), versionRow(2, 'Kortere')],
 });
-const published = (version: number) => ({
-  ...versionRow(version, 'x'),
-  kind: 'Service',
-  tenant,
-  id: 'klarsprak',
-  definition: definition('x', version),
-});
-
 describe('service definition sections', () => {
-  it('edits the YAML, validates it and publishes it as a new version with a reason', async () => {
-    const { api, calls } = platform({
-      [`GET ${service}`]: history,
-      'POST /definitions/validate': () => ({ valid: true }),
-      'POST /definitions': () => published(3),
-    });
-    render(<DefinitionEditor api={api} tenant={tenant} serviceId="klarsprak" />);
-
-    const editor = await screen.findByLabelText('Tjenestedefinisjon (YAML)');
-    expect((editor as HTMLTextAreaElement).value).toContain('instructions: Svar kort.');
-    expect((editor as HTMLTextAreaElement).value).not.toMatch(/version: 2/);
-    fireEvent.change(editor, {
-      target: {
-        value: (editor as HTMLTextAreaElement).value.replace('Svar kort.', 'Svar svært kort.'),
-      },
-    });
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Enda kortere svar' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Publiser ny versjon' }));
-
-    expect(await screen.findByText('Versjon 3 er publisert og i bruk.')).toBeTruthy();
-    const publish = calls.find((c) => c.method === 'POST' && c.path === '/definitions');
-    expect(decodeURIComponent(publish?.headers.get('change-reason') ?? '')).toBe(
-      'Enda kortere svar',
-    );
-    expect((publish?.body as { definition: string }).definition).toContain('Svar svært kort.');
-  });
-
-  it('shows schema errors from validation and does not publish', async () => {
-    const { api, calls } = platform({
-      [`GET ${service}`]: history,
-      'POST /definitions/validate': () => ({
-        status: 422,
-        errors: [{ path: 'spec.riskClass', message: 'Invalid option' }],
-      }),
-    });
-    render(<DefinitionEditor api={api} tenant={tenant} serviceId="klarsprak" />);
-    const editor = await screen.findByLabelText('Tjenestedefinisjon (YAML)');
-    fireEvent.change(editor, { target: { value: 'kind: Service' } });
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), { target: { value: 'Prøver noe' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Publiser ny versjon' }));
-
-    expect(await screen.findByText('spec.riskClass')).toBeTruthy();
-    expect(calls.some((c) => c.path === '/definitions')).toBe(false);
-  });
-
-  it('lists the version history and republishes an earlier version as a new one', async () => {
-    const { api, calls } = platform({
-      [`GET ${service}`]: history,
-      [`GET ${service}/versions/1`]: () => ({
-        ...published(1),
-        definition: definition('Svar langt.', 1),
-      }),
-      'POST /definitions': () => published(3),
-    });
-    render(<Versions api={api} tenant={tenant} serviceId="klarsprak" />);
-
-    expect(await screen.findByText('Begrunnelse: Kortere')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Ta i bruk igjen/ }));
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Tilbake til lange svar' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Publiser versjon 1 på nytt' }));
-
-    expect(await screen.findByText('Versjon 1 er publisert på nytt som versjon 3.')).toBeTruthy();
-    const publish = calls.find((c) => c.method === 'POST' && c.path === '/definitions');
-    const sent = (publish?.body as { definition: { metadata: Record<string, unknown> } })
-      .definition;
-    expect(sent.metadata.version).toBeUndefined();
-    expect(JSON.stringify(sent)).toContain('Svar langt.');
-  });
-
   it('test runs the definition in use once and links the run in the log', async () => {
     const { api, calls } = platform({
       [`GET ${service}`]: history,
@@ -244,80 +168,6 @@ describe('a test run that fails', () => {
   });
 });
 
-describe('creating a service in live mode', () => {
-  it('preselects the model the platform picks for new services, not the first in the list', async () => {
-    window.location.hash = '#/services/new';
-    const { api } = platform({
-      'GET /models': () => ({
-        data: [
-          { id: 'foundry-claude/claude-fable-5', residency: 'eu', capabilities: [] },
-          { id: 'foundry-openai/gpt-4o-mini', residency: 'eu', capabilities: [] },
-        ],
-      }),
-      [`GET /tenants/${tenant}/definitions/template`]: () => ({
-        definition: {
-          spec: { model: { primary: 'foundry-openai/gpt-4o-mini', residency: 'eu' } },
-        },
-      }),
-    });
-    render(<LiveNewService api={api} tenant={tenant} />);
-
-    await waitFor(() =>
-      expect((screen.getByLabelText('Modell') as HTMLSelectElement).value).toBe(
-        'foundry-openai/gpt-4o-mini',
-      ),
-    );
-  });
-
-  it('publishes a real definition from the form and opens the new service', async () => {
-    window.location.hash = '#/services/new';
-    const { api, calls } = platform({
-      'GET /models': () => ({
-        data: [{ id: 'foundry-openai/gpt-4o', residency: 'global', capabilities: [] }],
-      }),
-      'POST /definitions/validate': () => ({ valid: true }),
-      'POST /definitions': () => ({ ...published(1), id: 'svarbrev' }),
-    });
-    render(<LiveNewService api={api} tenant={tenant} />);
-
-    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Svarbrev' } });
-    fireEvent.change(screen.getByLabelText('Formål'), { target: { value: 'Utkast til svarbrev' } });
-    fireEvent.change(screen.getByLabelText('Instruksjoner til modellen'), {
-      target: { value: 'Skriv høflig.' },
-    });
-    await screen.findByRole('option', { name: /gpt-4o/ });
-    fireEvent.click(screen.getByRole('button', { name: 'Opprett og publiser' }));
-
-    await waitFor(() => expect(window.location.hash).toBe('#/services/svarbrev'));
-    const publish = calls.find((c) => c.method === 'POST' && c.path === '/definitions');
-    expect(publish?.body).toMatchObject({
-      definition: {
-        metadata: { tenant, id: 'svarbrev', name: 'Svarbrev' },
-        spec: {
-          purpose: 'Utkast til svarbrev',
-          strategy: { id: 'single-call', config: { instructions: 'Skriv høflig.' } },
-          model: { primary: 'foundry-openai/gpt-4o', residency: 'global' },
-        },
-      },
-    });
-    expect(decodeURIComponent(publish?.headers.get('change-reason') ?? '')).toBe('Ny tjeneste');
-  });
-
-  it('refuses to publish without a name, purpose and instructions', async () => {
-    const { api, calls } = platform({
-      'GET /models': () => ({
-        data: [{ id: 'foundry-openai/gpt-4o', residency: 'global', capabilities: [] }],
-      }),
-    });
-    render(<LiveNewService api={api} tenant={tenant} />);
-    await screen.findByRole('option', { name: /gpt-4o/ });
-    fireEvent.click(screen.getByRole('button', { name: 'Opprett og publiser' }));
-
-    expect(await screen.findByText('Gi tjenesten et navn.')).toBeTruthy();
-    expect(calls.some((c) => c.method === 'POST')).toBe(false);
-  });
-});
-
 describe('tenant export and import in live mode', () => {
   const bundle = {
     format: 'genai-tenant-export/v1',
@@ -358,7 +208,7 @@ describe('tenant export and import in live mode', () => {
     const file = new File([JSON.stringify(bundle)], 'eksport.json', { type: 'application/json' });
     fireEvent.change(screen.getByLabelText('Eksportfil (JSON)'), { target: { files: [file] } });
     await screen.findByText('eksport.json');
-    await screen.findByText('Tjenester og stegflyter');
+    await screen.findByText('Tjenester og arbeidsflyter');
     fireEvent.click(screen.getByRole('button', { name: 'Kjør prøvekjøring' }));
 
     expect(await screen.findByText('Prøvekjøring: ingenting er endret ennå')).toBeTruthy();
@@ -411,7 +261,7 @@ describe('the change log in live mode', () => {
     expect(items[1]?.textContent).toContain('publiserte');
   });
 
-  it("shows the person's name for a change, and Digdir for an operator", async () => {
+  it("shows the person's name for a change, and never an operator's name, only genki-administrator", async () => {
     const { api } = platform({
       [`GET /tenants/${tenant}/audit`]: () => ({
         data: [
@@ -444,8 +294,8 @@ describe('the change log in live mode', () => {
     render(asManager(<LiveChanges api={api} tenant={tenant} />));
 
     const items = await screen.findAllByRole('listitem');
-    expect(items[0]?.textContent).toMatch(/^Digdir publiserte klarsprak, versjon 3/);
-    expect(items[1]?.textContent).toMatch(/^Kari Nordmann lagret testsettet kjerne, versjon 2/);
+    expect(items[0]?.textContent).toMatch(/^genki-administrator publiserte utgave 3 av klarsprak/);
+    expect(items[1]?.textContent).toMatch(/^Kari Nordmann lagret testsettet kjerne, utgave 2/);
     expect(screen.queryByText(/Ansatt i virksomheten/)).toBeNull();
   });
 });

@@ -155,6 +155,7 @@ const restartedFrom =
     list: (...args) => previous.list(...args),
     resolve: (...args) => previous.resolve(...args),
     publish: (...args) => previous.publish(...args),
+    remove: (...args) => previous.remove(...args),
     capabilities: async (onInvalid) => {
       const stored = await Promise.all(
         [builderServiceId, optimiserServiceId].map((id) => previous.get('Service', tenant, id)),
@@ -184,12 +185,9 @@ const boot = async (
           },
         },
   );
-  const search = await fakeHttp(() => ({ status: 200, json: {} }));
-  servers.push(model, search);
+  servers.push(model);
   const env = {
     FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1`,
-    TYPESENSE_URL: search.url,
-    COLBERT_API_URL: search.url,
   };
   const created = await createPlatform({
     catalogs: {
@@ -197,7 +195,7 @@ const boot = async (
       knowledge: resolveCatalog(yaml('knowledge.yaml'), 'datasets', env).catalog,
       rerank: resolveCatalog(yaml('rerank.yaml'), 'rerankers', env).catalog,
     },
-    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm', TYPESENSE_KEY: 't', COLBERT_API_KEY: 'c' }),
+    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
     definitions: definitions ?? ((plugins) => new InMemoryDefinitionStore(plugins)),
     settings: new SettingsRegistry(platformSettings),
     policy: { decide: async () => ({ allow: true }) },
@@ -279,5 +277,47 @@ describe('the platform services run their own test sets offline', () => {
 
     expect(result.ok).toBe(false);
     expect(JSON.stringify(result)).toContain('spec.strategy.id');
+  });
+
+  it.each(['demo-director', 'demo-cut'])(
+    'only the platform tenant can publish a service on the %s strategy',
+    async (strategy) => {
+      const created = await boot();
+      const definition = parseYaml(
+        readFileSync(join(config, 'services', 'optimiser.yaml'), 'utf8'),
+      ) as {
+        metadata: { tenant: string; id: string };
+        spec: { strategy: { id: string; config: Record<string, string> } };
+      };
+      definition.metadata = { tenant: '889640782', id: 'egen-regissor' };
+      definition.spec.strategy.id = strategy;
+      if (strategy === 'demo-cut')
+        definition.spec.strategy.config.review = 'prompts/optimiser.nb.md';
+
+      const result = await created.definitions.publish(definition, 'ola', 'egen', {
+        'prompts/optimiser.nb.md': 'Svar med JSON.',
+      });
+
+      expect(result.ok).toBe(false);
+      expect(JSON.stringify(result)).toContain('spec.strategy.id');
+    },
+  );
+});
+
+describe("the builder assistant's instructions", () => {
+  const prompt = readFileSync(join(config, 'prompts', 'builder-assistant.nb.md'), 'utf8');
+
+  it('offer «Behold som nå» first on any question about what the draft already holds', () => {
+    expect(prompt).toContain('første svaralternativ «Behold som nå»');
+  });
+
+  it('end a request to improve the instructions with a whole new text through propose_change', () => {
+    expect(prompt).toMatch(
+      /forbedre instruksjonene, avslutt alltid med et konkret forslag[^\n]*propose_change/,
+    );
+  });
+
+  it('keep to the part of the form a message is about', () => {
+    expect(prompt).toContain('Starter meldingen med «Om: <del>»');
   });
 });

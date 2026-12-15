@@ -12,7 +12,7 @@ import type { CatalogItem } from './catalog-registry.js';
 import { platformScope } from './config-store.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import type { EmbedderSource } from './index-ingestion.js';
-import { writeKeyEngines, type EngineDescription } from './knowledge-engines.js';
+import type { EngineDescription } from './knowledge-engines.js';
 import type { ModuleDeps, PlatformModuleFactory } from './platform-modules.js';
 
 export interface SearchModuleExtras {
@@ -87,9 +87,19 @@ export interface KnowledgeEndpointView {
   writeKeyRequired: boolean;
   capabilities: CapabilitySummary;
   datasetCount: number;
+  /** The datasets on the endpoint, with their owner and pipeline count; operators only. */
+  datasets?: EndpointDatasetView[];
   status: EndpointStatus;
   shared: boolean;
   version: number;
+}
+
+export interface EndpointDatasetView {
+  id: string;
+  /** `platform` or the organisation number that owns the dataset. */
+  scope: string;
+  name: string;
+  pipelines: number;
 }
 
 export interface StoredSecretView {
@@ -156,7 +166,9 @@ export const endpointView = (
   const description = engineOf(deps, item.spec.engine);
   const builtin = description?.builtin ?? false;
   const embeddingModel = embeddingModelOf(datasets);
-  const skipped = deps.catalog.skipped().includes(`knowledge-endpoint ${item.id}`);
+  const skipped = deps.catalog
+    .skipped()
+    .some((s) => s.kind === 'knowledge-endpoint' && s.id === item.id);
   return {
     id: item.id,
     name: typeof item.spec.name === 'string' ? item.spec.name : item.id,
@@ -168,8 +180,7 @@ export const endpointView = (
     runsAt: runsAtOf(item.spec, builtin),
     ...(description?.dataLocation ? { dataLocation: description.dataLocation } : {}),
     ...(embeddingModel ? { embeddingModel } : {}),
-    writeKeyRequired:
-      description?.writeKeyRequired ?? writeKeyEngines.has(String(item.spec.engine)),
+    writeKeyRequired: description?.writeKeyRequired ?? false,
     capabilities: summarizeCapabilities(description?.capabilities ?? []),
     datasetCount: datasets.length,
     status: skipped ? 'skipped' : datasets.length === 0 ? 'unused' : 'ok',
@@ -248,9 +259,22 @@ export const createKnowledgeEndpointsModule =
         const guard = await operatorOf(c, mounted.authenticate);
         if ('response' in guard) return guard.response;
         return c.json({
-          data: deps.catalog
-            .list({ kind: 'knowledge-endpoint' })
-            .map((item) => endpointView(deps, item)),
+          data: await Promise.all(
+            deps.catalog.list({ kind: 'knowledge-endpoint' }).map(async (item) => {
+              const datasets = datasetsOn(deps, item.id).sort((a, b) => a.id.localeCompare(b.id));
+              return {
+                ...endpointView(deps, item, datasets),
+                datasets: await Promise.all(
+                  datasets.map(async (d): Promise<EndpointDatasetView> => ({
+                    id: d.id,
+                    scope: d.scope,
+                    name: typeof d.spec.name === 'string' ? d.spec.name : d.id,
+                    pipelines: (await deps.ingestion.list(d.scope, d.id)).length,
+                  })),
+                ),
+              };
+            }),
+          ),
         });
       });
       app.get('/operator/knowledge/secrets', async (c) => {

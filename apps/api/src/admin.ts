@@ -1,5 +1,13 @@
-import type { Event, Part, Principal } from '@genai/contracts';
-import { defaultPlatformTenant } from '@genai/composition';
+import { codeBlockProblems } from './block-bundles.js';
+import { publishRefusals } from './internal-services.js';
+import {
+  archivedPublishRefusal,
+  refusedAsArchived,
+  serviceArchivedType,
+  type LifecycleOf,
+} from './archived-services.js';
+import type { Event, Part, Principal, Usage } from '@genai/contracts';
+import { defaultPlatformTenant, type Flags } from '@genai/composition';
 import {
   checkPromptFiles,
   importTenant,
@@ -11,7 +19,9 @@ import {
   SettingsConflictError,
   type PublishedVersion,
   type SettingsRegistry,
+  type SettingWriter,
   type ValidationError,
+  newEditionProblems,
 } from '@genai/definitions';
 import {
   createKernel,
@@ -24,7 +34,11 @@ import {
 } from '@genai/kernel';
 import { ModelError } from '@genai/port-model';
 import type { Context } from 'hono';
-import { refusedAction, type RightProblem } from './rights.js';
+import { osloDayEnd } from './content-reason.js';
+import { connectorCaller } from './design-connector/acting.js';
+import { t } from './i18n/index.js';
+import { blockRefProblems } from './interface-catalogue.js';
+import { isOperator, refusedAction, type RightProblem } from './rights.js';
 import { confirmedAs, riskConfirmationProblems } from './risk-confirmation.js';
 import { serviceHealth, type ServiceModels } from './service-health.js';
 
@@ -34,14 +48,14 @@ export const platformActions = [
   'platform.setting.pin',
   'platform.default.set',
   'platform.tenant.import',
-  'platform.support.open',
+  'platform.content.reason',
   'platform.models.refresh',
   'platform.models.classify',
 ] as const;
 
 export type PlatformAction = (typeof platformActions)[number];
 
-export interface SupportSession {
+export interface ContentReason {
   id: string;
   operator: string;
   operatorName?: string;
@@ -52,12 +66,15 @@ export interface SupportSession {
   endedAt?: string;
 }
 
+export const auditVias = ['design-connector'] as const;
+
 export interface AuditEntry {
   task: string;
   tenant: string;
   action: string;
   actor: string;
   onBehalfOf?: string;
+  via?: (typeof auditVias)[number];
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
@@ -65,22 +82,22 @@ export interface AuditEntry {
 }
 
 export interface AdminRecordStore {
-  sessions(): SupportSession[];
-  saveSession(session: SupportSession): Promise<void>;
+  contentReasons(): ContentReason[];
+  saveContentReason(reason: ContentReason): Promise<void>;
   audit(tenant?: string): Promise<AuditEntry[]>;
   appendAudit(entry: AuditEntry): Promise<void>;
 }
 
 export class InMemoryAdminRecords implements AdminRecordStore {
-  readonly #sessions = new Map<string, SupportSession>();
+  readonly #reasons = new Map<string, ContentReason>();
   readonly #audit: AuditEntry[] = [];
 
-  sessions() {
-    return [...this.#sessions.values()].map((s) => structuredClone(s));
+  contentReasons() {
+    return [...this.#reasons.values()].map((s) => structuredClone(s));
   }
 
-  async saveSession(session: SupportSession) {
-    this.#sessions.set(session.id, structuredClone(session));
+  async saveContentReason(reason: ContentReason) {
+    this.#reasons.set(reason.id, structuredClone(reason));
   }
 
   async audit(tenant?: string) {
@@ -98,24 +115,34 @@ export interface ModelSummary {
   id: string;
   residency: string;
   capabilities: string[];
+  apis?: Record<string, string>;
   operations?: string[];
   enabled: boolean;
   price?: { inputPerThousand: number; outputPerThousand: number } | null;
   parameters?: Record<string, unknown>;
   rejectedParameters?: Record<string, string>;
   transport?: { api: string; source: 'configured' | 'learned' | 'default' };
+  learned?: Record<string, { has: boolean; at: string; by: 'listing' | 'call' }>;
   services?: Record<string, unknown>[];
+}
+
+export interface CapabilityLearning {
+  checked: { model: string; capability: string; has: boolean }[];
+  calls: number;
+  deferred: number;
+  usage: Usage;
 }
 
 export interface ModelAdmin {
   describe(): ModelSummary[];
   refresh(): Promise<{ discovered: number; failed: { endpoint: string; error: string }[] }>;
+  learnCapabilities?(actor: Principal): Promise<CapabilityLearning>;
   classify(
     id: string,
     classification: {
       residency?: string;
       capabilities?: string[];
-      operations?: string[];
+      apis?: Record<string, string>;
       enabled?: boolean;
       parameters?: Record<string, unknown>;
     },
@@ -130,6 +157,7 @@ export type AdminResult<T> =
       task: string;
       conflict?: true;
       problem?: RightProblem;
+      type?: string;
     };
 
 export const settingsConflictMessage =
@@ -144,12 +172,14 @@ export interface AdminOptions {
   tasks?: TaskStore;
   now?: () => Date;
   newId?: () => string;
-  maxSupportMinutes?: number;
   models?: ModelAdmin;
   extensions?: Record<string, AdminHandler>;
   records?: AdminRecordStore;
   tenants?: () => Promise<{ orgNumber: string; name: string }[]>;
   names?: { remember(principal: Principal, name: string): Promise<void> };
+  lifecycle?: LifecycleOf;
+  blockOrigin?: string | undefined;
+  flags?: Pick<Flags, 'on'>;
 }
 
 export type AdminOutcome = Outcome;
@@ -164,6 +194,7 @@ type Outcome = (
       target: string;
       conflict?: true;
       problem?: RightProblem;
+      type?: string;
     }
 ) & { audit?: Record<string, unknown> };
 
@@ -178,12 +209,62 @@ export const actorOf = (principal: Principal) =>
     ? `platform:${principal.subject}`
     : `${principal.kind}:${principal.issuer}:${principal.subject}`;
 
+export const auditActorOf = (person: Principal, tenant: string) =>
+  actorOf(
+    person.kind === 'operator' && person.authorizedFor?.some((a) => a.org === tenant)
+      ? { ...person, kind: 'employee' }
+      : person,
+  );
+
+const samePerson = (a: Principal, b: Principal) => a.issuer === b.issuer && a.subject === b.subject;
+
 export const platformActor = (subject: string, tenant: string): Principal => ({
   kind: 'workload',
   issuer: 'platform',
   subject,
   tenant,
 });
+
+export const shareOperatorOnlyType = 'urn:genai:problem:share-operator-only';
+export const definitionStaleType = 'urn:genai:problem:definition-stale';
+/** A new service was published under an id another service, archived ones too, already has. */
+export const serviceIdTakenType = 'urn:genai:problem:service-id-taken';
+export const operatorOnlySettingType = 'urn:genai:problem:operator-only-setting';
+
+export const settingWriterOf = (principal: Principal): SettingWriter =>
+  isOperator(principal) ? 'operator' : 'tenant';
+
+const maySetSharing = (principal: Principal) =>
+  isOperator(principal) ||
+  (principal.kind === 'workload' &&
+    principal.issuer === 'platform' &&
+    principal.subject === 'seed');
+
+const sharingOf = (definition: unknown) => {
+  const value = (definition as { spec?: { availableTo?: unknown } } | undefined)?.spec?.availableTo;
+  if (value === '*') return '*';
+  return Array.isArray(value) ? [...new Set(value.map(String))].sort().join(',') : '';
+};
+
+export const blockPublisherProblems = (
+  definition: unknown,
+  principal: Principal,
+  platformTenant: string = defaultPlatformTenant,
+): ValidationError[] => {
+  const d = definition as {
+    kind?: unknown;
+    metadata?: { tenant?: unknown };
+    spec?: { tier?: unknown; sharing?: unknown };
+  };
+  if (d.kind !== 'Block' || maySetSharing(principal)) return [];
+  if (d.spec?.tier === 'built-in' && d.metadata?.tenant === platformTenant)
+    return [{ path: 'spec.tier', message: t('problems.builtInBlockOperatorOnly') }];
+  if (d.spec?.tier === 'built-in' && d.spec.sharing === 'everyone')
+    return [{ path: 'spec.sharing', message: t('problems.lookShareOperatorOnly') }];
+  if (d.spec?.tier === 'code' && d.spec.sharing === 'everyone')
+    return [{ path: 'spec.sharing', message: t('problems.codeBlockShareOperatorOnly') }];
+  return [];
+};
 
 const engineSwitchSubject = 'engine-switch';
 
@@ -243,17 +324,47 @@ export const refusedBy = (c: Context, error: AdminRefused) =>
     { 'content-type': 'application/problem+json' },
   );
 
+export const sharingRefused = (c: Context, errors: ValidationError[]) =>
+  c.json(
+    {
+      type: shareOperatorOnlyType,
+      title: t('problems.shareOperatorOnlyTitle'),
+      status: 403,
+      errors,
+    },
+    403,
+    { 'content-type': 'application/problem+json' },
+  );
+
+export const operatorOnlyRefused = (c: Context, errors: ValidationError[]) =>
+  c.json(
+    {
+      type: operatorOnlySettingType,
+      title: t('problems.operatorOnlySettingTitle'),
+      status: 403,
+      errors,
+    },
+    403,
+    { 'content-type': 'application/problem+json' },
+  );
+
 const asJson = (value: unknown): Part => ({
   mime: 'application/json',
   body: { kind: 'json', json: value },
 });
+
+const definitionTarget = (definition: unknown) => {
+  const { kind, metadata } = (definition ?? {}) as { kind?: unknown; metadata?: { id?: unknown } };
+  return typeof kind === 'string' && typeof metadata?.id === 'string'
+    ? `${kind}:${metadata.id}`
+    : 'definition';
+};
 
 export const createAdmin = (options: AdminOptions) => {
   const { store, plugins, settings } = options;
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID());
   const platformTenant = options.platformTenant ?? defaultPlatformTenant;
-  const maxSupportMinutes = options.maxSupportMinutes ?? 240;
   const records = options.records ?? new InMemoryAdminRecords();
   const pending = new Map<
     string,
@@ -265,20 +376,80 @@ export const createAdmin = (options: AdminOptions) => {
     }
   >();
 
-  const check = (definition: unknown, files: PromptFiles): ValidationError[] => {
-    const validated = validateDefinition(definition, plugins);
-    return validated.ok ? checkPromptFiles(validated.definition, files) : validated.errors;
+  const codeProblems = async (definition: unknown, files: PromptFiles, principal: Principal) => {
+    const d = definition as
+      { kind?: unknown; metadata?: { tenant?: unknown }; spec?: { tier?: unknown } } | undefined;
+    if (d?.kind !== 'Block' || d.spec?.tier !== 'code') return [];
+    const tenant = d.metadata?.tenant;
+    const studio =
+      typeof tenant === 'string' &&
+      (await options.flags?.on({ principal, tenant }, 'blockStudio')) === true;
+    return studio
+      ? codeBlockProblems(definition, files, options.blockOrigin)
+      : [{ path: 'spec.tier', message: t('problems.blockStudioOff') }];
   };
 
-  const checkImport = (definition: unknown, files: PromptFiles): ValidationError[] => {
+  const check = async (
+    definition: unknown,
+    files: PromptFiles,
+    principal: Principal,
+  ): Promise<ValidationError[]> => {
     const validated = validateDefinition(definition, plugins);
     return validated.ok
       ? [
           ...checkPromptFiles(validated.definition, files),
-          ...riskConfirmationProblems(validated.definition),
+          ...(await codeProblems(validated.definition, files, principal)),
         ]
       : validated.errors;
   };
+
+  const checkImport = async (definition: unknown, files: PromptFiles, principal: Principal) => {
+    const validated = validateDefinition(definition, plugins);
+    return validated.ok
+      ? [
+          ...checkPromptFiles(validated.definition, files),
+          ...(await codeProblems(validated.definition, files, principal)),
+          ...riskConfirmationProblems(validated.definition),
+          ...(validated.definition.kind === 'Service'
+            ? await blockRefProblems(store, validated.definition)
+            : []),
+        ]
+      : validated.errors;
+  };
+
+  const sharingProblems = async (
+    definition: unknown,
+    principal: Principal,
+  ): Promise<ValidationError[]> => {
+    const d = definition as { kind?: unknown; metadata?: { tenant?: unknown; id?: unknown } };
+    if (d?.kind === 'Block') return blockPublisherProblems(definition, principal, platformTenant);
+    if (d?.kind !== 'Service' || maySetSharing(principal)) return [];
+    const current = await store.get('Service', String(d.metadata?.tenant), String(d.metadata?.id));
+    return sharingOf(definition) === sharingOf(current?.definition)
+      ? []
+      : [{ path: 'spec.availableTo', message: t('problems.shareOperatorOnly') }];
+  };
+
+  const latestBlockOf = async (definition: unknown) => {
+    const d = definition as { kind?: unknown; metadata?: { tenant?: unknown; id?: unknown } };
+    if (d?.kind !== 'Block') return undefined;
+    return (await store.get('Block', String(d.metadata?.tenant), String(d.metadata?.id)))
+      ?.definition;
+  };
+
+  const archivedProblems = async (definition: unknown) =>
+    options.lifecycle
+      ? ((await archivedPublishRefusal(definition, options.lifecycle))?.errors ?? [])
+      : [];
+
+  const importCheck =
+    (principal: Principal) =>
+    async (definition: unknown, files: PromptFiles): Promise<ValidationError[]> => [
+      ...(await checkImport(definition, files, principal)),
+      ...(await sharingProblems(definition, principal)),
+      ...(await publishRefusals(store, definition)),
+      ...(await archivedProblems(definition)),
+    ];
 
   const confirmedOnImport = (principal: Principal) => (definition: unknown) => {
     const validated = validateDefinition(definition, plugins);
@@ -289,7 +460,7 @@ export const createAdmin = (options: AdminOptions) => {
 
   const platformWide = {
     scope: 'platform',
-    supportSession: 'not required: models are platform-wide, not tenant data',
+    contentReason: 'not required: models are platform-wide, not tenant data',
   };
   const notOperator = (principal: Principal, target: string): Outcome | undefined =>
     principal.kind === 'operator'
@@ -304,6 +475,16 @@ export const createAdmin = (options: AdminOptions) => {
     if (!options.models) throw new Error('model administration is not configured');
     return options.models;
   };
+
+  const settingRefused = (
+    result: { errors: ValidationError[]; operatorOnly?: true },
+    target: string,
+  ): Outcome => ({
+    ok: false,
+    errors: result.errors,
+    target,
+    ...(result.operatorOnly ? { type: operatorOnlySettingType } : {}),
+  });
 
   const flushTenant = async (target: string): Promise<Outcome | undefined> => {
     try {
@@ -325,9 +506,56 @@ export const createAdmin = (options: AdminOptions) => {
     (input: ActionInput, principal: Principal) => Promise<Outcome>
   > = {
     'platform.service.publish': async (input, principal) => {
+      if (typeof input.reason !== 'string' || input.reason.trim() === '')
+        return {
+          ok: false,
+          errors: [{ path: 'reason', message: t('services.publishNeedsReason') }],
+          target: definitionTarget(input.definition),
+        };
       const files = (input.files ?? {}) as PromptFiles;
-      const result = await store.publish(input.definition, actorOf(principal), input.reason, files);
-      if (!result.ok) return { ok: false, errors: result.errors, target: 'definition' };
+      const sharing = await sharingProblems(input.definition, principal);
+      const refusedTarget = definitionTarget(input.definition);
+      if (sharing.length > 0)
+        return { ok: false, errors: sharing, target: refusedTarget, type: shareOperatorOnlyType };
+      const code = [
+        ...(await codeProblems(input.definition, files, principal)),
+        ...newEditionProblems(input.definition, await latestBlockOf(input.definition)),
+      ];
+      if (code.length > 0) return { ok: false, errors: code, target: refusedTarget };
+      const newService = input.newService === true;
+      const expectedLatest = newService
+        ? 0
+        : typeof input.expectedLatest === 'number'
+          ? input.expectedLatest
+          : undefined;
+      const result = await store.publish(
+        input.definition,
+        actorOf(principal),
+        input.reason,
+        files,
+        {
+          publisher: principal,
+          ...(expectedLatest === undefined ? {} : { expectedLatest }),
+          ...(input.author === 'claude' ? { author: 'claude' as const } : {}),
+        },
+      );
+      if (!result.ok && newService && result.stale)
+        return { ok: false, errors: [], target: refusedTarget, type: serviceIdTakenType };
+      if (!result.ok && result.stale)
+        return {
+          ok: false,
+          errors: result.errors,
+          target: refusedTarget,
+          type: definitionStaleType,
+          conflict: true,
+        };
+      if (!result.ok)
+        return {
+          ok: false,
+          errors: result.errors,
+          target: refusedTarget,
+          ...(refusedAsArchived(result.errors) ? { type: serviceArchivedType } : {}),
+        };
       const { kind, metadata } = result.version.definition;
       return {
         ok: true,
@@ -335,23 +563,28 @@ export const createAdmin = (options: AdminOptions) => {
         target: `${kind}:${metadata.id}@${result.version.version}`,
       };
     },
-    'platform.setting.set': async (input) => {
+    'platform.setting.set': async (input, principal) => {
       const key = String(input.key);
-      const result = settings.setTenant(input.tenant, key, input.value);
+      const result = settings.setTenant(input.tenant, key, input.value, settingWriterOf(principal));
       const conflict = await flushTenant(`setting:${key}`);
       if (conflict) return conflict;
       return result.ok
         ? { ok: true, value: settings.tenant(input.tenant), target: `setting:${key}` }
-        : { ...result, target: `setting:${key}` };
+        : settingRefused(result, `setting:${key}`);
     },
-    'platform.setting.pin': async (input) => {
+    'platform.setting.pin': async (input, principal) => {
       const key = String(input.key);
-      const result = settings.pin(input.tenant, key, (input.version ?? null) as number | null);
+      const result = settings.pin(
+        input.tenant,
+        key,
+        (input.version ?? null) as number | null,
+        settingWriterOf(principal),
+      );
       const conflict = await flushTenant(`pin:${key}`);
       if (conflict) return conflict;
       return result.ok
         ? { ok: true, value: settings.tenant(input.tenant), target: `pin:${key}` }
-        : { ...result, target: `pin:${key}` };
+        : settingRefused(result, `pin:${key}`);
     },
     'platform.default.set': async (input, principal) => {
       const key = String(input.key);
@@ -362,31 +595,45 @@ export const createAdmin = (options: AdminOptions) => {
         : { ...result, target: `default:${key}` };
     },
     'platform.tenant.import': async (input, principal) => {
+      let sharingRefused = false;
       const result = await importTenant(input.bundle, store, settings, {
         tenant: input.tenant,
         dryRun: false,
         onConflict: input.onConflict === 'overwrite' ? 'overwrite' : 'skip',
         actor: actorOf(principal),
         reason: input.reason,
-        check: checkImport,
+        writer: settingWriterOf(principal),
+        check: async (definition, files) => {
+          const sharing = await sharingProblems(definition, principal);
+          if (sharing.length > 0) sharingRefused = true;
+          return [
+            ...(await checkImport(definition, files, principal)),
+            ...sharing,
+            ...(await archivedProblems(definition)),
+          ];
+        },
         prepare: confirmedOnImport(principal),
       });
       const conflict = await flushTenant(`tenant:${input.tenant}`);
       if (conflict) return conflict;
       return result.ok
         ? { ok: true, value: result.plan, target: `tenant:${input.tenant}` }
-        : { ok: false, errors: result.errors, target: `tenant:${input.tenant}` };
+        : {
+            ok: false,
+            errors: result.errors,
+            target: `tenant:${input.tenant}`,
+            ...(result.operatorOnly
+              ? { type: operatorOnlySettingType }
+              : sharingRefused
+                ? { type: shareOperatorOnlyType }
+                : refusedAsArchived(result.errors)
+                  ? { type: serviceArchivedType }
+                  : {}),
+          };
     },
-    'platform.support.open': async (input, principal) => {
-      const minutes = Number(input.minutes);
-      if (!Number.isInteger(minutes) || minutes < 1 || minutes > maxSupportMinutes)
-        return {
-          ok: false,
-          errors: [{ path: 'minutes', message: `1 to ${maxSupportMinutes} minutes` }],
-          target: 'support',
-        };
-      const opened = now();
-      const session: SupportSession = {
+    'platform.content.reason': async (input, principal) => {
+      const given = now();
+      const reason: ContentReason = {
         id: newId(),
         operator: actorOf(principal.actor ?? principal),
         ...(typeof input.operatorName === 'string' && input.operatorName
@@ -394,18 +641,20 @@ export const createAdmin = (options: AdminOptions) => {
           : {}),
         tenant: input.tenant,
         reason: input.reason,
-        openedAt: opened.toISOString(),
-        expiresAt: new Date(opened.getTime() + minutes * 60_000).toISOString(),
+        openedAt: given.toISOString(),
+        expiresAt: osloDayEnd(given).toISOString(),
       };
-      await records.saveSession(session);
-      return { ok: true, value: session, target: `support:${session.id}` };
+      await records.saveContentReason(reason);
+      return { ok: true, value: reason, target: `content-reason:${input.tenant}` };
     },
     'platform.models.refresh': async (_input, principal) => {
       const refused = notOperator(principal, 'models');
       if (refused) return refused;
       const models = modelsOrFail();
       const before = models.describe().map((m) => m.id);
-      const result = await models.refresh();
+      const found = await models.refresh();
+      const learned = await models.learnCapabilities?.(principal);
+      const result = { ...found, ...(learned ? { learned } : {}) };
       const after = models.describe().map((m) => m.id);
       return {
         ok: true,
@@ -442,7 +691,7 @@ export const createAdmin = (options: AdminOptions) => {
       if (after instanceof ModelError)
         return {
           ok: false,
-          errors: [{ path: 'operations', message: after.message }],
+          errors: [{ path: 'apis', message: after.message }],
           target,
           audit: platformWide,
         };
@@ -501,6 +750,12 @@ export const createAdmin = (options: AdminOptions) => {
   ): Outcome | undefined => {
     const refusal = refusedAction(principal, action, data.tenant || (principal.tenant ?? ''), data);
     if (!refusal) return undefined;
+    if (refusal.kind === 'test-runner')
+      return {
+        ok: false,
+        errors: [{ path: 'principal', message: t('problems.testRunnerOnlySmoke') }],
+        target: action,
+      };
     if (refusal.kind === 'operator')
       return {
         ok: false,
@@ -587,6 +842,7 @@ export const createAdmin = (options: AdminOptions) => {
                   errors: outcome.errors,
                   ...(outcome.conflict ? { conflict: true } : {}),
                   ...(outcome.problem ? { problem: outcome.problem } : {}),
+                  ...(outcome.type ? { type: outcome.type } : {}),
                 },
           ),
         ],
@@ -647,15 +903,19 @@ export const createAdmin = (options: AdminOptions) => {
           errors: ValidationError[];
           conflict?: true;
           problem?: RightProblem;
+          type?: string;
           target?: string;
         };
     const actor = principal.actor ?? principal;
+    const tenant = principal.tenant ?? platformTenant;
+    const connector = connectorCaller()?.principal;
     await records.appendAudit({
       task: started.task,
-      tenant: principal.tenant ?? platformTenant,
+      tenant,
       action,
-      actor: actorOf(actor),
+      actor: auditActorOf(actor, tenant),
       ...(principal.actor ? { onBehalfOf: principal.tenant } : {}),
+      ...(connector && samePerson(connector, actor) ? { via: 'design-connector' as const } : {}),
       at: now().toISOString(),
       outcome: result.ok ? 'applied' : 'rejected',
       target: result.target || action,
@@ -704,22 +964,25 @@ export const createAdmin = (options: AdminOptions) => {
     }
   };
 
-  const supportSession = (id: string | undefined, operator: Principal, tenant: string) => {
-    if (!id) return undefined;
-    const session = records.sessions().find((s) => s.id === id);
-    if (
-      !session ||
-      session.endedAt ||
-      session.tenant !== tenant ||
-      session.operator !== actorOf(operator)
-    )
-      return undefined;
-    return new Date(session.expiresAt).getTime() > now().getTime() ? session : undefined;
+  const contentReason = (operator: Principal, tenant: string) => {
+    const at = now().getTime();
+    return records
+      .contentReasons()
+      .filter(
+        (r) =>
+          r.tenant === tenant &&
+          r.operator === actorOf(operator) &&
+          !r.endedAt &&
+          new Date(r.openedAt).getTime() <= at &&
+          new Date(r.expiresAt).getTime() > at,
+      )
+      .sort((a, b) => b.openedAt.localeCompare(a.openedAt))[0];
   };
 
   const auditReader: Principal = { kind: 'operator', issuer: 'platform', subject: 'audit-reader' };
 
   return {
+    platformTenant,
     kernel,
     perform: <T>(principal: Principal, action: string, data: ActionInput) =>
       run<T>(principal, action, data),
@@ -727,7 +990,15 @@ export const createAdmin = (options: AdminOptions) => {
     within,
     publish: (
       principal: Principal,
-      input: { definition: unknown; files: PromptFiles; reason: string },
+      input: {
+        definition: unknown;
+        files: PromptFiles;
+        reason: string;
+        /** Publish only as version 1: refused with serviceIdTakenType when the id has any version. */
+        newService?: boolean;
+        expectedLatest?: number;
+        author?: 'claude';
+      },
     ) =>
       run<PublishedVersion>(principal, 'platform.service.publish', {
         ...input,
@@ -772,7 +1043,7 @@ export const createAdmin = (options: AdminOptions) => {
         reason,
       }),
     refreshModels: (principal: Principal, reason: string) =>
-      run<Awaited<ReturnType<ModelAdmin['refresh']>>>(
+      run<Awaited<ReturnType<ModelAdmin['refresh']>> & { learned?: CapabilityLearning }>(
         { ...principal, tenant: platformTenant },
         'platform.models.refresh',
         { tenant: platformTenant, reason },
@@ -789,48 +1060,61 @@ export const createAdmin = (options: AdminOptions) => {
         classification,
         reason,
       }),
-    openSupportSession: (
+    giveContentReason: (
       operator: Principal,
       tenant: string,
       reason: string,
-      minutes: number,
       operatorName?: string,
     ) =>
-      run<SupportSession>({ ...operator, tenant, actor: operator }, 'platform.support.open', {
+      run<ContentReason>({ ...operator, tenant, actor: operator }, 'platform.content.reason', {
         tenant,
         reason,
-        minutes,
         ...(operatorName ? { operatorName } : {}),
       }),
-    supportSession,
+    contentReason,
+    recordContentRead: (operator: Principal, tenant: string, reason: string, target: string) =>
+      records.appendAudit({
+        task: newId(),
+        tenant,
+        action: 'platform.content.read',
+        actor: actorOf(operator),
+        onBehalfOf: tenant,
+        at: now().toISOString(),
+        outcome: 'applied',
+        target: `content:${target}`,
+        reason,
+      }),
+    /** A person's change to their own data, such as a kept document added: audited, with no right to check. */
+    recordOwnChange: (
+      principal: Principal,
+      action: string,
+      tenant: string,
+      target: string,
+      reason: string,
+    ) =>
+      records.appendAudit({
+        task: newId(),
+        tenant,
+        action,
+        actor: auditActorOf(principal, tenant),
+        at: now().toISOString(),
+        outcome: 'applied',
+        target,
+        reason,
+      }),
     tenantNames: async () =>
       new Map((await (options.tenants?.() ?? [])).map((t) => [t.orgNumber, t.name])),
-    supportSessions: () => records.sessions(),
-    endSupport: async (id: string, at: Date) => {
-      const session = records.sessions().find((s) => s.id === id);
-      if (!session) return undefined;
-      const ended = { ...session, endedAt: session.endedAt ?? at.toISOString() };
-      await records.saveSession(ended);
-      return ended;
-    },
-    extendSupport: async (id: string, minutes: number, at: Date) => {
-      const session = records.sessions().find((s) => s.id === id);
-      if (!session || session.endedAt || new Date(session.expiresAt) <= at) return undefined;
-      const extended = {
-        ...session,
-        expiresAt: new Date(new Date(session.expiresAt).getTime() + minutes * 60_000).toISOString(),
-      };
-      await records.saveSession(extended);
-      return extended;
-    },
     check,
-    checkImport,
-    audit: (tenant?: string) => records.audit(tenant),
+    importCheck,
+    audit: async (tenant?: string) =>
+      (await records.audit(tenant)).filter(
+        (e) => !(e.action === 'platform.hook.feedback' && e.target.startsWith('task:')),
+      ),
     events: async (task: string): Promise<Event[]> => {
       const events: Event[] = [];
       try {
         for await (const e of await kernel.events(auditReader, task, { audience: 'audit' }))
-          events.push(e);
+          if (e.type !== 'kernel.feedback') events.push(e);
       } catch (error) {
         if (error instanceof KernelError && error.code === 'not_found') return [];
         throw error;

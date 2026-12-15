@@ -17,6 +17,17 @@
   },
   "include": ["src", "src/**/*.json"],
   "references": [
+    { "path": "../../packages/crypto-policy" },
+
+    {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/block-ops"
+    },
+    {
+      "path": "../../packages/definitions"
+    },
     {
       "path": "../../packages/docs-site"
     },
@@ -28,6 +39,12 @@
     },
     {
       "path": "../../packages/schema-forms"
+    },
+    {
+      "path": "../../packages/ui-assembly"
+    },
+    {
+      "path": "../../packages/ui-blocks"
     }
   ]
 }

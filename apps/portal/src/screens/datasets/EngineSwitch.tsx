@@ -1,4 +1,4 @@
-import { Alert, Button, Heading, Spinner, Tag } from '@digdir/designsystemet-react';
+import { Alert, Button, Heading, Tag } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
@@ -10,6 +10,7 @@ import type {
   SwitchMethod,
 } from '../../api/search-engines';
 import { ApiCallLink } from '../../components/ApiCall';
+import { BusyButton } from '../../components/BusyButton';
 import { DataLocationTag } from '../../components/DataLocationTag';
 import { NotDecided } from '../../components/NotDecided';
 import { reasonProblem, ReasonField } from '../../components/ReasonField';
@@ -26,7 +27,9 @@ import {
   verdictColors,
   verdictLabels,
 } from '../../data/search-engines';
+import { backoffDelay } from './backoff';
 import { useT, type T } from '../../i18n';
+import { admissionRunsOutSoon } from './admission';
 
 export type SwitchOutcome =
   | { kind: 'cancelled' }
@@ -55,6 +58,17 @@ const refusal = (t: T, error: unknown) =>
 
 const stepOf = (sw: Switch | undefined) =>
   !sw ? 1 : sw.state === 'running' || sw.state === 'failed' ? 3 : sw.state === 'activating' ? 5 : 4;
+
+/** How a rebuild chunks, by its strategy's kind; an unknown kind is shown as it is named. */
+const chunkingNames = {
+  page: 'searchEngine.swChunkingPage',
+  'parts-unit': 'searchEngine.swChunkingPartsUnit',
+  'parts-section': 'searchEngine.swChunkingPartsSection',
+  'header-based': 'searchEngine.swChunkingHeaders',
+  'fixed-width': 'searchEngine.swChunkingFixed',
+} as const;
+const chunkingName = (t: T, kind: string) =>
+  kind in chunkingNames ? t(chunkingNames[kind as keyof typeof chunkingNames]) : kind;
 
 export const canCopy = (from: SearchEngineInfo, to: SearchEngineInfo) =>
   !to.embeddingModel || to.embeddingModel.name === from.embeddingModel?.name;
@@ -90,6 +104,7 @@ export const EngineSwitch = ({
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const [pollFailures, setPollFailures] = useState(0);
 
   const dest = engines.find((e) => e.id === target) ?? (targets[0] as SearchEngineInfo);
   const sameModel = canCopy(now, dest);
@@ -107,23 +122,27 @@ export const EngineSwitch = ({
   useEffect(() => {
     if (!sw || (sw.state !== 'running' && sw.state !== 'comparing' && sw.state !== 'activating'))
       return;
-    const timer = setTimeout(() => {
-      api.searchEngines.getSwitch(tenant, datasetId, sw.id).then(
-        (next) => {
-          // Activating into the knowledge database ends once the refresh has run and the catalog names it.
-          if (sw.state === 'activating' && next.state === 'active') {
-            onClose({ kind: 'activated', target: dest.title });
-            return;
-          }
-          setSw(next);
-          if (next.state === 'comparing' || next.state === 'ready')
-            setStep((s) => (s === 3 ? 4 : s));
-        },
-        () => undefined,
-      );
-    }, pollMs);
+    const timer = setTimeout(
+      () => {
+        api.searchEngines.getSwitch(tenant, datasetId, sw.id).then(
+          (next) => {
+            // Activating into the knowledge database ends once the refresh has run and the catalog names it.
+            if (sw.state === 'activating' && next.state === 'active') {
+              onClose({ kind: 'activated', target: dest.title });
+              return;
+            }
+            setPollFailures(0);
+            setSw(next);
+            if (next.state === 'comparing' || next.state === 'ready')
+              setStep((s) => (s === 3 ? 4 : s));
+          },
+          () => setPollFailures((n) => n + 1),
+        );
+      },
+      backoffDelay(pollMs, pollFailures),
+    );
     return () => clearTimeout(timer);
-  }, [api, tenant, datasetId, sw, pollMs, onClose, dest.title]);
+  }, [api, tenant, datasetId, sw, pollMs, pollFailures, onClose, dest.title]);
 
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -168,6 +187,19 @@ export const EngineSwitch = ({
           tRef.current('searchEngine.switchCancelReason'),
         );
       onClose({ kind: 'cancelled' });
+    });
+
+  const readmit = () =>
+    act(async () => {
+      if (sw)
+        setSw(
+          await api.searchEngines.readmitSwitch(
+            tenant,
+            datasetId,
+            sw.id,
+            tRef.current('searchEngine.swReadmitReason'),
+          ),
+        );
     });
 
   const giveUp = () =>
@@ -282,8 +314,17 @@ export const EngineSwitch = ({
         <div className="stack-xs">
           <span className="subtle small-text">{t('searchEngine.swStep', { step })}</span>
           <Heading level={2} data-size="xs" id="bytt-h">
-            {t('searchEngine.swHeading', { dataset: datasetName })}
+            {sw?.chunking
+              ? t('searchEngine.swRebuildHeading', { dataset: datasetName })
+              : t('searchEngine.swHeading', { dataset: datasetName })}
           </Heading>
+          {sw?.chunking ? (
+            <span className="align-start">
+              <Tag data-color="info" data-size="sm">
+                {t('searchEngine.swRebuilt', { chunking: chunkingName(t, sw.chunking) })}
+              </Tag>
+            </span>
+          ) : null}
         </div>
         <Button
           variant="tertiary"
@@ -480,9 +521,14 @@ export const EngineSwitch = ({
             <Button variant="secondary" onClick={() => goStep(1)}>
               {t('common.back')}
             </Button>
-            <Button variant="primary" loading={busy} onClick={() => void start()}>
+            <BusyButton
+              variant="primary"
+              busy={busy}
+              busyLabel={t('searchEngine.swStarting')}
+              onClick={() => void start()}
+            >
               {t('searchEngine.swStart')}
-            </Button>
+            </BusyButton>
             <ApiCallLink
               call={{
                 action: t('searchEngine.swStart'),
@@ -516,6 +562,30 @@ export const EngineSwitch = ({
           <p aria-live="polite" className="engine-p">
             {progText}
           </p>
+          {sw?.admissionRunsOutAt && !failed ? (
+            <div className="stack-xs">
+              {admissionRunsOutSoon(sw.admissionRunsOutAt) ? (
+                <Alert data-color="warning" data-size="sm">
+                  {t('searchEngine.swAdmissionSoon', { time: f.dateTime(sw.admissionRunsOutAt) })}
+                </Alert>
+              ) : (
+                <p className="engine-p">
+                  {t('searchEngine.swAdmission', { time: f.dateTime(sw.admissionRunsOutAt) })}
+                </p>
+              )}
+              <div className="actions">
+                <BusyButton
+                  variant="secondary"
+                  data-size="sm"
+                  busy={busy}
+                  busyLabel={t('searchEngine.swReadmitting')}
+                  onClick={() => void readmit()}
+                >
+                  {t('searchEngine.swReadmit')}
+                </BusyButton>
+              </div>
+            </div>
+          ) : null}
           {failed ? (
             <Alert data-color="danger">
               <Heading level={4} data-size="2xs">
@@ -540,12 +610,14 @@ export const EngineSwitch = ({
             </Alert>
           ) : null}
           {running ? (
-            <span className="engine-leave subtle small-text">
-              <Spinner aria-hidden="true" data-size="xs" />
-              {t('searchEngine.swMayClose')}
-            </span>
+            <span className="engine-leave subtle small-text">{t('searchEngine.swMayClose')}</span>
           ) : null}
         </div>
+      ) : null}
+      {pollFailures > 0 ? (
+        <p className="meta" role="status">
+          {t('searchEngine.swPollRetrying')}
+        </p>
       ) : null}
 
       {step === 4 ? (
@@ -572,7 +644,6 @@ export const EngineSwitch = ({
           ) : null}
           {!comparison && !compared ? (
             <span className="engine-leave subtle" role="status">
-              <Spinner aria-hidden="true" data-size="xs" />
               {t('searchEngine.swTesting')}
             </span>
           ) : null}
@@ -701,7 +772,6 @@ export const EngineSwitch = ({
           ) : null}
           {sw?.state === 'activating' ? (
             <span className="engine-leave subtle" role="status">
-              <Spinner aria-hidden="true" data-size="xs" />
               {t('searchEngine.swRefreshing', { engine: dest.title })}
             </span>
           ) : (
@@ -722,9 +792,14 @@ export const EngineSwitch = ({
                 <Button variant="secondary" onClick={() => goStep(4)}>
                   {t('common.back')}
                 </Button>
-                <Button variant="primary" loading={busy} onClick={adopt}>
+                <BusyButton
+                  variant="primary"
+                  busy={busy}
+                  busyLabel={t('searchEngine.swAdopting')}
+                  onClick={adopt}
+                >
                   {t('searchEngine.swAdopt')}
-                </Button>
+                </BusyButton>
                 <ApiCallLink
                   call={{
                     action: t('searchEngine.swAdopt'),

@@ -1,5 +1,6 @@
 import type {
   PlaygroundOptions,
+  PlaygroundPrice,
   PlaygroundRefusal,
   PlaygroundRunRequest,
   TestCaseCandidate,
@@ -12,14 +13,18 @@ import {
   sseOf,
 } from '../data/playground';
 import type { MockHandler } from '../mock';
+import type { Residency } from '../types';
 
 export interface PlaygroundMockOptions {
   options?: PlaygroundOptions;
   failRuns?: number;
   failure?: { code: string; title: string; step?: string; detail?: string; runId?: string };
   quotaExhausted?: boolean;
+  invalidSetup?: { title: string; errors?: { path: string; message: string }[] };
+  forbidden?: { type: string; title: string; detail?: string };
   runs?: PlaygroundRunRequest[];
   candidates?: TestCaseCandidateRequest[];
+  catalog?: { id: string; name?: string; residency?: Residency; price?: PlaygroundPrice | null }[];
 }
 
 const tenantRoute =
@@ -35,6 +40,21 @@ const sse = (body: string) =>
 
 export const playgroundMock = (mockOptions: PlaygroundMockOptions = {}): MockHandler => {
   const options = mockOptions.options ?? examplePlaygroundOptions;
+  const priced: PlaygroundOptions = {
+    ...options,
+    models: [
+      ...options.models,
+      ...(mockOptions.catalog ?? [])
+        .filter((m) => m.price && !options.models.some((o) => o.id === m.id))
+        .map((m) => ({
+          id: m.id,
+          name: m.name ?? m.id,
+          dataLocation: m.residency ?? 'norway',
+          status: 'allowed' as const,
+          price: m.price ?? null,
+        })),
+    ],
+  };
   let failures = mockOptions.failRuns ?? 0;
   return (request) => {
     const match = tenantRoute.exec(request.path);
@@ -45,6 +65,10 @@ export const playgroundMock = (mockOptions: PlaygroundMockOptions = {}): MockHan
     if ((route === 'playground/runs' || streaming) && request.method === 'POST') {
       const body = request.body<PlaygroundRunRequest>();
       mockOptions.runs?.push(body);
+      if (mockOptions.invalidSetup)
+        return request.json({ type: 'about:blank', status: 422, ...mockOptions.invalidSetup }, 422);
+      if (mockOptions.forbidden)
+        return request.json({ status: 403, ...mockOptions.forbidden }, 403);
       if (mockOptions.quotaExhausted)
         return request.json(
           {
@@ -95,8 +119,11 @@ export const playgroundMock = (mockOptions: PlaygroundMockOptions = {}): MockHan
           ]),
         );
       }
-      if (streaming) return sse(sseOf(exampleStreamEvents(options, body)));
-      return request.json(exampleRun(options, body));
+      const language = new Headers(request.init?.headers).get('accept-language')?.startsWith('en')
+        ? 'en'
+        : 'nb';
+      if (streaming) return sse(sseOf(exampleStreamEvents(priced, body, language)));
+      return request.json(exampleRun(priced, body, language));
     }
     if (route === 'testcase-candidates' && request.method === 'POST') {
       const body = request.body<TestCaseCandidateRequest>();

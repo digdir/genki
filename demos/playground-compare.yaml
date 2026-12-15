@@ -1,0 +1,32 @@
+title: Sammenlign to modeller på samme spørsmål
+language: nb-NO
+voice: nb-NO-PernilleNeural
+viewport: [1920, 1080]
+start: https://portal.genki.digdir.cloud/#/playground?service=smoke&edition=live&mode=compare
+signedIn: true
+ready: Start fra
+steps:
+  - say: Hvilken modell passer best for tjenesten? I prøveområdet kan dere finne det ut selv, med deres egne spørsmål og dokumenter.
+    hold: 1
+  - say: Vi starter med tjenesten vår, slik den er i bruk i dag.
+    do:
+      - [find, text, Start fra, hover, --exact]
+  - say: Med Sammenlign får vi to kolonner side om side. Den første er tjenesten slik den er, den andre er den samme tjenesten med endringene dine.
+    do:
+      - [find, role, region, hover, --name, Kolonne 2, --exact]
+    hold: 1
+  - say: Til venstre kan dere bytte modell eller instruksjoner for den andre kolonnen. Ingenting av dette endrer tjenesten som er publisert.
+    do:
+      - [find, text, Endringer her gjelder bare i Prøveområdet., hover]
+  - say: Så skriver vi ett spørsmål som går til begge kolonnene.
+    do:
+      - [find, label, Melding, fill, Hva sier evalueringene om digital veiledning?]
+  - say: Når dere sender, svarer begge side om side, med kilder, tid, tokens og kostnad for hvert svar. Vi sender ikke i denne demoen.
+    do:
+      - [find, role, button, hover, --name, Send, --exact]
+    hold: 1
+  - say: Det samme oppsettet kan vises som kode, så utviklerne kan prøve nøyaktig det samme fra sitt eget system.
+    do:
+      - [find, role, button, hover, --name, Vis kode]
+  - say: Slik velger dere modell ut fra svarene på deres egne spørsmål, ikke ut fra en reklamebrosjyre.
+    hold: 2

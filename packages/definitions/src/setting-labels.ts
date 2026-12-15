@@ -32,11 +32,15 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'retrieval.autoFilter.enabled': {
       label: 'Automatisk filter',
-      help: 'Legg til filter ut fra virksomhets- og årstall-navn i spørsmålet.',
+      help: 'Finner virksomheter og årstall som søket nevner. En agent får dem som et hint og velger selv om den filtrerer. Andre tjenester løfter treff fra dem høyere opp uten å utelate noe.',
     },
     'retrieval.autoFilter.rules': {
       label: 'Regler for automatisk filter',
-      help: 'Reglene for automatisk filtrering, i rekkefølge.',
+      help: 'Reglene for automatisk filter, i den rekkefølgen de prøves. Uten agent filtrerer de søket, en agent får dem som et hint.',
+    },
+    'retrieval.autoFilter.aliases': {
+      label: 'Andre navn på verdier',
+      help: 'Navn som betyr det samme som en verdi i dokumentsamlingen, for eksempel en forkortelse. Hver oppføring er en gruppe navn. Når søket nevner ett av dem, gjelder det verdien slik den er lagret i dokumentsamlingen.',
     },
     'retrieval.docTitle.fanout': {
       label: 'Tekstbiter per titteltreff',
@@ -88,7 +92,7 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'rag.topK': {
       label: 'Treff når den bare søker',
-      help: 'Tomt bruker standarden til arbeidsmåten.',
+      help: 'Tomt bruker standarden til teknikken.',
     },
     'synthesis.contextTopK': {
       label: 'Kontekstvindu etter omrangering',
@@ -108,11 +112,11 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'synthesis.instructions': {
       label: 'Systemledetekst for svaret',
-      help: 'Egen systeminstruks til svarmodellen. Tomt bruker den innebygde.',
+      help: 'Egen systeminstruks til svarmodellen. For en agent legges den til etter de innebygde delene. Tomt bruker bare den innebygde.',
     },
     'synthesis.temperature': {
       label: 'Temperatur for svaret',
-      help: 'Tomt bruker standarden til arbeidsmåten.',
+      help: 'Tomt bruker standarden til teknikken.',
     },
     'knowledge.nightWindow': {
       label: 'Nattvindu for tungt arbeid',
@@ -124,7 +128,7 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'knowledge.switchRetentionDays': {
       label: 'Dager forrige søkemotor beholdes',
-      help: 'Dager den forrige kopien i søkemotoren beholdes etter at et datasett bytter motor.',
+      help: 'Dager den forrige kopien i søkemotoren beholdes etter at en dokumentsamling bytter motor.',
     },
     'assistant.enabled': {
       label: 'Byggeassistenten er på',
@@ -142,9 +146,21 @@ export const settingSchemaLabels: SchemaLabels = {
       label: 'Modell nye tjenester starter med',
       help: 'Modellen nye tjenester starter med. Tomt velger den billigste prisede modellen virksomheten kan bruke.',
     },
+    'models.recommended': {
+      label: 'Anbefalte modeller',
+      help: 'Modellene som merkes som anbefalt der man velger modell. Tomt anbefaler modellen nye tjenester starter med.',
+    },
     'answers.writtenStandard': {
       label: 'Målform i svar',
       help: 'Svar på samme målform som spørsmålet, eller alltid bokmål eller nynorsk.',
+    },
+    'tracing.sampleRate': {
+      label: 'Andel kjøringer som spores',
+      help: 'Hvor stor del av kjøringene som sendes til sporingsverktøyet: alle, en av fire eller en av ti. Kjøringer som feiler, spores alltid.',
+    },
+    'answers.showSources': {
+      label: 'Kilder i svarene',
+      help: 'Vis kildene svaret bygger på. Slått av får den som spør bare svaret, uten kilder og kildehenvisninger.',
     },
     'answers.languageInstructions.nb': {
       label: 'Husstil for svar på bokmål',
@@ -159,12 +175,12 @@ export const settingSchemaLabels: SchemaLabels = {
       help: 'Legges til etter instruksjonene til tjenesten når svaret er på engelsk. Virksomheten kan overstyre teksten fra Digdir.',
     },
     'skills.defaultPassThreshold': {
-      label: 'Krav for publisering av ferdigheter',
+      label: 'Krav for publisering av arbeidsinstrukser',
       help: 'Andel testtilfeller som må bestå når testsettet ikke har eget krav.',
     },
     'skills.testModel': {
-      label: 'Modell for testkjøring av ferdigheter',
-      help: 'Modellen som kjører testsett for ferdigheter. Tomt velger den billigste modellen virksomheten kan bruke.',
+      label: 'Modell for testkjøring av arbeidsinstrukser',
+      help: 'Modellen som kjører testsett for arbeidsinstrukser. Tomt velger den billigste modellen virksomheten kan bruke.',
     },
     'skills.judgeModel': {
       label: 'Modell som vurderer testsvar',
@@ -172,15 +188,19 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'playground.enabled': {
       label: 'Prøveområdet er på',
-      help: 'Tilby prøveområdet for å prøve tjenester, ferdigheter og byggeklosser.',
+      help: 'Tilby prøveområdet for å prøve tjenester, arbeidsinstrukser og deler fra katalogen.',
     },
     'usage.monthlyTokens': {
       label: 'Tokens per måned',
       help: 'Tokens en virksomhet kan bruke per kalendermåned. Prøveområdet nekter kjøringer når de er brukt opp.',
     },
     'batch.approvalLimitNok': {
-      label: 'Grense per samlet jobb før godkjenning (kr)',
-      help: 'Kroner en gruppekjøring kan anslås å koste før noen med tjenesterett må godkjenne den med begrunnelse. 0 slår godkjenning av.',
+      label: 'Grense per massekjøring før godkjenning (kr)',
+      help: 'Kroner en massekjøring kan anslås å koste før noen med tjenesterett må godkjenne den med begrunnelse. 0 slår godkjenning av.',
+    },
+    'uploads.keptIdleDays': {
+      label: 'Dager et eget dokument beholdes ubrukt',
+      help: 'Et dokument en person har lagt i «Dine dokumenter» slettes når det ikke er lest inn i et svar eller åpnet på så mange dager. Bare Digdir endrer det.',
     },
     'retention.class': {
       label: 'Hvor lenge innhold beholdes',
@@ -226,11 +246,15 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'retrieval.autoFilter.enabled': {
       label: 'Automatic filter',
-      help: 'Add filters based on organisation names and years in the question.',
+      help: 'Finds organisations and years the search names. An agent gets them as a hint and chooses whether to filter. Other services rank hits from them higher without leaving anything out.',
     },
     'retrieval.autoFilter.rules': {
       label: 'Rules for the automatic filter',
-      help: 'The rules for automatic filtering, in order.',
+      help: 'The automatic filter rules, in the order they are tried. Without an agent they filter the search; an agent gets them as a hint.',
+    },
+    'retrieval.autoFilter.aliases': {
+      label: 'Other names for values',
+      help: 'Names that mean the same as a value in the document collection, such as an abbreviation. Each entry is a group of names. When the search names one of them, it counts as the value as stored in the document collection.',
     },
     'retrieval.docTitle.fanout': {
       label: 'Text chunks per title match',
@@ -282,7 +306,7 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'rag.topK': {
       label: 'Results when it only searches',
-      help: 'Empty uses the default of the way of working.',
+      help: 'Empty uses the default of the technique.',
     },
     'synthesis.contextTopK': {
       label: 'Context window after reranking',
@@ -302,11 +326,11 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'synthesis.instructions': {
       label: 'System prompt for the answer',
-      help: 'A custom system instruction for the answering model. Empty uses the built-in one.',
+      help: 'A custom system instruction for the answering model. For an agent it is added after the built-in sections. Empty uses only the built-in one.',
     },
     'synthesis.temperature': {
       label: 'Temperature for the answer',
-      help: 'Empty uses the default of the way of working.',
+      help: 'Empty uses the default of the technique.',
     },
     'knowledge.nightWindow': {
       label: 'Night window for heavy work',
@@ -318,7 +342,7 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'knowledge.switchRetentionDays': {
       label: 'Days the previous search engine is kept',
-      help: 'Days the previous search engine copy is kept after a dataset switches engine.',
+      help: 'Days the previous search engine copy is kept after a document collection switches engine.',
     },
     'assistant.enabled': {
       label: 'The build assistant is on',
@@ -336,9 +360,21 @@ export const settingSchemaLabels: SchemaLabels = {
       label: 'Model new services start with',
       help: 'The model new services start with. Empty picks the cheapest priced model the organisation may use.',
     },
+    'models.recommended': {
+      label: 'Recommended models',
+      help: 'The models marked as recommended where people pick a model. Empty recommends the model new services start with.',
+    },
     'answers.writtenStandard': {
       label: 'Written standard in answers',
       help: 'Answer in the same written standard as the question, or always bokmål or nynorsk.',
+    },
+    'tracing.sampleRate': {
+      label: 'Share of runs traced',
+      help: 'How many of the runs are sent to the tracing tool: all, one in four or one in ten. Failed runs are always traced.',
+    },
+    'answers.showSources': {
+      label: 'Sources in answers',
+      help: 'Show the sources an answer is based on. Turned off, the person asking gets the answer alone, without sources or source markers.',
     },
     'answers.languageInstructions.nb': {
       label: 'House style for answers in bokmål',
@@ -353,12 +389,12 @@ export const settingSchemaLabels: SchemaLabels = {
       help: 'Added after the service instructions when the answer is in English. An organisation can override the text from Digdir.',
     },
     'skills.defaultPassThreshold': {
-      label: 'Requirement for publishing skills',
+      label: 'Requirement for publishing work instructions',
       help: 'Share of test cases that must pass when the test set has no requirement of its own.',
     },
     'skills.testModel': {
-      label: 'Model for test runs of skills',
-      help: 'The model that runs test sets for skills. Empty picks the cheapest model the organisation may use.',
+      label: 'Model for test runs of work instructions',
+      help: 'The model that runs test sets for work instructions. Empty picks the cheapest model the organisation may use.',
     },
     'skills.judgeModel': {
       label: 'Model that judges test answers',
@@ -366,15 +402,19 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'playground.enabled': {
       label: 'The playground is on',
-      help: 'Offer the playground for trying services, skills and building blocks.',
+      help: 'Offer the playground for trying services, work instructions and catalogue parts.',
     },
     'usage.monthlyTokens': {
       label: 'Tokens per month',
       help: 'Tokens an organisation may use per calendar month. The playground refuses runs once they are used up.',
     },
     'batch.approvalLimitNok': {
-      label: 'Limit per batch job before approval (NOK)',
+      label: 'Limit per batch run before approval (NOK)',
       help: 'Kroner a batch run may be estimated to cost before someone who manages services must approve it with a reason. 0 turns approval off.',
+    },
+    'uploads.keptIdleDays': {
+      label: 'Days a kept document stays unused',
+      help: 'A document a person keeps in «Dine dokumenter» is deleted once it has not been read into an answer or opened for this many days. Only Digdir changes it.',
     },
     'retention.class': {
       label: 'How long content is kept',
@@ -439,6 +479,12 @@ export const settingSchemaLabels: SchemaLabels = {
       },
     },
     'retrieval.autoFilter.rules': {
+      'x-group': {
+        nb: 'Søk',
+        en: 'Search',
+      },
+    },
+    'retrieval.autoFilter.aliases': {
       'x-group': {
         nb: 'Søk',
         en: 'Search',
@@ -600,10 +646,28 @@ export const settingSchemaLabels: SchemaLabels = {
         en: 'Models',
       },
     },
+    'models.recommended': {
+      'x-group': {
+        nb: 'Modeller',
+        en: 'Models',
+      },
+    },
     'answers.writtenStandard': {
       'x-group': {
         nb: 'Svar',
         en: 'Answers',
+      },
+    },
+    'answers.showSources': {
+      'x-group': {
+        nb: 'Svar',
+        en: 'Answers',
+      },
+    },
+    'tracing.sampleRate': {
+      'x-group': {
+        nb: 'Sporing',
+        en: 'Tracing',
       },
     },
     'answers.languageInstructions.nb': {
@@ -626,20 +690,20 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'skills.defaultPassThreshold': {
       'x-group': {
-        nb: 'Ferdigheter',
-        en: 'Skills',
+        nb: 'Arbeidsinstrukser',
+        en: 'Work instructions',
       },
     },
     'skills.testModel': {
       'x-group': {
-        nb: 'Ferdigheter',
-        en: 'Skills',
+        nb: 'Arbeidsinstrukser',
+        en: 'Work instructions',
       },
     },
     'skills.judgeModel': {
       'x-group': {
-        nb: 'Ferdigheter',
-        en: 'Skills',
+        nb: 'Arbeidsinstrukser',
+        en: 'Work instructions',
       },
     },
     'playground.enabled': {
@@ -661,6 +725,12 @@ export const settingSchemaLabels: SchemaLabels = {
       },
     },
     'retention.class': {
+      'x-group': {
+        nb: 'Oppbevaring',
+        en: 'Retention',
+      },
+    },
+    'uploads.keptIdleDays': {
       'x-group': {
         nb: 'Oppbevaring',
         en: 'Retention',

@@ -234,7 +234,7 @@ export const createMockAnsattporten = (options: MockAnsattportenOptions) => {
 
   const sign = (claims: Record<string, unknown>, audience: string) =>
     new SignJWT(claims)
-      .setProtectedHeader({ alg: 'RS256', kid: options.key.kid, typ: 'JWT' })
+      .setProtectedHeader({ alg: options.key.alg, kid: options.key.kid, typ: 'JWT' })
       .setIssuer(options.issuer)
       .setAudience(audience)
       .setIssuedAt(seconds())
@@ -249,9 +249,14 @@ export const createMockAnsattporten = (options: MockAnsattportenOptions) => {
     const details = ansattportenClaims(data, person, login.details, session.orgs);
     const common = {
       sub: subjectFor(person.pid, login.client.clientId),
-      pid: person.pid,
-      acr: login.acr,
-      amr: ['TestID'],
+      ...(person.entra
+        ? {
+            acr: 'entraid',
+            amr: ['entraid', 'entraid-mfa'],
+            groups: person.entra.groups,
+            email: person.entra.email,
+          }
+        : { pid: person.pid, acr: login.acr, amr: ['TestID'] }),
       auth_time: session.authTime,
       ...(details.length ? { authorization_details: details } : {}),
     };
@@ -409,13 +414,14 @@ export const createMockAnsattporten = (options: MockAnsattportenOptions) => {
       token_endpoint: `${options.issuer}/token`,
       userinfo_endpoint: `${options.issuer}/userinfo`,
       end_session_endpoint: `${browser}/logout`,
+      revocation_endpoint: `${options.issuer}/revoke`,
       jwks_uri: `${options.issuer}/jwks.json`,
       scopes_supported: SCOPES,
       response_types_supported: ['code'],
       response_modes_supported: ['query'],
       grant_types_supported: ['authorization_code', 'refresh_token'],
       subject_types_supported: ['pairwise'],
-      id_token_signing_alg_values_supported: ['RS256'],
+      id_token_signing_alg_values_supported: [options.key.alg],
       token_endpoint_auth_methods_supported: [
         'client_secret_basic',
         'client_secret_post',
@@ -438,10 +444,18 @@ export const createMockAnsattporten = (options: MockAnsattportenOptions) => {
   app.get('/jwks.json', (c) => c.json(jwks()));
   app.get('/jwks', (c) => c.json(jwks()));
 
+  // RFC 8252 §7.3: a loopback redirect may use any port; every other character must match.
+  const withoutLoopbackPort = (uri: string) => {
+    if (!URL.canParse(uri)) return uri;
+    return uri.replace(/^(http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]))(?::\d+)?(?=[/?#]|$)/, '$1');
+  };
+  const registered = (uris: readonly string[], uri: string) =>
+    uris.includes(uri) || uris.map(withoutLoopbackPort).includes(withoutLoopbackPort(uri));
+
   app.get('/authorize', (c) => {
     const q = c.req.query();
     const client = data.clients.find((x) => x.clientId === q.client_id);
-    if (!client || !q.redirect_uri || !client.redirectUris.includes(q.redirect_uri))
+    if (!client || !q.redirect_uri || !registered(client.redirectUris, q.redirect_uri))
       return c.json(
         { error: 'invalid_request', error_description: 'unknown client or redirect_uri' },
         400,
@@ -609,6 +623,16 @@ export const createMockAnsattporten = (options: MockAnsattportenOptions) => {
     return c.json(await tokensFor(issued));
   });
 
+  app.post('/revoke', async (c) => {
+    const form = await c.req.parseBody();
+    const field = (name: string) => (typeof form[name] === 'string' ? form[name] : undefined);
+    const client = await authenticateClient(c.req.header('authorization'), field);
+    if (!client) return c.json({ error: 'invalid_client' }, 401);
+    const token = field('token') ?? '';
+    if (refreshTokens.get(token)?.clientId === client.clientId) refreshTokens.delete(token);
+    return c.body(null, 200);
+  });
+
   app.get('/userinfo', async (c) => {
     const token = /^Bearer (.+)$/.exec(c.req.header('authorization') ?? '')?.[1];
     let payload: JWTPayload;
@@ -647,7 +671,7 @@ export const createMockAnsattporten = (options: MockAnsattportenOptions) => {
     }
     const client = data.clients.find((x) => x.clientId === clientId);
     const target = q.post_logout_redirect_uri;
-    if (client && target && client.postLogoutRedirectUris.includes(target)) {
+    if (client && target && registered(client.postLogoutRedirectUris, target)) {
       const url = new URL(target);
       if (q.state) url.searchParams.set('state', q.state);
       return c.redirect(url.toString(), 302);

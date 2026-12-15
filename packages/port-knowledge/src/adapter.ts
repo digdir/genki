@@ -2,18 +2,23 @@ import { secretRefPattern, type Credential } from '@genai/kernel';
 import { z } from 'zod';
 import type {
   CitationResolution,
+  DocumentListing,
   DocumentPage,
   DocumentsRequest,
+  ExportedDocument,
   FacetValue,
   FieldFilter,
   FilterValue,
   FilterValueType,
   Hit,
   KnowledgeCapability,
+  PartRead,
+  PartsRead,
   Residency,
   SearchRequest,
   SearchResult,
 } from './port.js';
+import type { ConversionState, ConverterKey } from './conversions.js';
 import type { IndexDocument } from './writer.js';
 
 export interface KnowledgeEndpointConfig<O = unknown> {
@@ -68,6 +73,14 @@ export interface KnowledgeConnection<D = unknown> {
     to: number,
     signal: AbortSignal,
   ): Promise<Hit[]>;
+  parts?(
+    dataset: DatasetConfig<D>,
+    chunkId: string,
+    read: PartRead,
+    n: number,
+    budget: number,
+    signal: AbortSignal,
+  ): Promise<PartsRead>;
   facets(
     dataset: DatasetConfig<D>,
     fields: string[],
@@ -79,6 +92,7 @@ export interface KnowledgeConnection<D = unknown> {
     request: DocumentsRequest,
     signal: AbortSignal,
   ): Promise<DocumentPage>;
+  documentListing?(dataset: DatasetConfig<D>): DocumentListing;
   resolveCitations?(
     dataset: DatasetConfig<D>,
     ids: string[],
@@ -86,6 +100,12 @@ export interface KnowledgeConnection<D = unknown> {
   ): Promise<CitationResolution[]>;
   export?: KnowledgeExport<D>;
   served?(dataset: DatasetConfig<D>, signal: AbortSignal): Promise<ServedIndex>;
+  /** The dataset's conversion counts, with `current` as the worker's own Docling (#921). */
+  conversionState?(
+    dataset: DatasetConfig<D>,
+    current: ConverterKey,
+    signal: AbortSignal,
+  ): Promise<ConversionState>;
 }
 
 export interface ServedIndex {
@@ -99,6 +119,12 @@ export interface KnowledgeExport<D = unknown> {
   vectors: boolean;
   documents(dataset: DatasetConfig<D>, signal: AbortSignal): AsyncIterable<IndexDocument>;
   count(dataset: DatasetConfig<D>, cap: number, signal: AbortSignal): Promise<number>;
+  list?(dataset: DatasetConfig<D>, signal: AbortSignal): AsyncIterable<ExportedDocument>;
+  document?(
+    dataset: DatasetConfig<D>,
+    id: string,
+    signal: AbortSignal,
+  ): Promise<IndexDocument | undefined>;
 }
 
 export interface KnowledgeAdapter<E = unknown, D = unknown> {
@@ -110,6 +136,8 @@ export interface KnowledgeAdapter<E = unknown, D = unknown> {
   datasetOptions: z.ZodType<D>;
   /** False when endpoints need no baseURL or auth; such adapters are built with localKnowledgeAdapter. */
   requiresBaseURL?: boolean;
+  /** False for an engine that may search an open endpoint without a key. */
+  requiresAuth?: boolean;
   capabilities?(dataset: DatasetConfig<D>): KnowledgeCapability[];
   /** Dataset options to add when a draft leaves them out, such as default profiles. */
   defaults?(dataset: DatasetDraft): Record<string, unknown>;

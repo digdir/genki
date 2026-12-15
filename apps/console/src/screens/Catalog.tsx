@@ -1,18 +1,14 @@
 import { Paragraph, Tabs, TabsList, TabsPanel, TabsTab } from '@digdir/designsystemet-react';
 import type { ApiClient } from '../api';
 import { useT } from '../i18n';
-import { useAsync } from '../hooks';
+import { Forward, splitRoute, useAsync, useHashRoute } from '../hooks';
 import { EmptyState, ErrorState, Loading } from '../states';
 import type { ConfigEntry } from '../types';
 import { PageHeader } from '../ui';
-import { Pipelines } from './config/Pipelines';
 import {
-  localId,
-  refusedWithoutSupport,
   Registry,
   ScopeBar,
   scopeEyebrow,
-  SupportNeeded,
   useConfigScope,
   type TenantView,
 } from './config/Registry';
@@ -37,26 +33,11 @@ export const catalogTabs = [
     kind: 'knowledge-endpoint',
     label: 'catalog.tabKnowledgeEndpoint',
     template: {
-      engine: 'typesense',
+      engine: 'http-search',
       baseURL: 'https://',
       auth: { kind: 'api-key', secret: 'env:' },
     },
   },
-  {
-    kind: 'dataset',
-    label: 'catalog.tabDataset',
-    template: { name: '', endpoint: '', residency: 'norway', options: {} },
-  },
-  {
-    kind: 'rerank-endpoint',
-    label: 'catalog.tabRerankEndpoint',
-    template: {
-      adapter: 'colbert',
-      baseURL: 'https://',
-      auth: { kind: 'api-key', secret: 'env:' },
-    },
-  },
-  { kind: 'reranker', label: 'catalog.tabReranker', template: { endpoint: '' } },
   {
     kind: 'price',
     label: 'catalog.tabPrice',
@@ -87,16 +68,6 @@ const PlatformRegistry = ({ api, tab }: { api: ApiClient; tab: CatalogTab }) => 
       template={tab.template}
       filter={platformOnly}
       describe={describe}
-      {...(tab.kind === 'dataset'
-        ? {
-            detail: (e: ConfigEntry) => (
-              <Pipelines
-                api={api}
-                base={`/operator/datasets/${encodeURIComponent(e.id)}/pipelines`}
-              />
-            ),
-          }
-        : {})}
     />
   );
 };
@@ -116,13 +87,9 @@ const TenantRegistry = ({
     async (signal) => (await api.configList(`${base}/catalog`, signal)).tenantKinds ?? [],
     [api, base],
   );
-  if (kinds.status === 'loading') return <Loading label={t('catalog.loadingKinds')} />;
-  if (kinds.status === 'error')
-    return refusedWithoutSupport(api, tenant, kinds.error) ? (
-      <SupportNeeded tenant={tenant} />
-    ) : (
-      <ErrorState error={kinds.error} onRetry={retry} />
-    );
+  if (kinds.status === 'loading')
+    return <Loading label={t('catalog.loadingKinds')} shape="list" onRetry={retry} />;
+  if (kinds.status === 'error') return <ErrorState error={kinds.error} onRetry={retry} />;
   if (!kinds.data.includes(tab.kind))
     return (
       <Paragraph data-size="sm">
@@ -141,21 +108,19 @@ const TenantRegistry = ({
       }}
       template={tab.template}
       describe={describe}
-      {...(tab.kind === 'dataset'
-        ? {
-            detail: (e: ConfigEntry) => (
-              <Pipelines
-                api={api}
-                base={`${base}/datasets/${encodeURIComponent(localId(e))}/pipelines`}
-              />
-            ),
-          }
-        : {})}
     />
   );
 };
 
+/** Datasets have their own page now (issue 920); an old link to their tab goes there. */
 export const Catalog = ({ api, tab }: { api: ApiClient; tab: string | undefined }) => {
+  const { params } = splitRoute(useHashRoute());
+  if (tab !== 'dataset') return <CatalogTabs api={api} tab={tab} />;
+  const tenant = params.get('tenant');
+  return <Forward to="/datasets" {...(tenant !== null ? { params: { tenant } } : {})} />;
+};
+
+const CatalogTabs = ({ api, tab }: { api: ApiClient; tab: string | undefined }) => {
   const t = useT();
   const current = catalogTabs.find((t) => t.kind === tab)?.kind ?? 'model-endpoint';
   const scope = useConfigScope(api, '/catalog', current);

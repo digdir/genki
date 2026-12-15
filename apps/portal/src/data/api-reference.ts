@@ -503,7 +503,7 @@ export const endpoints: Endpoint[] = [
       dataset: '999888777/kudos',
       pipeline: 'natt',
       pipelineVersion: 3,
-      backend: 'platform-pg',
+      backend: 'kunnskapsserveren',
       status: 'running',
       startedBy: 'employee:ansattporten:kari',
       startedAt: '2026-10-06T12:00:00Z',
@@ -552,6 +552,35 @@ export const endpoints: Endpoint[] = [
     ],
     response: {
       fields: [{ field: 'dokumenttype', values: [{ value: 'Evaluering', count: 812 }] }],
+    },
+  },
+  {
+    id: 'ds-documents',
+    area: 'datasets',
+    method: 'GET',
+    path: '/api/documents',
+    summary: 'apirefData.ds-documents.summary',
+    desc: 'apirefData.ds-documents.desc',
+    right: 'admds',
+    params: [
+      ['tenant', 'query', 'text', 'apirefData.ds-facets.p.tenant'],
+      ['dataset-config-key', 'query', 'text', 'apirefData.ds-facets.p.dataset-config-key'],
+      ['filter', 'query', 'text', 'apirefData.ds-documents.p.filter'],
+      ['q', 'query', 'text', 'apirefData.ds-documents.p.q'],
+      ['limit', 'query', 'integer', 'apirefData.ds-documents.p.limit'],
+      ['offset', 'query', 'integer', 'apirefData.ds-documents.p.offset'],
+    ],
+    response: {
+      documents: [
+        {
+          id: '16334',
+          title: 'Evaluering av tilskuddsordningen',
+          fields: { orgs_short: ['DFØ'], concerned_years: 2024 },
+        },
+      ],
+      total: 812,
+      limit: 25,
+      offset: 0,
     },
   },
   {
@@ -732,10 +761,24 @@ export const endpoints: Endpoint[] = [
     desc: 'apirefData.kv-compare.desc',
     right: 'adm',
     params: [
-      ['a', 'query', 'text', 'apirefData.kv-compare.p.a'],
-      ['b', 'query', 'text', 'apirefData.kv-compare.p.b'],
+      ['baseline', 'query', 'text', 'apirefData.kv-compare.p.baseline'],
+      ['candidate', 'query', 'text', 'apirefData.kv-compare.p.candidate'],
+      ['metric', 'query', 'text', 'apirefData.kv-compare.p.metric'],
+      ['allowDifferent', 'query', 'text', 'apirefData.kv-compare.p.allowDifferent'],
     ],
-    response: { a: 'ts-0612', b: 'ts-0613', diff: { faithfulness: 0.04 } },
+    response: {
+      allowedDifferent: ['services'],
+      comparisons: [
+        {
+          metric: 'recall@10',
+          n: 118,
+          meanBaseline: 0.71,
+          meanCandidate: 0.74,
+          difference: 0.03,
+          ci: [-0.02, 0.08],
+        },
+      ],
+    },
   },
   {
     id: 'kv-evaltask',
@@ -908,20 +951,20 @@ export const endpoints: Endpoint[] = [
     },
   },
   {
-    id: 'ti-support',
+    id: 'ti-content-reason',
     area: 'access',
     method: 'POST',
-    path: '/support-sessions',
-    summary: 'apirefData.ti-support.summary',
-    desc: 'apirefData.ti-support.desc',
+    path: '/operator/tenants/{tenant}/content-reason',
+    summary: 'apirefData.ti-content-reason.summary',
+    desc: 'apirefData.ti-content-reason.desc',
     right: 'digdir',
-    params: [],
-    body: { tenant: '999888777', reason: 'Feilsøking etter henvendelse', minutes: 60 },
+    params: [tenant],
+    body: { reason: 'Feilsøking etter henvendelse' },
     response: {
-      id: 'sup_19',
-      operator: 'Digdir',
       tenant: '999888777',
       reason: 'Feilsøking etter henvendelse',
+      day: '2026-11-25',
+      expiresAt: '2026-11-25T23:00:00.000Z',
     },
     status: 201,
   },
@@ -2341,8 +2384,8 @@ export const endpoints: Endpoint[] = [
     response: {
       data: [
         {
-          id: 'platform-pg',
-          title: 'Plattformens database',
+          id: 'kunnskapsserveren',
+          title: 'Kunnskapsserveren',
           builtin: true,
           dataLocation: 'norway',
           writeKeyRequired: false,
@@ -2366,8 +2409,8 @@ export const endpoints: Endpoint[] = [
     params: [tenant, ['id', 'path', 'text', 'apirefData.pipelineParams.p.dataset']],
     response: {
       dataset: '999888777/kudos',
-      endpoint: 'ka-typesense',
-      engine: 'typesense',
+      endpoint: 'ka-sok',
+      engine: 'http-search',
       retentionDays: 14,
       canSwitch: true,
     },
@@ -2387,8 +2430,8 @@ export const endpoints: Endpoint[] = [
       ['method', 'query', 'text', 'apirefData.sm-estimate.p.method'],
     ],
     response: {
-      from: 'ka-typesense',
-      to: 'platform-pg',
+      from: 'ka-sok',
+      to: 'kunnskapsserveren',
       copy: { available: true, costNok: { min: 4, max: 6 } },
       reingest: { available: true, costNok: { min: 40, max: 60 } },
     },
@@ -2403,8 +2446,8 @@ export const endpoints: Endpoint[] = [
     desc: 'apirefData.sm-start.desc',
     right: 'ds',
     params: [tenant, ['id', 'path', 'text', 'apirefData.pipelineParams.p.dataset']],
-    body: { to: 'platform-pg', method: 'copy', reason: 'Flytter til plattformens database' },
-    response: { sid: '1', state: 'running', from: 'ka-typesense', to: 'platform-pg' },
+    body: { to: 'kunnskapsserveren', method: 'copy', reason: 'Flytter til kunnskapsserveren' },
+    response: { sid: '1', state: 'running', from: 'ka-sok', to: 'kunnskapsserveren' },
     status: 202,
   },
   {
@@ -2479,7 +2522,7 @@ export const endpoints: Endpoint[] = [
     right: 'digdir',
     params: [],
     response: {
-      data: [{ id: 'ka-typesense', engine: 'typesense', status: 'ok', datasetCount: 4 }],
+      data: [{ id: 'ka-sok', engine: 'http-search', status: 'ok', datasetCount: 4 }],
     },
   },
   {
@@ -2492,11 +2535,11 @@ export const endpoints: Endpoint[] = [
     right: 'digdir',
     params: [],
     body: {
-      engine: 'typesense',
+      engine: 'http-search',
       baseURL: 'https://sok.testetaten.example.no',
       auth: { kind: 'api-key', secret: 'secret://env/ts-key' },
     },
-    response: { ok: true, engine: 'typesense', message: 'Svarte', ms: 84 },
+    response: { ok: true, engine: 'http-search', message: 'Svarte', ms: 84 },
   },
   {
     id: 'sm-op-secrets',
@@ -2628,4 +2671,6 @@ export const portalActions: PortalAction[] = [
 ];
 
 export const fillPath = (path: string, values: Record<string, string>) =>
-  path.replace(/\{(\w+)\}/g, (m, k: string) => values[k] ?? m);
+  path.replace(/\{(\w+)\}/g, (m, k: string) =>
+    values[k] === undefined ? m : encodeURIComponent(values[k]),
+  );

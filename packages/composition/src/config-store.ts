@@ -21,6 +21,7 @@ export interface ConfigEntryStore {
   append(entry: ConfigEntry<unknown>): Promise<void>;
   history(kind: string, scope: string, id: string): Promise<ConfigEntry<unknown>[]>;
   latest(filter?: ConfigEntryFilter): Promise<ConfigEntry<unknown>[]>;
+  exclusive?<T>(key: string, work: () => Promise<T>): Promise<T>;
 }
 
 const keyOf = (kind: string, scope: string, id: string) => `${kind}\u0000${scope}\u0000${id}`;
@@ -81,7 +82,13 @@ export const appendVersion = async <T>(
     version: current + 1,
     at: entry.at ?? new Date().toISOString(),
   };
-  await store.append(saved);
+  try {
+    await store.append(saved);
+  } catch (error) {
+    const latest = (await store.history(entry.kind, entry.scope, entry.id)).at(-1)?.version ?? 0;
+    if (latest >= saved.version) throw new VersionConflict(latest, current);
+    throw error;
+  }
   return saved;
 };
 

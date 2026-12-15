@@ -3,6 +3,14 @@ import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { problem } from '../http.js';
 import { setup } from '../testkit.js';
+import {
+  densityProblem,
+  filmStyleProblem,
+  pageProblem,
+  sceneProblem,
+  stepSoundProblem,
+} from '@genai/contracts';
+import { researchLimitReached, researchOff } from '../research-turns.js';
 import { en, localeMiddleware, nb, requestLocale, t, translateMessage } from './index.js';
 
 const app = new Hono();
@@ -76,6 +84,54 @@ describe('API languages', () => {
     );
   });
 
+  it("shows a knowledge run's nothing-searchable error in bokmål on bokmål screens", () => {
+    // The worker's nothingSearchableMessage, word for word: the lookup matches the English text.
+    expect(
+      translateMessage(
+        'the run wrote nothing searchable: every document it indexed was skipped or failed',
+        'nb',
+      ),
+    ).toBe(
+      'innlesingen skrev ingenting som er søkbart: alle dokumentene den leste ble hoppet over eller feilet',
+    );
+  });
+
+  it('shows every refusal of a demo scene or page in bokmål on bokmål screens', () => {
+    for (const scene of [
+      {},
+      { template: 'title', base: 'x', nope: 1 },
+      { template: 'board', title: 'T', columns: [] },
+      { template: 'board', title: 'T', columns: [{ title: 'K' }] },
+      { template: 'code', title: 'K', definition: 'x', lines: 2 },
+      { template: 'close' },
+    ]) {
+      const english = sceneProblem(scene) ?? '';
+      expect(translateMessage(english, 'nb')).not.toBe(english);
+    }
+    expect(translateMessage(pageProblem('//x') ?? '', 'nb')).toMatch(/^page er en sti/);
+  });
+
+  it('shows every refusal of a recorder scene, style, density or sound in bokmål on bokmål screens', () => {
+    const recorded = (scene: unknown) => sceneProblem(scene, 'recorder');
+    for (const english of [
+      recorded({ template: 'title', logo: true, reveal: 'yes' }),
+      recorded({ template: 'title', title: 'T', reveal: true }),
+      recorded({ template: 'screen', title: 'T', series: { n: 3, of: 2 } }),
+      recorded({ template: 'diagram', parts: ['a'] }),
+      recorded({ template: 'diagram', centre: 'KI', parts: [] }),
+      recorded({ template: 'diagram', centre: 'KI', parts: ['a'], groups: [] }),
+      filmStyleProblem('pink'),
+      densityProblem('huge'),
+      stepSoundProblem({ music: 'pulse' }),
+      stepSoundProblem({ music: 'loud' }),
+      stepSoundProblem({ effect: 'boom' }),
+      stepSoundProblem({ cardEffect: 'bang' }),
+    ]) {
+      expect(english).toBeDefined();
+      expect(translateMessage(english ?? '', 'nb')).not.toBe(english);
+    }
+  });
+
   it('names a variant a variant, never a mode, in bokmål validation messages', () => {
     expect(
       translateMessage('the first variant is the default and must be a chat variant', 'nb'),
@@ -84,7 +140,7 @@ describe('API languages', () => {
       'Varianten «rask» finnes to ganger.',
     );
     expect(translateMessage('no published step flow arsrapport-forst@1', 'nb')).toBe(
-      'Stegflyten arsrapport-forst@1 er ikke publisert.',
+      'Arbeidsflyten arsrapport-forst@1 er ikke publisert.',
     );
   });
 
@@ -120,6 +176,31 @@ describe('API languages', () => {
     expect(await body(get('/openai', 'nb'))).toEqual({
       error: { message: '`model` er påkrevd.', code: 'missing_model' },
     });
+  });
+
+  const refusal = async (message: string, language: string) => {
+    const refusing = new Hono();
+    refusing.use('*', localeMiddleware);
+    refusing.get('/', (c) => c.json({ error: { message, code: 'refused' } }, 400));
+    const answer = await body(refusing.request('/', { headers: { 'accept-language': language } }));
+    return (answer.error as { message: string }).message;
+  };
+
+  it("refuses deep research past the monthly cap in the reader's language", async () => {
+    expect(await refusal(researchLimitReached, 'nb')).toBe(
+      'Månedens dyp research for denne tjenesten er brukt opp.',
+    );
+    expect(await refusal(researchLimitReached, 'en')).toBe(
+      "This month's deep research allowance for this service is used up.",
+    );
+  });
+
+  it("says a service has no deep research in the reader's language, from the API and the adapter alike", async () => {
+    expect(await refusal(researchOff, 'nb')).toBe('Tjenesten har ikke dyp research.');
+    expect(await refusal('This service has no deep research.', 'nb')).toBe(
+      'Tjenesten har ikke dyp research.',
+    );
+    expect(await refusal(researchOff, 'en')).toBe('This service has no deep research.');
   });
 
   it('translates problems from the real app in both directions', async () => {

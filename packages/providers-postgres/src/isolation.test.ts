@@ -8,6 +8,8 @@ import {
   grantRuntimeRole,
   LocalKeyWrapper,
   migrate,
+  PostgresDatasetDrops,
+  PostgresKnowledgeOrphans,
   runtimeRole,
   withPlatformAccess,
   withTenant,
@@ -47,6 +49,42 @@ const asTenant = <T = Record<string, unknown>>(
 const tenantRows: Record<string, (tenant: string, key: string) => [string, unknown[]]> = {
   tenants: (tenant, key) => [
     `insert into tenants (org_number, created_by) values ($1, $2)`,
+    [tenant, key],
+  ],
+  hostname_claims: (tenant, key) => [
+    `insert into hostname_claims (id, tenant, client, service, hostname, apex, assigned, token,
+       state, step, state_since, created_at, created_by, updated_at, version)
+     values ($2, $1, 'c', 's', $2 || '.example.no', false, false, 't', 'active', 'done',
+       now(), now(), 'test', now(), 1)`,
+    [tenant, key],
+  ],
+  block_drafts: (tenant, key) => [
+    `insert into block_drafts (tenant, block, draft, revision, base_version, source, definition,
+       updated_by, updated_at)
+     values ($1, $2, 'd', 0, 0, '', '{}', 'test', '2026-11-29')`,
+    [tenant, key],
+  ],
+  block_draft_entries: (tenant, key) => [
+    `insert into block_draft_entries (tenant, block, draft, revision, entry)
+     values ($1, $2, 'd', 1, '{}')`,
+    [tenant, key],
+  ],
+  kept_users: (tenant, key) => [
+    `insert into kept_users (tenant, issuer, subject, id) values ($1, 'https://issuer', $2, gen_random_uuid())`,
+    [tenant, key],
+  ],
+  kept_documents: (tenant, key) => [
+    `insert into kept_documents (tenant, id, user_id, name, media_type, size, status)
+     values ($1, gen_random_uuid(), gen_random_uuid(), convert_to($2, 'UTF8'), 'application/pdf', 1, 'reading')`,
+    [tenant, key],
+  ],
+  kept_turns: (tenant, key) => [
+    'insert into kept_turns (tenant, task) values ($1, $2)',
+    [tenant, key],
+  ],
+  user_projects: (tenant, key) => [
+    `insert into user_projects (id, tenant, owner_hash, created, updated, body)
+     values ($2, $1, 'h', 0, 0, '\\x00')`,
     [tenant, key],
   ],
   conversations: (tenant, key) => [
@@ -92,6 +130,15 @@ const tenantRows: Record<string, (tenant: string, key: string) => [string, unkno
   ],
   eval_test_sets: (tenant, key) => [
     `insert into eval_test_sets (tenant, id, version, body) values ($1, $2, 1, '{}')`,
+    [tenant, key],
+  ],
+  sink_labels: (tenant, key) => [
+    `insert into sink_labels (tenant, id, revision, connection, judge, label)
+     values ($1, $2, 'r1', 'lokal', 'langfuse:x', '{}')`,
+    [tenant, key],
+  ],
+  sink_label_keys: (tenant, key) => [
+    `insert into sink_label_keys (tenant, key) values ($1, $2)`,
     [tenant, key],
   ],
   eval_runs: (tenant, key) => [
@@ -262,6 +309,17 @@ describe('database roles', () => {
 });
 
 describe('row-level security under a non-superuser owner', () => {
+  it('the user_projects table forces row-level security on the tenant', async () => {
+    const table = await superuser.query<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(
+      `select relrowsecurity, relforcerowsecurity from pg_class where relname = 'user_projects'`,
+    );
+    const policy = await superuser.query<{ qual: string }>(
+      `select qual from pg_policies where tablename = 'user_projects' and policyname = 'tenant_isolation'`,
+    );
+    expect(table.rows).toEqual([{ relrowsecurity: true, relforcerowsecurity: true }]);
+    expect(policy.rows[0]?.qual).toContain(`current_setting('app.tenant'`);
+  });
+
   it('leaves only kernel tables (ADR 0022) and platform-wide tables without a tenant unforced', async () => {
     const unforced = await superuser.query<{ relname: string }>(
       `select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -274,16 +332,26 @@ describe('row-level security under a non-superuser owner', () => {
       'change_versions',
       'content_keys',
       'currency_rates',
+      'discovered_models',
       'erased_scopes',
       'events',
       'identities',
       'judge_labels',
       'model_classifications',
+      'model_discovery_claims',
       'platform_identity',
       'rate_limit_windows',
       'setting_default_versions',
       'setting_locks',
       'state',
+      'state_accounts_codes',
+      'state_accounts_rows',
+      'state_accounts_years',
+      'state_appropriations',
+      'state_appropriations_read',
+      'stortinget_cases',
+      'stortinget_questions',
+      'stortinget_sessions',
       'tasks',
       'usage_marks',
     ]);
@@ -335,6 +403,45 @@ describe('row-level security under a non-superuser owner', () => {
     },
   );
 
+  it("lets the runtime role's drop sweep see every organisation's finished dataset drops", async () => {
+    const drops = new PostgresDatasetDrops(stores.runtimePool);
+    await drops.record({ scope: ORG_A, dataset: 'a/gone', version: 3, droppedAt: 'then' });
+    await drops.record({ scope: 'platform', dataset: 'p/gone', version: 2, droppedAt: 'then' });
+
+    expect((await drops.list()).map((d) => `${d.scope}:${d.dataset}:${d.version}`)).toEqual([
+      `${ORG_A}:a/gone:3`,
+      'platform:p/gone:2',
+    ]);
+    expect(await asTenant(stores.runtimePool, ORG_B, 'select * from dataset_drops')).toEqual([]);
+  });
+
+  it('reaches knowledge data without a catalog entry only through its definer functions', async () => {
+    const orphans = new PostgresKnowledgeOrphans(stores.runtimePool);
+    await orphans.replace([
+      {
+        dataset: `${ORG_A}/glemt`,
+        generations: ['g-glemt'],
+        documents: 2,
+        chunks: 7,
+        checkedAt: '2026-12-01T01:00:00.000Z',
+      },
+    ]);
+    expect((await orphans.list()).map((o) => o.dataset)).toEqual([`${ORG_A}/glemt`]);
+
+    // A direct read is refused, in an organisation's transaction or with a purpose.
+    await expect(
+      asTenant(stores.runtimePool, ORG_A, 'select * from knowledge_orphans'),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      withPlatformAccess(stores.runtimePool, 'test', (client) =>
+        client.query('select * from knowledge_orphans'),
+      ),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      stores.runtimePool.query('select * from platform_knowledge_orphans()'),
+    ).rejects.toThrow(/explicit platform access purpose/);
+  });
+
   it('ignores a platform access purpose on direct table reads by the runtime role', async () => {
     const rows = await withPlatformAccess(stores.runtimePool, 'test', async (client) => {
       const found = await client.query('select * from tenant_settings');
@@ -381,9 +488,13 @@ describe('row-level security under a non-superuser owner', () => {
          values ('catalog', 'platform', 'm', 2, '{}', false, 'x', 'now', 'r')`,
       ),
     ).rejects.toThrow(/row-level security/);
-    expect(await asTenant(runtime, ORG_A, `delete from definition_versions returning id`)).toEqual(
+    expect(await asTenant(runtime, ORG_B, `delete from definition_versions returning id`)).toEqual(
       [],
     );
+    expect(await asTenant(runtime, ORG_A, `delete from config_entries returning id`)).toEqual([]);
+    expect(await asTenant(runtime, ORG_A, `delete from definition_versions returning id`)).toEqual([
+      { id: 'svc' },
+    ]);
   });
 });
 
@@ -397,6 +508,9 @@ describe('cross-tenant definer functions', () => {
     'platform_clients()',
     'platform_tenants()',
     `find_ingestion_execution('ingestion_executions-${ORG_A}')`,
+    `hostname_claims_in(array['active'], 10)`,
+    `find_hostname_claim('hostname_claims-${ORG_A}')`,
+    `hostname_claim_holder('hostname_claims-${ORG_A}.example.no')`,
   ];
 
   it.each(definers)('refuses %s without an explicit platform access purpose', async (call) => {
@@ -475,6 +589,27 @@ describe('cross-tenant definer functions', () => {
     expect(await stores.apiKeys.findByDigest('ef'.repeat(32))).not.toHaveProperty(
       'admittedInLockdown',
     );
+  });
+
+  it('keeps the test-runner grant of an API key, and none on keys stored without it', async () => {
+    const add = (id: string, digest: string, testRunner?: boolean) =>
+      stores.apiKeys.add({
+        id,
+        name: 'n',
+        digest,
+        tenant: ORG_A,
+        scopes: ['query'],
+        datasets: [],
+        agents: [],
+        ...(testRunner ? { testRunner: true } : {}),
+      });
+    await add('key-test-runner', '12'.repeat(32), true);
+    await add('key-no-test-runner', '34'.repeat(32));
+
+    expect(await stores.apiKeys.findByDigest('12'.repeat(32))).toMatchObject({
+      testRunner: true,
+    });
+    expect(await stores.apiKeys.findByDigest('34'.repeat(32))).not.toHaveProperty('testRunner');
   });
 
   it('serves the platform reads of the stores through the runtime role', async () => {

@@ -48,10 +48,29 @@ const tenantTables = [
   'eval_candidates',
   'clients',
   'webhook_deliveries',
+  'trace_deliveries',
+  'sink_labels',
+  'sink_label_keys',
   'ingestion_executions',
   'knowledge_job_requests',
+  'dataset_drops',
   'trigger_runs',
   'api_key_policies',
+  'provider_objects',
+  'bff_sessions',
+  'request_leases',
+  'hostname_claims',
+  'block_drafts',
+  'block_draft_entries',
+  'kept_users',
+  'kept_documents',
+  'kept_turns',
+  'user_projects',
+  'app_guests',
+  'app_invites',
+  'app_guest_usage',
+  'user_memory',
+  'research_spend',
 ];
 
 const publishedTables = { definition_versions: 'tenant', config_entries: 'scope' };
@@ -61,6 +80,8 @@ const kernelTables = ['content_keys', 'erased_scopes', 'events', 'tasks', 'state
 const platformTables = [
   'identities',
   'model_classifications',
+  'discovered_models',
+  'model_discovery_claims',
   'setting_default_versions',
   'setting_locks',
   'judge_labels',
@@ -68,12 +89,21 @@ const platformTables = [
   'rate_limit_windows',
   'usage_marks',
   'currency_rates',
+  'state_accounts_rows',
+  'state_accounts_years',
+  'state_accounts_codes',
+  'state_appropriations',
+  'state_appropriations_read',
+  'stortinget_sessions',
+  'stortinget_cases',
+  'stortinget_questions',
 ];
 
 const definerFunctions = [
   'find_legacy_api_key(text)',
   'touch_legacy_api_key(text, timestamptz)',
   'platform_tenant_settings()',
+  'platform_user_memory_services()',
   'platform_admin_audit()',
   'platform_support_sessions()',
   'find_eval_run(text)',
@@ -87,6 +117,7 @@ const definerFunctions = [
   'apply_knowledge_job_request(text, text)',
   'end_job_ingestion_execution(text, text, text, jsonb, text)',
   'start_queued_job_ingestion_execution(text, text, text, text, text)',
+  'start_replacement_job_ingestion_execution(text, text, text)',
   'report_job_ingestion_execution(text, jsonb, boolean)',
   'stop_job_ingestion_execution_at_budget(text, text)',
   'find_api_key_policy(text)',
@@ -94,6 +125,18 @@ const definerFunctions = [
   'usage_open_starts(text)',
   'platform_usage_buckets(text[], timestamptz, timestamptz)',
   'platform_usage_unassigned(timestamptz, timestamptz)',
+  'pending_trace_deletes(integer)',
+  'due_provider_objects(timestamptz, integer)',
+  'hostname_claims_in(text[], integer)',
+  'find_hostname_claim(text)',
+  'hostname_claim_holder(text)',
+  'end_bff_sessions_by_logout_keys(text[])',
+  'unadmitted_api_keys()',
+  'replace_knowledge_orphans(jsonb)',
+  'platform_knowledge_orphans()',
+  'platform_dataset_drops()',
+  'ended_app_guests(timestamptz, integer)',
+  'drop_expired_app_invites(timestamptz)',
 ];
 
 const platformAccess = `coalesce(current_setting('app.platform_access', true), '') <> ''`;
@@ -340,6 +383,7 @@ const migrations: string[] = [
      reason text not null,
      primary key (kind, tenant, id, version)
    )`,
+  `alter table definition_versions add column if not exists author text`,
   `create table if not exists identities (
      issuer text not null,
      subject text not null,
@@ -432,6 +476,7 @@ const migrations: string[] = [
      reason text not null
    )`,
   `create index if not exists admin_audit_tenant on admin_audit (tenant, seq)`,
+  `alter table admin_audit add column if not exists via text`,
   ...tenantIsolation('admin_audit'),
   `create or replace trigger admin_audit_append_only before update or delete on admin_audit
      for each row execute function refuse_change()`,
@@ -475,6 +520,110 @@ const migrations: string[] = [
      primary key (tenant, id)
    )`,
   ...tenantIsolation('tool_connections'),
+  `create table if not exists bff_sessions (
+     tenant text not null,
+     id_hash text not null,
+     hostname text not null,
+     client text not null,
+     sealed bytea not null,
+     expires_at timestamptz not null,
+     created_at timestamptz not null default now(),
+     updated_at timestamptz not null default now(),
+     primary key (tenant, id_hash)
+   )`,
+  `create index if not exists bff_sessions_expiry on bff_sessions (expires_at)`,
+  `alter table bff_sessions add column if not exists logout_keys text[] not null default '{}'`,
+  `create index if not exists bff_sessions_logout_keys on bff_sessions using gin (logout_keys)`,
+  `create or replace function end_bff_sessions_by_logout_keys(p_keys text[]) returns integer
+     language plpgsql volatile security definer set search_path = public
+     as $$ declare ended integer; begin
+       perform require_platform_access();
+       delete from bff_sessions where logout_keys && p_keys;
+       get diagnostics ended = row_count;
+       return ended;
+     end $$`,
+  ...tenantIsolation('bff_sessions'),
+  `create table if not exists app_guests (
+     tenant text not null,
+     client text not null,
+     id text not null,
+     person_key text not null,
+     issuer text not null,
+     name text,
+     assurance text,
+     invite text,
+     added_at timestamptz not null,
+     added_by text not null,
+     ends_at timestamptz,
+     removed_at timestamptz,
+     erased_at timestamptz,
+     primary key (tenant, client, id),
+     unique (tenant, client, person_key)
+   )`,
+  `create index if not exists app_guests_ends on app_guests (ends_at) where ends_at is not null`,
+  ...tenantIsolation('app_guests'),
+  `create table if not exists app_invites (
+     tenant text not null,
+     client text not null,
+     id text not null,
+     code_hash text not null,
+     reason text not null,
+     created_by text not null,
+     created_at timestamptz not null,
+     expires_at timestamptz not null,
+     guest_ends_at timestamptz,
+     used_at timestamptz,
+     guest text,
+     primary key (tenant, client, id),
+     unique (tenant, client, code_hash)
+   )`,
+  `alter table app_invites add column if not exists name text`,
+  ...tenantIsolation('app_invites'),
+  `create table if not exists app_guest_usage (
+     tenant text not null,
+     client text not null,
+     person_key text not null,
+     day date not null,
+     questions integer not null default 0,
+     cost_micro_nok bigint not null default 0,
+     primary key (tenant, client, person_key, day)
+   )`,
+  ...tenantIsolation('app_guest_usage'),
+  `create table if not exists research_spend (
+     tenant text not null,
+     service text not null,
+     person_key text not null,
+     month date not null,
+     cost_micro_nok bigint not null default 0,
+     primary key (tenant, service, person_key, month)
+   )`,
+  ...tenantIsolation('research_spend'),
+  `create or replace function ended_app_guests(p_at timestamptz, p_limit integer)
+     returns setof app_guests
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from app_guests
+         where (removed_at is null and ends_at <= p_at)
+            or (removed_at is not null and erased_at is null)
+         order by coalesce(removed_at, ends_at) limit p_limit;
+     end $$`,
+  `create or replace function drop_expired_app_invites(p_at timestamptz) returns integer
+     language plpgsql volatile security definer set search_path = public
+     as $$ declare dropped integer; begin
+       perform require_platform_access();
+       delete from app_invites where used_at is null and expires_at <= p_at;
+       get diagnostics dropped = row_count;
+       return dropped;
+     end $$`,
+  `create table if not exists request_leases (
+     tenant text not null,
+     name text not null,
+     holder text not null,
+     until timestamptz not null,
+     primary key (tenant, name)
+   )`,
+  ...tenantIsolation('request_leases'),
   `do $$
      declare previous text := current_setting('app.platform_access', true);
      begin
@@ -689,6 +838,20 @@ const migrations: string[] = [
      perform set_config('app.platform_access', '', true);
    end $$`,
   `alter table legacy_api_keys add column if not exists admitted_in_lockdown boolean not null default false`,
+  `alter table legacy_api_keys add column if not exists created_by text`,
+  `alter table legacy_api_keys add column if not exists test_runner boolean not null default false`,
+  `alter table legacy_api_keys add column if not exists environments text[] not null default '{}'`,
+  `create or replace function unadmitted_api_keys()
+     returns table (tenant text, id text, digest text)
+     language plpgsql security definer set search_path = public
+     as $$
+     declare previous text := current_setting('app.platform_access', true);
+     begin
+       perform set_config('app.platform_access', 'unadmitted-api-keys', true);
+       return query select k.tenant::text, k.id, k.digest::text from legacy_api_keys k
+         where k.revoked_at is null and not k.admitted_in_lockdown order by k.tenant, k.id;
+       perform set_config('app.platform_access', coalesce(previous, ''), true);
+     end $$`,
   `create table if not exists clients (
      tenant text not null,
      id text not null,
@@ -717,6 +880,51 @@ const migrations: string[] = [
    )`,
   `create index if not exists webhook_deliveries_recent on webhook_deliveries (tenant, client, at desc)`,
   ...tenantIsolation('webhook_deliveries'),
+  `create table if not exists trace_deliveries (
+     tenant text not null,
+     sink text not null,
+     task text not null,
+     trace text not null,
+     state text not null,
+     attempts integer not null default 0,
+     last_error text,
+     updated_at timestamptz not null,
+     primary key (tenant, sink, trace)
+   )`,
+  `create index if not exists trace_deliveries_pending on trace_deliveries (updated_at) where state = 'pending'`,
+  `alter table trace_deliveries add column if not exists judges text[] not null default '{}'`,
+  ...tenantIsolation('trace_deliveries'),
+  // Labels brought back from a tenant's trace sink, every revision and state (ADR 0040).
+  // Append-only like judge_labels: a change of state is a new row, and the latest one holds.
+  `create table if not exists sink_labels (
+     seq bigint generated always as identity primary key,
+     tenant text not null,
+     id text not null,
+     revision text not null,
+     connection text not null,
+     judge text not null,
+     label jsonb not null
+   )`,
+  `create index if not exists sink_labels_latest_per_connection
+     on sink_labels (tenant, connection, id, revision, seq desc)`,
+  `create or replace trigger sink_labels_append_only before update or delete on sink_labels
+     for each row execute function refuse_change()`,
+  ...tenantIsolation('sink_labels'),
+  // The tenant's own key for labeller pseudonyms: never shown, so a pseudonym is not reversible.
+  `create table if not exists sink_label_keys (
+     tenant text primary key,
+     key text not null
+   )`,
+  `create or replace trigger sink_label_keys_append_only before update or delete on sink_label_keys
+     for each row execute function refuse_change()`,
+  ...tenantIsolation('sink_label_keys'),
+  `create or replace function pending_trace_deletes(p_limit integer) returns setof trace_deliveries
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from trace_deliveries where state = 'pending'
+         order by updated_at, tenant, sink, trace limit p_limit;
+     end $$`,
   `create table if not exists trigger_runs (
      id text primary key,
      tenant text not null,
@@ -735,6 +943,87 @@ const migrations: string[] = [
   `alter table trigger_runs add column if not exists cost_micro_nok bigint`,
   `create index if not exists trigger_runs_recent on trigger_runs (tenant, trigger_id, at desc)`,
   ...tenantIsolation('trigger_runs'),
+  `create table if not exists provider_objects (
+     tenant text not null,
+     connection text not null,
+     object_id text not null,
+     run text not null,
+     descriptor text not null,
+     deployment text not null,
+     step text not null,
+     field text not null,
+     delete_by timestamptz not null,
+     deletable boolean not null,
+     state text not null check (state in ('open', 'deleted', 'incident', 'retained')),
+     created_at timestamptz not null default now(),
+     settled_at timestamptz,
+     incident text,
+     primary key (tenant, connection, object_id)
+   )`,
+  `create index if not exists provider_objects_due on provider_objects (delete_by) where state = 'open'`,
+  ...tenantIsolation('provider_objects'),
+  `create or replace function due_provider_objects(before timestamptz, max_rows integer)
+     returns setof provider_objects
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from provider_objects
+         where state = 'open' and delete_by <= before order by delete_by limit max_rows;
+     end $$`,
+  `create table if not exists hostname_claims (
+     id text primary key,
+     tenant text not null,
+     client text not null,
+     service text not null,
+     hostname text not null,
+     environment text,
+     redirect_to text,
+     apex boolean not null,
+     assigned boolean not null,
+     zone text,
+     record_name text,
+     token text not null,
+     state text not null check (state in ('pending-dns', 'binding', 'active', 'failed', 'lapsed', 'removing', 'removed')),
+     step text not null check (step in ('add', 'certificate', 'enable', 'unbind', 'done')),
+     failure text,
+     message text,
+     certificate_id text,
+     dns_check jsonb,
+     missing_since timestamptz,
+     state_since timestamptz not null,
+     created_at timestamptz not null,
+     created_by text not null,
+     updated_at timestamptz not null,
+     version integer not null
+   )`,
+  `create unique index if not exists hostname_claims_held on hostname_claims (hostname)
+     where state in ('binding', 'active', 'removing')`,
+  `create index if not exists hostname_claims_tenant on hostname_claims (tenant, created_at)`,
+  `create index if not exists hostname_claims_state on hostname_claims (state, updated_at)`,
+  ...tenantIsolation('hostname_claims'),
+  `create or replace function hostname_claims_in(p_states text[], max_rows integer)
+     returns setof hostname_claims
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from hostname_claims
+         where state = any(p_states) order by updated_at, id limit max_rows;
+     end $$`,
+  `create or replace function find_hostname_claim(p_id text)
+     returns setof hostname_claims
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from hostname_claims where id = p_id;
+     end $$`,
+  `create or replace function hostname_claim_holder(p_hostname text)
+     returns setof hostname_claims
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from hostname_claims
+         where hostname = p_hostname and state in ('binding', 'active', 'removing');
+     end $$`,
   `create table if not exists config_entries (
      kind text not null,
      scope text not null,
@@ -856,8 +1145,27 @@ const migrations: string[] = [
      add column if not exists cancelled_by text`,
   `create unique index if not exists ingestion_executions_one_queued
      on ingestion_executions (dataset, pipeline) where status = 'queued'`,
+  // A replacement run converts its sender's text-layer files again with Docling (ADR 0042,
+  // "Conversion"). It is not its pipeline's open run, and a pipeline has one at a time.
+  `alter table ingestion_executions add column if not exists replaces text`,
+  // A push run writes the documents of one upload request beside its pipeline's open run (issue
+  // 250); like a replacement run, it is not that open run.
+  `alter table ingestion_executions add column if not exists push boolean`,
+  // The documents a push run sent jobs for, so a later push of one of them names the run it joins.
+  `alter table ingestion_executions add column if not exists push_records text[] collate "C"`,
+  // Under its old name, so a release before this one, whose migration creates the name if it does
+  // not exist, still starts beside a running replacement run or push run.
+  `do $$ begin
+     if exists (select from pg_indexes where indexname = 'ingestion_executions_one_open'
+                  and (indexdef not like '%replaces%' or indexdef not like '%push%')) then
+       drop index ingestion_executions_one_open;
+     end if;
+   end $$`,
   `create unique index if not exists ingestion_executions_one_open
-     on ingestion_executions (dataset, pipeline) where status = 'running' and runs_as_jobs`,
+     on ingestion_executions (dataset, pipeline)
+     where status = 'running' and runs_as_jobs and replaces is null and push is null`,
+  `create unique index if not exists ingestion_executions_one_replacement
+     on ingestion_executions (dataset, pipeline) where status = 'running' and replaces is not null`,
   `create or replace function refuse_worker_admission() returns trigger
      language plpgsql as $$ begin
        if current_user = '${workerRole}' and (
@@ -888,6 +1196,25 @@ const migrations: string[] = [
   `create or replace trigger ingestion_executions_generation
      before insert or update on ingestion_executions
      for each row execute function refuse_worker_generation()`,
+  // Started by the worker as its sender ends, with the sender's admission, generation and engine
+  // switch, which only the API sets: so through this function, never by the worker's own insert.
+  `create or replace function start_replacement_job_ingestion_execution(
+       p_sender text, p_id text, p_at text)
+     returns setof ingestion_executions
+     language plpgsql volatile security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query insert into ingestion_executions (id, scope, dataset, pipeline,
+           pipeline_version, backend, status, started_by, started_at, runs_as_jobs, admitted_at,
+           generation, engine_switch, replaces)
+         select p_id, s.scope, s.dataset, s.pipeline, s.pipeline_version, s.backend, 'running',
+                'replacement', p_at, true, s.admitted_at, s.generation, s.engine_switch, s.id
+           from ingestion_executions s
+          where s.id = p_sender and s.runs_as_jobs and s.replaces is null and s.push is null
+            and s.status in ('succeeded', 'failed') and s.admitted_at is not null
+         on conflict do nothing
+         returning *;
+     end $$`,
   `create table if not exists knowledge_job_requests (
      id text primary key,
      scope text not null,
@@ -904,6 +1231,55 @@ const migrations: string[] = [
   `create index if not exists knowledge_job_requests_pending
      on knowledge_job_requests (requested_at) where applied_at is null`,
   ...tenantIsolation('knowledge_job_requests', 'scope'),
+  // A finished drop of a deleted dataset on the knowledge database, which frees its id (issue 250).
+  `create table if not exists dataset_drops (
+     scope text not null,
+     dataset text not null,
+     version integer not null,
+     dropped_at text collate "C" not null,
+     primary key (scope, dataset, version)
+   )`,
+  ...tenantIsolation('dataset_drops', 'scope'),
+  // The API's drop sweep reads every organisation's finished drops; a direct read under platform
+  // access sees none as genai_runtime, so through this function.
+  `create or replace function platform_dataset_drops() returns setof dataset_drops
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from dataset_drops order by scope, dataset, version;
+     end $$`,
+  // Data on the knowledge server for a dataset the catalog has never known, which the nightly
+  // knowledge.check replaces as a whole (issue 250). Platform access only, like usage_unassigned.
+  `create table if not exists knowledge_orphans (
+     dataset text primary key,
+     generations text[] not null,
+     documents integer not null,
+     chunks bigint not null,
+     last_change text collate "C",
+     checked_at text collate "C" not null
+   )`,
+  `alter table knowledge_orphans enable row level security`,
+  `alter table knowledge_orphans force row level security`,
+  `drop policy if exists platform_access on knowledge_orphans`,
+  `create policy platform_access on knowledge_orphans to current_user
+     using (${platformAccess}) with check (${platformAccess})`,
+  // The roles reach it only through these, under an explicit platform access purpose.
+  `create or replace function replace_knowledge_orphans(p_rows jsonb) returns void
+     language plpgsql volatile security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       delete from knowledge_orphans where true;
+       insert into knowledge_orphans (dataset, generations, documents, chunks, last_change, checked_at)
+         select r.dataset, r.generations, r.documents, r.chunks, r.last_change, r.checked_at
+           from jsonb_to_recordset(p_rows) as r(dataset text, generations text[], documents integer,
+                                                chunks bigint, last_change text, checked_at text);
+     end $$`,
+  `create or replace function platform_knowledge_orphans() returns setof knowledge_orphans
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from knowledge_orphans order by dataset;
+     end $$`,
   `create or replace function job_ingestion_executions() returns setof ingestion_executions
      language plpgsql stable security definer set search_path = public
      as $$ begin
@@ -977,7 +1353,8 @@ const migrations: string[] = [
      as $$ begin
        perform require_platform_access();
        if exists (select from ingestion_executions where dataset = p_dataset
-                    and pipeline = p_pipeline and status = 'running' and runs_as_jobs) then
+                    and pipeline = p_pipeline and status = 'running' and runs_as_jobs
+                    and replaces is null and push is null) then
          return;
        end if;
        update ingestion_executions set status = 'failed', ended_at = p_now, error = p_expired
@@ -990,6 +1367,10 @@ const migrations: string[] = [
      end $$`,
   `create index if not exists tasks_tenant_recent on tasks (tenant, created_at desc)`,
   `create index if not exists tasks_recent on tasks (created_at desc)`,
+  `alter table tasks add column if not exists cancel_requested_at timestamptz`,
+  `alter table tasks add column if not exists lease_owner text`,
+  `alter table tasks add column if not exists lease_until timestamptz`,
+  `create index if not exists tasks_live on tasks (created_at) where status in ('queued', 'running')`,
   `create index if not exists events_usage on events (task) where type = 'kernel.usage'`,
   `alter table tenant_settings add column if not exists version bigint not null default 0`,
   `alter table erased_scopes add column if not exists reason text`,
@@ -1002,7 +1383,253 @@ const migrations: string[] = [
   ...Object.entries(publishedTables).flatMap(([table, column]) =>
     publishedIsolation(table, column),
   ),
+  `drop policy if exists tenant_delete on definition_versions`,
+  `create policy tenant_delete on definition_versions for delete
+     using (tenant = current_setting('app.tenant', true))`,
   ...usageMigrations,
+  `create table if not exists discovered_models (
+     connection text not null,
+     source text not null,
+     deployments jsonb not null default '[]'::jsonb,
+     target text,
+     listed_at timestamptz,
+     failed_at timestamptz,
+     error_kind text,
+     updated_at timestamptz not null default now(),
+     primary key (connection, source)
+   )`,
+  `create or replace trigger discovered_models_changed after insert or update or delete
+     on discovered_models for each statement execute function bump_change('model-classifications')`,
+  `create table if not exists model_discovery_claims (
+     name text primary key,
+     claimed_at timestamptz not null
+   )`,
+  `create table if not exists block_drafts (
+     tenant text not null,
+     block text not null,
+     draft text not null,
+     revision integer not null,
+     base_version integer not null,
+     source text not null,
+     definition jsonb not null,
+     updated_by text not null,
+     updated_at text not null,
+     primary key (tenant, block)
+   )`,
+  ...tenantIsolation('block_drafts'),
+  `create table if not exists block_draft_entries (
+     tenant text not null,
+     block text not null,
+     draft text not null,
+     revision integer not null,
+     entry jsonb not null,
+     primary key (tenant, block, draft, revision)
+   )`,
+  ...tenantIsolation('block_draft_entries'),
+  // A person's kept documents (ADR 0077): a random id per login, never a name or a subject.
+  `create table if not exists kept_users (
+     tenant text not null,
+     issuer text not null,
+     subject text not null,
+     id uuid not null unique,
+     created_at timestamptz not null default now(),
+     primary key (tenant, issuer, subject)
+   )`,
+  ...tenantIsolation('kept_users'),
+  // The file's name is sealed with the document's own content key, erased when it is deleted.
+  `create table if not exists kept_documents (
+     tenant text not null,
+     id uuid not null,
+     user_id uuid not null,
+     name bytea not null,
+     media_type text not null,
+     size bigint not null,
+     status text not null check (status in ('reading', 'ready', 'refused', 'deleting')),
+     reason text,
+     deleted_by text check (deleted_by in ('user', 'admin', 'retention')),
+     created_at timestamptz not null default now(),
+     last_used timestamptz not null default now(),
+     primary key (tenant, id)
+   )`,
+  `create index if not exists kept_documents_user on kept_documents (tenant, user_id, created_at)`,
+  `create index if not exists kept_documents_status on kept_documents (tenant, status, last_used)`,
+  // A conversation file too big for the prompt, searched in its conversation only, has a row too:
+  // its conversation and upload folder, and no user (#1170). Added, so an older replica reads on.
+  `alter table kept_documents add column if not exists conversation text`,
+  `alter table kept_documents add column if not exists folder text`,
+  `alter table kept_documents alter column user_id drop not null`,
+  `create index if not exists kept_documents_conversation on kept_documents (tenant, conversation) where conversation is not null`,
+  ...tenantIsolation('kept_documents'),
+  // The runs that read a kept document: their content is hidden from everyone but the person.
+  `create table if not exists kept_turns (
+     tenant text not null,
+     task text not null,
+     thread text,
+     created_at timestamptz not null default now(),
+     primary key (tenant, task)
+   )`,
+  // The conversation of a kept turn: its later turns carry the answer in their history (ADR 0077).
+  `alter table kept_turns add column if not exists thread text`,
+  `create index if not exists kept_turns_thread on kept_turns (tenant, thread) where thread is not null`,
+  ...tenantIsolation('kept_turns'),
+  // A login's own projects (#1172); a thread names its project in conversations.project_id.
+  `create table if not exists user_projects (
+     id text primary key,
+     tenant text not null,
+     owner_hash text not null,
+     created bigint not null,
+     updated bigint not null,
+     body bytea not null
+   )`,
+  `create index if not exists user_projects_owner on user_projects (tenant, owner_hash, created desc)`,
+  ...tenantIsolation('user_projects'),
+  `alter table conversations add column if not exists project_id text`,
+  // A thread never points at a deleted project, even when a move and a delete run at once.
+  `do $$ begin
+     if not exists (select 1 from pg_constraint where conname = 'conversations_project_fk') then
+       alter table conversations add constraint conversations_project_fk
+         foreign key (project_id) references user_projects (id) on delete set null;
+     end if;
+   end $$`,
+  `create index if not exists conversations_project on conversations (tenant, project_id)
+     where project_id is not null`,
+  // A login's memory in one service (ADR 0088): «Om deg» and learnt facts, sealed per owner.
+  // A login's project documents (#1188) are kept documents with a project. No foreign key: the id
+  // stays on a row being deleted after its project went, since its files and chunks are found by it.
+  `alter table kept_documents add column if not exists project_id text`,
+  `create index if not exists kept_documents_project on kept_documents (tenant, project_id)
+     where project_id is not null`,
+  // DFØ's state accounts and appropriations, every row, for state-accounts@1 (ADR 0082). Open data,
+  // the same for every organisation: platform tables without a tenant, like currency_rates.
+  `create table if not exists state_accounts_rows (
+     year smallint not null,
+     period integer not null,
+     agency text not null,
+     agency_ministry text not null,
+     budget_ministry text not null,
+     chapter smallint,
+     post integer,
+     artskonto text not null,
+     kontogruppe text not null,
+     kontoklasse text not null,
+     amount numeric(18, 3) not null
+   )`,
+  `create index if not exists state_accounts_rows_agency on state_accounts_rows (year, agency)`,
+  `create index if not exists state_accounts_rows_post on state_accounts_rows (year, chapter, post)`,
+  `create index if not exists state_accounts_rows_budget
+     on state_accounts_rows (year, budget_ministry)`,
+  `create index if not exists state_accounts_rows_agency_ministry
+     on state_accounts_rows (year, agency_ministry)`,
+  `create table if not exists state_accounts_years (
+     year smallint primary key,
+     period integer not null,
+     read_at timestamptz not null,
+     hash text not null,
+     rows integer not null,
+     final boolean not null
+   )`,
+  `create table if not exists state_accounts_codes (
+     year smallint not null,
+     kind text not null,
+     code text not null,
+     name text not null,
+     primary key (year, kind, code)
+   )`,
+  `create table if not exists state_appropriations (
+     year smallint not null,
+     grant_period integer not null,
+     budget_ministry text not null,
+     chapter smallint not null,
+     post integer not null,
+     decision text not null,
+     amount numeric(18, 3) not null,
+     carry_out numeric(18, 3) not null,
+     carry_in numeric(18, 3) not null
+   )`,
+  `create index if not exists state_appropriations_post on state_appropriations (year, chapter, post)`,
+  `create table if not exists state_appropriations_read (
+     id boolean primary key default true check (id),
+     read_at timestamptz not null,
+     hash text not null,
+     rows integer not null
+   )`,
+  // stortinget@1's platform tables, no tenant; a case is keyed by session and id (ADR 0082).
+  `create table if not exists stortinget_sessions (
+     session text primary key,
+     read_at timestamptz not null,
+     cases integer not null,
+     questions integer not null
+   )`,
+  `create table if not exists stortinget_cases (
+     session text not null,
+     id integer not null,
+     title text not null,
+     short_title text not null,
+     reference text,
+     committee_id text,
+     committee text,
+     done boolean not null,
+     updated timestamptz,
+     detail jsonb not null,
+     search tsvector generated always as (to_tsvector('norwegian'::regconfig,
+       title || ' ' || short_title || ' ' || coalesce(reference, '') || ' ' ||
+       coalesce(detail ->> 'decisionSummary', ''))) stored,
+     primary key (session, id)
+   )`,
+  `create index if not exists stortinget_cases_id on stortinget_cases (id)`,
+  `create index if not exists stortinget_cases_search on stortinget_cases using gin (search)`,
+  `create table if not exists stortinget_questions (
+     id integer primary key,
+     session text not null,
+     number integer not null,
+     title text not null,
+     question text,
+     reasons text,
+     answer text,
+     asker_id text,
+     asker text,
+     party text,
+     minister_id text,
+     minister text,
+     answered_by_id text,
+     answered_by text,
+     on_behalf_of text,
+     dated timestamptz,
+     answered timestamptz,
+     search tsvector generated always as (to_tsvector('norwegian'::regconfig,
+       title || ' ' || coalesce(question, '') || ' ' || coalesce(answer, ''))) stored
+   )`,
+  `create index if not exists stortinget_questions_number on stortinget_questions (session, number)`,
+  `create index if not exists stortinget_questions_search on stortinget_questions using gin (search)`,
+  `create table if not exists user_memory (
+     id text primary key,
+     tenant text not null,
+     service text not null,
+     owner_hash text not null,
+     project_id text references user_projects (id) on delete cascade,
+     kind text not null check (kind in ('about', 'learnt')),
+     created bigint not null,
+     updated bigint not null,
+     last_used bigint not null,
+     body bytea not null
+   )`,
+  `create index if not exists user_memory_owner on user_memory (tenant, service, owner_hash, created desc)`,
+  `create unique index if not exists user_memory_about on user_memory (tenant, service, owner_hash)
+     where kind = 'about'`,
+  `create index if not exists user_memory_unused on user_memory (tenant, service, last_used)
+     where kind = 'learnt'`,
+  ...tenantIsolation('user_memory'),
+  // The nightly retention reads which services hold memory, ids only, across organisations.
+  `create or replace function platform_user_memory_services()
+     returns table (tenant text, service text)
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select distinct m.tenant, m.service from user_memory m order by 1, 2;
+     end $$`,
+  // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
+  // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).
+  `drop table if exists kn_phrases, kn_chunks, kn_docs, kn_active, kn_generations`,
   ...appRole(runtimeRole),
   ...appRole(workerRole, runtimeRole),
   `grant select, insert, update, delete on ${[
@@ -1016,6 +1643,43 @@ const migrations: string[] = [
   `grant usage, select on all sequences in schema public to ${runtimeRole}`,
   ...definerFunctions.map((fn) => `revoke all on function ${fn} from public`),
   `grant execute on function ${definerFunctions.join(', ')} to ${runtimeRole}`,
+  // A run's kept listing pages and hand-back count, the worker's alone (issue 1416).
+  `create table if not exists listing_pages (
+     scope text not null,
+     dataset text not null,
+     run text not null,
+     part text not null,
+     page integer not null,
+     rows jsonb not null,
+     saved_at timestamptz not null,
+     primary key (scope, run, part, page)
+   )`,
+  `create index if not exists listing_pages_saved on listing_pages (saved_at)`,
+  `create index if not exists listing_pages_dataset on listing_pages (scope, dataset)`,
+  ...tenantIsolation('listing_pages', 'scope'),
+  `create table if not exists listing_hand_backs (
+     scope text not null,
+     dataset text not null,
+     run text not null,
+     count integer not null,
+     saved_at timestamptz not null,
+     primary key (scope, run)
+   )`,
+  ...tenantIsolation('listing_hand_backs', 'scope'),
+  `grant select, insert, update, delete on listing_pages, listing_hand_backs to ${workerRole}`,
+  // The retention sweep, across organisations, under platform access.
+  `create or replace function drop_old_listing_pages(p_before timestamptz) returns integer
+     language plpgsql volatile security definer set search_path = public
+     as $$ declare dropped integer; handed integer; begin
+       perform require_platform_access();
+       delete from listing_pages where saved_at < p_before;
+       get diagnostics dropped = row_count;
+       delete from listing_hand_backs where saved_at < p_before;
+       get diagnostics handed = row_count;
+       return dropped + handed;
+     end $$`,
+  `revoke all on function drop_old_listing_pages(timestamptz) from public`,
+  `grant execute on function drop_old_listing_pages(timestamptz) to ${workerRole}`,
 ];
 
 export const grantRuntimeRole = async (pool: Pool, role: string) => {

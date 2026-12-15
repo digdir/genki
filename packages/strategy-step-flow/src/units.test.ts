@@ -5,6 +5,7 @@ import {
   evaluateEvidence,
   parseCitations,
   renumberCitations,
+  sourceRecord,
   validateCitations,
 } from './blocks/retrieval.js';
 import { evaluateCondition, render, resolvePath, type Scope } from './expressions.js';
@@ -31,6 +32,20 @@ describe('expressions', () => {
     expect(resolvePath('item.name', scope)).toBe('Kari');
     expect(resolvePath('config.model.primary', scope)).toBe('m');
     expect(resolvePath('missing.field', scope)).toBeUndefined();
+  });
+
+  it('gathers a field from every item of a list with *, leaving out items without it', () => {
+    const read: Scope = {
+      ...scope,
+      steps: {
+        reading: {
+          status: 'done',
+          output: [{ chunks: ['a', 'b'] }, { skipped: true }, { chunks: ['c'] }],
+        },
+      },
+    };
+    expect(resolvePath('reading.*.chunks', read)).toEqual(['a', 'b', 'c']);
+    expect(resolvePath('classify.*.label', scope)).toBeUndefined();
   });
 
   it('falls back with ?? past empty values', () => {
@@ -120,7 +135,7 @@ describe('context and evidence', () => {
 describe('prompts', () => {
   it('dates the system prompt in Norwegian time', () => {
     expect(systemPromptWithDate(new Date('2026-12-31T23:30:00Z'))).toBe(
-      'You are a helpful assistant. The date this conversation was created at is 1. januar 2027 (Norwegian time).',
+      'Answer the question from the sources you are given. The date this conversation was created at is 1. januar 2027 (Norwegian time).',
     );
   });
 
@@ -161,5 +176,30 @@ describe('flow checks', () => {
       'spec.steps[1].block',
       'spec.steps[2].params.labels',
     ]);
+  });
+});
+
+describe("a step flow's answer sources", () => {
+  it("a step flow's answer source names its document type", () => {
+    const named = sourceRecord({ chunkId: 'c1', content: 'Tekst', documentType: 'Årsrapport' });
+
+    expect(named.documentType).toBe('Årsrapport');
+    expect(sourceRecord({ chunkId: 'c2', content: 'Tekst' })).not.toHaveProperty('documentType');
+  });
+
+  it("a step flow's answer source names its publisher", () => {
+    const named = sourceRecord({
+      chunkId: 'c1',
+      content: 'Tekst',
+      publisher: 'Justis- og beredskapsdepartementet',
+    });
+
+    expect(named.publisher).toBe('Justis- og beredskapsdepartementet');
+    expect(sourceRecord({ chunkId: 'c2', content: 'Tekst' })).not.toHaveProperty('publisher');
+  });
+
+  it("a step flow's answer source says it is the person's own file (#1377)", () => {
+    expect(sourceRecord({ chunkId: 'k1#0', content: 'Tekst', own: 'kept' }).own).toBe('kept');
+    expect(sourceRecord({ chunkId: 'c2', content: 'Tekst' })).not.toHaveProperty('own');
   });
 });

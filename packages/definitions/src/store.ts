@@ -1,3 +1,4 @@
+import type { Principal } from '@genai/contracts';
 import { toCapabilities, type CompiledCapability } from './compile.js';
 import { checkFlowSettings } from './flow-settings.js';
 import { checkPromptFiles, type PromptFiles } from './prompts.js';
@@ -27,6 +28,7 @@ export interface PublishedVersion<D extends Definition = Definition> {
   publishedAt: string;
   reason: string;
   files: PromptFiles;
+  author?: 'claude';
 }
 
 export interface InvalidStoredDefinition {
@@ -121,7 +123,25 @@ export const compileStoredServices = (
 
 export type PublishResult =
   | { ok: true; version: PublishedVersion; capabilities: CompiledCapability[] }
-  | { ok: false; errors: ValidationError[] };
+  | { ok: false; errors: ValidationError[]; stale?: true };
+
+export interface PublishOptions {
+  expectedLatest?: number;
+  author?: 'claude';
+  /** Ignored by the store. */
+  publisher?: Principal;
+}
+
+export const stalePublish = (expected: number, latest: number): PublishResult => ({
+  ok: false,
+  stale: true,
+  errors: [
+    {
+      path: 'metadata.version',
+      message: `version ${latest} was published since version ${expected}`,
+    },
+  ],
+});
 
 export interface DefinitionStore {
   publish(
@@ -129,6 +149,7 @@ export interface DefinitionStore {
     actor: string,
     reason: string,
     files?: PromptFiles,
+    options?: PublishOptions,
   ): Promise<PublishResult>;
   get(
     kind: Definition['kind'],
@@ -138,8 +159,16 @@ export interface DefinitionStore {
   ): Promise<PublishedVersion | undefined>;
   versions(kind: Definition['kind'], tenant: string, id: string): Promise<PublishedVersion[]>;
   list(tenant: string): Promise<{ kind: Definition['kind']; id: string }[]>;
+  /** Every tenant's definitions of one kind, across publishers. */
+  listAcross?(kind: 'Block' | 'Service'): Promise<{ tenant: string; id: string }[]>;
   resolve(name: string, version?: number): Promise<CompiledCapability | undefined>;
   capabilities(onInvalid?: OnInvalidStored): Promise<CompiledCapability[]>;
+  remove(tenant: string, definitions: StoredDefinitionRef[]): Promise<void>;
+}
+
+export interface StoredDefinitionRef {
+  kind: Definition['kind'];
+  id: string;
 }
 
 export type SkillFinder = (
@@ -308,6 +337,7 @@ export class InMemoryDefinitionStore implements DefinitionStore {
     actor: string,
     reason: string,
     files: PromptFiles = {},
+    options: PublishOptions = {},
   ): Promise<PublishResult> {
     if (reason.trim().length === 0)
       return { ok: false, errors: [{ path: '', message: 'a reason is required' }] };
@@ -337,7 +367,10 @@ export class InMemoryDefinitionStore implements DefinitionStore {
     if (errors.length > 0) return { ok: false, errors };
 
     const history = this.#definitions.get(key) ?? [];
-    const version = (history.at(-1)?.version ?? 0) + 1;
+    const latest = history.at(-1)?.version ?? 0;
+    if (options.expectedLatest !== undefined && options.expectedLatest !== latest)
+      return stalePublish(options.expectedLatest, latest);
+    const version = latest + 1;
     const stored: PublishedVersion = {
       version,
       definition: structuredClone({ ...definition, metadata: { ...definition.metadata, version } }),
@@ -345,6 +378,7 @@ export class InMemoryDefinitionStore implements DefinitionStore {
       publishedAt: this.now().toISOString(),
       reason,
       files: structuredClone(files),
+      ...(options.author ? { author: options.author } : {}),
     };
     this.#definitions.set(key, [...history, stored]);
     return {
@@ -374,6 +408,15 @@ export class InMemoryDefinitionStore implements DefinitionStore {
       .sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`));
   }
 
+  async listAcross(kind: 'Block' | 'Service') {
+    return [...this.#definitions.values()]
+      .flatMap((history) => history.slice(-1))
+      .map((v) => v.definition)
+      .filter((d) => d.kind === kind)
+      .map((d) => ({ tenant: d.metadata.tenant, id: d.metadata.id }))
+      .sort((a, b) => `${a.tenant}/${a.id}`.localeCompare(`${b.tenant}/${b.id}`));
+  }
+
   async resolve(name: string, version?: number) {
     for (const history of this.#services()) {
       const chosen =
@@ -394,6 +437,10 @@ export class InMemoryDefinitionStore implements DefinitionStore {
       this.plugins,
       onInvalid,
     );
+  }
+
+  async remove(tenant: string, definitions: StoredDefinitionRef[]) {
+    for (const { kind, id } of definitions) this.#definitions.delete(keyOf(kind, tenant, id));
   }
 
   #services() {

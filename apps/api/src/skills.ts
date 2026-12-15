@@ -9,14 +9,16 @@ import {
 } from '@genai/definitions';
 import {
   contractAssertions,
+  criteriaJudgeIdentity,
   criteriaJudgePrompt,
+  defaultObserve,
   rubricJudge,
   type EvalContext,
   type Observation,
   type Score,
   type TestCase,
 } from '@genai/eval';
-import { BlobError, storeZip, type ZipEntry } from '@genai/port-blob';
+import { BlobError, pathIn, storeZip, type ZipEntry } from '@genai/port-blob';
 import { parseSkillRef, skillDecorator, skillResolver } from '@genai/composition';
 import type { RuntimeSkill } from '@genai/strategy-single-call';
 import { optimiserResultMime, type OptimiserResult } from '@genai/strategy-builder';
@@ -37,6 +39,7 @@ import {
 } from './platform-services.js';
 import { requireRight, rightRefused, type Right } from './rights.js';
 import { actorNameOf, changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
+import { platformRefusalPatterns } from './refusal-patterns.js';
 
 export type SkillStatus = 'draft' | 'published';
 export type SkillShareState = 'none' | 'pending_digdir' | 'shared' | 'rejected';
@@ -117,6 +120,7 @@ export interface SkillTestRun {
   by: string;
   model: string;
   judge: string | null;
+  judgePrompt?: string;
   passed: number;
   total: number;
   passRate: number;
@@ -241,6 +245,28 @@ const invalidId = {
 };
 const segmentPattern = /^[A-Za-z0-9æøåÆØÅ][A-Za-z0-9æøåÆØÅ._-]*$/;
 
+/** A skill attachment is a file in `skills/<id>/`, never elsewhere in the organisation's files (ADR 0077). */
+export const skillAttachmentPath = (path: unknown): path is string =>
+  pathIn(path, 'skills') &&
+  path.split('/').length === 3 &&
+  slugPattern.test(path.split('/')[1] ?? '');
+
+const outsideAttachments = (definition: unknown) => {
+  const spec = isRecord(definition) && isRecord(definition.spec) ? definition.spec : {};
+  const attachments = Array.isArray(spec.attachments) ? (spec.attachments as unknown[]) : [];
+  return attachments.flatMap((attachment, i) => {
+    const blob = isRecord(attachment) ? attachment.blob : undefined;
+    return blob === undefined || skillAttachmentPath(blob)
+      ? []
+      : [
+          {
+            path: `spec.attachments.${i}.blob`,
+            message: 'an attachment is a file in skills/<id>/',
+          },
+        ];
+  });
+};
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -258,6 +284,10 @@ const shareId = (tenant: string, skill: string) => `${tenant}-${skill}`;
 const splitShareId = (id: string) => ({ tenant: id.slice(0, 9), skill: id.slice(10) });
 
 const percent = (value: number) => Math.round(value * 100);
+
+const countsForDraft = (run: SkillTestRun, draft: { version: number } | undefined) =>
+  run.draftRevision === draft?.version &&
+  (run.judge === null || run.judgePrompt === criteriaJudgeIdentity);
 
 const contentTypeOf = (name: string) =>
   ({
@@ -463,7 +493,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
   ): { threshold: number; requirements: SkillRequirement[]; current?: SkillTestRun } => {
     const definition = draft?.spec.definition;
     const threshold = thresholdFor(tenant, definition);
-    const current = runs.filter((r) => r.draftRevision === draft?.version).at(-1);
+    const current = runs.filter((r) => countsForDraft(r, draft)).at(-1);
     const cases = (definition?.spec as { testset?: { cases?: unknown } } | undefined)?.testset
       ?.cases;
     const notRun =
@@ -610,7 +640,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
     const attachmentSizes: Record<string, number> = {};
     for (const attachment of Array.isArray(attachments) ? attachments : []) {
       const blob = isRecord(attachment) ? attachment.blob : undefined;
-      if (typeof blob !== 'string') continue;
+      if (!skillAttachmentPath(blob)) continue;
       const info = await deps.blobs.head({ tenant: owner, path: blob }).catch(() => undefined);
       if (info) attachmentSizes[blob] = info.size;
     }
@@ -630,7 +660,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
       published: (history.at(-1)?.definition as SkillDefinition | undefined) ?? null,
       versions,
       lastTestRun,
-      stale: Boolean(lastTestRun && draft && lastTestRun.draftRevision !== draft.version),
+      stale: Boolean(lastTestRun && draft && !countsForDraft(lastTestRun, draft)),
       threshold: gates.threshold,
       requirements: gates.requirements,
       shareRequest: share ? shareView(share) : null,
@@ -754,7 +784,11 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
           },
         ],
       };
-    const evalContext: EvalContext = { servedModels: [model], modelFamily: familyOf };
+    const evalContext: EvalContext = {
+      servedModels: [model],
+      modelFamily: familyOf,
+      refusalPatterns: platformRefusalPatterns,
+    };
     const runtime = toRuntime(skill, `${skill.metadata.id}@utkast-${draft.version}`);
     const startedAt = new Date().toISOString();
     const results: SkillCaseResult[] = [];
@@ -808,12 +842,15 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         json?.kind === 'json' && isRecord(json.json)
           ? (json.json as Record<string, unknown>)
           : undefined;
+      const { retrieved, citations } = defaultObserve(outcome.parts, []);
       const observation: Observation = {
         answer: outcome.answer,
-        retrieved: [],
-        citations: [],
+        retrieved,
+        citations,
         ...(fields ? { fields } : {}),
       };
+      if (testCase.context)
+        observation.retrieved.unshift({ document: 'skill-test-context', text: testCase.context });
       const evalCase = {
         id: `case-${index + 1}`,
         split: 'validation',
@@ -882,6 +919,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
       by: actorOf(principal.actor ?? principal),
       model,
       judge: judge ?? null,
+      ...(judge ? { judgePrompt: criteriaJudgeIdentity } : {}),
       passed: passedCount,
       total: results.length,
       passRate: passedCount / results.length,
@@ -932,6 +970,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         data: encoder.encode(stringifyYaml(spec.testset)),
       });
     for (const attachment of spec.attachments) {
+      if (!skillAttachmentPath(attachment.blob)) continue;
       const blob = await deps.blobs.get({ tenant: owner, path: attachment.blob });
       if (blob) entries.push({ name: `${folder}/assets/${attachment.name}`, data: blob.body });
     }
@@ -1044,8 +1083,6 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
       const tenant = param(c, 'tenant');
       const acting = mountDeps.access(principal, tenant, c.req.raw);
       if (!acting) return { response: problem(c, 404, 'Not found') };
-      if (principal.kind === 'operator' && !['GET', 'HEAD'].includes(c.req.method))
-        return { response: problem(c, 403, 'Support sessions are read-only') };
       if (right) {
         const check = requireRight(acting, tenant, right);
         if (!check.ok) return { response: rightRefused(c, check.problem) };
@@ -1174,6 +1211,8 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         ...input,
         ...(typeof data.name === 'string' ? { metadata: { name: data.name } } : {}),
       });
+      const outside = outsideAttachments(definition);
+      if (outside.length) return problem(c, 400, 'Invalid skill', outside);
       await saveDraft(
         c,
         'platform.skill.create',
@@ -1242,6 +1281,8 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         return problem(c, 400, 'Invalid request', [
           { path: 'definition', message: 'a definition is required' },
         ]);
+      const outside = outsideAttachments(data.definition);
+      if (outside.length) return problem(c, 400, 'Invalid skill', outside);
       const current = await draftOf(tenant, id);
       try {
         await saveDraft(
@@ -1516,7 +1557,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         return c.json(
           {
             type: 'about:blank',
-            title: 'Ferdigheten oppfyller ikke kravene for publisering',
+            title: 'Arbeidsinstruksen oppfyller ikke kravene for publisering',
             status: 422,
             ok: false,
             requirements: gates.requirements,
@@ -1561,7 +1602,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
       const data = await body(c);
       const reason = reasonOf(c);
       if (data.confirm !== true)
-        return problem(c, 422, 'Bekreft at ferdigheten ikke inneholder personopplysninger', [
+        return problem(c, 422, 'Bekreft at arbeidsinstruksen ikke inneholder personopplysninger', [
           { path: 'confirm', message: 'confirm that the skill has no personal or exempt data' },
         ]);
       if (!isReasonLongEnough(reason))
@@ -1570,7 +1611,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         ]);
       const latest = (await deps.definitions.versions('Skill', tenant, id)).at(-1);
       if (!latest)
-        return problem(c, 422, 'Publiser ferdigheten før du deler den', [
+        return problem(c, 422, 'Publiser arbeidsinstruksen før du deler den', [
           { path: 'version', message: 'the skill has no published version' },
         ]);
       const current = await shareOf(tenant, id);
@@ -1640,6 +1681,8 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
       if ((await ownIds(tenant)).includes(id))
         return problem(c, 409, 'Conflict', [{ path: 'id', message: `skill ${id} exists` }]);
       const original = found.definition as SkillDefinition;
+      const outside = outsideAttachments(original);
+      if (outside.length) return problem(c, 400, 'Invalid skill', outside);
       const reason = reasonOf(c);
       await inTask(c, principal, tenant, 'platform.skill.copy', id, reason, async () => {
         const attachments: { name: string; blob: string }[] = [];
@@ -1700,7 +1743,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
           fileName: `${id}.zip`,
           contentBase64: Buffer.from(zip).toString('base64'),
         });
-      return c.body(zip.slice().buffer, 200, {
+      return c.body(new Uint8Array(zip), 200, {
         'content-type': 'application/zip',
         'content-disposition': `attachment; filename="${id}.zip"`,
       });
@@ -1901,5 +1944,24 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
     },
   };
 
-  return { id: 'skills', handlers, mount, decorateCapability };
+  const inbox = async () =>
+    Promise.all(
+      (await shares())
+        .filter((e) => e.spec.state === 'pending_digdir')
+        .map(async (entry) => ({
+          type: 'work-instruction' as const,
+          id: shareId(entry.scope, entry.id),
+          tenant: entry.scope,
+          what: await skillNameOf(entry.scope, entry.spec.skill, entry.spec.version),
+          from: entry.spec.byName ?? entry.by,
+          waitingSince: entry.at,
+          blocks: false,
+          action: {
+            method: 'POST' as const,
+            path: `/operator/skills/shares/${encodeURIComponent(shareId(entry.scope, entry.id))}/decision`,
+          },
+        })),
+    );
+
+  return { id: 'skills', handlers, mount, decorateCapability, inbox };
 };

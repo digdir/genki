@@ -1,16 +1,78 @@
 import { ApiError, type ApiClient } from '../../api';
 import { residencyName } from '../../data/services';
 import { translator, type PlainKey, type T } from '../../i18n';
-import type { PublishedDefinition } from '../../types';
+import type { PublishedDefinition, PublishResult } from '../../types';
+import { mediaKind } from '../../data/unmasked-input';
+import { sameValue } from '../services/setup-diff';
 import { problemErrors } from './definition';
 
 export type PublishProblem = { path: string; message: string };
 
 export type PublishOutcome =
-  | { ok: true; published: PublishedDefinition }
-  | { ok: false; errors: PublishProblem[]; refusedByGates: boolean; outdated?: true };
+  | { ok: true; published: PublishResult }
+  | {
+      ok: false;
+      errors: PublishProblem[];
+      refusedByGates: boolean;
+      outdated?: true;
+      archivedId?: string;
+      takenId?: string;
+    };
 
 export const draftOutdated = 'urn:genai:problem:draft-outdated';
+export const serviceArchived = 'urn:genai:problem:service-archived';
+export const serviceIdTaken = 'urn:genai:problem:service-id-taken';
+
+const idOf = (definition: Record<string, unknown>) => {
+  const id = (definition.metadata as { id?: unknown } | undefined)?.id;
+  return typeof id === 'string' ? id : '';
+};
+
+const omit = (value: unknown, keys: string[]) =>
+  value && typeof value === 'object'
+    ? Object.fromEntries(Object.entries(value).filter(([k]) => !keys.includes(k)))
+    : value;
+
+const withoutStamps = (definition: Record<string, unknown>) => {
+  const spec = (definition.spec ?? {}) as Record<string, unknown>;
+  return {
+    ...definition,
+    metadata: omit(definition.metadata, ['version']),
+    spec: { ...spec, riskConfirmation: omit(spec.riskConfirmation, ['by', 'at']) },
+  };
+};
+
+export const sameEdition = (
+  definition: Record<string, unknown>,
+  files: Record<string, string>,
+  edition: Pick<PublishedDefinition, 'definition' | 'files'>,
+) =>
+  sameValue(withoutStamps(definition), withoutStamps(edition.definition)) &&
+  sameValue(files, edition.files ?? {});
+
+const editionOnly = ({
+  kind,
+  tenant,
+  id,
+  version,
+  definition,
+  files,
+  publishedBy,
+  publishedByName,
+  publishedAt,
+  reason,
+}: PublishedDefinition): PublishResult => ({
+  kind,
+  tenant,
+  id,
+  version,
+  definition,
+  publishedBy,
+  publishedAt,
+  reason,
+  ...(files ? { files } : {}),
+  ...(publishedByName ? { publishedByName } : {}),
+});
 
 export const publishDraft = async (
   api: ApiClient,
@@ -18,6 +80,8 @@ export const publishDraft = async (
   files: Record<string, string>,
   reason: string,
   draftRevision?: number,
+  newService = false,
+  testEdition?: PublishedDefinition,
 ): Promise<PublishOutcome> => {
   const failed = (errors: PublishProblem[]): PublishOutcome => ({
     ok: false,
@@ -26,11 +90,20 @@ export const publishDraft = async (
   });
   try {
     const completed = await api.completeDefinition(definition);
+    const newest =
+      testEdition && sameEdition(completed, files, testEdition)
+        ? await api
+            .getDefinition(testEdition.tenant, testEdition.kind, testEdition.id)
+            .then((found) => found.latest)
+            .catch(() => undefined)
+        : undefined;
+    if (newest && newest.version === testEdition?.version && sameEdition(completed, files, newest))
+      return { ok: true, published: editionOnly(newest) };
     const check = await api.validate(completed, files);
     if (!check.valid) return failed(check.errors);
     return {
       ok: true,
-      published: await api.publishDefinition(completed, files, reason, draftRevision),
+      published: await api.publishDefinition(completed, files, reason, draftRevision, newService),
     };
   } catch (error) {
     if (error instanceof ApiError && error.problem?.type === draftOutdated)
@@ -40,6 +113,10 @@ export const publishDraft = async (
         refusedByGates: false,
         outdated: true,
       };
+    if (error instanceof ApiError && error.problem?.type === serviceIdTaken)
+      return { ok: false, errors: [], refusedByGates: false, takenId: idOf(definition) };
+    if (error instanceof ApiError && error.problem?.type === serviceArchived)
+      return { ok: false, errors: [], refusedByGates: false, archivedId: idOf(definition) };
     return failed(problemErrors(error));
   }
 };
@@ -65,6 +142,20 @@ export const sectionOf = (path: string, t: T = translator('nb')) => {
 };
 
 const messages: [RegExp, (m: RegExpExecArray, t: T) => string][] = [
+  [
+    /^step \S+ in \S+: \S+ takes (\S+) input, which cannot be masked/,
+    (m, t) => t('unmaskedInput.refused', { kind: mediaKind(t, m[1] ?? ''), mediaType: m[1] ?? '' }),
+  ],
+  [
+    /^(?:refused by evaluation gates|avvist av evalueringsportene) \(([^)]*)\)/,
+    (m, t) =>
+      t('service.gatesRefused', {
+        gates: (m[1] ?? '')
+          .split(',')
+          .map((g) => `«${g.trim()}»`)
+          .join(', '),
+      }),
+  ],
   [/no published step flow (\S+)/, (m, t) => t('service.flowNotPublished', { flow: m[1] ?? '' })],
   [
     /runs in (\w+), outside (\w+)/,
@@ -74,7 +165,10 @@ const messages: [RegExp, (m: RegExpExecArray, t: T) => string][] = [
         required: residencyName(m[2]),
       }),
   ],
-  [/^Required$|received undefined/, (_m, t) => t('service.required')],
+  [
+    /^Required$|received undefined|expected string to have >=1 characters/,
+    (_m, t) => t('service.required'),
+  ],
 ];
 
 export const describeProblem = (problem: PublishProblem, t: T = translator('nb')) => {

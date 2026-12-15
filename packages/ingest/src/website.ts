@@ -6,6 +6,19 @@ import type { Chunk } from './chunk-document.js';
 import { documentId } from './ids.js';
 import { capitalize, javaSplit } from './text.js';
 
+/** A response larger than the caller's limit; the download stops there. */
+export class ResponseTooLarge extends Error {
+  override readonly name = 'ResponseTooLarge';
+  /** The limit in bytes, and how many bytes were read when it was passed: the failed-job log names both. */
+  readonly limit?: number;
+  readonly size?: number;
+  constructor(message: string, measured: { limit?: number; size?: number } = {}) {
+    super(message);
+    if (measured.limit !== undefined) this.limit = measured.limit;
+    if (measured.size !== undefined) this.size = measured.size;
+  }
+}
+
 export interface FetchPolicy {
   allowedHosts: Set<string>;
   connectTimeoutMs: number;
@@ -16,12 +29,14 @@ export interface FetchPolicy {
   maxSitemapDepth: number;
   maxSitemaps: number;
   maxSitemapEntries: number;
+  /** Connections kept open per host and pinned address set; left out, each fetch opens its own. */
+  keptConnections?: number;
 }
 
 export const defaultFetchPolicy = {
   connectTimeoutMs: 5000,
   readTimeoutMs: 15000,
-  maxSitemapBytes: 5 * 1024 * 1024,
+  maxSitemapBytes: 50 * 1024 * 1024,
   maxMarkdownBytes: 10 * 1024 * 1024,
   maxRedirects: 5,
   maxSitemapDepth: 5,
@@ -161,9 +176,20 @@ export class HttpStatusError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The response's `Retry-After`, for a caller that waits it out. */
+    readonly retryAfter?: string,
   ) {
     super(message);
   }
+}
+
+/** How a website request keeps its host's pace (issue 1399); the host pacer gives one. */
+export interface WebPace {
+  /** Waits this hop's turn at its host. */
+  turn(url: string, web: GuardedFetchOptions): Promise<void>;
+  /** Holds the host after a 429 or 503 and returns the time held in all, or throws the refusal. */
+  refused(url: string, refusal: HttpStatusError, heldMs: number): number;
+  served(url: string): void;
 }
 
 export interface GuardedFetchOptions {
@@ -171,12 +197,66 @@ export interface GuardedFetchOptions {
   fetch?: typeof fetch;
   resolve?: HostResolver;
   signal?: AbortSignal;
+  /** Left out, the request is not paced: only website sources pass one. */
+  pace?: WebPace;
 }
 
 export interface FetchedBody {
   bytes: Uint8Array;
   contentType?: string;
 }
+
+/** Kept agents, by host, port, pinned addresses and connect timeout; the oldest is closed past the limit. */
+const keptAgents = new Map<string, Agent>();
+const mostKeptAgents = 16;
+/** How long a kept connection may stay idle, also when a server's `Keep-Alive` asks for longer. */
+const keptIdleMs = 30_000;
+
+const pinnedAgent = (addresses: string[], connectTimeoutMs: number, connections?: number) =>
+  new Agent({
+    ...(connections
+      ? { connections, keepAliveTimeout: keptIdleMs, keepAliveMaxTimeout: keptIdleMs }
+      : {}),
+    connect: {
+      timeout: connectTimeoutMs,
+      lookup: (_host, lookupOptions, callback) => {
+        const pinned = addresses.map((address) => ({ address, family: isIP(address) }));
+        if (lookupOptions.all) callback(null, pinned);
+        else callback(null, pinned[0]?.address ?? '', pinned[0]?.family ?? 0);
+      },
+    },
+  });
+
+/** Closes every kept connection, as when a process stops or a test starts afresh. */
+export const closeKeptConnections = async () => {
+  const agents = [...keptAgents.values()];
+  keptAgents.clear();
+  await Promise.all(agents.map((agent) => agent.close().catch(() => undefined)));
+};
+
+/** The hop's agent: kept per host and checked addresses when the policy keeps connections. */
+const hopAgent = (parsed: URL, addresses: string[], policy: FetchPolicy) => {
+  if (!policy.keptConnections)
+    return { agent: pinnedAgent(addresses, policy.connectTimeoutMs), kept: false };
+  const key = [
+    parsed.protocol,
+    parsed.host,
+    [...addresses].sort().join(','),
+    policy.connectTimeoutMs,
+    policy.keptConnections,
+  ].join('|');
+  let agent = keptAgents.get(key);
+  if (!agent) {
+    agent = pinnedAgent(addresses, policy.connectTimeoutMs, policy.keptConnections);
+    keptAgents.set(key, agent);
+    while (keptAgents.size > mostKeptAgents) {
+      const [oldest, old] = keptAgents.entries().next().value as [string, Agent];
+      keptAgents.delete(oldest);
+      void old.close().catch(() => undefined);
+    }
+  }
+  return { agent, kept: true };
+};
 
 /** Consume a guarded response with backpressure, without buffering the full body. */
 export const guardedFetchStream = async (
@@ -190,22 +270,15 @@ export const guardedFetchStream = async (
   const send = options.fetch ?? fetch;
   const resolve = options.resolve ?? dnsResolver;
   let current = url;
+  let heldMs = 0;
   for (let redirects = 0; ; redirects += 1) {
     options.signal?.throwIfAborted();
     const { parsed, addresses } = await validatedFetchTarget(current, policy, resolve);
     options.signal?.throwIfAborted();
     current = parsed.toString();
-    // A fresh agent per hop pins this hop's addresses; Host, SNI and certificates keep the URL name.
-    const dispatcher = new Agent({
-      connect: {
-        timeout: policy.connectTimeoutMs,
-        lookup: (_host, lookupOptions, callback) => {
-          const pinned = addresses.map((address) => ({ address, family: isIP(address) }));
-          if (lookupOptions.all) callback(null, pinned);
-          else callback(null, pinned[0]?.address ?? '', pinned[0]?.family ?? 0);
-        },
-      },
-    });
+    await options.pace?.turn(current, options);
+    // The agent pins this hop's addresses; Host, SNI and certificates keep the URL name.
+    const { agent: dispatcher, kept } = hopAgent(parsed, addresses, policy);
     const timeout = AbortSignal.timeout(policy.connectTimeoutMs + policy.readTimeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     try {
@@ -229,11 +302,18 @@ export const guardedFetchStream = async (
       }
       if (!response.ok) {
         await response.body?.cancel();
-        throw new HttpStatusError(
+        const refusal = new HttpStatusError(
           response.status,
           `Website answered HTTP ${response.status} for ${current}`,
+          response.headers.get('retry-after') ?? undefined,
         );
+        if (!options.pace || (refusal.status !== 429 && refusal.status !== 503)) throw refusal;
+        // The same hop again once its host's hold is over; it does not count as a redirect.
+        heldMs = options.pace.refused(current, refusal, heldMs);
+        redirects -= 1;
+        continue;
       }
+      options.pace?.served(current);
       const reader = response.body?.getReader();
       if (!reader) return response.headers;
       const abort = () => {
@@ -253,7 +333,10 @@ export const guardedFetchStream = async (
           }
           total += value.byteLength;
           if (total > maxBytes)
-            throw new Error(`Website response exceeds size limit of ${maxBytes} bytes`);
+            throw new ResponseTooLarge(`Website response exceeds size limit of ${maxBytes} bytes`, {
+              limit: maxBytes,
+              size: total,
+            });
           await consume(value);
         }
         return response.headers;
@@ -263,7 +346,7 @@ export const guardedFetchStream = async (
         reader.releaseLock();
       }
     } finally {
-      await dispatcher.destroy();
+      if (!kept) await dispatcher.destroy();
     }
   }
 };
@@ -361,7 +444,11 @@ export const crawlSitemap = async (
   url: string,
   baseUrl: string | undefined,
   policy: FetchPolicy,
-  options: GuardedFetchOptions & { includeHtml?: boolean } = {},
+  options: GuardedFetchOptions & {
+    includeHtml?: boolean;
+    /** The entries a dataset includes; the entry cap counts only these (issue 1307). */
+    keep?: (entry: SitemapEntry) => boolean;
+  } = {},
 ): Promise<SitemapEntry[]> => {
   const visited = new Set<string>();
   const out: SitemapEntry[] = [];
@@ -372,10 +459,20 @@ export const crawlSitemap = async (
     if (visited.size >= policy.maxSitemaps)
       throw new Error(`Sitemap has more than ${policy.maxSitemaps} sitemaps`);
     visited.add(current);
-    const parsed = parseSitemapXml(
-      await guardedFetchText(current, policy, policy.maxSitemapBytes, options),
-      baseUrl,
+    const xml = await guardedFetchText(current, policy, policy.maxSitemapBytes, options).catch(
+      (error: unknown) => {
+        if (error instanceof ResponseTooLarge)
+          throw new ResponseTooLarge(
+            `Sitemap ${current} is larger than the limit of ${policy.maxSitemapBytes} bytes`,
+            {
+              limit: policy.maxSitemapBytes,
+              ...(error.size !== undefined ? { size: error.size } : {}),
+            },
+          );
+        throw error;
+      },
     );
+    const parsed = parseSitemapXml(xml, baseUrl);
     if (parsed.kind === 'index') {
       for (const child of parsed.sitemaps)
         await walk(new URL(child, current).toString(), depth + 1);
@@ -383,6 +480,7 @@ export const crawlSitemap = async (
     }
     for (const entry of parsed.entries) {
       if (!entry.loc.endsWith('.md') && options.includeHtml !== true) continue;
+      if (options.keep && !options.keep(entry)) continue;
       if (out.length >= policy.maxSitemapEntries)
         throw new Error(`Sitemap has more than ${policy.maxSitemapEntries} entries`);
       out.push(entry);
@@ -443,17 +541,39 @@ export const parseFrontmatter = (markdown: string): Record<string, unknown> | un
   }
 };
 
+const scalar = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+
+const frontmatterLanguages = new Map([
+  ['nb', 'nb'],
+  ['no', 'nb'],
+  ['nn', 'nn'],
+  ['en', 'en'],
+]);
+
+/** `nb`, `nb-NO`, `no`, `nn`, `en-GB` and the like; anything else is not a language we store. */
+const frontmatterLanguage = (value: unknown) =>
+  frontmatterLanguages.get(scalar(value).toLowerCase().split(/[-_]/)[0] ?? '');
+
+/** A frontmatter `title` replaces the URL title; `lang` or `language` fills a missing language. */
 export const mergeFrontmatter = <D extends object>(doc: D, markdown: string) => {
   const fm = parseFrontmatter(markdown) ?? {};
+  const title = scalar(fm.title);
+  const product = scalar(fm.product);
+  const language = frontmatterLanguage(fm.lang) ?? frontmatterLanguage(fm.language);
+  const urlLanguage = (doc as { language?: unknown }).language;
   return {
     ...doc,
     ...(fm.linktitle !== undefined && fm.linktitle !== null
       ? { linktitle: String(fm.linktitle) }
       : {}),
     ...(fm.title !== undefined && fm.title !== null ? { frontmatter_title: String(fm.title) } : {}),
+    ...(title ? { title } : {}),
     ...(fm.diataxis !== undefined && fm.diataxis !== null
       ? { diataxis: String(fm.diataxis).replace(/^diataxis_/, '') }
       : {}),
+    ...(product ? { product } : {}),
+    ...(language && !urlLanguage ? { language } : {}),
   };
 };
 
@@ -464,6 +584,7 @@ const websiteDocFields = [
   'linktitle',
   'frontmatter_title',
   'diataxis',
+  'product',
   'language',
   'url',
   'lastmod',

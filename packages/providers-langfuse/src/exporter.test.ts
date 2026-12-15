@@ -13,7 +13,9 @@ import {
 import {
   createTraceExporter,
   observedEventLog,
+  traceIdFor,
   type ExporterConfigInput,
+  type ExporterDeps,
   type OtlpSpan,
 } from './index.js';
 
@@ -97,13 +99,23 @@ const descriptor = (id: string) => ({
 
 const model = { kind: 'model', id: 'foundry/gpt-4o', tenant: '999888777' };
 
-const run = async (config: Omit<ExporterConfigInput, 'endpoint'>, url: string, fail = false) => {
+const run = async (
+  config: Omit<ExporterConfigInput, 'endpoint'>,
+  url: string,
+  fail = false,
+  beforeSend?: (traces: { trace: string; task: string }[]) => Promise<boolean>,
+  sampleRateFor?: ExporterDeps['sampleRateFor'],
+  withoutContent?: ExporterDeps['withoutContent'],
+) => {
   const tasks = new InMemoryTaskStore();
   const exporter = createTraceExporter(
     { endpoint: url, ...config },
     {
       secrets: envSecrets({ LANGFUSE_SECRET: 'sk-lf-test', PSEUDONYM_KEY: 'pepper' }),
       tasks: async (id) => (await tasks.get(id))?.task,
+      ...(beforeSend ? { beforeSend } : {}),
+      ...(sampleRateFor ? { sampleRateFor } : {}),
+      ...(withoutContent ? { withoutContent } : {}),
     },
   );
   const capabilities: Capability[] = [
@@ -226,6 +238,22 @@ describe('trace exporter', () => {
     expect(child?.parentSpanId).toBe(root?.spanId);
   });
 
+  it("hands each batch's traces and their root tasks to beforeSend first, and sends nothing it refuses", async () => {
+    const sent = await collector();
+    const refused = await collector();
+    const seen: { trace: string; task: string }[][] = [];
+
+    const { task } = await run({}, sent.url, false, async (traces) => {
+      seen.push(traces);
+      return sent.received.length === 0;
+    });
+    await run({}, refused.url, false, async () => false);
+
+    expect(seen[0]).toEqual([{ trace: traceIdFor(task), task }]);
+    expect(sent.received.length).toBeGreaterThan(0);
+    expect(refused.received).toEqual([]);
+  });
+
   it('includes prompts and answers only when the connection opts in to content', async () => {
     const { url, received } = await collector();
 
@@ -234,6 +262,17 @@ describe('trace exporter', () => {
     const root = received.flatMap((r) => r.spans).find((s) => s.name === 'kunnskapsassistenten');
     expect(attr(root, 'langfuse.observation.input')).toContain(personalNumber);
     expect(attr(root, 'langfuse.observation.output')).toContain(secretAnswer);
+  });
+
+  it('sends no content of a kept turn to a trace sink, also when content is on', async () => {
+    const { url, received } = await collector();
+
+    await run({ content: true }, url, false, undefined, undefined, async () => true);
+
+    const raw = received.map((r) => r.raw).join('');
+    expect(received.flatMap((r) => r.spans).length).toBeGreaterThan(0);
+    expect(raw).not.toContain(personalNumber);
+    expect(raw).not.toContain(secretAnswer);
   });
 
   it('authenticates to Langfuse and adds a pseudonymous user id when a pseudonym key is set', async () => {
@@ -279,6 +318,28 @@ describe('trace exporter', () => {
 
     expect(received).toHaveLength(0);
     expect(exporter.stats().sampledOut).toBe(2);
+  });
+
+  it("samples a tenant's runs at the tenant's own rate when it is lower than the platform's", async () => {
+    const { url, received } = await collector();
+    const asked: string[] = [];
+
+    await run({}, url, false, undefined, (tenant) => {
+      asked.push(tenant);
+      return 0;
+    });
+
+    expect(received).toHaveLength(0);
+    expect(asked).toContain('999888777');
+  });
+
+  it('always traces a failed run, whatever the sample rate', async () => {
+    const { url, received } = await collector();
+
+    await run({ sampleRate: 0 }, url, true, undefined, () => 0);
+
+    const root = received.flatMap((r) => r.spans).find((s) => s.name === 'kunnskapsassistenten');
+    expect(root?.status).toMatchObject({ code: 2 });
   });
 });
 

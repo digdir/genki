@@ -14,21 +14,47 @@ description: Row-level security on tables the API reads, two database roles, and
 responsibilities:
   - Event log, tasks and state
   - Definitions, conversations, identities, API keys
-  - Tenancy, RLS and content keys
+  - Tenancy, RLS and content keys, wrapped by versioned master keys (ADR 0070)
   - Rate-limit windows shared by every API replica
+  - The last good model listing per connection and the claim on the next re-list
+  - A broadcast channel over LISTEN/NOTIFY that the live drafts of every API replica share (ADR 0075)
+  - DFØ's state accounts and appropriations, every row, in platform tables without a tenant, replaced a year at a time in one transaction and summed under a statement timeout (ADR 0082)
+  - Stortinget's cases and written questions in platform tables without a tenant, a session applied in one transaction and searched with the norwegian text search (ADR 0082)
 files:
+  - packages/providers-postgres/src/block-drafts.ts
   - packages/providers-postgres/src/event-log.ts
   - packages/providers-postgres/src/schema.ts
   - packages/providers-postgres/src/tenancy.ts
   - packages/providers-postgres/src/crypto.ts
+  - packages/providers-postgres/src/rewrap.ts
   - packages/providers-postgres/src/retention.ts
+  - packages/providers-postgres/src/kept-documents.ts
+  - packages/providers-postgres/src/provider-objects.ts
   - packages/providers-postgres/src/job-runs.ts
+  - packages/providers-postgres/src/models.ts
+  - packages/providers-postgres/src/broadcast.ts
+  - packages/providers-postgres/src/state-accounts.ts
+  - packages/providers-postgres/src/stortinget.ts
 input: Store calls
 output: SQL
 replaces:
   - module: data
     how: Datahike over Postgres, now plain Postgres with RLS
 edges:
+  - to: crypto-policy
+    label: Algorithms by purpose
+    kind: call
+    target: call
+    witness:
+      file: packages/providers-postgres/src/crypto.ts
+      imports: '@genai/crypto-policy'
+  - to: block-ops
+    label: Stores block drafts and their op log
+    kind: call
+    target: call
+    witness:
+      file: packages/providers-postgres/src/block-drafts.ts
+      imports: '@genai/block-ops'
   - to: port-usage
     label: Stores usage buckets and currency rates
     kind: call

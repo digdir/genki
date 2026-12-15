@@ -48,6 +48,8 @@ export const adrFiles: Record<string, string> = {
   '0036': '0036-delegating-platform-rights.md',
   '0037': '0037-simple-and-developer-view.md',
   '0038': '0038-ai-gateway.md',
+  '0042': '0042-the-knowledge-database.md',
+  '0061': '0061-genki-hosts-a-services-assistant.md',
 };
 
 export const adrUrl = (adr: Adr) => {
@@ -66,7 +68,7 @@ export const blocks: Block[] = [
     color: 'warning',
     status: 'bygd',
     description: [
-      'Ingen egen brukerdatabase. Innbyggere logger inn med ID-porten, ansatte med Ansattporten gjennom sin egen virksomhets identitetsleverandør, og systemer bruker Maskinporten med virksomhetssertifikat. Digdirs operatører logger inn med Entra ID.',
+      'Ingen egen brukerdatabase. Innbyggere logger inn med ID-porten, ansatte med Ansattporten gjennom sin egen virksomhets identitetsleverandør, og systemer bruker Maskinporten med virksomhetssertifikat. Plattformens operatører logger inn med Entra ID.',
       'Alle påloggingene ender i samme principal-modell: hvert kall vet hvem det handler på vegne av og for hvilken organisasjon. For klienter som ikke kan bruke Maskinporten utsteder portalen API-nøkler som bærer en principal.',
       'Lokalt er fellesløsningene mocket, med testpersoner som Kari Testansatt og Hensynsløs Måke, så alle kan kjøre plattformen uten avtaler.',
     ],
@@ -74,7 +76,7 @@ export const blocks: Block[] = [
       'ID-porten for innbyggere, Ansattporten for ansatte, Maskinporten for systemer',
       'Én principal-modell uansett kanal',
       'API-nøkler med principal og policy',
-      'Entra ID for Digdirs operatører',
+      'Entra ID for plattformens operatører',
       'Kortlevde tokens og utlogging mot fellesløsningen',
       'Mock-pålogging og testpersoner i utviklingsmodus',
     ],
@@ -95,16 +97,15 @@ export const blocks: Block[] = [
     color: 'warning',
     status: 'bygd',
     description: [
-      'Rettigheter hentes fra Altinn Autorisasjon for hver organisasjon, basert på roller fra Enhetsregisteret og delegeringer virksomheten selv har gjort. KI-tjenester registreres som ressurser i Ressursregisteret, så virksomheten styrer tilgang med de samme verktøyene som for andre offentlige tjenester.',
-      'Inne i plattformen er rettighetene eksplisitte: å administrere tjenester, datasett, tilgang og forbruk er hver sin rett, og de kan delegeres. Tilgang til data håndheves helt ned på dokumentnivå i søket, og tenant-isolasjon i databasen sikrer at ingen spørring krysser organisasjonsgrenser.',
+      'Rettigheter kan hentes fra Altinn Autorisasjon for hver organisasjon, basert på roller fra Enhetsregisteret og delegeringer virksomheten selv har gjort. I genki er Altinn slått av for nå, og rettighetene kommer fra Entra-grupper. Målet er at KI-tjenester registreres som ressurser i Ressursregisteret, så virksomheten styrer tilgang med de samme verktøyene som for andre offentlige tjenester.',
+      'Inne i plattformen er rettighetene eksplisitte: å administrere tjenester, datasett, tilgang og forbruk er hver sin rett, og de kan delegeres. Tilgang til data styres per datasett, ikke per dokument, og tenant-isolasjon i databasen sikrer at ingen spørring krysser organisasjonsgrenser.',
       'Hver tilgangsbeslutning logges, så det alltid går an å svare på hvem som brukte hva, når og på vegne av hvem.',
     ],
     capabilities: [
-      'Rettigheter fra Altinn Autorisasjon per organisasjon',
-      'KI-tjenester som ressurser i Ressursregisteret',
+      'Rettigheter fra Altinn Autorisasjon per organisasjon, eller fra Entra-grupper',
       'Tilgangspakker, roller og systembrukere',
       'Plattformrettigheter som kan delegeres',
-      'Tilgang på datasett- og dokumentnivå, filtrert før rangering',
+      'Tilgang per datasett',
       'Beslutningslogg og revisjon',
     ],
     packages: ['identity'],
@@ -120,19 +121,19 @@ export const blocks: Block[] = [
     name: 'Brukergrensesnitt',
     nameEn: 'User interfaces',
     tagline:
-      'Veiene inn: der mennesker og systemer bruker tjenestene, i arbeidsflaten, egne frontender eller over API, MCP og A2A',
+      'Veiene inn: der mennesker og systemer bruker tjenestene, i tjenestens egen assistent, egne frontender eller over API, MCP og A2A',
     color: 'brand1',
     status: 'bygd',
     description: [
       'Dette er veiene inn til Genki, for mennesker og for systemer. Verktøyene Genki selv bruker når agentene skal gjøre noe, ligger under Verktøy. Plattformen er headless. Hver kanal oversetter sin protokoll til samme type forespørsel, så en tjeneste oppfører seg likt enten den kalles fra et chatverktøy, en agent eller en integrasjon.',
-      'Tre webapper bruker API-et: arbeidsflaten der ansatte bruker tjenestene, portalen der virksomheter bygger, tester og publiserer, og konsollet der Digdir drifter plattformen. Egne frontender bygges fra publiserte skjemaer: to ble bygd fra kontrakten alene, uten tilgang til koden.',
+      'Webappene bruker API-et: portalen der virksomheter bygger, tester og publiserer, konsollet der operatørene drifter plattformen, og en assistent som plattformen tegner for en tjeneste på et eget vertsnavn. Egne frontender bygges fra publiserte skjemaer: to ble bygd fra kontrakten alene, uten tilgang til koden.',
     ],
     capabilities: [
       'OpenAI-kompatibel: GET /v1/models og POST /v1/chat/completions',
       'MCP: POST /api/mcp, ett verktøy per variant',
       'A2A: agentkort og POST /a2a/:agent',
       'REST: datasett, fasetter, samtaler og tilbakemelding',
-      'Arbeidsflate, portal og konsoll som ferdige klienter',
+      'Portal, konsoll og tjenestens egen assistent som klienter',
       'Input-skjema og output som JSON Schema for egne frontender',
     ],
     packages: [
@@ -141,16 +142,17 @@ export const blocks: Block[] = [
       'adapter-a2a',
       'adapter-rest',
       'client',
-      'apps/workspace',
       'apps/portal',
       'apps/console',
+      'apps/assistant',
     ],
     adrs: [
       { id: '0030', title: 'Frontends from schemas' },
       { id: '0032', title: 'The portal is one client' },
+      { id: '0061', title: "genki hosts a service's assistant" },
     ],
     reuse:
-      'Et verktøy som allerede snakker OpenAI, MCP eller A2A kan bruke en KI-tjeneste på Genki i dag, uten integrasjonsarbeid.',
+      'Et verktøy som allerede snakker OpenAI, MCP eller A2A kan bruke en KI-tjeneste, uten integrasjonsarbeid.',
   },
   {
     id: 'definisjoner',
@@ -162,7 +164,7 @@ export const blocks: Block[] = [
     status: 'bygd',
     description: [
       'En tjeneste beskrives i en kort definisjon: hva den er for, hvilke dokumenter den kan søke i, hvilken modell som svarer og hvor folk når den. Definisjonen er versjonert konfigurasjon, og hver endring er revidert med hvem og hvorfor.',
-      'En tjeneste kan ha varianter: en raskere modell, bare søk, en spesialisert flyt. Hver variant har en arbeidsmåte, enten en ferdig strategi med innstillinger eller en stegflyt. Portalen viser arbeidsmåten som enkle steg, så en tjenesteeier ser hva den gjør uten å lese konfigurasjon.',
+      'En tjeneste kan ha varianter: en raskere modell, bare søk, en spesialisert flyt. Hver variant har en teknikk, enten en ferdig strategi med innstillinger eller en stegflyt. Portalen viser teknikken som enkle steg, så en tjenesteeier ser hva den gjør uten å lese konfigurasjon.',
       'Publisering sjekker definisjonen mot katalogene: ukjente modeller, modell utenfor dataresidens, ugyldig strategikonfigurasjon og duplikate navn avvises. Hver publisert versjon beholdes.',
     ],
     capabilities: [
@@ -192,13 +194,13 @@ export const blocks: Block[] = [
     status: 'bygd',
     description: [
       'Kjernen er paradigmenøytral. Den vet ikke om en tjeneste er et enkelt modellkall, et søk-og-svar, en agentløkke med verktøy eller en stegflyt. Hvert kall blir en oppgave (task) med en append-only logg, og tilgang, kvoter og budsjetter håndheves ett sted.',
-      'Arbeidsmåter (strategier) er plugins: single-call, rag-single-shot, agent-loop, step-flow og remote. En agentløkke planlegger, søker, leser kilder, sjekker dem og svarer, innenfor et budsjett for antall søk og lesinger. Egen logikk kjører utenfor plattformen som en fjernagent, en verktøykilde eller et hook-endepunkt.',
+      'Teknikker (strategier) er plugins: single-call, rag-single-shot, agent-loop, step-flow og remote. En agentløkke planlegger, søker, leser kilder, sjekker dem og svarer, innenfor et budsjett for antall søk og lesinger. Egen logikk kjører utenfor plattformen som en fjernagent, en verktøykilde eller et hook-endepunkt.',
       'Hooks gir definerte punkter i en kjøring: før og etter søk, før og etter modellkall, før og etter verktøykall, ved fullført oppgave, ved publisering og ved tilbakemelding. Guardrails sjekker inn- og utdata.',
     ],
     capabilities: [
       'Oppgaver med append-only logg, sporbare fra spørsmål til svar',
       'Kvoter og budsjetter per tjeneste og organisasjon',
-      'Arbeidsmåter: enkeltkall, søk og svar, agentløkke, stegflyt, egen motor',
+      'Teknikker: enkeltkall, søk og svar, agentløkke, stegflyt, egen motor',
       'Hooks før og etter søk, modellkall og verktøykall',
       'Guardrails på inn- og utdata',
       'Sandkasse for agentens prosesser og verktøykall',
@@ -222,7 +224,7 @@ export const blocks: Block[] = [
       { id: '0020', title: 'Changes made by AI' },
     ],
     reuse:
-      'Samme runtime kjører alle tjenester, så en ny arbeidsmåte eller et nytt verktøy blir tilgjengelig for alle virksomheter samtidig.',
+      'Samme runtime kjører alle tjenester, så en ny teknikk eller et nytt verktøy blir tilgjengelig for alle virksomheter samtidig.',
   },
   {
     id: 'rag',
@@ -233,15 +235,15 @@ export const blocks: Block[] = [
     color: 'brand2',
     status: 'bygd',
     description: [
-      'En virksomhet legger til sine data som datasett. Innhenting (ingest) henter dokumenter fra filer, Parquet, Postgres, HTTP eller MCP, deler dem i biter, lager embeddings og skriver til en søkemotor. PDF-er gjøres om til Markdown med Marker.',
-      'Søket er leverandørnøytralt bak en port. Typesense og Postgres med pgvector er innebygd, og en ColBERT-reranker velger de beste kildene før modellen svarer. Hvert svar er merket som laget med KI og har nummererte kilder.',
+      'En virksomhet legger til sine data som datasett. Innhenting (ingest) henter dokumenter fra filer, Parquet, Postgres, HTTP eller MCP, deler dem i biter, lager embeddings og skriver til en søkemotor. PDF-er gjøres om til Markdown med Docling.',
+      'Søket er leverandørnøytralt bak en port. Datasettene ligger på kunnskapsserveren, Postgres med pgvector. Reranking har en port, og en reranker kobles til som en modell, men ingen er satt opp ennå. Hvert svar er merket som laget med KI og har nummererte kilder.',
       'Kunnskapsassistenten, som svarer med kilder fra offentlige rapporter i Kudos, er eksempeltjenesten. Den er definert som alle andre tjenester, i konfigurasjon.',
     ],
     capabilities: [
-      'Datasett på Typesense, pgvector, Postgres, HTTP eller MCP',
+      'Datasett på kunnskapsserveren (pgvector), eller på en annen kilde over HTTP eller MCP',
       'Innhenting fra filer, Parquet, Postgres og MCP, med PDF til Markdown',
       'Chunking, embeddings og fasetter',
-      'Reranking med ColBERT',
+      'Port for reranking, ingen reranker satt opp ennå',
       'Nummererte kilder i svaret og i API-et',
       'Bytt søkemotor i konfigurasjon, ikke kode',
     ],
@@ -251,17 +253,16 @@ export const blocks: Block[] = [
       'port-knowledge',
       'port-embedding',
       'port-rerank',
-      'providers-typesense',
       'providers-pgvector',
-      'providers-colbert',
       'providers-documents',
     ],
     adrs: [
+      { id: '0042', title: 'The knowledge database' },
       { id: '0025', title: 'Search engine switching' },
       { id: '0017', title: 'Parity scope and intentional divergences' },
     ],
     reuse:
-      'Hver virksomhet kobler egne kilder på, og får søk, reranking og kildehenvisning uten å bygge en RAG-pipeline selv.',
+      'Hver virksomhet kobler egne kilder på, og får søk og kildehenvisning uten å bygge en RAG-pipeline selv.',
   },
   {
     id: 'verktoy',
@@ -272,14 +273,14 @@ export const blocks: Block[] = [
     color: 'brand3',
     status: 'bygd',
     description: [
-      'Dette er veiene ut fra agentene: det de kan slå opp i og gjøre, det som på engelsk kalles tools og tool calling. Hvordan andre bruker KI-tjenestene som verktøy, ligger under Brukergrensesnitt. Åpne protokoller er innebygd. Alt som snakker MCP, OpenAPI eller A2A kan kobles på som verktøy uten endring i plattformen. En virksomhet registrerer en verktøytilkobling med egne hemmeligheter, og Digdir kan løfte den til den delte katalogen.',
+      'Dette er veiene ut fra agentene: det de kan slå opp i og gjøre, det som på engelsk kalles tools og tool calling. Hvordan andre bruker KI-tjenestene som verktøy, ligger under Brukergrensesnitt. Åpne protokoller er innebygd. Alt som snakker MCP, OpenAPI eller A2A kan kobles på som verktøy uten endring i plattformen. En virksomhet registrerer en verktøytilkobling med egne hemmeligheter, og operatørene kan løfte den til den delte katalogen.',
       'Skills følger Agent Skills-formatet og er en egen definisjonstype. En tjeneste kan laste skills som gir modellen instruksjoner og prosedyrer, og en agentløkke tar lastede skills med inn i svaret.',
       'Hver plugin har et manifest som sier hvilke verter og hemmeligheter den får bruke. En egress-guard håndhever det på hvert kall.',
     ],
     capabilities: [
       'Verktøy fra MCP-servere, OpenAPI-spesifikasjoner og A2A-agenter',
       'Skills i Agent Skills-formatet',
-      'Katalog over byggeklosser per virksomhet, med Digdir-godkjenning der policy krever det',
+      'Katalog over byggeklosser per virksomhet, med godkjenning der policy krever det',
       'Manifest med tillatte verter og hemmeligheter, håndhevet av egress-guard',
       'Kontrakttester kjøres ved registrering, en plugin som feiler avvises',
     ],
@@ -307,7 +308,7 @@ export const blocks: Block[] = [
     status: 'bygd',
     description: [
       'Evaluering er en del av plattformen, ikke et verktøy ved siden av. En evalueringskjøring er en oppgave som kaller tjenesten for hver testcase, som enhver annen bruker. Evaluatorer er plugins: deterministiske, modellbaserte eller menneskelige.',
-      'Testsett eies av virksomheten og er versjonert, med cases delt i train, validation og locked. Publiseringsporter ligger i tjenestedefinisjonen: en versjon med en feilende port kan ikke publiseres til produksjon. Hvert resultat husker kodeversjon, data, modell og dommer, så likt sammenlignes med likt.',
+      'Testsett eies av virksomheten og er versjonert, med cases delt i train, validation og locked. Publiseringsporter ligger i tjenestedefinisjonen: en versjon med en feilende port kan ikke publiseres. Hvert resultat husker kodeversjon, data, modell og dommer, så likt sammenlignes med likt.',
       'Parity-harnesset sammenligner svar med digdir-headless-rag. Sporing går til Langfuse etter OpenTelemetry GenAI-konvensjonene, og playground i portalen lar en tjenesteeier prøve en variant før publisering.',
     ],
     capabilities: [
@@ -330,11 +331,11 @@ export const blocks: Block[] = [
     id: 'plattform',
     name: 'Applikasjonsplattform',
     nameEn: 'Application platform',
-    tagline: 'Digdirs applikasjonsplattform (DIS): der fellesløsningene kjører, Genki inkludert',
+    tagline: 'Digdirs applikasjonsplattform (DIS): der fellesløsningene kjører',
     color: 'neutral',
     status: 'delvis',
     description: [
-      'Applikasjonsplattformen er Digdirs felles plattform for drift av fellesløsninger og tjenester, kalt DIS. Genki er én av applikasjonene som kjører der, side om side med andre fellesløsninger. Plattformen gir kjøremiljø, utrulling, logging, overvåking, lagring, hemmeligheter og nettverk, så Genki slipper å løse drift selv.',
+      'Applikasjonsplattformen er Digdirs felles plattform for drift av fellesløsninger og tjenester, kalt DIS. Den er tenkt som et mulig sted å kjøre plattformen, side om side med andre fellesløsninger. I dag kjører genki i et eget oppsett i Azure.',
       'For Genki betyr det at API og worker kjører som containere, Postgres er primærlager med row-level security per organisasjon, varige jobber kjører fra en kø, og alle admin-operasjoner har begrunnelse og revisjon. Infrastrukturen er beskrevet som kode og rulles ut gjennom pipeline.',
       'Dette er ikke det samme som infrastruktur for KI. Språkmodellene kjører hos Sigma2, Telenor AI Factory, i sky eller i egen drift, og nås gjennom KI-porten. Applikasjonsplattformen drifter applikasjonen, ikke modellene.',
     ],
@@ -344,7 +345,7 @@ export const blocks: Block[] = [
       'Varige jobber og kø',
       'Revisjonslogg for alle admin-operasjoner',
       'Oppbevaring, sletting og arkivering',
-      'Låst testmiljø der bare konfigurerte klienter kan bruke modeller',
+      'Et miljø kan låses så bare konfigurerte klienter kan bruke modeller',
       'Felles drift med andre fellesløsninger på DIS',
     ],
     packages: ['apps/api', 'apps/worker', 'providers-postgres', 'infra/', 'jobs'],
@@ -526,51 +527,51 @@ export type Case = {
 
 const kunnskapsassistentSteps: FlowStep[] = [
   {
-    id: 'sporsmal',
-    title: 'En ansatt stiller et spørsmål',
-    text: 'I arbeidsflaten, i et eget chatverktøy eller fra en agent over MCP eller A2A. Alle kanaler ender i samme forespørsel.',
-    block: 'kanaler',
-    node: 'grensesnitt',
-  },
-  {
     id: 'palogging',
     title: 'Identitet og rettigheter sjekkes',
-    text: 'Ansattporten sier hvem personen er. Altinn sier hvilke tjenester personen har rett til i denne organisasjonen.',
+    text: 'Ansattporten sier hvem du er. Rettighetene dine i organisasjonen avgjør hvilke tjenester du har tilgang til.',
     block: 'autentisering',
     node: 'identitet',
   },
   {
+    id: 'sporsmal',
+    title: 'En ansatt stiller et spørsmål',
+    text: 'Dette kan foregå flere steder:\n\n1. I Kunnskapsassistentens eget grensesnitt\n2. I en egen tjeneste du lager gjennom Genki\n3. Til en agent gjennom MCP eller A2A\nUansett hvilken kanal du velger ender det med samme forespørsel.',
+    block: 'kanaler',
+    node: 'grensesnitt',
+  },
+  {
     id: 'tjeneste',
     title: 'Den publiserte versjonen hentes',
-    text: 'Kjernen slår opp tjenesten, varianten og arbeidsmåten i den publiserte definisjonen. Utkast påvirker aldri brukerne.',
+    text: 'Systemet slår opp tjenesten, varianten og teknikken i den publiserte definisjonen. Utkast påvirker aldri brukerne.',
     block: 'definisjoner',
     node: 'tjenester',
   },
   {
     id: 'oppgave',
     title: 'Kallet blir en oppgave',
-    text: 'Kjernen oppretter en oppgave med append-only logg og sjekker kvote og budsjett før noe kjører.',
+    text: 'Spørsmålet ditt blir en oppgave til agenten. Før agenten begynner arbeidet sjekker systemet riktignok kvoten og budsjettet til tjenesten du skal bruke.',
     block: 'agent-runtime',
     node: 'kjerne',
   },
   {
     id: 'sok',
     title: 'Agenten planlegger og søker',
-    text: 'Agentløkken søker i datasettene, leser de beste treffene og lar rerankeren velge kildene. Hooks kan gripe inn før og etter søk.',
+    text: 'Agenten leter i kildene som er valgt for tjenesten, og leser det som er mest relevant for spørsmålet ditt. Både før og etter disse prosessene kan såkalte "Hooks" gripe inn.',
     block: 'rag',
     node: 'data',
   },
   {
     id: 'modell',
     title: 'Modellen svarer gjennom KI-porten',
-    text: 'KI-porten ruter til modellen tjenesten har valgt, innenfor dataresidens, og teller tokens og kostnad.',
+    text: 'KI-porten sender spørsmålet ditt, og kildene og svarene fra agenten videre til språkmodellen som er valgt for tjenesten. Hvis tjenesteeier f. eks har valgt at datalagring skal være innenfor EU velges modellen basert på det. Kostnaden av modellbruken (målt i antall tokens) telles fortløpende, og vises i Genki.',
     block: 'ki-gateway',
     node: 'modeller',
   },
   {
     id: 'guardrails',
     title: 'Guardrails og kilder',
-    text: 'Svaret sjekkes, merkes som laget med KI og får nummererte kilder. Alt logges på oppgaven.',
+    text: 'Svaret sjekkes, merkes som laget med KI og får nummererte kilder. Alt knyttes til ditt opprinnelige spørsmål, som kan spores i Genki.',
     block: 'agent-runtime',
     node: 'kjerne',
   },
@@ -667,7 +668,7 @@ const klarsprakSteps: FlowStep[] = [
   {
     id: 'oppgave',
     title: 'Oppgave uten søk, men med logg',
-    text: 'Dette er en enkel arbeidsmåte uten agentløkke. Kjernen logger likevel hva som gikk inn og ut, for sporbarhet i saken.',
+    text: 'Dette er en enkel teknikk uten agentløkke. Kjernen logger likevel hva som gikk inn og ut, for sporbarhet i saken.',
     block: 'agent-runtime',
     node: 'kjerne',
   },
@@ -979,7 +980,7 @@ const kunnskapsassistentSetup: FlowStep[] = [
   {
     id: 'definisjon',
     title: 'Opprett tjenesten i portalen',
-    text: 'Digdir beskriver Kunnskapsassistenten: formål, målgruppe ansatte, arbeidsmåte søk og svar, og instruks om alltid å vise kilder.',
+    text: 'Digdir beskriver Kunnskapsassistenten: formål, målgruppe ansatte, teknikk søk og svar, og instruks om alltid å vise kilder.',
     block: 'definisjoner',
     node: 'tjenester',
   },
@@ -992,8 +993,8 @@ const kunnskapsassistentSetup: FlowStep[] = [
   },
   {
     id: 'modell',
-    title: 'Velg modell og reranker',
-    text: 'En sterk modell for svar og en reranker for kildene velges fra katalogen, begge innenfor residenskravet EU.',
+    title: 'Velg modell',
+    text: 'En sterk modell for svar velges fra katalogen, innenfor residenskravet EU.',
     block: 'ki-gateway',
     node: 'modeller',
   },
@@ -1007,14 +1008,14 @@ const kunnskapsassistentSetup: FlowStep[] = [
   {
     id: 'tilgang',
     title: 'Bestem hvem som får bruke den',
-    text: 'Tjenesten registreres i Ressursregisteret. Virksomheter gir sine ansatte tilgang gjennom Altinn.',
+    text: 'Tjenesteeier bestemmer hvem som får bruke tjenesten. I genki styres det av Entra-grupper.',
     block: 'tilgangsstyring',
     node: 'tilgang',
   },
   {
     id: 'publiser',
-    title: 'Publiser til arbeidsflaten og API-et',
-    text: 'Portene kjøres og versjonen publiseres. Tjenesten dukker opp i arbeidsflaten, som modell i det OpenAI-kompatible API-et og som MCP-verktøy.',
+    title: 'Publiser til assistenten og API-et',
+    text: 'Portene kjøres og versjonen publiseres. Tjenesten dukker opp i sin egen assistent, som modell i det OpenAI-kompatible API-et og som MCP-verktøy.',
     block: 'kanaler',
     node: 'grensesnitt',
   },
@@ -1266,7 +1267,7 @@ const agentiskUtviklingSetup: FlowStep[] = [
   },
   {
     id: 'oppskrift',
-    title: 'Publiser oppskriften',
+    title: 'Publiser veiledningen',
     text: 'En kort veiledning for å peke vanlige kodeagenter på KI-porten: URL, modellnavn og nøkkel. Etatene er i gang på en formiddag, og kan bytte modell uten å endre noe.',
     block: 'kanaler',
     node: 'grensesnitt',
@@ -1391,7 +1392,7 @@ export const cases: Case[] = [
     id: 'klarsprak-i-saksbehandling',
     name: 'Omskriving med kontroll',
     intro:
-      'En tenkt tjeneste der saksbehandleren får et avsnitt skrevet klarere rett i fagsystemet. Enkel arbeidsmåte uten søk, men med termliste, faktakontroll og måling av lesbarhet.',
+      'En tenkt tjeneste der saksbehandleren får et avsnitt skrevet klarere rett i fagsystemet. Enkel teknikk uten søk, men med termliste, faktakontroll og måling av lesbarhet.',
     steps: klarsprakSteps,
     setup: klarsprakSetup,
   },

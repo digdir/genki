@@ -9,7 +9,7 @@
     "start": "tsx --conditions=source src/main.ts"
   },
   "dependencies": {
-    "@digdir/designsystemet-css": "^1.23.0",
+    "@digdir/designsystemet-css": "^1.24.1",
     "@digdir/designsystemet-theme": "^1.11.0",
     "@modelcontextprotocol/server": "2.4.0",
     "yaml": "2.9.1",

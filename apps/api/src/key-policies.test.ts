@@ -6,7 +6,7 @@ import { envSecrets } from '@genai/kernel';
 import { createAdmin } from './admin.js';
 import { createApp } from './app.js';
 import { callerFrom, createPlatform } from './composition.js';
-import { InMemoryTenantApiKeys } from './routes/portal-routes.js';
+import { InMemoryTenantApiKeys, portalAdminHandlers } from './routes/portal-routes.js';
 import { digdir, files, other, readJson as json, testService } from './testkit.js';
 
 const people: Record<string, Principal> = {
@@ -39,6 +39,13 @@ const people: Record<string, Principal> = {
     authorizedFor: [{ org: other }],
   },
   drift: { kind: 'operator', issuer: 'test', subject: 'drift' },
+  driftsmedlem: {
+    kind: 'operator',
+    issuer: 'test',
+    subject: 'driftsmedlem',
+    tenant: digdir,
+    authorizedFor: [{ org: digdir }],
+  },
 };
 
 const reason = 'Arkivsystemet skal bare nå to tjenester';
@@ -71,7 +78,7 @@ const boot = async () => {
       models: {
         endpoints: {
           fake: {
-            protocol: 'openai-chat',
+            families: { openai: '' },
             baseURL: 'https://modell.example.no/v1',
             auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
           },
@@ -144,7 +151,7 @@ const boot = async () => {
   };
   const policies = `/tenants/${digdir}/api-key-policies`;
   const create = (body: unknown, as = 'kari') => send(policies, as, { body, reason });
-  return { send, create, tools, admin, policies };
+  return { send, create, tools, admin, policies, keys };
 };
 
 type View = {
@@ -218,14 +225,23 @@ describe('access policies for API keys', () => {
     expect(await res.json()).toMatchObject({ errors: [{ path: 'change-reason' }] });
   });
 
-  it('refuses a user without manage-services, another tenant and an operator without a support session', async () => {
+  it('refuses a user without manage-services and another tenant, and lets an operator list the policies', async () => {
     const { send, create, policies } = await boot();
     await create({ name: 'Intern' });
 
     expect((await send(policies, 'bruker')).status).toBe(403);
     expect((await send(policies, 'bruker', { body: { name: 'x' }, reason })).status).toBe(403);
     expect((await send(policies, 'ola')).status).toBe(404);
-    expect((await send(policies, 'drift')).status).toBe(404);
+    expect((await send(policies, 'drift')).status).toBe(200);
+  });
+
+  it('lets an operator who is a member of the organisation shape its policies, but not an operator from outside', async () => {
+    const { create } = await boot();
+
+    const member = await create({ name: 'Drift' }, 'driftsmedlem');
+    const outsider = await create({ name: 'Utenfra' }, 'drift');
+
+    expect([member.status, outsider.status]).toEqual([201, 403]);
   });
 
   it('keeps one tenant policies out of reach of another', async () => {
@@ -373,6 +389,128 @@ describe('access policies for API keys', () => {
     });
 
     expect(res.status).toBe(403);
+  });
+
+  it('a person with only manage-services cannot rotate a key whose policy grants admin', async () => {
+    const { send, create, keys } = await boot();
+    const made = await json<View>(await create({ name: 'Alt', scopes: ['admin'] }));
+    await send(`/tenants/${digdir}/api-keys/gammel/policy`, 'kari', {
+      method: 'PUT',
+      body: { policyId: made.id },
+      reason,
+    });
+
+    const res = await send(`/tenants/${digdir}/api-keys/gammel/rotate`, 'eier', {
+      body: {},
+      reason,
+    });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ errors: [{ path: 'principal' }] });
+    expect((await keys.list(digdir)).map((k) => [k.id, k.revokedAt])).toEqual([
+      ['gammel', undefined],
+      ['ny', undefined],
+    ]);
+  });
+
+  it('a person with only manage-services cannot rotate a key whose own scopes grant admin', async () => {
+    const { send, keys } = await boot();
+    await keys.add({
+      id: 'drift',
+      name: 'Driftsnøkkel',
+      tenant: digdir,
+      scopes: ['admin'],
+      datasets: [],
+      agents: [],
+      digest: apiKeyDigest('gp_drift'),
+    });
+
+    const res = await send(`/tenants/${digdir}/api-keys/drift/rotate`, 'eier', {
+      body: {},
+      reason,
+    });
+
+    expect(res.status).toBe(403);
+    expect((await keys.list(digdir)).find((k) => k.id === 'drift')?.revokedAt).toBeUndefined();
+  });
+
+  it('rotating a key within the rights of the person still works and keeps its policy', async () => {
+    const { send, create, keys } = await boot();
+    const made = await json<View>(await create({ name: 'Spørring', scopes: ['query'] }));
+    await send(`/tenants/${digdir}/api-keys/gammel/policy`, 'kari', {
+      method: 'PUT',
+      body: { policyId: made.id },
+      reason,
+    });
+
+    const res = await send(`/tenants/${digdir}/api-keys/gammel/rotate`, 'eier', {
+      body: {},
+      reason,
+    });
+    const rotated = await json<{ apiKey: { id: string } }>(res);
+
+    expect(res.status).toBe(201);
+    expect((await keys.list(digdir)).find((k) => k.id === rotated.apiKey.id)?.policy?.id).toBe(
+      made.id,
+    );
+  });
+
+  it('a person holding every right may rotate a key whose policy grants admin', async () => {
+    const { send, create } = await boot();
+    const made = await json<View>(await create({ name: 'Alt', scopes: ['admin'] }));
+    await send(`/tenants/${digdir}/api-keys/gammel/policy`, 'kari', {
+      method: 'PUT',
+      body: { policyId: made.id },
+      reason,
+    });
+
+    const res = await send(`/tenants/${digdir}/api-keys/gammel/rotate`, 'kari', {
+      body: {},
+      reason,
+    });
+
+    expect(res.status).toBe(201);
+  });
+
+  it('checks a rotated key against its policy as stored when the key list carries only the policy id', async () => {
+    const stored = new InMemoryTenantApiKeys();
+    await stored.savePolicy(digdir, {
+      id: 'alt',
+      name: 'Alt',
+      scopes: ['admin'],
+      createdAt: '2026-11-01T10:00:00Z',
+    });
+    const key = {
+      id: 'gammel',
+      name: 'Gammel nøkkel',
+      tenant: digdir,
+      scopes: ['query' as const],
+      datasets: [],
+      agents: [],
+      digest: apiKeyDigest('gp_gammel'),
+      policy: { id: 'alt' },
+    };
+    const apiKeys = {
+      list: async () => [key],
+      add: async () => undefined,
+      revoke: async () => undefined,
+    };
+
+    const outcome = await portalAdminHandlers({ apiKeys, policies: stored })[
+      'platform.apikeys.rotate'
+    ]?.(
+      {
+        tenant: digdir,
+        id: 'gammel',
+        newId: 'ny-gammel',
+        digest: apiKeyDigest('gp_ny-gammel'),
+        createdAt: '2026-11-16T10:00:00Z',
+        reason,
+      },
+      people.eier as Principal,
+    );
+
+    expect(outcome).toMatchObject({ ok: false, errors: [{ path: 'principal' }] });
   });
 
   it('refuses to delete a policy that keys still use and says how many', async () => {

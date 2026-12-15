@@ -1,7 +1,14 @@
-import type { Principal } from '@genai/contracts';
-import { PLATFORM_RIGHTS, platformRightsOf } from '@genai/identity';
+import { rightLabelsByLanguage, type Principal } from '@genai/contracts';
+import {
+  carriesAltinnActions,
+  isTestRunnerKey,
+  PLATFORM_RIGHTS,
+  platformRightsOf,
+  rightsOnlyFromGrants,
+} from '@genai/identity';
 import type { Context } from 'hono';
 import { platformScope } from './config-store.js';
+import { testRunnerMayPerform } from './test-runner.js';
 
 export type Right =
   | 'use-services'
@@ -12,13 +19,7 @@ export type Right =
 
 export const rights: readonly Right[] = PLATFORM_RIGHTS;
 
-export const rightLabels: Readonly<Record<Right, string>> = {
-  'use-services': 'Bruke tjenester',
-  'manage-services': 'Administrere tjenester',
-  'manage-datasets': 'Administrere datasett',
-  'register-building-blocks': 'Registrere byggeklosser',
-  'view-usage': 'Se forbruk og kostnad',
-};
+export const rightLabels: Readonly<Record<Right, string>> = rightLabelsByLanguage.nb;
 
 export interface RightProblem {
   type: 'about:blank';
@@ -47,6 +48,31 @@ export const requireRight = (principal: Principal, tenant: string, right: Right)
 export const seesUsage = (principal: Principal, tenant: string) =>
   rightsOf(principal, tenant).has('view-usage');
 
+export const definitionReaders: readonly Right[] = ['manage-services'];
+export const runLogReaders: readonly Right[] = ['manage-services', 'view-usage'];
+export const datasetContentReaders: readonly Right[] = ['manage-datasets', 'manage-services'];
+
+export const holdsAnyRight = (principal: Principal, tenant: string, wanted: readonly Right[]) => {
+  const held = rightsOf(principal, tenant);
+  return wanted.some((right) => held.has(right));
+};
+
+const anyRightProblem = (wanted: readonly Right[]): RightProblem => ({
+  type: 'about:blank',
+  title: `Du trenger rettigheten «${wanted.map((r) => rightLabels[r]).join('» eller «')}»`,
+  status: 403,
+  errors: wanted.map((right) => ({ path: 'right', message: right })),
+});
+
+export const requireAnyRight = (
+  principal: Principal,
+  tenant: string,
+  wanted: readonly Right[],
+): RightCheck =>
+  holdsAnyRight(principal, tenant, wanted)
+    ? { ok: true }
+    : { ok: false, problem: anyRightProblem(wanted) };
+
 export const rightRefused = (c: Context, problem: RightProblem) =>
   c.json(problem, 403, { 'content-type': 'application/problem+json' });
 
@@ -69,11 +95,19 @@ const subscriptionRight = (input: ActionInput): Right =>
 const toolRegistration = { anyOf: ['register-building-blocks', 'manage-services'] } as const;
 const objectOf = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+const connectionDefaults: Record<string, unknown> = { port: 5432, tls: true };
+const connectionFields = ['password', 'host', 'port', 'database', 'user', 'tls'] as const;
 const borrowsTenantSecret = (input: ActionInput) => {
   const source = objectOf(objectOf(input.spec).source);
   if (source.kind !== 'database') return false;
-  const password = objectOf(source.connection).password;
-  return typeof password !== 'string' || password !== input.connectorSecret;
+  const given = objectOf(source.connection);
+  const connector = objectOf(input.connector);
+  if (typeof given.password !== 'string') return true;
+  return connectionFields.some(
+    (field) =>
+      (given[field] ?? connectionDefaults[field]) !==
+      (connector[field] ?? connectionDefaults[field]),
+  );
 };
 const pipelineSave = (input: ActionInput): ActionRequirement =>
   borrowsTenantSecret(input) ? ['manage-datasets', 'manage-services'] : 'manage-datasets';
@@ -83,12 +117,40 @@ export const adminActionRights: Readonly<
 > = {
   'platform.service.publish': 'manage-services',
   'platform.service.lifecycle': 'manage-services',
+  'platform.service.delete': 'manage-services',
+  'platform.service.memory-cleared': 'manage-services',
+  'platform.step-flow.archive': 'manage-services',
+  'platform.technique.copy': 'manage-services',
+  'platform.technique.publish': 'manage-services',
+  'platform.technique.update': 'manage-services',
+  'platform.technique.rollback': 'manage-services',
+  'platform.technique.archive': 'manage-services',
+  'platform.block.archive': 'manage-services',
+  'platform.block.draft.start': 'manage-services',
+  'platform.block.draft.edit': 'manage-services',
+  'platform.block.draft.discard': 'manage-services',
+  'platform.block.propose': 'manage-services',
+  'platform.block.proposal-close': 'manage-services',
+  'platform.theme.organisation.set': 'manage-services',
+  'platform.theme.organisation.remove': 'manage-services',
+  'platform.theme.organisation.promote': 'manage-services',
+  'platform.theme.organisation.rollback': 'manage-services',
+  'platform.design-connector.connect': 'manage-services',
+  'platform.design-connector.disconnect': 'use-services',
+  'platform.service.access': 'manage-services',
+  'platform.service.environments.add': 'manage-services',
+  'platform.service.environments.remove': 'manage-services',
+  'platform.service.environments.promote': 'manage-services',
+  'platform.service.environments.rollback': 'manage-services',
+  'platform.service.environments.describe': 'manage-services',
+  'platform.service.cost-cap': 'manage-services',
   'platform.setting.set': 'manage-services',
   'platform.setting.pin': 'manage-services',
   'platform.tenant.import': 'manage-services',
   'platform.tools.register': toolRegistration,
   'platform.tools.sync': toolRegistration,
   'platform.tools.approve': 'manage-services',
+  'platform.tools.revoke': 'manage-services',
   'platform.secrets.set': (input) =>
     input.hostsChange === true
       ? 'manage-services'
@@ -103,6 +165,19 @@ export const adminActionRights: Readonly<
   'platform.keypolicy.attach': 'manage-services',
   'platform.clients.save': 'manage-services',
   'platform.clients.remove': 'manage-services',
+  'platform.client.hosted': 'operator',
+  'platform.client.login': 'manage-services',
+  'platform.client.invite': 'manage-services',
+  'platform.client.invite.revoke': 'manage-services',
+  'platform.client.guest.update': 'manage-services',
+  'platform.client.guest.remove': 'manage-services',
+  'platform.client.hostnames.add': 'manage-services',
+  'platform.client.hostnames.remove': 'manage-services',
+  'platform.client.hostnames.bind': 'operator',
+  'platform.service.address': 'manage-services',
+  'platform.service.address.request': 'manage-services',
+  'platform.service.share.request': 'manage-services',
+  'platform.service.request.decide': 'operator',
   'platform.maskinporten-client.save': 'manage-services',
   'platform.maskinporten-client.remove': 'manage-services',
   'platform.trigger.pause': 'manage-services',
@@ -121,8 +196,14 @@ export const adminActionRights: Readonly<
   'platform.pipeline.cancel': 'manage-datasets',
   // Knowledge jobs only: ADR 0042 widens ADR 0041, where only operators send jobs back.
   'platform.jobs.redrive': 'manage-datasets',
+  'platform.jobs.readmit': 'manage-datasets',
+  // Operators only, through their own route (ADR 0042).
+  'platform.knowledge.fields': 'manage-datasets',
   'platform.dataset.upload': 'manage-datasets',
   'platform.dataset.upload.delete': 'manage-datasets',
+  // An admin's delete of one person's kept documents (ADR 0077).
+  'platform.kept-document.erase': 'manage-services',
+  'platform.dataset.delete': datasetWrite,
   'platform.dataset.enrichment.apply': 'manage-datasets',
   'platform.dataset.enrichment.revert': 'manage-datasets',
   'platform.batch-run.start': 'manage-services',
@@ -131,6 +212,7 @@ export const adminActionRights: Readonly<
   'platform.engine-switch.start': datasetWrite,
   'platform.engine-switch.retry': datasetWrite,
   'platform.engine-switch.cancel': datasetWrite,
+  'platform.engine-switch.readmit': datasetWrite,
   'platform.engine-switch.activate': datasetWrite,
   'platform.testcase.propose': 'manage-services',
   'platform.testcase.review': 'manage-services',
@@ -138,6 +220,11 @@ export const adminActionRights: Readonly<
   'platform.block.adopt': byKind,
   'platform.block.request': byKind,
   'platform.block.settings': byKind,
+  'platform.block-share.request': 'manage-services',
+  'platform.block-case.save': 'manage-services',
+  'platform.block-case.remove': 'manage-services',
+  'platform.block-share.approve': 'operator',
+  'platform.block-share.decline': 'operator',
   'platform.proposal.create': 'manage-services',
   'platform.proposal.decide': (input) =>
     input.op === 'send-for-approval'
@@ -175,9 +262,10 @@ export const adminActionRights: Readonly<
   'platform.project.subscription.resume': subscriptionRight,
   'platform.project.subscription.check': subscriptionRight,
   'platform.default.set': 'operator',
-  'platform.support.open': 'operator',
-  'platform.support.end': 'operator',
-  'platform.support.extend': 'operator',
+  'platform.tracing.connection.save': 'manage-services',
+  'platform.tracing.connection.remove': 'manage-services',
+  'platform.tracing.connection.residency': 'operator',
+  'platform.content.reason': 'operator',
   'platform.models.refresh': 'operator',
   'platform.models.classify': 'operator',
   'platform.tenant.create': 'operator',
@@ -186,24 +274,48 @@ export const adminActionRights: Readonly<
   'platform.recipe.share': 'operator',
   'platform.recipe.unshare': 'operator',
   'platform.platform-secret.set': 'operator',
+  'platform.platform-secret.delete': 'operator',
+  'platform.operations.kind.delete': 'operator',
   'platform.block.decide': 'operator',
   'platform.proposal.status': 'operator',
   'platform.service.share': 'operator',
   'platform.private-networks.save': 'operator',
   'platform.judge.label': 'operator',
+  'platform.judge.label.accept': 'operator',
+  'platform.judge.label.reject': 'operator',
   'platform.task.cancel': 'operator',
   'platform.audit.export': 'operator',
+  'platform.member-name.add': 'operator',
+  'platform.member-name.remove': 'operator',
   'platform.task.export': 'manage-services',
   'platform.task.review.edit': 'use-services',
   'platform.task.review.approve': 'use-services',
+  'platform.run.cancel': (input) => (input.own === true ? 'use-services' : 'manage-services'),
+  'platform.run.approve': (input) => (input.own === true ? 'use-services' : 'manage-services'),
+  'platform.run.reject': (input) => (input.own === true ? 'use-services' : 'manage-services'),
+  'platform.eval-run.cancel': (input) => (input.own === true ? 'use-services' : 'manage-services'),
+  'platform.quota.request': 'manage-services',
+  'platform.quota.decide': 'operator',
+  'platform.quota.postpone': 'operator',
+  'platform.flag.person': { anyOf: PLATFORM_RIGHTS },
+  'platform.flag.tenant': 'manage-services',
+  'platform.incident.save': 'operator',
+  'platform.incident.resolve': 'operator',
   'platform.clients.webhook-test': 'manage-services',
   'platform.quality.matrix.run': 'operator',
   'platform.operations.try': 'operator',
+  'platform.demo.save': 'operator',
+  'platform.demo.recording.start': 'operator',
+  'platform.demo.recording.finish': 'operator',
+  'platform.demo.draft': 'operator',
+  'platform.demo.delete': 'operator',
+  'platform.demo.app-session': 'operator',
   'platform.operations.maturity': 'operator',
   'platform.operations.processor-record': 'operator',
   'platform.operations.descriptor-upload': 'operator',
   'platform.operations.descriptor-status': 'operator',
   'platform.operations.descriptor-withdraw': 'operator',
+  'platform.operations.descriptor-fixture': 'operator',
   'platform.plugin.verify': 'operator',
   'platform.plugin.register': 'operator',
   'platform.plugin.remove': 'operator',
@@ -220,14 +332,16 @@ export const actionRequirement = (action: string, input: ActionInput): ActionReq
   return typeof entry === 'function' ? entry(input) : entry;
 };
 
-export const carriesAltinnActions = (principal: Principal) =>
-  principal.authorizedFor?.some((entry) => entry.actions !== undefined) ?? false;
+export const rightsAreChecked = (principal: Principal) =>
+  carriesAltinnActions(principal) || rightsOnlyFromGrants(principal);
 
-const isOperator = (principal: Principal) =>
+export const isOperator = (principal: Principal) =>
   principal.kind === 'operator' || principal.actor?.kind === 'operator';
 
 export type ActionRefusal =
-  { kind: 'operator' } | { kind: 'right'; right: Right; problem: RightProblem };
+  | { kind: 'operator' }
+  | { kind: 'test-runner' }
+  | { kind: 'right'; right: Right; problem: RightProblem };
 
 export const refusedAction = (
   principal: Principal,
@@ -235,7 +349,9 @@ export const refusedAction = (
   tenant: string,
   input: ActionInput,
 ): ActionRefusal | undefined => {
-  if (isOperator(principal) || !carriesAltinnActions(principal)) return undefined;
+  if (isTestRunnerKey(principal))
+    return testRunnerMayPerform(action, input) ? undefined : { kind: 'test-runner' };
+  if (isOperator(principal) || !rightsAreChecked(principal)) return undefined;
   const requirement = actionRequirement(action, input);
   if (requirement === 'operator') return { kind: 'operator' };
   const held = rightsOf(principal, tenant);

@@ -6,8 +6,10 @@
     "types": ["node"]
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/testkit.ts"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test-utils.ts", "src/testkit.ts"],
   "references": [
+    { "path": "../../packages/crypto-policy" },
+
     {
       "path": "../../packages/composition"
     },
@@ -16,6 +18,15 @@
     },
     {
       "path": "../../packages/definitions"
+    },
+    {
+      "path": "../../packages/block-import"
+    },
+    {
+      "path": "../../packages/block-ops"
+    },
+    {
+      "path": "../../packages/block-live"
     },
     {
       "path": "../../packages/kernel"
@@ -63,13 +74,7 @@
       "path": "../../packages/providers-anthropic"
     },
     {
-      "path": "../../packages/providers-colbert"
-    },
-    {
       "path": "../../packages/providers-openai"
-    },
-    {
-      "path": "../../packages/providers-typesense"
     },
     {
       "path": "../../packages/providers-postgres"
@@ -135,9 +140,6 @@
       "path": "../../packages/providers-postgres-source"
     },
     {
-      "path": "../../packages/providers-typesense-writer"
-    },
-    {
       "path": "../../packages/strategy-builder"
     },
     {
@@ -151,6 +153,9 @@
     },
     {
       "path": "../../packages/providers-ai-gateway"
+    },
+    {
+      "path": "../../packages/ui-blocks"
     }
   ]
 }

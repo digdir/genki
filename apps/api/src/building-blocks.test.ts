@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { describe, expect, it, vi } from 'vitest';
 import type { Principal, Ref } from '@genai/contracts';
 import {
@@ -8,7 +9,7 @@ import {
 } from '@genai/definitions';
 import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
 import type { ToolPort } from '@genai/port-tools';
-import { InMemoryEvalRunStore } from '@genai/eval';
+import { candidateData, InMemoryEvalRunStore, type EvalRun } from '@genai/eval';
 import type { ModelDescription } from '@genai/port-model';
 import { A2aToolSource } from '@genai/providers-a2a-client';
 import { OpenApiToolSource } from '@genai/providers-openapi-tools';
@@ -46,6 +47,8 @@ import {
 } from './building-blocks.js';
 import type { CatalogRegistry } from './catalog-registry.js';
 import { InMemoryConfigEntryStore, platformScope } from './config-store.js';
+import { actorNames } from './actor-names.js';
+import { operationGovernance } from '@genai/composition';
 import { adminExtensions, TenantDirectory, TenantSecretVault } from './extensions.js';
 import { localeMiddleware } from './i18n/index.js';
 import type { ModuleDeps } from './platform-modules.js';
@@ -53,10 +56,12 @@ import { digdir, files, klarsprak, plugins, settingDefinitions } from './testkit
 
 const model = (id: string, residency: ModelDescription['residency']): ModelDescription => ({
   id,
+  kind: 'chat',
   endpoint: 'foundry',
   deployment: id.split('/')[1] ?? id,
   residency,
   capabilities: ['stream'],
+  apis: { chat: 'openai/chat-completions@1' },
   operations: ['chat'],
   enabled: true,
   origin: 'discovered',
@@ -75,6 +80,7 @@ const people: Record<string, Principal> = {
     authorizedFor: [{ org: digdir, actions: ['use-services'] }],
   },
   operator: { kind: 'operator', issuer: 'test', subject: 'drift', tenant: digdir },
+  ola: { kind: 'employee', issuer: 'test', subject: 'ola', tenant: '999888777' },
 };
 
 const agentCard = {
@@ -153,10 +159,23 @@ const setup = async ({
   blockRefs = [] as string[],
   catalog = undefined as unknown as CatalogRegistry | undefined,
   access = undefined as Access | undefined,
+  tools = [] as string[],
+  guardrails = [] as string[],
+  governed = false,
+  extraModels = [] as ModelDescription[],
 } = {}) => {
+  const runs = new InMemoryEvalRunStore();
   const blockSet = new Set(blockRefs);
   const store = new InMemoryDefinitionStore({
     ...plugins,
+    ...(tools.length > 0
+      ? {
+          tools: new Map(tools.map((t) => [t, z.unknown()])),
+          models: new Map([
+            ['foundry/gpt-4o', { residency: 'norway', capabilities: ['stream', 'tools'] }],
+          ]),
+        }
+      : {}),
     blocks: blockSet,
     settings: settingDefinitions,
   });
@@ -196,19 +215,25 @@ const setup = async ({
         history: async () => [],
       } as unknown as CatalogRegistry),
     definitions: store,
-    plugins: { ...plugins, guardrails: new Map(), blocks: blockSet },
+    plugins: {
+      ...plugins,
+      guardrails: new Map(guardrails.map((g) => [g, z.unknown()])),
+      blocks: blockSet,
+    },
     configEntries,
     models: {
       describe: () => [
-        model('foundry/gpt-4o', 'norway'),
+        { ...model('foundry/gpt-4o', 'norway'), maker: 'OpenAI' },
         model('azure/gpt-41', 'eu'),
         model('openai/gpt-5', 'global'),
+        ...extraModels,
       ],
     },
     knowledge: { resolve: () => undefined },
     engines: () => [],
-    evalStores: { runs: new InMemoryEvalRunStore() },
+    evalStores: { runs },
     connections,
+    ...(governed ? { operations: { governance: operationGovernance(configEntries, 'test') } } : {}),
   } as unknown as ModuleDeps;
   let ids = 0;
   const blocks = createBuildingBlocksModule({
@@ -244,7 +269,7 @@ const setup = async ({
     admin,
     authenticate: async (request) =>
       people[request.headers.get('authorization')?.replace(/^Bearer /, '') ?? ''],
-    access: access ?? tenantAccess(admin),
+    access: access ?? tenantAccess,
   });
   const send = (
     path: string,
@@ -273,7 +298,7 @@ const setup = async ({
   const serve = (tools: RemoteTool[]) => {
     served = tools;
   };
-  return { send, admin, configEntries, connections, serve, vault, blocks, store, sent };
+  return { send, admin, configEntries, connections, serve, vault, blocks, store, sent, runs };
 };
 
 const json = async <T>(res: Response) => (await res.json()) as T;
@@ -303,6 +328,46 @@ describe('building blocks API', () => {
     expect((await acting.send(`${base}/secrets`, 'erik')).status).toBe(200);
   });
 
+  it('a model block page builds only model blocks, without listing tool connections or trace judges', async () => {
+    const { send, connections, runs } = await setup();
+    let asked = 0;
+    const list = connections.list.bind(connections);
+    connections.list = async (...args: Parameters<typeof list>) => {
+      asked += 1;
+      return list(...args);
+    };
+    const listRuns = runs.list.bind(runs);
+    let runLists = 0;
+    runs.list = async (...args: Parameters<typeof listRuns>) => {
+      runLists += 1;
+      return listRuns(...args);
+    };
+
+    const res = await send(`${base}/model/${enc('azure/gpt-41')}`, 'kari');
+
+    expect(res.status).toBe(200);
+    expect(asked).toBe(0);
+    expect(runLists).toBe(1);
+  });
+
+  it('names model blocks readably, deciding colliding names only among the models the tenant sees', async () => {
+    const catalog = {
+      visibleTo: () => [],
+      list: () => [],
+      get: (_kind: string, id: string) =>
+        id === 'annen/gpt-41' ? { id, kind: 'model', scope: '405003309', spec: {} } : undefined,
+      history: async () => [],
+    } as unknown as CatalogRegistry;
+    const { send } = await setup({ catalog, extraModels: [model('annen/gpt-41', 'eu')] });
+
+    const list = await json<BuildingBlockList>(await send(`${base}?kind=model`, 'kari'));
+
+    expect(list.data.find((b) => b.id === 'azure/gpt-41')).toMatchObject({
+      name: 'GPT-41',
+    });
+    expect(list.data.some((b) => b.id === 'annen/gpt-41')).toBe(false);
+  });
+
   it('a model outside the tenant residencies is not_allowed with the policy text', async () => {
     const { send } = await setup();
 
@@ -323,6 +388,115 @@ describe('building blocks API', () => {
       usedBy: [{ id: 'klarsprak', name: 'Klarspråk' }],
     });
     expect(adopt.status).toBe(409);
+  });
+
+  it("scores a block by the services' latest completed runs, never a newer run still running or failed", async () => {
+    const { send, runs } = await setup();
+    const evalRun = (id: string, endedAt: string, extra: Partial<EvalRun>): EvalRun => ({
+      id,
+      testSet: { tenant: digdir, id: 'klarsprak-sett', version: 1 },
+      capability: `${digdir}/klarsprak/default`,
+      splits: ['validation'],
+      repeats: 1,
+      startedAt: endedAt,
+      endedAt,
+      provenance: {
+        commit: 'abc',
+        data: 'd',
+        servedModels: ['foundry/gpt-4o'],
+        judges: [],
+        services: [],
+      },
+      results: [],
+      metrics: { 'exact-text': { mean: 0.9, ci: [0.8, 1], n: 10 } },
+      byTag: {},
+      incomplete: [],
+      ...extra,
+    });
+    await runs.save({
+      run: evalRun('ferdig', '2026-10-01T10:00:00Z', { status: 'completed' }),
+      tenant: digdir,
+      task: 't1',
+      service: 'klarsprak',
+    });
+    await runs.save({
+      run: evalRun('feilet', '2026-10-02T10:00:00Z', { status: 'failed', metrics: {} }),
+      tenant: digdir,
+      task: 't2',
+      service: 'klarsprak',
+    });
+
+    const list = await json<{ data: { id: string; scores: { run: string; score: number }[] }[] }>(
+      await send(base, 'kari'),
+    );
+
+    expect(list.data.find((b) => b.id === 'foundry/gpt-4o')?.scores).toEqual([
+      expect.objectContaining({ run: 'ferdig', score: 90 }),
+    ]);
+  });
+
+  it('never scores a block by a run limited to marked cases, or one that read a candidate generation', async () => {
+    const { send, runs } = await setup();
+    const evalRun = (id: string, endedAt: string, extra: Partial<EvalRun>): EvalRun => ({
+      id,
+      testSet: { tenant: digdir, id: 'klarsprak-sett', version: 1 },
+      capability: `${digdir}/klarsprak/default`,
+      splits: ['validation'],
+      repeats: 1,
+      startedAt: endedAt,
+      endedAt,
+      provenance: {
+        commit: 'abc',
+        data: 'd',
+        servedModels: ['foundry/gpt-4o'],
+        judges: [],
+        services: [],
+      },
+      results: [],
+      metrics: { 'exact-text': { mean: 0.9, ci: [0.8, 1], n: 10 } },
+      byTag: {},
+      incomplete: [],
+      status: 'completed',
+      ...extra,
+    });
+    await runs.save({
+      run: evalRun('hele', '2026-10-01T10:00:00Z', {}),
+      tenant: digdir,
+      task: 't1',
+      service: 'klarsprak',
+    });
+    await runs.save({
+      run: evalRun('merket', '2026-10-02T10:00:00Z', {
+        metrics: { 'exact-text': { mean: 0.2, ci: [0.2, 0.2], n: 1 } },
+        tested: { version: 1, selected: ['c1'] },
+      }),
+      tenant: digdir,
+      task: 't2',
+      service: 'klarsprak',
+    });
+    await runs.save({
+      run: evalRun('kandidat', '2026-10-03T10:00:00Z', {
+        metrics: { 'exact-text': { mean: 0.3, ci: [0.3, 0.3], n: 10 } },
+        provenance: {
+          commit: 'abc',
+          data: candidateData('digdir/kudos', 'g-20261210-a1b2c3'),
+          servedModels: ['foundry/gpt-4o'],
+          judges: [],
+          services: [],
+        },
+      }),
+      tenant: digdir,
+      task: 't3',
+      service: 'klarsprak',
+    });
+
+    const list = await json<{ data: { id: string; scores: { run: string; score: number }[] }[] }>(
+      await send(base, 'kari'),
+    );
+
+    expect(list.data.find((b) => b.id === 'foundry/gpt-4o')?.scores).toEqual([
+      expect.objectContaining({ run: 'hele', score: 90 }),
+    ]);
   });
 
   it('adopting needs a reason and records Endret av', async () => {
@@ -355,6 +529,28 @@ describe('building blocks API', () => {
         reason: 'Trenger lange dokumenter',
       }),
     );
+  });
+
+  it('names when and by whom the organisation took a model into use, also after a settings change', async () => {
+    const { send, configEntries } = await setup();
+    await actorNames(configEntries).remember(people.kari as Principal, 'Kari Nordmann');
+    const model = `${base}/model/${enc('foundry/gpt-4o')}`;
+    const before = await json<Record<string, unknown>>(await send(model, 'kari'));
+    await send(`${model}/adopt`, 'kari', { body: {}, reason: 'Trenger norsk lagring' });
+    const changed = await send(`${model}/settings`, 'kari', {
+      method: 'PUT',
+      body: { settings: { enabled: true } },
+      reason: 'Bekrefter at den er på',
+    });
+
+    const after = await json<Record<string, unknown>>(await send(model, 'kari'));
+
+    expect(changed.status).toBe(200);
+    expect(before).not.toHaveProperty('adoptedAt');
+    expect(after).toMatchObject({
+      adoptedAt: '2026-10-07T10:00:00.000Z',
+      adoptedByName: 'Kari Nordmann',
+    });
   });
 
   it('settings changes are versioned and report affected services', async () => {
@@ -436,6 +632,25 @@ describe('building blocks API', () => {
       publisher: { type: 'own' },
       permissions: [{ type: 'network', value: 'arkiv.testetaten.example.no' }],
     });
+  });
+
+  it('a connection is citable as a source only when its owner registers it so', async () => {
+    const { send, serve, connections } = await setup();
+    serve([{ name: 'lookup', description: 'Slår opp en sak', inputSchema: { type: 'object' } }]);
+    const input = {
+      type: 'mcp',
+      endpoint: 'https://arkiv.testetaten.example.no/mcp',
+      auth: { kind: 'none' },
+    };
+
+    await send(base, 'kari', { body: { ...input, name: 'Arkiv' }, reason: 'Nytt arkivverktøy' });
+    await send(base, 'kari', {
+      body: { ...input, name: 'Kildearkiv', citable: true },
+      reason: 'Svar kan vise til arkivet',
+    });
+
+    expect((await connections.get(digdir, 'arkiv'))?.connection.citable).toBeUndefined();
+    expect((await connections.get(digdir, 'kildearkiv'))?.connection.citable).toBe(true);
   });
 
   it('the secrets route lists names from the secret store and never values', async () => {
@@ -626,6 +841,32 @@ describe('building blocks API', () => {
     });
   });
 
+  it('keeps the residency given at registration and shows it as where the tool processes data', async () => {
+    const { send, vault } = await setup();
+    await vault.set(digdir, 'saks-api', 'verdi', ['https://api.example.no']);
+    const input = {
+      type: 'openapi',
+      name: 'Saks-API',
+      endpoint: 'https://api.example.no/v1',
+      document: JSON.stringify(openApiDocument),
+      auth: { kind: 'api-key', secret: 'saks-api' },
+    };
+
+    const wrong = await send(base, 'kari', {
+      body: { ...input, residency: 'mars' },
+      reason: 'Nytt REST-verktøy',
+    });
+    const registered = await send(base, 'kari', {
+      body: { ...input, residency: 'eu' },
+      reason: 'Nytt REST-verktøy',
+    });
+    const block = await json<Record<string, unknown>>(await send(`${base}/tool/saks-api`, 'kari'));
+
+    expect(wrong.status).toBe(400);
+    expect(registered.status).toBe(201);
+    expect(block).toMatchObject({ residency: 'eu', dataLocation: 'eu' });
+  });
+
   it('write operations from OpenAPI stay off until Digdir approves them, while read operations work at once', async () => {
     const { send, connections, vault } = await setup();
     await vault.set(digdir, 'saks-api', 'verdi', ['https://api.example.no']);
@@ -664,6 +905,38 @@ describe('building blocks API', () => {
     expect(decided.status).toBe(200);
     expect(after?.connection.writes).toBe(true);
     expect(after?.tools.map((t) => t.name)).toEqual(['saks-api.hentsak', 'saks-api.slettsak']);
+  });
+
+  it('a write grant never approves a tool the organisation revoked', async () => {
+    const { send, connections, vault } = await setup();
+    await vault.set(digdir, 'saks-api', 'verdi', ['https://api.example.no']);
+    const registered = await json<RegistrationResult>(
+      await send(base, 'kari', {
+        body: {
+          type: 'openapi',
+          name: 'Saks-API',
+          endpoint: 'https://api.example.no/v1',
+          document: JSON.stringify(openApiDocument),
+          auth: { kind: 'api-key', secret: 'saks-api' },
+          operations: ['hentSak', 'slettSak'],
+          writes: true,
+        },
+        reason: 'Saks-API med sletting',
+      }),
+    );
+    const before = await connections.get(digdir, 'saks-api');
+    if (before) await connections.save({ ...before, revoked: ['slettSak'] });
+
+    await send(
+      `/operator/building-blocks/approval-requests/${registered.writesApproval?.request}/decision`,
+      'operator',
+      { body: { approve: true }, reason: 'Sletting er avklart med virksomheten' },
+    );
+    const after = await connections.get(digdir, 'saks-api');
+
+    expect(after?.connection.writes).toBe(true);
+    expect(after?.tools.map((t) => t.name)).toEqual(['saks-api.hentsak']);
+    expect(after?.pending.map((t) => t.name)).toEqual(['saks-api.slettsak']);
   });
 
   it('registering a tool connection directly keeps OpenAPI writes off unless an operator registers it', async () => {
@@ -796,17 +1069,27 @@ describe('building blocks API', () => {
     });
   });
 
-  it('skill packages are still unsupported', async () => {
-    const { send } = await setup();
+  it.each(['skill_package', 'extension_point'])(
+    'refuses %s, which is no registration type, as an invalid type on every route that takes a type',
+    async (type) => {
+      const { send } = await setup();
+      const fields = { type, name: 'Pakke', endpoint: 'https://pakke.example.no' };
 
-    const res = await send(base, 'kari', {
-      body: { type: 'skill_package', name: 'Pakke' },
-      reason: 'Ny ferdighetspakke',
-    });
+      const responses = [
+        await send(base, 'kari', { body: fields, reason: 'Ny registrering' }),
+        await send(`${base}/manifest-preview`, 'kari', { body: fields }),
+        await send(`${base}/contract-tests`, 'kari', { body: fields }),
+        await send(`${base}/manifest-preview?${new URLSearchParams(fields).toString()}`, 'kari'),
+      ];
 
-    expect(res.status).toBe(501);
-    expect(await res.json()).toMatchObject({ code: 'unsupported', title: 'API ikke bestemt' });
-  });
+      for (const res of responses) {
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({
+          errors: [{ path: 'type', message: 'must be one of mcp, openapi, a2a' }],
+        });
+      }
+    },
+  );
 
   it('a user without manage-services cannot adopt', async () => {
     const { send } = await setup();
@@ -972,19 +1255,21 @@ describe('search engines in the catalogue', () => {
       spec: { engine, name: id, ...(sharing ? { sharing } : {}) },
     });
     const items = [
-      endpoint('kudos-typesense', 'typesense'),
-      endpoint('platform-pg', 'pgvector', { tenants: '*' }),
+      endpoint('kudos-sok', 'http-search'),
+      endpoint('kunnskapsserveren', 'pgvector', { tenants: '*' }),
       {
         kind: 'dataset' as const,
         id: 'digdir/kudos',
         scope: platformScope,
         version: 1,
-        spec: { name: 'Kudos', endpoint: 'kudos-typesense' },
+        spec: { name: 'Kudos', endpoint: 'kudos-sok' },
       },
     ];
     const catalog = {
       visibleTo: (tenant: string) =>
-        items.filter((i) => i.kind !== 'knowledge-endpoint' || i.id === 'platform-pg' || !tenant),
+        items.filter(
+          (i) => i.kind !== 'knowledge-endpoint' || i.id === 'kunnskapsserveren' || !tenant,
+        ),
       list: ({ kind }: { kind?: string } = {}) => items.filter((i) => !kind || i.kind === kind),
       get: (kind: string, id: string) => items.find((i) => i.kind === kind && i.id === id),
       history: async () => [],
@@ -1001,13 +1286,13 @@ describe('search engines in the catalogue', () => {
 
     const list = await json<BuildingBlockList>(await send(`${base}?kind=search_engine`, 'kari'));
 
-    expect(list.data.map((b) => b.id).sort()).toEqual(['kudos-typesense', 'platform-pg']);
-    expect(list.data.find((b) => b.id === 'kudos-typesense')).toMatchObject({
+    expect(list.data.map((b) => b.id).sort()).toEqual(['kudos-sok', 'kunnskapsserveren']);
+    expect(list.data.find((b) => b.id === 'kudos-sok')).toMatchObject({
       version: '3',
       kind: 'search_engine',
       usedBy: [{ id: 'ka' }],
     });
-    expect(list.data.find((b) => b.id === 'platform-pg')?.usedBy).toEqual([]);
+    expect(list.data.find((b) => b.id === 'kunnskapsserveren')?.usedBy).toEqual([]);
   });
 });
 
@@ -1048,6 +1333,157 @@ describe('platform building block texts', () => {
         name: 'Min flyt',
         description: 'Skrevet av oss',
       });
+  });
+
+  it("keeps a platform Block definition out of another tenant's building blocks and counts", async () => {
+    const { send, store } = await setup({ blockRefs: ['retrieve@1'] });
+    await store.publish(flow('basic-rag', 'Basic RAG', 'Plan queries'), 'test', 'første versjon');
+    const listOf = async () =>
+      json<BuildingBlockList>(await send('/tenants/999888777/building-blocks', 'ola'));
+    const before = await listOf();
+
+    const published = await store.publish(
+      {
+        apiVersion: 'genai/v1',
+        kind: 'Block',
+        metadata: { tenant: digdir, id: 'chat' },
+        spec: {
+          tier: 'built-in',
+          builtIn: 'chat',
+          title: { nb: 'Chat' },
+          zones: ['main'],
+          sharing: 'everyone',
+        },
+      },
+      'test',
+      'genkis chat',
+    );
+    const after = await listOf();
+
+    expect(published.ok).toBe(true);
+    expect(after.data.map((b) => b.id)).toEqual(before.data.map((b) => b.id));
+    expect(after.data.some((b) => b.id === 'chat')).toBe(false);
+    expect(after.counts).toEqual(before.counts);
+  });
+
+  it("calls the platform organisation's own step flows its own, and the flows shipped with genki Digdir's", async () => {
+    const { send, store } = await setup({ blockRefs: ['retrieve@1'] });
+    await store.publish(flow('basic-rag', 'Basic RAG', 'Plan queries'), 'test', 'første versjon');
+    await store.publish(flow('egen-flyt', 'Min flyt', 'Skrevet av oss'), 'test', 'første versjon');
+
+    const list = (await json<BuildingBlockList>(await send(`${base}?kind=step_flow`, 'kari'))).data;
+
+    expect(list.find((b) => b.id === 'egen-flyt')?.publisher).toEqual({
+      type: 'own',
+      name: digdir,
+    });
+    expect(list.find((b) => b.id === 'basic-rag')?.publisher.type).toBe('digdir');
+    expect(list.find((b) => b.id === 'retrieve@1')?.publisher.type).toBe('digdir');
+  });
+});
+
+describe('the built-in guardrails and judges', () => {
+  it('have a name and a description in the language asked for, not their id', async () => {
+    const { send } = await setup({ guardrails: ['pii-before-model'] });
+
+    const read = async (kind: string, language: string) =>
+      (
+        await json<{ data: { id: string; name: string; description: string }[] }>(
+          await send(`${base}?kind=${kind}`, 'kari', { language }),
+        )
+      ).data;
+
+    expect((await read('guardrail', 'nb')).find((b) => b.id === 'pii-before-model')).toMatchObject({
+      name: 'Personopplysninger før modellen',
+      description: expect.stringContaining('fødselsnumre'),
+    });
+    expect((await read('judge', 'en')).find((b) => b.id === 'answer-quality')).toMatchObject({
+      name: 'Answer quality',
+      description: expect.stringContaining('correct'),
+    });
+  });
+});
+
+describe("the organisation's own shared services", () => {
+  it('lists its own shared service with the services that use it, and leaves out services it has not shared', async () => {
+    const { send, store } = await setup({ tools: ['veileder__default@1'] });
+    const shared = klarsprak({ id: 'veileder' });
+    await store.publish(
+      { ...shared, spec: { ...shared.spec, availableTo: '*' } },
+      'test',
+      'deles med alle',
+      files,
+    );
+    const user = klarsprak({ id: 'bruker' });
+    const published = await store.publish(
+      { ...user, spec: { ...user.spec, tools: ['veileder__default@1'] } },
+      'test',
+      'bruker veilederen',
+      files,
+    );
+    expect(published.ok ? [] : published.errors).toEqual([]);
+
+    const listed = await json<{ data: { id: string; usedBy: { id: string }[] }[] }>(
+      await send(`${base}?kind=shared_service`, 'kari'),
+    );
+
+    expect(listed.data.map((b) => b.id)).toEqual([`${digdir}/veileder`]);
+    expect(listed.data[0]?.usedBy.map((u) => u.id)).toEqual(['bruker']);
+  });
+});
+
+describe('a shared step flow definition', () => {
+  const flow = (tenant: string, id: string, name: string) => ({
+    apiVersion: 'genai/v1' as const,
+    kind: 'StepFlow' as const,
+    metadata: { tenant, id, name },
+    spec: { purpose: 'Henter svar', steps: [{ id: 'hent', block: 'retrieve@1' }] },
+  });
+  const other = '999888777';
+
+  it('gives any member the latest version of a platform step flow, for its diagram and YAML', async () => {
+    const { send, store } = await setup({ blockRefs: ['retrieve@1'] });
+    await store.publish(flow(digdir, 'basic-rag', 'Basic RAG'), 'test', 'første versjon');
+    await store.publish(flow(digdir, 'basic-rag', 'Basic RAG 2'), 'test', 'andre versjon');
+
+    const ownRead = await send(`${base}/step_flow/basic-rag/definition`, 'erik');
+    const otherRead = await send(
+      `/tenants/${other}/building-blocks/step_flow/basic-rag/definition`,
+      'ola',
+    );
+
+    for (const res of [ownRead, otherRead]) {
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        id: 'basic-rag',
+        owner: digdir,
+        version: 2,
+        publishedAt: expect.any(String),
+        yaml: expect.stringContaining('name: Basic RAG 2'),
+        definition: { kind: 'StepFlow', metadata: { id: 'basic-rag', name: 'Basic RAG 2' } },
+      });
+    }
+  });
+
+  it("never gives one organisation's own step flow to another", async () => {
+    const { send, store } = await setup({ blockRefs: ['retrieve@1'] });
+    await store.publish(flow(other, 'egen-flyt', 'Egen flyt'), 'test', 'første versjon');
+
+    const theirs = await send(`${base}/step_flow/egen-flyt/definition`, 'kari');
+    const owners = await send(
+      `/tenants/${other}/building-blocks/step_flow/egen-flyt/definition`,
+      'ola',
+    );
+    const stepBlock = await send(`${base}/step_flow/retrieve@1/definition`, 'kari');
+    const outsider = await send(
+      `/tenants/${other}/building-blocks/step_flow/egen-flyt/definition`,
+      'kari',
+    );
+
+    expect(theirs.status).toBe(404);
+    expect(owners.status).toBe(200);
+    expect(stepBlock.status).toBe(404);
+    expect(outsider.status).toBe(404);
   });
 });
 
@@ -1230,7 +1666,7 @@ describe('building-block settings at run time', () => {
     await expect(atRun).rejects.toMatchObject({
       code: 'forbidden',
       message:
-        'Byggeklossen «foundry/gpt-4o» er slått av for virksomheten. Slå den på igjen under Byggeklosser, eller fjern den fra tjenesten.',
+        'Delen «foundry/gpt-4o» er slått av for virksomheten. Slå den på igjen under Katalog, eller fjern den fra tjenesten.',
     });
     expect(seen).toHaveLength(1);
     expect(seen[0]).not.toHaveProperty(runtimeBlocksKey);
@@ -1317,6 +1753,49 @@ describe('building-block settings at run time', () => {
     }
   });
 
+  it('lists one judge:criteria block at its prompt version for runs judged by two models', async () => {
+    const { send, runs } = await setup();
+    for (const [id, model] of [
+      ['r1', 'foundry/claude'],
+      ['r2', 'foundry/gpt-4o'],
+    ] as const)
+      await runs.save({
+        tenant: digdir,
+        task: `task-${id}`,
+        service: 'svar',
+        run: {
+          id,
+          testSet: { tenant: digdir, id: 'svar-sett', version: 1 },
+          capability: `${digdir}/svar`,
+          splits: ['validation'],
+          repeats: 1,
+          startedAt: '2026-11-12T10:00:00.000Z',
+          endedAt: '2026-11-12T10:01:00.000Z',
+          provenance: {
+            commit: 'abc',
+            data: 'd1',
+            servedModels: ['m'],
+            judges: [`judge:criteria@2+${model}`],
+            services: [],
+          },
+          results: [],
+          metrics: { 'judge.criteria': { mean: 1, ci: [1, 1], n: 1 } },
+          byTag: {},
+          incomplete: [],
+        },
+      });
+
+    const listed = await json<{ data: BuildingBlock[] }>(await send(`${base}?kind=judge`, 'kari'));
+    const block = await json<BuildingBlock>(
+      await send(`${base}/judge/${encodeURIComponent('judge:criteria')}`, 'kari'),
+    );
+
+    expect(listed.data.map((b) => b.id).filter((id) => id.startsWith('judge:criteria'))).toEqual([
+      'judge:criteria',
+    ]);
+    expect(block.version).toBe('2');
+  });
+
   it('every block setting has an effect: judges have none and a tool gets at most its own timeout', async () => {
     const { send, connections } = await setup();
     await connections.register({
@@ -1338,5 +1817,119 @@ describe('building-block settings at run time', () => {
       default: 5,
       maximum: 5,
     });
+  });
+});
+
+describe('facts a building block page shows', () => {
+  const entry = (kind: string, scope: string, id: string, spec: unknown) => ({
+    kind,
+    scope,
+    id,
+    version: 1,
+    spec,
+    deleted: false,
+    by: 'drift',
+    at: '2026-10-07T08:00:00Z',
+    reason: 'Satt opp for testen',
+  });
+  const flow = (name: string) => ({
+    apiVersion: 'genai/v1' as const,
+    kind: 'StepFlow' as const,
+    metadata: { tenant: digdir, id: 'svarflyt', name },
+    spec: { purpose: 'Henter svar', steps: [{ id: 'hent', block: 'retrieve@1' }] },
+  });
+
+  it('dates the version a step flow is on even when no update is waiting', async () => {
+    const { send, store } = await setup({ blockRefs: ['retrieve@1'] });
+    await store.publish(flow('Svarflyt'), 'test', 'første versjon');
+    await store.publish(flow('Svarflyt 2'), 'test', 'andre versjon');
+    const published = (await store.versions('StepFlow', digdir, 'svarflyt')).at(-1)?.publishedAt;
+
+    const block = await json<BuildingBlock>(await send(`${base}/step_flow/svarflyt`, 'kari'));
+
+    expect(block).toMatchObject({ version: '2', versionAt: published });
+    expect(block.update).toBeUndefined();
+  });
+
+  it('marks a guardrail rule the platform made mandatory as required and counts it, never a tenant rule', async () => {
+    const { send, configEntries } = await setup();
+    const rule = { kind: 'regex', pattern: '\\d{11}', action: 'block', message: 'Fødselsnummer' };
+    await configEntries.append(
+      entry('guardrail-rule', platformScope, 'fnr', { spec: rule, mandatory: true }),
+    );
+    await configEntries.append(entry('guardrail-rule', platformScope, 'navn', { spec: rule }));
+    await configEntries.append(
+      entry('guardrail-rule', digdir, `${digdir}/egen`, { spec: rule, mandatory: true }),
+    );
+
+    const list = await json<BuildingBlockList>(await send(`${base}?kind=guardrail`, 'kari'));
+
+    expect(list.counts.required).toEqual({ guardrail: 1 });
+    expect(list.data.filter((b) => b.required).map((b) => b.id)).toEqual(['custom-rules/fnr']);
+  });
+
+  it('names the connection and maker of a model, the API and maturity of each call type, and whether the connection has a processor record', async () => {
+    const { send, configEntries } = await setup({ governed: true });
+    await configEntries.append(
+      entry('operation-maturity', 'test', 'chat', { maturity: 'production' }),
+    );
+    await configEntries.append(
+      entry('processor-record', platformScope, 'foundry', {
+        agreement: 'Databehandleravtale 2026-04',
+        subProcessors: [{ name: 'Microsoft', location: 'Norge' }],
+        retention: { days: 0 },
+      }),
+    );
+
+    const block = await json<Record<string, unknown>>(
+      await send(`${base}/model/${enc('foundry/gpt-4o')}`, 'erik'),
+    );
+
+    expect(block.connection).toBe('foundry');
+    expect(block.maker).toBe('OpenAI');
+    expect(block.operations).toEqual([
+      {
+        operation: 'chat',
+        api: 'openai/chat-completions@1',
+        builtIn: true,
+        maturity: 'production',
+      },
+    ]);
+    expect(block.processor).toEqual({
+      recorded: true,
+      subProcessors: [{ name: 'Microsoft', location: 'Norge' }],
+      retentionDays: 0,
+    });
+    expect(JSON.stringify(block)).not.toContain('Databehandleravtale');
+  });
+
+  it('says a model has no processor record when none is recorded, and gives no maturity or processor fact without operation governance', async () => {
+    const governed = await setup({ governed: true });
+    const plain = await setup();
+
+    const recorded = await json<Record<string, unknown>>(
+      await governed.send(`${base}/model/${enc('azure/gpt-41')}`, 'kari'),
+    );
+    const ungoverned = await json<Record<string, unknown>>(
+      await plain.send(`${base}/model/${enc('azure/gpt-41')}`, 'kari'),
+    );
+
+    expect(recorded.processor).toEqual({ recorded: false });
+    expect(recorded.maker).toBe('OpenAI');
+    expect(recorded.operations).toEqual([
+      { operation: 'chat', api: 'openai/chat-completions@1', builtIn: true, maturity: 'test' },
+    ]);
+    expect(ungoverned.processor).toBeUndefined();
+    expect(ungoverned.operations).toEqual([
+      { operation: 'chat', api: 'openai/chat-completions@1', builtIn: true },
+    ]);
+  });
+
+  it('gives model facts only to a member of the tenant asked for', async () => {
+    const { send } = await setup({ governed: true });
+
+    const res = await send(`${base}/model/${enc('foundry/gpt-4o')}`, 'ola');
+
+    expect(res.status).toBe(404);
   });
 });

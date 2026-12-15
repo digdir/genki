@@ -10,6 +10,7 @@ import {
   knowledgeServerQueues,
   type JobQueue,
   type QueueDefinition,
+  type RunJobs,
 } from '@genai/jobs';
 import {
   installJobQueue,
@@ -20,6 +21,7 @@ import {
 import {
   createPostgresStores,
   ingestSender,
+  pushSender,
   ingestStillEndingMessage,
   LocalKeyWrapper,
   PostgresJobRunRecords,
@@ -27,17 +29,20 @@ import {
   runtimeRole,
   workerRole,
 } from '@genai/providers-postgres';
+import { CellarQueryRefused } from '@genai/ingest';
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   admissionRanOutMessage,
   admittedWork,
+  conversionRunJobs,
   expiredQueuedRunMessage,
   knowledgeReaderRole,
   knowledgeWriterRole,
   notAdmittedMessage,
   openWorkerJobs,
+  type ConversionWaits,
   type WorkerJobs,
 } from './knowledge-jobs.js';
 import {
@@ -90,6 +95,7 @@ beforeAll(async () => {
     work: [],
     open: openJobQueue,
     runJobs: (pool, queue, queues) => new PgBossRunJobs(pool, queue, queues),
+    log: () => undefined,
   });
   // Only retries change here: the API's right to send comes from openWorkerJobs alone.
   await installJobQueue(worker.pool, withoutRetries(knowledgePlatformQueues), {
@@ -198,11 +204,13 @@ const work = async <T extends { run: string }>(
   definition: QueueDefinition<T & Record<string, string>>,
   handler: Parameters<typeof admittedWork<T & Record<string, string>>>[1],
   lockdown = false,
+  now?: () => Date,
 ) => {
   const entry = admittedWork(definition, handler, {
     records,
     platformTenant: ORG,
     lockdown,
+    ...(now ? { now } : {}),
   });
   return queue.work(entry.queue, (job) => entry.handler(job));
 };
@@ -219,8 +227,10 @@ describe('the worker and the knowledge queues', () => {
     expect(await names(api.pool)).toEqual([
       'knowledge.activate',
       'knowledge.drop',
+      'knowledge.fields',
       'knowledge.ingest',
       'knowledge.push',
+      'knowledge.push-2',
     ]);
     expect(await names(knowledgeDb())).toEqual([
       'knowledge.build',
@@ -230,6 +240,9 @@ describe('the worker and the knowledge queues', () => {
       'knowledge.export',
       'knowledge.fill',
       'knowledge.index',
+      'knowledge.rederive',
+      'knowledge.replace',
+      'knowledge.seed',
     ]);
     const id = crypto.randomUUID();
     await sendIndex(id);
@@ -354,6 +367,43 @@ describe('the worker and the knowledge queues', () => {
     expect(await platformStates(second.id)).toEqual(['created']);
   }, 90_000);
 
+  it("a push run's end starts no queued run, and a queued run starts beside a running push run", async () => {
+    const at = pipeline();
+    const pushRuns = new PostgresJobRuns(api.runtimePool, {
+      ...ingestSender(apiQueue),
+      ...pushSender(apiQueue),
+    });
+    const push = async (record: string) => {
+      const now = new Date().toISOString();
+      const started = await pushRuns.push({
+        id: crypto.randomUUID(),
+        ...at,
+        pipelineVersion: 1,
+        backend: 'index-writer',
+        startedBy: 'employee:test:kari',
+        startedAt: now,
+        admittedAt: now,
+        records: [record],
+      });
+      if (!started.ok) throw new Error(started.message);
+      return started.value;
+    };
+    const queued = await insertRun(at, { status: 'queued', admittedAt: new Date().toISOString() });
+    const first = await push('r-1');
+    const ended = await records.end(first, { status: 'succeeded' }, new Date().toISOString(), {
+      expiredError: 'expired',
+    });
+    expect(ended.ended?.id).toBe(first.id);
+    expect(ended.started).toBeUndefined();
+    expect(await run(queued)).toMatchObject({ status: 'queued' });
+
+    await push('r-2');
+    const started = await records.startQueued(at, new Date().toISOString(), {
+      expiredError: 'expired',
+    });
+    expect(started?.id).toBe(queued);
+  });
+
   it('the reconciler starts a queued run whose pipeline has no open run, and leaves a run waiting for approval alone', async () => {
     const queued = await insertRun(pipeline(), {
       status: 'queued',
@@ -413,6 +463,28 @@ describe('the worker and the knowledge queues', () => {
       status: 'failed',
       error: listingFailedMessage,
       report: { failedDocuments: 1 },
+    });
+  }, 90_000);
+
+  it("a run whose listing the source refuses fails with the source's message", async () => {
+    const started = await start(pipeline());
+    const ingest = await work(jobs.platform, knowledgeIngestQueue, async () => {
+      throw new CellarQueryRefused(
+        'cellar:subjects:REG',
+        10_000,
+        500,
+        'Virtuoso 22023 Error SR353: Sorted TOP clause specifies more then 15000 rows to sort. Only 10000 are allowed.',
+      );
+    });
+    await expect
+      .poll(() => platformStates(started.id, 'knowledge.ingest.dead'), { timeout: 30_000 })
+      .toEqual(['created']);
+    await ingest();
+    await reconcile();
+    expect(await run(started.id)).toMatchObject({
+      status: 'failed',
+      error:
+        'the source refused the listing, and sending the run back gets the same answer: CELLAR refused the query cellar:subjects:REG at offset 10000, HTTP 500: Virtuoso 22023 Error SR353: Sorted TOP clause specifies more then 15000 rows to sort. Only 10000 are allowed.',
     });
   }, 90_000);
 
@@ -636,6 +708,117 @@ describe('the worker and the knowledge queues', () => {
     expect(await platformStates(expired)).toEqual([]);
   }, 90_000);
 
+  it('a dataset manager can admit a running run again, and its jobs work for another 24 hours in lockdown', async () => {
+    const at = pipeline();
+    const id = await insertRun(at, {
+      status: 'running',
+      admittedAt: new Date(Date.now() - 23 * hour).toISOString(),
+    });
+    const readmitted = await apiRuns.readmit({
+      dataset: at.dataset,
+      execution: id,
+      at: new Date().toISOString(),
+    });
+    expect(readmitted).toMatchObject({ ok: true, value: { id, status: 'running' } });
+    await sendIndex(id);
+    const embedded: string[] = [];
+    // 20 hours on: 43 hours after the first admission, 20 after the second.
+    const later = new Date(Date.now() + 20 * hour);
+    const stop = await work(
+      knowledge(),
+      knowledgeIndexQueue,
+      async ({ run: r }) => {
+        embedded.push(r.id);
+      },
+      true,
+      () => later,
+    );
+    await expect.poll(() => knowledgeStates(id), { timeout: 20_000 }).toEqual(['completed']);
+    await stop();
+    expect(embedded).toContain(id);
+    expect(await run(id)).toMatchObject({ status: 'running' });
+  }, 90_000);
+
+  it('admitting a run again keeps its waiting jobs', async () => {
+    const at = pipeline();
+    const started = await start(at, new Date(Date.now() - 23 * hour).toISOString());
+    await sendIndex(started.id, 'r-1');
+    await sendIndex(started.id, 'r-2');
+    const before = await platformStates(started.id);
+
+    const readmitted = await apiRuns.readmit({
+      dataset: at.dataset,
+      execution: started.id,
+      at: new Date().toISOString(),
+    });
+    await reconcile({ lockdown: true });
+
+    expect(readmitted.ok).toBe(true);
+    expect(await knowledgeStates(started.id)).toEqual(['created', 'created']);
+    expect(await platformStates(started.id)).toEqual(before);
+    expect(await run(started.id)).toMatchObject({ status: 'running', error: null });
+  });
+
+  it('a queued run can be admitted again, and an ended run cannot', async () => {
+    const at = pipeline();
+    const queued = await insertRun(at, {
+      status: 'queued',
+      admittedAt: new Date(Date.now() - 23 * hour).toISOString(),
+    });
+    const later = new Date(Date.now() + 2 * hour);
+    expect(
+      await apiRuns.readmit({
+        dataset: at.dataset,
+        execution: queued,
+        at: new Date().toISOString(),
+      }),
+    ).toMatchObject({ ok: true, value: { status: 'queued' } });
+    await reconcile({ lockdown: true, now: later });
+    expect(await run(queued)).toMatchObject({ status: 'running' });
+
+    const other = pipeline();
+    const ended = await insertRun(other, {
+      status: 'failed',
+      admittedAt: new Date(Date.now() - 30 * hour).toISOString(),
+    });
+    const refused = await apiRuns.readmit({
+      dataset: other.dataset,
+      execution: ended,
+      at: new Date().toISOString(),
+    });
+    expect(refused).toMatchObject({ ok: false });
+    expect(await run(ended)).toMatchObject({ status: 'failed' });
+
+    // Through a pipeline's route, only a run of that pipeline.
+    const elsewhere = await apiRuns.readmit({
+      dataset: at.dataset,
+      pipeline: 'nettsider',
+      execution: queued,
+      at: new Date().toISOString(),
+    });
+    expect(elsewhere).toMatchObject({ ok: false });
+  });
+
+  it('a run being cancelled cannot be admitted again', async () => {
+    const at = pipeline();
+    const started = await start(at, new Date(Date.now() - 23 * hour).toISOString());
+    await apiRuns.cancel({
+      dataset: at.dataset,
+      execution: started.id,
+      by: 'employee:test:kari',
+      at: new Date().toISOString(),
+    });
+
+    const refused = await apiRuns.readmit({
+      dataset: at.dataset,
+      execution: started.id,
+      at: new Date().toISOString(),
+    });
+
+    expect(refused).toMatchObject({ ok: false });
+    expect(await run(started.id)).toMatchObject({ admitted_at: started.admittedAt });
+  });
+
   it("a job's data never admits it in lockdown", async () => {
     const id = await insertRun(pipeline(), { status: 'running', admittedAt: null });
     expect(() =>
@@ -748,6 +931,27 @@ describe('the worker and the knowledge queues', () => {
     expect(rows).toEqual([]);
   });
 
+  it('a run that did not run as jobs cannot be sent back', async () => {
+    const at = pipeline();
+    const id = await insertRun(at, { status: 'failed', admittedAt: new Date().toISOString() });
+    await api.pool.query(`update ingestion_executions set runs_as_jobs = false where id = $1`, [
+      id,
+    ]);
+    const sent = await apiRuns.redrive({
+      dataset: at.dataset,
+      pipeline: at.pipeline,
+      execution: id,
+      by: 'employee:test:kari',
+      reason: 'try again',
+      at: new Date().toISOString(),
+    });
+    expect(sent).toMatchObject({
+      ok: false,
+      message: 'only an ended run that runs as jobs can be sent back',
+    });
+    expect(await run(id)).toMatchObject({ status: 'failed' });
+  });
+
   it('sending back refuses a run of another pipeline', async () => {
     const at = pipeline();
     const id = await insertRun(at, { status: 'failed', admittedAt: new Date().toISOString() });
@@ -761,6 +965,30 @@ describe('the worker and the knowledge queues', () => {
     });
     expect(sent.ok).toBe(false);
     expect(await run(id)).toMatchObject({ status: 'failed' });
+  });
+});
+
+describe('the conversion run jobs', () => {
+  it("passes on the stored error of a run's dead letter", async () => {
+    const stored = { name: 'CellarQueryRefused', message: 'CELLAR refused', sourceRefusal: true };
+    const inner: RunJobs = {
+      open: async () => 0,
+      deadLetters: async () => ({}),
+      deadLetterError: async (r, queue) =>
+        r === 'r-1' && queue === 'knowledge.ingest' ? stored : undefined,
+      cancel: async () => 0,
+      redrive: async () => 0,
+      runs: async () => [],
+    };
+    const waits: ConversionWaits = {
+      waitKeys: async () => [],
+      waitsSince: async () => [],
+      release: async () => {},
+      waitedKeys: async () => [],
+    };
+    const wrapped = conversionRunJobs(inner, waits);
+    expect(await wrapped.deadLetterError?.('r-1', 'knowledge.ingest')).toEqual(stored);
+    expect(await wrapped.deadLetterError?.('r-2', 'knowledge.ingest')).toBeUndefined();
   });
 });
 

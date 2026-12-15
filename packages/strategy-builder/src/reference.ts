@@ -83,7 +83,14 @@ const catalogueOf = (context: BuilderContext) => ({
   datasets: context.available
     .filter((b) => b.kind === 'dataset')
     .map((b) => ({ dataset: b.id, name: b.name, residency: b.dataLocation ?? null })),
-  tools: context.available.filter((b) => b.kind === 'tool').map((b) => b.id),
+  // A platform tool says which strategies can use it and what it needs (#669).
+  tools: context.available
+    .filter((b) => b.kind === 'tool')
+    .map((b) =>
+      b.strategies || b.needs
+        ? { id: b.id, strategies: b.strategies ?? null, needs: b.needs ?? [] }
+        : b.id,
+    ),
   skills: context.available.filter((b) => b.kind === 'skill').map((b) => b.id),
   guardrails: context.available.filter((b) => b.kind === 'guardrail').map((b) => b.id),
 });
@@ -110,16 +117,13 @@ export const referenceFor = (
     ...(target === 'service'
       ? [
           '- Et datasett er et objekt, ikke tekst: {"op":"add","path":"/spec/knowledge/datasets/-","value":{"dataset":"<id>"}}. Mangler /spec/knowledge, legg til {"op":"add","path":"/spec/knowledge","value":{"datasets":[{"dataset":"<id>"}]}}.',
-          '- spec.model.residency må være lik eller strengere enn der modellen kjører (norway, eu, global).',
+          '- spec.model.residency er hvor tjenesten tillater at data behandles (norway, eu, global). Den må være minst like vid som der modellen og datasettene behandler data. Endre den bare når eieren ber om det.',
           `- Strategier som finnes: ${[...plugins.strategies.keys()].join(', ')}.`,
         ]
       : []),
     '- Si aldri hvor en modell kjører, hva den koster eller hva et datasett inneholder uten at det står i katalogen eller i fakta om utkastet. Står det ikke der, si at du ikke vet.',
     '- Skriv aldri at du har laget et forslag før plattformen har svart at det er godkjent. Er det avvist, si det.',
     '- Husk det brukeren har svart tidligere i samtalen. Ikke spør om det samme igjen, og ikke gå imot et svar brukeren har gitt.',
-    ...(facts.length > 0
-      ? ['', 'Fakta om utkastet fra registeret:', ...facts.map((f) => `- ${f}`)]
-      : []),
     '',
     `Skjema for hele utkastet (JSON Schema): ${JSON.stringify(jsonSchema(target === 'skill' ? skillDefinition : target === 'stepflow' ? stepFlowDefinition : serviceDefinition))}`,
     ...(target === 'stepflow'
@@ -127,8 +131,14 @@ export const referenceFor = (
       : []),
     ...(target === 'service' && (context.recipes?.length ?? 0) > 0
       ? [
-          'Oppskrifter en ny variant kan bruke med propose_variant. settings er et JSON Schema for innstillingene; bruk bare verdier det tillater:',
+          'Teknikker en ny variant kan bruke med propose_variant. settings er et JSON Schema for innstillingene; bruk bare verdier det tillater:',
           untrusted('recipes', context.recipes),
+        ]
+      : []),
+    ...(target === 'service' && (context.interfaceBlocks?.length ?? 0) > 0
+      ? [
+          'Byggeklosser i grensesnittet, med behovene hos leserne hver kloss dekker (covers). Beskriver brukeren et slikt behov, velg klossen som dekker det med choose_interface_blocks:',
+          untrusted('interface-blocks', context.interfaceBlocks),
         ]
       : []),
     ...(strategySchema
@@ -142,5 +152,8 @@ export const referenceFor = (
     '',
     'Katalog over det virksomheten kan bruke:',
     untrusted('catalogue', catalogueOf(context)),
+    ...(facts.length > 0
+      ? ['', 'Fakta om utkastet fra registeret:', ...facts.map((f) => `- ${f}`)]
+      : []),
   ].join('\n');
 };

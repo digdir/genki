@@ -5,8 +5,8 @@ export const diagnostics = {
   title: 'Diagnostics',
   intro: 'Look up one run or one service to find out why it behaved the way it did.',
   stepTrigger: 'Start',
-  stepAudit: 'Audit',
-  stepGuard: 'Safeguard',
+  stepAudit: 'Log',
+  stepGuard: 'Safety rules',
   stepPlan: 'Plan',
   stepSearch: 'Search',
   stepRead: 'Read',
@@ -25,7 +25,7 @@ export const diagnostics = {
   inherited: 'Inherited from the platform default',
   overriddenByTenant: 'Overridden by the organisation',
   setOnService: 'Set on the service',
-  setOnDataset: 'Set on the dataset',
+  setOnDataset: 'Set on the document collection',
   pinnedOld: 'Pinned to an older version',
   on: 'On',
   off: 'Off',
@@ -62,7 +62,4 @@ export const diagnostics = {
   serviceName: 'Service name',
   runPlaceholder: 'opg_…',
   servicePlaceholder: 'For example rapportassistenten__default',
-  needsSession:
-    'Diagnostics reads data from {tenant}, and therefore requires support access with a reason. The session is shown in the log of {tenant}.',
-  startSession: 'Start support access',
 } satisfies Translation<typeof source>;

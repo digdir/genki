@@ -61,10 +61,24 @@
             "equals": "step-flow"
           },
           "title": {
-            "nb": "Fast stegflyt",
-            "en": "Fixed step flow"
+            "nb": "Fast arbeidsflyt",
+            "en": "Fixed workflow"
           },
           "href": "/schemas/Strategy.step-flow%401"
+        },
+        {
+          "kind": "Strategy.live-session",
+          "version": "1",
+          "at": "spec.strategy.config",
+          "when": {
+            "field": "spec.strategy.id",
+            "equals": "live-session"
+          },
+          "title": {
+            "nb": "Direkte økt",
+            "en": "Live session"
+          },
+          "href": "/schemas/Strategy.live-session%401"
         },
         {
           "kind": "Strategy.remote-agent",
@@ -107,6 +121,48 @@
             "en": "The improvement assistant"
           },
           "href": "/schemas/Strategy.optimiser%401"
+        },
+        {
+          "kind": "Strategy.demo-writer",
+          "version": "1",
+          "at": "spec.strategy.config",
+          "when": {
+            "field": "spec.strategy.id",
+            "equals": "demo-writer"
+          },
+          "title": {
+            "nb": "Demoregissøren",
+            "en": "The demo writer"
+          },
+          "href": "/schemas/Strategy.demo-writer%401"
+        },
+        {
+          "kind": "Strategy.demo-director",
+          "version": "1",
+          "at": "spec.strategy.config",
+          "when": {
+            "field": "spec.strategy.id",
+            "equals": "demo-director"
+          },
+          "title": {
+            "nb": "Demoregissøren i samtale",
+            "en": "The demo director in a conversation"
+          },
+          "href": "/schemas/Strategy.demo-director%401"
+        },
+        {
+          "kind": "Strategy.demo-cut",
+          "version": "1",
+          "at": "spec.strategy.config",
+          "when": {
+            "field": "spec.strategy.id",
+            "equals": "demo-cut"
+          },
+          "title": {
+            "nb": "Klipperen",
+            "en": "The film cutter"
+          },
+          "href": "/schemas/Strategy.demo-cut%401"
         }
       ]
     }
@@ -278,6 +334,28 @@
           "x-widget": "prompt",
           "x-right": "manage-services"
         },
+        "promptSections": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "enum": ["role", "reasoning", "workflow", "gate"]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "x-label": {
+            "nb": "Endrede deler av standardinstruksjonene",
+            "en": "Changed sections of the default instructions"
+          },
+          "x-help": {
+            "nb": "Erstatter bare den delen du endrer. Tom tekst tar delen ut. Instruksjonene dine kommer etter delene.",
+            "en": "Replaces only the section you change. An empty text leaves the section out. Your instructions come after the sections."
+          },
+          "x-advanced": true,
+          "x-widget": "map",
+          "x-right": "manage-services"
+        },
         "languageInstructions": {
           "type": "object",
           "propertyNames": {
@@ -347,6 +425,48 @@
                 "en": "Most characters read"
               },
               "x-widget": "number"
+            },
+            "chunksPerRead": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "x-label": {
+                "nb": "Flest tekstbiter per lesing",
+                "en": "Most chunks per read"
+              },
+              "x-help": {
+                "nb": "Så mange tekstbiter gir én lesing av et område. Ikke satt gir 10.",
+                "en": "How many chunks one read of a range returns. Not set gives 10."
+              },
+              "x-widget": "number"
+            },
+            "seconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 300,
+              "x-label": {
+                "nb": "Lengste tid (sekunder)",
+                "en": "Longest time (seconds)"
+              },
+              "x-help": {
+                "nb": "Når tiden er brukt, svarer agenten med det den har lest. Ikke satt gir ingen tidsgrense.",
+                "en": "When the time is used up, the agent answers from what it has read. Not set means no time limit."
+              },
+              "x-widget": "number"
+            },
+            "answerSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 300,
+              "x-label": {
+                "nb": "Tid satt av til svaret (sekunder)",
+                "en": "Time kept for the answer (seconds)"
+              },
+              "x-help": {
+                "nb": "Trekkes fra den lengste tiden. Når tiden er brukt, hoppes fotnoter og kontroll over. Ikke satt gir ingen egen tid.",
+                "en": "Taken from the longest time. When the time is used up, footnotes and the check are skipped. Not set keeps no time apart."
+              },
+              "x-widget": "number"
             }
           },
           "additionalProperties": false,
@@ -361,9 +481,14 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 30,
+          "x-fallback": 10,
           "x-label": {
             "nb": "Flest runder",
             "en": "Most rounds"
+          },
+          "x-help": {
+            "nb": "Den siste runden er alltid et svar uten verktøy.",
+            "en": "The last round is always an answer without tools."
           },
           "x-widget": "number",
           "x-right": "manage-services"
@@ -372,6 +497,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 2,
+          "x-fallback": 0.1,
           "x-label": {
             "nb": "Temperatur mens agenten jobber",
             "en": "Temperature while the agent works"
@@ -383,6 +509,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 2,
+          "x-fallback": 0.1,
           "x-label": {
             "nb": "Temperatur for svaret",
             "en": "Temperature for the answer"
@@ -394,6 +521,7 @@
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
+          "x-fallback": 4000,
           "x-label": {
             "nb": "Lengste svar (tokens)",
             "en": "Longest answer (tokens)"
@@ -401,10 +529,110 @@
           "x-widget": "number",
           "x-right": "manage-services"
         },
+        "maxOutputTokens": {
+          "type": "object",
+          "properties": {
+            "agent": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 4000,
+              "x-label": {
+                "nb": "Agentens runder",
+                "en": "The agent's rounds"
+              },
+              "x-widget": "number"
+            },
+            "writer": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 4000,
+              "x-label": {
+                "nb": "Svaret",
+                "en": "The answer"
+              },
+              "x-widget": "number"
+            },
+            "judge": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 8000,
+              "x-label": {
+                "nb": "Egenvurderingen",
+                "en": "The self-check"
+              },
+              "x-widget": "number"
+            },
+            "verifier": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 12000,
+              "x-label": {
+                "nb": "Kontrollen til slutt",
+                "en": "The final check"
+              },
+              "x-widget": "number"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Lengste svar per rolle (tokens)",
+            "en": "Longest reply per role (tokens)"
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
+        },
+        "effort": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "x-label": {
+            "nb": "Tenkning i agentens runder",
+            "en": "Thinking in the agent's rounds"
+          },
+          "x-help": {
+            "nb": "Tenkningen teller med i lengden. Ikke satt gir ingen tenkning.",
+            "en": "Thinking counts towards the length. Not set means no thinking."
+          },
+          "x-enumLabels": {
+            "low": {
+              "nb": "Lite",
+              "en": "Little"
+            },
+            "medium": {
+              "nb": "Middels",
+              "en": "Medium"
+            },
+            "high": {
+              "nb": "Mye",
+              "en": "A lot"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
+        "continueCutAnswers": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Fortsett et svar som ble kuttet",
+            "en": "Continue an answer that was cut"
+          },
+          "x-help": {
+            "nb": "Et svar som når lengdegrensen, bes én gang om å fortsette der det stoppet.",
+            "en": "An answer that reaches the length limit is asked once to continue where it stopped."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
         "evaluatorTemperature": {
           "type": "number",
           "minimum": 0,
           "maximum": 2,
+          "x-fallback": 0,
           "x-label": {
             "nb": "Temperatur for egenvurderingen",
             "en": "Temperature for the self-check"
@@ -416,11 +644,215 @@
         "noToolCallRetry": {
           "type": "boolean",
           "x-label": {
-            "nb": "Prøv igjen når modellen ikke bruker verktøy",
-            "en": "Try again when the model uses no tool"
+            "nb": "Krev søk før svar",
+            "en": "Require a search before answering"
+          },
+          "x-help": {
+            "nb": "Svarer modellen på et spørsmål uten å søke, bes den søke inntil to ganger. Gjør den det ikke, blir svaret at kildene ikke dekker spørsmålet. Et oppfølgingsspørsmål kan bygge på samtalen og slipper gjennom etter det. Hilsener og spørsmål om hva tjenesten kan hjelpe med besvares som vanlig.",
+            "en": "When the model answers a question without searching, it is asked to search, up to twice. If it still does not, the answer is that the sources do not cover the question. A follow-up may rest on the conversation and passes after that. Greetings and questions about what the service can help with are answered as usual."
           },
           "x-advanced": true,
           "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
+        "noAnswerText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "x-label": {
+            "nb": "Svar når kildene ikke dekker spørsmålet",
+            "en": "Answer when the sources do not cover the question"
+          },
+          "x-help": {
+            "nb": "Erstatter modellens egen formulering når den søkte og ikke fant noe i kildene. Ikke satt lar modellen formulere det selv.",
+            "en": "Replaces the model's own wording when it searched and found nothing in the sources. Not set lets the model put it in its own words."
+          },
+          "x-widget": "text",
+          "x-right": "manage-services"
+        },
+        "readBeforeDecline": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Les før avslag",
+            "en": "Read before declining"
+          },
+          "x-help": {
+            "nb": "Avslår agenten uten å ha lest noe, bes den lese de beste treffene først.",
+            "en": "When the agent declines without reading anything, it is asked to read the best hits first."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
+        "declineNote": {
+          "type": "object",
+          "properties": {
+            "searched": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "x-label": {
+                "nb": "Hva det ble søkt etter",
+                "en": "What was searched for"
+              },
+              "x-help": {
+                "nb": "{queries} blir søkene.",
+                "en": "{queries} becomes the searches."
+              },
+              "x-widget": "text"
+            },
+            "closest": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "x-label": {
+                "nb": "Det nærmeste som finnes",
+                "en": "The closest there is"
+              },
+              "x-help": {
+                "nb": "{documents} blir dokumentene som ble lest.",
+                "en": "{documents} becomes the documents that were read."
+              },
+              "x-widget": "text"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Tillegg til avslaget",
+            "en": "Added to a decline"
+          },
+          "x-help": {
+            "nb": "Legges etter svaret når kildene ikke dekker spørsmålet.",
+            "en": "Comes after the answer when the sources do not cover the question."
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
+        },
+        "gapCitations": {
+          "type": "string",
+          "enum": ["writer", "judge", "pages"],
+          "x-label": {
+            "nb": "Kildehenvisninger der de mangler",
+            "en": "Citations where they are missing"
+          },
+          "x-enumLabels": {
+            "writer": {
+              "nb": "Med svarmodellen",
+              "en": "With the answer model"
+            },
+            "judge": {
+              "nb": "Med modellen for egenvurdering",
+              "en": "With the self-check model"
+            },
+            "pages": {
+              "nb": "Bare ut fra sidetall",
+              "en": "From page numbers only"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
+        "instructionsInAnswer": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Gi instruksjonene også til svaret",
+            "en": "Give the instructions to the answer too"
+          },
+          "x-help": {
+            "nb": "Svaret skrives i et eget kall uten verktøy. Slått på følger det også tjenestens instruksjoner om innhold, kilder og form.",
+            "en": "The answer is written in a call of its own, without tools. When on, it also follows the service's instructions on content, sources and form."
+          },
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
+        "citeBy": {
+          "type": "string",
+          "enum": ["document", "excerpt"],
+          "x-label": {
+            "nb": "Hva en fotnote peker på",
+            "en": "What a footnote points to"
+          },
+          "x-help": {
+            "nb": "Et utdrag gir én fotnote per avsnitt svaret bygger på.",
+            "en": "An excerpt gives one footnote per passage the answer rests on."
+          },
+          "x-enumLabels": {
+            "document": {
+              "nb": "Et dokument",
+              "en": "A document"
+            },
+            "excerpt": {
+              "nb": "Et utdrag",
+              "en": "An excerpt"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
+        "sources": {
+          "type": "string",
+          "enum": ["cited", "read"],
+          "x-label": {
+            "nb": "Kilder som følger svaret",
+            "en": "Sources returned with the answer"
+          },
+          "x-help": {
+            "nb": "Uten fotnoter i svaret følger alt som ble lest. Et oppslag i et verktøys egne data følger med.",
+            "en": "An answer without footnotes returns everything read. A lookup in a tool's own data comes with it."
+          },
+          "x-enumLabels": {
+            "cited": {
+              "nb": "De svaret viser til, og oppslag",
+              "en": "Those the answer cites, and lookups"
+            },
+            "read": {
+              "nb": "Alt som ble lest",
+              "en": "Everything read"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
+        "strictAnswers": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Strenge kildekrav til svaret",
+            "en": "Strict source rules for the answer"
+          },
+          "x-help": {
+            "nb": "Et svar uten fotnoter får ingen kilder utenom oppslag i et verktøys egne data, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.",
+            "en": "An answer without footnotes gets no sources but lookups in a tool's own data, a cut answer says so, and superscript footnote marks after punctuation or a word are removed."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
+        "context": {
+          "type": "string",
+          "enum": ["keep-all", "ledger"],
+          "x-label": {
+            "nb": "Kontekst",
+            "en": "Context"
+          },
+          "x-help": {
+            "nb": "Tøm brukte svar fjerner teksten fra tidligere lesinger når den blir lang, beholder kilde og et kort notat, og leser ikke det samme igjen.",
+            "en": "Clear used results removes the text of earlier reads once it grows long, keeps the source and a short note, and does not read the same again."
+          },
+          "x-enumLabels": {
+            "keep-all": {
+              "nb": "Behold alt",
+              "en": "Keep everything"
+            },
+            "ledger": {
+              "nb": "Tøm brukte svar",
+              "en": "Clear used results"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
           "x-right": "manage-services"
         },
         "search": {
@@ -461,8 +893,8 @@
               "minimum": 1,
               "maximum": 100,
               "x-label": {
-                "nb": "Treff som vises til modellen",
-                "en": "Results shown to the model"
+                "nb": "Dokumenter som vises til modellen per side",
+                "en": "Documents shown to the model per page"
               },
               "x-widget": "number"
             },
@@ -523,6 +955,277 @@
           "x-advanced": true,
           "x-operator": true,
           "x-widget": "multiselect"
+        },
+        "verification": {
+          "type": "string",
+          "enum": ["cascade", "final"],
+          "x-label": {
+            "nb": "Kontroll av svaret",
+            "en": "Check of the answer"
+          },
+          "x-help": {
+            "nb": "Underveis vurderer grunnlaget i hver runde. Til slutt sjekker hver påstand mot det som ble lest én gang etter at agenten er ferdig, og tar ut påstander uten støtte.",
+            "en": "Along the way judges the basis in every round. At the end checks each claim against what was read, once, after the agent is done, and removes claims without support."
+          },
+          "x-enumLabels": {
+            "cascade": {
+              "nb": "Underveis",
+              "en": "Along the way"
+            },
+            "final": {
+              "nb": "Til slutt",
+              "en": "At the end"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
+        "abstain": {
+          "type": "object",
+          "properties": {
+            "partial": {
+              "type": "string",
+              "enum": ["gaps", "not-covered"],
+              "x-label": {
+                "nb": "Et delvis svar",
+                "en": "A partial answer"
+              },
+              "x-help": {
+                "nb": "Gjelder bare kontroll til slutt. Et svar uten noen påstand med støtte blir alltid at kildene ikke dekker spørsmålet.",
+                "en": "Applies only to the check at the end. An answer with no supported claim always becomes that the sources do not cover the question."
+              },
+              "x-enumLabels": {
+                "gaps": {
+                  "nb": "Vises med det som mangler",
+                  "en": "Is shown with what is missing"
+                },
+                "not-covered": {
+                  "nb": "Blir at kildene ikke dekker spørsmålet",
+                  "en": "Becomes that the sources do not cover the question"
+                }
+              },
+              "x-widget": "select"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Når kildene ikke dekker alt",
+            "en": "When the sources do not cover everything"
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
+        },
+        "stopRule": {
+          "type": "string",
+          "enum": ["model-answers", "plan-covered"],
+          "x-label": {
+            "nb": "Stopperegel",
+            "en": "Stop rule"
+          },
+          "x-enumLabels": {
+            "model-answers": {
+              "nb": "Når modellen svarer",
+              "en": "When the model answers"
+            },
+            "plan-covered": {
+              "nb": "Når planen har kilder",
+              "en": "When the plan has sources"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
+        "vocabulary": {
+          "type": "object",
+          "properties": {
+            "metrics": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Måltall",
+                "en": "Metrics"
+              },
+              "x-widget": "list"
+            },
+            "documentFamilies": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-label": {
+                      "nb": "Navn",
+                      "en": "Name"
+                    },
+                    "x-widget": "text"
+                  },
+                  "terms": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "x-label": {
+                      "nb": "Ord for dokumenttypen",
+                      "en": "Words for the document type"
+                    },
+                    "x-widget": "list"
+                  }
+                },
+                "required": ["name", "terms"],
+                "additionalProperties": false
+              },
+              "x-label": {
+                "nb": "Dokumenttyper",
+                "en": "Document types"
+              },
+              "x-widget": "list"
+            },
+            "countedFamily": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-label": {
+                "nb": "Dokumenttype for tall i et år",
+                "en": "Document type for figures in a year"
+              },
+              "x-widget": "text"
+            },
+            "datedTerms": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Søkeord når spørsmålet har et år",
+                "en": "Search words when the question has a year"
+              },
+              "x-widget": "list"
+            },
+            "organisations": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Virksomheter",
+                "en": "Organisations"
+              },
+              "x-widget": "list"
+            },
+            "wholeOrganisationTerms": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Ord for hele virksomheten",
+                "en": "Words for the whole organisation"
+              },
+              "x-widget": "list"
+            },
+            "qualifiers": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Ord som presiserer et måltall",
+                "en": "Words that narrow a metric"
+              },
+              "x-widget": "list"
+            },
+            "norwegianWords": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Ord som viser at spørsmålet er norsk",
+                "en": "Words that show the question is Norwegian"
+              },
+              "x-widget": "list"
+            },
+            "expansions": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "term": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-label": {
+                      "nb": "Ord",
+                      "en": "Word"
+                    },
+                    "x-widget": "text"
+                  },
+                  "alternatives": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "x-label": {
+                      "nb": "Søk også etter",
+                      "en": "Also search for"
+                    },
+                    "x-widget": "list"
+                  }
+                },
+                "required": ["term", "alternatives"],
+                "additionalProperties": false
+              },
+              "x-label": {
+                "nb": "Utvidelser av søk",
+                "en": "Search expansions"
+              },
+              "x-widget": "list"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Fagord i spørsmålene",
+            "en": "Domain words in the questions"
+          },
+          "x-help": {
+            "nb": "Ord agenten kjenner igjen i spørsmål for å søke og vurdere kildene bedre.",
+            "en": "Words the agent recognises in questions to search and judge the sources better."
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
         }
       },
       "additionalProperties": false,
@@ -677,6 +1380,31 @@
           "x-widget": "number",
           "x-right": "manage-services"
         },
+        "citeBy": {
+          "type": "string",
+          "enum": ["document", "excerpt"],
+          "x-label": {
+            "nb": "Hva en fotnote peker på",
+            "en": "What a footnote points to"
+          },
+          "x-help": {
+            "nb": "Et utdrag gir én fotnote per avsnitt svaret bygger på.",
+            "en": "An excerpt gives one footnote per passage the answer rests on."
+          },
+          "x-enumLabels": {
+            "document": {
+              "nb": "Et dokument",
+              "en": "A document"
+            },
+            "excerpt": {
+              "nb": "Et utdrag",
+              "en": "An excerpt"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
         "budget": {
           "type": "object",
           "properties": {
@@ -736,8 +1464,8 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9.-]*@\\d+(\\.\\d+)*$",
           "x-label": {
-            "nb": "Stegflyt",
-            "en": "Step flow"
+            "nb": "Arbeidsflyt",
+            "en": "Workflow"
           },
           "x-help": {
             "nb": "En versjonert referanse, for eksempel saksoppslag-flyt@1.",
@@ -767,8 +1495,8 @@
           },
           "additionalProperties": {},
           "x-label": {
-            "nb": "Innstillinger for oppskriften",
-            "en": "Recipe settings"
+            "nb": "Innstillinger for teknikken",
+            "en": "Technique settings"
           },
           "x-help": {
             "nb": "Verdiene stegene leser som settings.<navn>.",
@@ -800,6 +1528,18 @@
           "x-widget": "number",
           "x-right": "manage-services"
         },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "x-label": {
+            "nb": "Elementer som kjøres samtidig",
+            "en": "Items run at once"
+          },
+          "x-advanced": true,
+          "x-widget": "number",
+          "x-right": "manage-services"
+        },
         "languageInstructions": {
           "type": "object",
           "propertyNames": {
@@ -821,6 +1561,171 @@
           },
           "x-widget": "map",
           "x-right": "manage-services"
+        },
+        "preset": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "x-label": {
+            "nb": "Forhåndsvalg",
+            "en": "Preset"
+          },
+          "x-help": {
+            "nb": "Et av forhåndsvalgene teknikken har.",
+            "en": "One of the presets of the technique."
+          },
+          "x-widget": "text",
+          "x-right": "manage-services"
+        },
+        "fills": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-zA-Z0-9]{0,62}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*@\\d+(\\.\\d+)*$"
+          },
+          "x-label": {
+            "nb": "Valg for stegene",
+            "en": "Choices for the steps"
+          },
+          "x-help": {
+            "nb": "Hva som fyller de åpne plassene i teknikken.",
+            "en": "What fills the open slots of the technique."
+          },
+          "x-widget": "map",
+          "x-right": "manage-services"
+        },
+        "serviceInstructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "x-label": {
+            "nb": "Instruksjoner for tjenesten",
+            "en": "Service instructions"
+          },
+          "x-help": {
+            "nb": "Kommer etter teknikkens egne, i hver agentrunde og når svaret skrives.",
+            "en": "Come after the technique's own, in every agent turn and when the answer is written."
+          },
+          "x-widget": "textarea",
+          "x-right": "manage-services"
+        },
+        "answer": {
+          "type": "object",
+          "properties": {
+            "maxTokens": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-label": {
+                "nb": "Lengste svar i tokens",
+                "en": "Longest answer in tokens"
+              },
+              "x-widget": "number"
+            },
+            "citeBy": {
+              "type": "string",
+              "enum": ["document", "excerpt"],
+              "x-label": {
+                "nb": "Fotnoter per",
+                "en": "Footnotes per"
+              },
+              "x-widget": "select"
+            },
+            "sayWhenCut": {
+              "type": "boolean",
+              "x-label": {
+                "nb": "Si fra når svaret ble kuttet",
+                "en": "Say when the answer was cut"
+              },
+              "x-widget": "toggle"
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "searches": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "x-label": {
+                    "nb": "Flest søk",
+                    "en": "Most searches"
+                  },
+                  "x-widget": "number"
+                },
+                "reads": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "x-label": {
+                    "nb": "Flest lesinger",
+                    "en": "Most reads"
+                  },
+                  "x-widget": "number"
+                },
+                "readChars": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "x-label": {
+                    "nb": "Flest tegn lest",
+                    "en": "Most characters read"
+                  },
+                  "x-widget": "number"
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 300,
+                  "x-label": {
+                    "nb": "Flest sekunder",
+                    "en": "Most seconds"
+                  },
+                  "x-widget": "number"
+                }
+              },
+              "additionalProperties": false,
+              "x-label": {
+                "nb": "Budsjett for agenten",
+                "en": "Agent budget"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Svaret",
+            "en": "The answer"
+          },
+          "x-help": {
+            "nb": "Innenfor grensene teknikken setter.",
+            "en": "Within the limits the technique sets."
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
+        },
+        "models": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "enum": ["synthesis", "planner", "judge", "verifier"]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Modell per rolle",
+            "en": "Model per role"
+          },
+          "x-help": {
+            "nb": "Må være en modell tjenesten har.",
+            "en": "Must be a model the service has."
+          },
+          "x-advanced": true,
+          "x-widget": "map",
+          "x-right": "manage-services"
         }
       },
       "required": ["flow"],
@@ -828,8 +1733,46 @@
       "x-right": "manage-services",
       "$id": "/schemas/Strategy.step-flow@1",
       "x-label": {
-        "nb": "Fast stegflyt",
-        "en": "Fixed step flow"
+        "nb": "Fast arbeidsflyt",
+        "en": "Fixed workflow"
+      }
+    },
+    "/schemas/Strategy.live-session%401": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "descriptor": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*\\/[a-z0-9][a-z0-9-]*@[1-9]\\d*$",
+          "x-label": {
+            "nb": "Beskrivelse av direkteøkten",
+            "en": "Live session descriptor"
+          },
+          "x-help": {
+            "nb": "Id-en til en gjennomgått operasjonsbeskrivelse, for eksempel openai/realtime-transcription@1.",
+            "en": "The id of a reviewed operation descriptor, for example openai/realtime-transcription@1."
+          },
+          "x-widget": "text",
+          "x-right": "manage-services"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Modell",
+            "en": "Model"
+          },
+          "x-widget": "text",
+          "x-right": "manage-services"
+        }
+      },
+      "required": ["descriptor"],
+      "additionalProperties": false,
+      "x-right": "manage-services",
+      "$id": "/schemas/Strategy.live-session@1",
+      "x-label": {
+        "nb": "Direkte økt",
+        "en": "Live session"
       }
     },
     "/schemas/Strategy.remote-agent%401": {
@@ -1160,6 +2103,100 @@
       "x-label": {
         "nb": "Forbedringsassistenten",
         "en": "The improvement assistant"
+      }
+    },
+    "/schemas/Strategy.demo-writer%401": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Instruksjoner",
+            "en": "Instructions"
+          },
+          "x-help": {
+            "nb": "Én tekst for alle språk, eller én per språk.",
+            "en": "One text for every language, or one per language."
+          },
+          "x-widget": "prompt",
+          "x-right": "manage-services"
+        }
+      },
+      "required": ["instructions"],
+      "additionalProperties": false,
+      "x-right": "manage-services",
+      "$id": "/schemas/Strategy.demo-writer@1",
+      "x-label": {
+        "nb": "Demoregissøren",
+        "en": "The demo writer"
+      }
+    },
+    "/schemas/Strategy.demo-director%401": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Instruksjoner",
+            "en": "Instructions"
+          },
+          "x-help": {
+            "nb": "Én tekst for alle språk, eller én per språk.",
+            "en": "One text for every language, or one per language."
+          },
+          "x-widget": "prompt",
+          "x-right": "manage-services"
+        }
+      },
+      "required": ["instructions"],
+      "additionalProperties": false,
+      "x-right": "manage-services",
+      "$id": "/schemas/Strategy.demo-director@1",
+      "x-label": {
+        "nb": "Demoregissøren i samtale",
+        "en": "The demo director in a conversation"
+      }
+    },
+    "/schemas/Strategy.demo-cut%401": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Instruksjoner",
+            "en": "Instructions"
+          },
+          "x-help": {
+            "nb": "Én tekst for alle språk, eller én per språk.",
+            "en": "One text for every language, or one per language."
+          },
+          "x-widget": "prompt",
+          "x-right": "manage-services"
+        },
+        "review": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Instruksjoner for gjennomsynet",
+            "en": "Review instructions"
+          },
+          "x-widget": "text",
+          "x-right": "manage-services"
+        }
+      },
+      "required": ["instructions", "review"],
+      "additionalProperties": false,
+      "x-right": "manage-services",
+      "$id": "/schemas/Strategy.demo-cut@1",
+      "x-label": {
+        "nb": "Klipperen",
+        "en": "The film cutter"
       }
     }
   }

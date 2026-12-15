@@ -1,0 +1,67 @@
+{
+  "title": "En tjeneste fra mal til publisert",
+  "app": "portal",
+  "path": "/#/services",
+  "intro": {
+    "title": "En tjeneste fra mal til publisert",
+    "subtitle": "Slik lager en kommune en KI-tjeneste i genki"
+  },
+  "outro": { "title": "Prøv selv i genki" },
+  "music": "pulse",
+  "steps": [
+    {
+      "say": "Hver kommune som lager en KI-tjeneste, trenger innlogging, logging og drift.",
+      "scene": {
+        "template": "title",
+        "title": "Hver KI-tjeneste trenger det samme",
+        "centre": "KI-tjeneste",
+        "items": [
+          { "text": "Innlogging", "cue": "innlogging" },
+          { "text": "Logging", "cue": "logging" },
+          { "text": "Drift", "cue": "drift" }
+        ]
+      }
+    },
+    {
+      "say": "I portalen ser dere alle tjenestene på ett sted.",
+      "chapter": "Fra mal til tjeneste",
+      "page": "/#/services",
+      "scene": {
+        "template": "screen",
+        "title": "Tjenestene på ett sted",
+        "question": "Hvor begynner man?"
+      },
+      "focus": ["role", "heading", "Tjenester"]
+    },
+    {
+      "say": "Vi lager en ny tjeneste fra en mal.",
+      "page": "/#/services/new",
+      "focus": ["role", "button", "Lag tjeneste"]
+    },
+    {
+      "say": "Dette har vi bygget, og dette kommer.",
+      "chapter": "Hvor langt vi har kommet",
+      "scene": {
+        "template": "board",
+        "title": "Hvor langt vi har kommet",
+        "columns": [
+          { "title": "Bygget", "mark": "done", "items": [{ "text": "Maler", "cue": "bygget" }] },
+          {
+            "title": "På vei",
+            "mark": "next",
+            "items": [{ "text": "Egne apper", "cue": "kommer" }]
+          }
+        ]
+      }
+    },
+    {
+      "say": "Vil dere prøve? Ta kontakt.",
+      "scene": {
+        "template": "close",
+        "question": "Vil dere prøve?",
+        "action": "Ta kontakt",
+        "address": "genki.digdir.cloud"
+      }
+    }
+  ]
+}

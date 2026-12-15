@@ -12,6 +12,7 @@ import {
 } from '@digdir/designsystemet-react';
 import { useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
+import { BusyButton } from '../../components/BusyButton';
 import { useAsync } from '../../hooks';
 import { useT, type PlainKey, type T } from '../../i18n';
 import { ErrorState, Loading } from '../../states';
@@ -43,13 +44,24 @@ interface CaseDraft {
   split: string;
   input: string;
   referenceAnswer: string;
+  /** The case as stored: a save replaces the whole case, so it keeps what the form does not edit. */
+  stored?: TestCaseSummary;
 }
+
+/** The field holds a criteria case's criteria, otherwise the reference answer. */
+const judgedOnCriteria = (stored?: TestCaseSummary) =>
+  stored?.type === 'criteria' || stored?.expected.criteria !== undefined;
+
+/** Criteria fields other than the one the form edits, which a save keeps. */
+const otherCriteria = (stored?: TestCaseSummary) =>
+  Object.keys(stored?.expected.criteria ?? {}).filter((k) => k !== 'criteria');
 
 const CaseForm = ({
   initial,
   fixedId,
   busy,
   submitLabel,
+  busyLabel,
   onSubmit,
   onCancel,
 }: {
@@ -57,6 +69,7 @@ const CaseForm = ({
   fixedId: boolean;
   busy: boolean;
   submitLabel: string;
+  busyLabel: string;
   onSubmit: (draft: CaseDraft, reason: string) => void;
   onCancel?: () => void;
 }) => {
@@ -68,6 +81,13 @@ const CaseForm = ({
     const next: Record<string, string> = {};
     if (!/^[a-z0-9][a-z0-9-]*$/.test(draft.id)) next.id = t('config.caseIdInvalid');
     if (!draft.input.trim()) next.input = t('config.caseInputMissing');
+    // A criteria case without criteria would have its reference answer read as its criteria.
+    if (
+      judgedOnCriteria(draft.stored) &&
+      !draft.referenceAnswer.trim() &&
+      otherCriteria(draft.stored).length === 0
+    )
+      next.expected = t('config.caseCriteriaMissing');
     const reasonError = reasonProblem(t, reason);
     if (reasonError) next.reason = reasonError;
     setErrors(next);
@@ -94,13 +114,22 @@ const CaseForm = ({
         {errors.input ? <Field.Description role="alert">{errors.input}</Field.Description> : null}
       </Field>
       <Field>
-        <Label htmlFor={`svar-${initial.id || 'ny'}`}>{t('config.caseExpectedLabel')}</Label>
+        <Label htmlFor={`svar-${initial.id || 'ny'}`}>
+          {t(
+            judgedOnCriteria(draft.stored)
+              ? 'config.caseCriteriaLabel'
+              : 'config.caseExpectedLabel',
+          )}
+        </Label>
         <Textarea
           id={`svar-${initial.id || 'ny'}`}
           rows={3}
           value={draft.referenceAnswer}
           onChange={(e) => setDraft({ ...draft, referenceAnswer: e.target.value })}
         />
+        {errors.expected ? (
+          <Field.Description role="alert">{errors.expected}</Field.Description>
+        ) : null}
       </Field>
       <Field>
         <Label htmlFor={`del-${initial.id || 'ny'}`}>{t('config.caseSplitLabel')}</Label>
@@ -123,9 +152,9 @@ const CaseForm = ({
         onChange={(e) => setReason(e.target.value)}
       />
       <div className="row-wrap">
-        <Button data-size="sm" loading={busy} onClick={() => !busy && submit()}>
+        <BusyButton data-size="sm" busy={busy} busyLabel={busyLabel} onClick={() => submit()}>
           {submitLabel}
-        </Button>
+        </BusyButton>
         {onCancel ? (
           <Button variant="secondary" data-size="sm" onClick={onCancel}>
             {t('config.cancel')}
@@ -136,13 +165,34 @@ const CaseForm = ({
   );
 };
 
-const caseBody = (draft: CaseDraft) => ({
-  split: draft.split,
-  input: draft.input.trim(),
-  ...(draft.referenceAnswer.trim()
-    ? { expected: { referenceAnswer: draft.referenceAnswer.trim() } }
-    : {}),
-});
+const caseBody = (draft: CaseDraft) => {
+  const text = draft.referenceAnswer.trim();
+  const without = (o: object, keys: string[]) =>
+    Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+  const stored = draft.stored?.expected ?? {};
+  const storedCriteria = judgedOnCriteria(draft.stored) ? (stored.criteria ?? {}) : undefined;
+  const rest = draft.stored ? without(draft.stored, ['id', 'expected']) : {};
+  const others = without(stored, ['criteria', 'referenceAnswer']);
+  // The field holds a criteria case's criteria, otherwise the reference answer.
+  const criteria = storedCriteria
+    ? {
+        ...Object.fromEntries(Object.entries(storedCriteria).filter(([k]) => k !== 'criteria')),
+        ...(text ? { criteria: text } : {}),
+      }
+    : undefined;
+  const reference = storedCriteria ? stored.referenceAnswer : text || undefined;
+  const expected = {
+    ...others,
+    ...(reference ? { referenceAnswer: reference } : {}),
+    ...(criteria && Object.keys(criteria).length > 0 ? { criteria } : {}),
+  };
+  return {
+    ...rest,
+    split: draft.split,
+    input: draft.input.trim(),
+    ...(Object.keys(expected).length > 0 ? { expected } : {}),
+  };
+};
 
 const emptyCase = (id = ''): CaseDraft => ({
   id,
@@ -226,11 +276,14 @@ const SetCases = ({
                   id: c.id,
                   split: c.split,
                   input: inputText(c.input),
-                  referenceAnswer: c.expected.referenceAnswer ?? '',
+                  referenceAnswer:
+                    c.expected.criteria?.criteria ?? c.expected.referenceAnswer ?? '',
+                  stored: c,
                 }}
                 fixedId
                 busy={busy}
                 submitLabel={t('config.saveCase')}
+                busyLabel={t('config.savingCase')}
                 onSubmit={(d, r) => void save(d, r)}
                 onCancel={() => setEditing(undefined)}
               />
@@ -269,6 +322,7 @@ const SetCases = ({
           fixedId={false}
           busy={busy}
           submitLabel={t('config.addCase')}
+          busyLabel={t('config.addingCase')}
           onSubmit={(d, r) => void save(d, r)}
           onCancel={() => setEditing(undefined)}
         />
@@ -302,6 +356,7 @@ export const TestSetEditor = ({
   const [state, retry] = useAsync(
     (signal) => api.listTestSets(tenant, serviceId, signal),
     [api, tenant, serviceId, round],
+    { keepPreviousFor: `${tenant}/${serviceId}` },
   );
   const [open, setOpen] = useState<string>();
   const [creating, setCreating] = useState(false);
@@ -311,7 +366,8 @@ export const TestSetEditor = ({
   const [failed, setFailed] = useState<string>();
   const [flash, setFlash] = useState('');
 
-  if (state.status === 'loading') return <Loading label={t('config.testSetsLoading')} />;
+  if (state.status === 'loading')
+    return <Loading label={t('config.testSetsLoading')} shape="list" onRetry={retry} />;
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
   const changed = (message: string) => {
     setFlash(message);
@@ -413,6 +469,7 @@ export const TestSetEditor = ({
             fixedId={false}
             busy={busy}
             submitLabel={t('config.createTestSet')}
+            busyLabel={t('config.creatingTestSet')}
             onSubmit={(d, r) => void create(d, r)}
             onCancel={() => setCreating(false)}
           />

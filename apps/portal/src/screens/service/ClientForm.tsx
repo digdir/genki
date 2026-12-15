@@ -14,6 +14,7 @@ import { useT, type T } from '../../i18n';
 import type { ClientChannel, ClientSpec, ClientView, WebhookEvent } from '../../types';
 import { channelKeys, channelOrder } from './snippets';
 import { reasonProblem } from '../../components/ReasonField';
+import { placeName } from './dev-format';
 
 export interface ClientDraft {
   id: string;
@@ -21,6 +22,7 @@ export interface ClientDraft {
   kind: ClientSpec['kind'];
   url: string;
   channels: ClientChannel[];
+  environments: string[];
   origins: string;
   clientId: string;
   redirectUris: string;
@@ -38,6 +40,7 @@ export const draftOf = (client?: ClientView, service = ''): ClientDraft => {
     kind: spec?.kind ?? 'server',
     url: spec?.url ?? '',
     channels: spec?.channels ?? ['mcp'],
+    environments: spec?.environments ?? [],
     origins: (spec?.allowedOrigins ?? []).join('\n'),
     clientId: spec?.oidc?.clientId ?? '',
     redirectUris: (spec?.oidc?.redirectUris ?? []).join('\n'),
@@ -89,6 +92,7 @@ export const specOf = (draft: ClientDraft, service: string): ClientSpec => ({
   kind: draft.kind,
   ...(draft.url.trim() ? { url: draft.url.trim() } : {}),
   channels: draft.channels,
+  ...(draft.environments.length ? { environments: draft.environments } : {}),
   allowedOrigins: lines(draft.origins),
   ...(draft.clientId.trim()
     ? { oidc: { clientId: draft.clientId.trim(), redirectUris: lines(draft.redirectUris) } }
@@ -139,12 +143,14 @@ const toggle = <T,>(list: T[], value: T) =>
 export const ClientForm = ({
   initial,
   isNew,
+  environments = [],
   saveError,
   onSave,
   onCancel,
 }: {
   initial: ClientDraft;
   isNew: boolean;
+  environments?: string[];
   saveError: string;
   onSave: (draft: ClientDraft) => void;
   onCancel: () => void;
@@ -156,6 +162,7 @@ export const ClientForm = ({
   const errors = draftErrors(t, d, isNew);
   const shown = tried ? errors : {};
   const set = (patch: Partial<ClientDraft>) => setD((x) => ({ ...x, ...patch }));
+  const choices = [...new Set([...environments, ...initial.environments])];
 
   return (
     <section aria-labelledby="cf-h" className="fe-form stack-sm">
@@ -230,6 +237,20 @@ export const ClientForm = ({
           <ValidationMessage>{shown['cf-channels']}</ValidationMessage>
         ) : null}
       </Fieldset>
+      {choices.length > 1 ? (
+        <Fieldset data-size="sm">
+          <Fieldset.Legend>{t('serviceClient.environments')}</Fieldset.Legend>
+          <Fieldset.Description>{t('serviceClient.environmentsDescription')}</Fieldset.Description>
+          {choices.map((name) => (
+            <Checkbox
+              key={name}
+              label={placeName(t, name)}
+              checked={d.environments.includes(name)}
+              onChange={() => set({ environments: toggle(d.environments, name) })}
+            />
+          ))}
+        </Fieldset>
+      ) : null}
       <Textfield
         multiline
         id="cf-origins"

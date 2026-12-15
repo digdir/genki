@@ -1,16 +1,20 @@
 import {
+  capabilitiesOf,
   knowledgeProfiles,
   matchAllQuery,
   type DocumentSummary,
+  type FilterKind,
   type FilterValue,
   type Hit,
   type KnowledgePort,
+  type PartRead,
 } from '@genai/port-knowledge';
 import type { ModelPort } from '@genai/port-model';
 import type { RerankPort } from '@genai/port-rerank';
 import { retrievalConfig } from './config.js';
 import {
   callerFirst,
+  portFilters,
   toFilterMapFields,
   type FilterInput,
   type HeadlessFilterField,
@@ -23,9 +27,10 @@ import {
   type SkippedDocument,
 } from './pipeline.js';
 import { createPlanner } from './planner.js';
-import type { Chunk } from './stages.js';
+import type { Chunk, Detection } from './stages.js';
 import {
   bestContentWindows,
+  contentSnippet,
   formatMetadataHeaders,
   metadataHeaders,
   truncateHeadTail,
@@ -40,11 +45,34 @@ export interface RetrievedSummary {
   title?: string;
   url?: string;
   headers?: string[];
+  /** The page the chunk starts on, and the page it ends on when that is another. */
+  page?: number;
+  pageEnd?: number;
+  /** The chunk's PDF as its document's record names it, for a link to `#page=N`. */
+  fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in, for a link to `#id` (issue 1351). */
+  elementId?: string;
   score?: number;
   rerankScore?: number;
   rank?: number;
   version?: string;
   publishedAt?: string;
+  /** The organisation that published the document, several joined with a comma. */
+  publisher?: string;
+  /** The document's type, «Årsrapport», as its fields name it. */
+  documentType?: string;
+  concernedYear?: number;
+  /** Hits on the same page of other records of this report, left out for this one (issue 677). */
+  copies?: { chunkId: string; document?: string }[];
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
+}
+
+export interface SearchHitSummary extends RetrievedSummary {
+  searchTypes: string[];
+  hitCount: number;
+  matchedQuestions?: string[];
+  snippet?: string;
 }
 
 export interface RetrievedChunk extends RetrievedSummary {
@@ -57,6 +85,7 @@ export interface RetrievalAttribution {
   content?: number;
   autoFilter?: { field: string; options: string[] };
   autoFilterFallback?: boolean;
+  detections?: Detection[];
   rerankEnabled?: boolean;
   rerankMs?: number;
   rerankError?: string;
@@ -94,6 +123,9 @@ export interface RetrievalFactoryOptions {
   facetCache?: FacetCache;
   now?: () => number;
   filters?: Record<string, FilterInput>;
+  detectionUse?: 'boost' | 'hint';
+  /** The knowledge searching only `ids`, with the ids `knowledge` gives; undefined if one is unknown. */
+  narrow?: (ids: readonly string[]) => KnowledgePort | undefined;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -117,9 +149,39 @@ const isoDate = (value: unknown): string | undefined => {
 };
 
 const publishedAtOf = (fields: Record<string, unknown>) =>
-  ['publish_date', 'published_at', 'publishedAt', 'ingested_at']
+  ['publish_date', 'published_at', 'publishedAt']
     .map((name) => isoDate(joined(fields, name)))
     .find((v) => v !== undefined);
+
+const namesIn = (value: unknown) =>
+  (Array.isArray(value) ? value : [value]).flatMap((v) =>
+    typeof v === 'string' && v.trim() ? [v.trim()] : [],
+  );
+
+/** The document's publisher, several joined with a comma, as a source names it. */
+const publisherOf = (fields: Record<string, unknown>) => {
+  const listed = namesIn(joined(fields, 'publisher_names'));
+  const names = listed.length ? listed : namesIn(joined(fields, 'publisher'));
+  return names.length ? names.join(', ') : undefined;
+};
+
+/** The document's type, «Årsrapport», from `document_type`; a loader's `type` is not one. */
+const documentTypeOf = (fields: Record<string, unknown>, typeField?: string) =>
+  ['document_type', typeField]
+    .flatMap((name) => {
+      const value = name === undefined ? undefined : joined(fields, name);
+      const first = Array.isArray(value) ? value[0] : value;
+      return typeof first === 'string' && first.trim() ? [first.trim()] : [];
+    })
+    .at(0);
+
+const concernedYearOf = (fields: Record<string, unknown>) => {
+  const raw = joined(fields, 'concerned_years');
+  const years = (Array.isArray(raw) ? raw : [raw])
+    .map((v) => (typeof v === 'number' ? v : typeof v === 'string' ? Number(v.trim()) : Number.NaN))
+    .filter((v) => Number.isInteger(v) && v >= 1000 && v <= 9999);
+  return years.length ? Math.max(...years) : undefined;
+};
 
 const versionOf = (fields: Record<string, unknown>) => {
   const value = joined(fields, 'document_version') ?? joined(fields, 'version');
@@ -130,6 +192,18 @@ const versionOf = (fields: Record<string, unknown>) => {
       : undefined;
 };
 
+const pageOf = (value: unknown) =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+
+/** The heading path the knowledge database gives a chunk, outermost first. */
+const headingPathOf = (value: unknown) =>
+  Array.isArray(value) && value.length > 0 && value.every((h) => typeof h === 'string')
+    ? (value as string[])
+    : undefined;
+
+const ownOf = (value: unknown): 'conversation' | 'kept' | undefined =>
+  value === 'conversation' || value === 'kept' ? value : undefined;
+
 const describe = (
   id: string,
   base: {
@@ -139,8 +213,11 @@ const describe = (
     url?: string;
     fields: Record<string, unknown>;
   },
+  typeField?: string,
 ): RetrievedSummary => {
-  const headers = metadataHeaders(base.fields.metadata);
+  const headers = headingPathOf(base.fields.headingPath) ?? metadataHeaders(base.fields.metadata);
+  const page = pageOf(base.fields.page);
+  const pageEnd = page === undefined ? undefined : pageOf(base.fields.pageEnd);
   return {
     chunkId: id,
     ...optional('document', base.document),
@@ -150,19 +227,49 @@ const describe = (
     ...optional('title', base.title),
     ...optional('url', base.url),
     ...(headers.length > 0 ? { headers } : {}),
+    ...optional('page', page),
+    ...optional(
+      'pageEnd',
+      pageEnd !== undefined && page !== undefined && pageEnd > page ? pageEnd : undefined,
+    ),
+    ...optional(
+      'fileUrl',
+      typeof base.fields.fileUrl === 'string' ? base.fields.fileUrl : undefined,
+    ),
+    ...optional(
+      'elementId',
+      typeof base.fields.element_id === 'string' && base.fields.element_id !== ''
+        ? base.fields.element_id
+        : undefined,
+    ),
     ...optional('version', versionOf(base.fields)),
     ...optional('publishedAt', publishedAtOf(base.fields)),
+    ...optional('publisher', publisherOf(base.fields)),
+    ...optional('documentType', documentTypeOf(base.fields, typeField)),
+    ...optional('concernedYear', concernedYearOf(base.fields)),
+    ...optional('own', ownOf(base.fields.own)),
   };
 };
 
-const summarize = (c: Chunk): RetrievedSummary => ({
-  ...describe(c.id, c),
+const summarize = (c: Chunk, typeField?: string): RetrievedSummary => ({
+  ...describe(c.id, c, typeField),
+  ...(c.copies?.length
+    ? {
+        copies: c.copies.map((copy) => ({
+          chunkId: copy.id,
+          ...optional('document', copy.document),
+        })),
+      }
+    : {}),
   ...optional('score', c.retrievalPrior),
   ...optional('rerankScore', c.rerankScore),
   rank: c.originalRank,
 });
 
-const fromHit = (h: Hit): RetrievedChunk => ({ ...describe(h.id, h), content: h.text });
+const fromHit = (h: Hit, typeField?: string): RetrievedChunk => ({
+  ...describe(h.id, h, typeField),
+  content: h.text,
+});
 
 const attributionOf = (
   trace: PassTrace,
@@ -183,6 +290,7 @@ const attributionOf = (
     ...optional('content', trace.hitsPerStrategy.content),
     ...(detected ? { autoFilter: { field: detected[0], options: options(detected[1]) } } : {}),
     ...(trace.autoFilterFallback ? { autoFilterFallback: true } : {}),
+    ...(trace.detections ? { detections: trace.detections } : {}),
     ...(trace.rerank.status === 'off' ? {} : { rerankEnabled: true, rerankMs: trace.rerank.ms }),
     ...optional('rerankError', trace.rerank.error),
     ...(caller ? { callerFilter: toFilterMapFields(caller) } : {}),
@@ -193,20 +301,36 @@ const attributionOf = (
 
 const toFilters = (
   selections: FilterSelection[] | undefined,
+  textFields: Set<string> = new Set(),
 ): Record<string, FilterValue> | undefined => {
   const entries = (selections ?? [])
     .filter((s) => s.selectedOptions.length > 0)
     .map((s): [string, FilterValue] => [
       s.field,
-      s.valueType === 'integer' ? s.selectedOptions.map(Number) : s.selectedOptions,
+      textFields.has(s.field)
+        ? { contains: s.selectedOptions }
+        : s.valueType === 'integer'
+          ? s.selectedOptions.map(Number)
+          : s.selectedOptions,
     ]);
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 };
 
 const kindName: Record<string, string> = { text: 'contains' };
 
+const firstKind = (declared: FilterKind | FilterKind[]) =>
+  (Array.isArray(declared) ? declared[0] : declared) ?? 'select';
+
+const textFieldsOf = (knowledge: KnowledgePort) =>
+  new Set(
+    Object.entries(knowledge.info().filters).flatMap(([field, declared]) =>
+      firstKind(declared) === 'text' ? [field] : [],
+    ),
+  );
+
 export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
   const config = retrievalConfig.parse(options.config ?? {});
+  const typed = (h: Hit) => fromHit(h, config.documentTypeField);
   const facetCache = options.facetCache ?? new FacetCache();
   const metadata = new Map<string, unknown>();
   const remember = (id: string, fields: Record<string, unknown>) => {
@@ -217,10 +341,11 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
     userIntent: string | undefined,
     filters: Record<string, FilterInput> | undefined,
     signal: AbortSignal,
+    knowledge: KnowledgePort = options.knowledge,
   ) => {
     signal.throwIfAborted();
     const result = await retrieve({
-      knowledge: options.knowledge,
+      knowledge,
       ...optional('rerank', options.rerank),
       ...optional('model', options.model),
       queries,
@@ -229,6 +354,7 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
       config,
       facetCache,
       ...optional('now', options.now),
+      ...optional('detectionUse', options.detectionUse),
     });
     for (const c of result.chunks) remember(c.id, c.fields);
     return result;
@@ -237,7 +363,7 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
     signal.throwIfAborted();
     const hits = await options.knowledge.fetch(ids);
     for (const h of hits) remember(h.id, h.fields);
-    return hits.map(fromHit);
+    return hits.map(typed);
   };
 
   return {
@@ -256,12 +382,13 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
       signal.throwIfAborted();
       const hits = await options.knowledge.range(document, from, to);
       for (const h of hits) remember(h.id, h.fields);
-      return hits.map(fromHit);
+      return hits.map(typed);
     },
     rerank: async <C extends RetrievedChunk>(
       query: string,
       chunks: C[],
       signal: AbortSignal,
+      onDegraded?: (message: string) => void,
     ): Promise<C[]> => {
       signal.throwIfAborted();
       if (!options.rerank || chunks.length === 0) return chunks;
@@ -279,16 +406,20 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
           : truncateHeadTail(prefix + c.content, config.rerank.maxChunkLength);
       });
       const response = await options.rerank.rerank({ query, documents });
-      if (response.degraded || response.ranking.length === 0) return chunks;
+      if (response.degraded) {
+        onDegraded?.(response.degraded.message);
+        return chunks;
+      }
+      if (response.ranking.length === 0) return chunks;
       return response.ranking.flatMap((r) => {
         const c = candidates[r.index];
         return c ? [{ ...c, rerankScore: r.score }] : [];
       });
     },
     attribution: (trace: PassTrace) => attributionOf(trace, options.filters),
-    summarize,
+    summarize: (c: Chunk) => summarize(c, config.documentTypeField),
     toFilters,
-    fromHit,
+    fromHit: typed,
   };
 };
 
@@ -302,36 +433,78 @@ const searchRerankByDefault = (raw: unknown, rerank: RerankPort | undefined): un
   return { ...config, rerank: { ...settings, enabled: true } };
 };
 
+/** A read around a hit (ADR 0055), only where the dataset's engine declares it and can. */
+const partsReader = (knowledge: KnowledgePort) => {
+  const parts = knowledge.parts?.bind(knowledge);
+  if (!parts || !capabilitiesOf(knowledge.info()).includes('parts')) return {};
+  return {
+    readParts: async (
+      chunkId: string,
+      read: PartRead,
+      n: number,
+      budget: number,
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      return parts(chunkId, read, n, budget);
+    },
+  };
+};
+
+const facetsOf = async (options: RetrievalFactoryOptions, fields: string[]) => {
+  const declared = options.knowledge.info().filters;
+  const known = fields.filter((f) => f in declared);
+  if (known.length === 0) return {};
+  return options.knowledge.facets(known, portFilters(options.filters));
+};
+
 export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
   const backend = createRetrievalBackend({
     ...options,
     config: searchRerankByDefault(options.config, options.rerank),
+    detectionUse: 'hint',
   });
   return {
     search: async (
       queries: string[],
-      opts: { filters?: FilterSelection[]; userIntent?: string },
+      opts: { filters?: FilterSelection[]; userIntent?: string; sources?: readonly string[] },
       signal: AbortSignal,
-    ): Promise<{ chunks: RetrievedSummary[]; attribution?: RetrievalAttribution }> => {
+    ): Promise<{ chunks: SearchHitSummary[]; attribution?: RetrievalAttribution }> => {
+      const narrowed = opts.sources?.length ? options.narrow?.(opts.sources) : undefined;
+      if (opts.sources?.length && !narrowed)
+        throw new Error(`no such source: ${opts.sources.join(', ')}`);
       const result = await backend.run(
         queries,
         opts.userIntent,
-        backend.toFilters(opts.filters),
+        backend.toFilters(opts.filters, textFieldsOf(options.knowledge)),
         signal,
+        narrowed,
       );
+      const snippetQuery = opts.userIntent ?? queries.join(' ');
       return {
-        chunks: result.chunks.map(backend.summarize),
+        chunks: result.chunks.map((c) => {
+          const snippet = c.snippet ?? contentSnippet(c.text, snippetQuery);
+          return {
+            ...backend.summarize(c),
+            searchTypes: c.searchTypes,
+            hitCount: c.hitCount,
+            ...(c.matchedQuestions?.length ? { matchedQuestions: c.matchedQuestions } : {}),
+            ...(snippet ? { snippet } : {}),
+          };
+        }),
         attribution: backend.attribution(result.trace.expansion),
       };
     },
     read: backend.read,
     readRange: backend.readRange,
+    ...partsReader(options.knowledge),
     plan: backend.plan,
     rerank: backend.rerank,
+    reranks: options.rerank !== undefined,
     filterFields: async (signal: AbortSignal) => {
       signal.throwIfAborted();
       return Object.entries(options.knowledge.info().filters).map(([field, declared]) => {
-        const kind = (Array.isArray(declared) ? declared[0] : declared) ?? 'select';
+        const kind = firstKind(declared);
         return {
           field,
           type: kindName[kind] ?? kind,
@@ -341,10 +514,7 @@ export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
     },
     facets: async (fields: string[], maxOptions: number, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const declared = options.knowledge.info().filters;
-      const known = fields.filter((f) => f in declared);
-      if (known.length === 0) return {};
-      const values = await options.knowledge.facets(known);
+      const values = await facetsOf(options, fields);
       return Object.fromEntries(
         Object.entries(values).map(([f, list]) => [f, list.slice(0, maxOptions)]),
       );
@@ -456,8 +626,13 @@ export const createRagRetrieval = (options: RetrievalFactoryOptions) => {
   return {
     plan: backend.plan,
     rerank: backend.rerank,
+    reranks: options.rerank !== undefined,
     documents: (query: DocumentQuery, signal: AbortSignal) =>
       listDocuments(options.knowledge, query, options.filters, signal),
+    facets: async (fields: string[], signal: AbortSignal) => {
+      signal.throwIfAborted();
+      return facetsOf(options, fields);
+    },
     readDocument: async (document: string, maxChunks: number, signal: AbortSignal) => {
       const chunks: RetrievedChunk[] = [];
       for (let from = 0; from < maxChunks; from += rangeWindow) {

@@ -86,8 +86,36 @@ else
   failed=1
 fi
 
+preview_asset=$(curl -fsS "$base/preview/" | grep -o '/preview/assets/[^"]*\.js' | head -n 1)
+cache() { curl -sS -o /dev/null -w '%{http_code} %header{cache-control}' "$base$1"; }
+if [ -n "$preview_asset" ] &&
+  [ "$(cache "$asset")" = '200 public, max-age=31536000, immutable' ] &&
+  [ "$(cache "$preview_asset")" = '200 public, max-age=31536000, immutable' ] &&
+  [ "$(cache /assets/missing.js)" = '404 no-store' ] &&
+  [ "$(cache /preview/assets/missing.js)" = '404 no-store' ]; then
+  echo "ok: a missing asset's 404 is not cached as immutable, and an asset that is there is"
+else
+  echo "FAILED: Cache-Control of assets: $(cache /assets/missing.js), $(cache /preview/assets/missing.js)" >&2
+  failed=1
+fi
+
+redirect() { curl -sS -o /dev/null -w '%{http_code} %header{location}' "$base$1"; }
+redirects_ok=yes
+for path in /assets /preview /preview/assets /api; do
+  if [ "$(redirect "$path")" != "301 $path/" ]; then
+    echo "FAILED: $path redirects as '$(redirect "$path")', expected '301 $path/'" >&2
+    redirects_ok=no
+  fi
+done
+if [ "$redirects_ok" = yes ]; then
+  echo "ok: a redirect names no internal port"
+else
+  failed=1
+fi
+
 docker run -d --name "$name-console" --network "$name" -p 127.0.0.1::8080 \
-  -e APP=console -e API_UPSTREAM=http://echo:9000 "$apps_image" >/dev/null
+  -e APP=console -e API_UPSTREAM=http://echo:9000 -e GENAI_REDIRECT_HOSTS=old.example.test=new.example.test \
+  "$apps_image" >/dev/null
 console="http://$(docker port "$name-console" 8080 | head -n 1)"
 tries=0
 until curl -fsS "$console/healthz" >/dev/null 2>&1; do
@@ -104,6 +132,36 @@ if headers /system-atlas.html | grep -qi "^x-frame-options: SAMEORIGIN" &&
   echo "ok: the console frames its System Atlas from its own origin only, without inline script"
 else
   echo "FAILED: System Atlas headers or script file in the console" >&2
+  failed=1
+fi
+
+portal_headers() { curl -sS -o /dev/null -D - "$base$1" | tr -d '\r'; }
+if portal_headers /preview/ | grep -qi "^x-frame-options: SAMEORIGIN" &&
+  portal_headers /preview/ | grep -qi "frame-ancestors 'self'" &&
+  portal_headers /preview/innstillinger | grep -qi "frame-ancestors 'self'" &&
+  curl -fsS "$base/preview/" | grep -q '/preview/assets/' &&
+  portal_headers / | grep -qi "frame-ancestors 'none'" &&
+  headers /preview/ | grep -qi "frame-ancestors 'none'"; then
+  echo "ok: the portal frames the service's app at /preview/ from its own origin only, and nothing else"
+else
+  echo "FAILED: the service's app at /preview/ in the portal" >&2
+  failed=1
+fi
+
+moved() { curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $1" "$console$2"; }
+if [ "$(moved old.example.test '/auth/login?return=/x')" = '301 https://new.example.test/auth/login?return=/x' ] &&
+  [ "$(moved other.example.test /)" = '200 ' ]; then
+  echo "ok: an old hostname answers 301 to its new one with path and query, and no other name does"
+else
+  echo "FAILED: redirect of an old hostname" >&2
+  failed=1
+fi
+
+echo "apps image: runs as uid 101, not root"
+if [ "$(docker exec "$name-apps" id -u)" = 101 ]; then
+  echo "ok: uid 101"
+else
+  echo "FAILED: the apps image does not run as uid 101" >&2
   failed=1
 fi
 

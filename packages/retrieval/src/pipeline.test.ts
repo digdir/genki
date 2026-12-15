@@ -34,7 +34,9 @@ interface Doc {
   text: string;
   title: string;
   metadata?: string;
+  headingPath?: string[];
   digest?: string;
+  report?: { own: boolean; date: string; pages: number };
 }
 
 const corpus: Record<string, Doc> = {
@@ -67,6 +69,47 @@ const corpus: Record<string, Doc> = {
     title: 'Evaluering av veiledningstjenesten (2019)',
     text: ' ',
   },
+  c6: {
+    document: 'kudos:51fe0107',
+    position: 17,
+    title: 'Årsrapport Helsedirektoratet 2023',
+    text: 'For kvinner utgjorde gjennomsnittslønnen kr. 826 000.',
+    digest: 'sha-own',
+    report: { own: true, date: '2024-04-15', pages: 151 },
+  },
+  c7: {
+    document: 'kudos:fdfac1a8',
+    position: 17,
+    title: 'Årsrapport Helsedirektoratet 2023 (HOD)',
+    text: 'For kvinner utgjorde gjennomsnittslønnen kr. 826 000.',
+    digest: 'sha-hod',
+    report: { own: false, date: '2024-01-01', pages: 151 },
+  },
+  c8: {
+    document: 'kudos:a2a2fe02',
+    position: 17,
+    title: 'Årsrapport Helsedirektoratet 2023',
+    text: 'For kvinner utgjorde gjennomsnittslønnen kr. 826 000.',
+    digest: 'sha-own',
+    report: { own: false, date: '2023-01-01', pages: 151 },
+  },
+  c9: {
+    document: 'kudos:51fe0107',
+    position: 1,
+    title: 'Årsrapport Helsedirektoratet 2023',
+    text: 'Forord: direktoratet la frem sin årsrapport for 2023 med mange nye tall.',
+    digest: 'sha-own',
+    report: { own: true, date: '2024-04-15', pages: 151 },
+  },
+  c10: {
+    document: 'kudos:51fe0107',
+    position: 40,
+    title: 'Årsrapport Helsedirektoratet 2023',
+    text: 'Lønnsforskjellen mellom kvinner og menn ble mindre.',
+    headingPath: ['Del III Årets aktiviteter', 'Likestilling'],
+    // A section chunk's metadata names no headers: its heading path is the one to send.
+    metadata: '{"Header 1" "Gammel overskrift"}',
+  },
 };
 
 type Script = (request: SearchRequest) => string[];
@@ -75,6 +118,8 @@ interface StubOptions {
   profiles?: string[];
   capabilities?: KnowledgeCapability[];
   refuse?: (request: SearchRequest) => boolean;
+  fail?: (request: SearchRequest) => string | undefined;
+  down?: Error;
 }
 
 const knowledgeStub = (script: Script, options: StubOptions = {}) => {
@@ -93,10 +138,21 @@ const knowledgeStub = (script: Script, options: StubOptions = {}) => {
       position: d.position,
       fields: {
         ...(d.metadata ? { metadata: d.metadata } : {}),
+        ...(d.headingPath ? { headingPath: d.headingPath } : {}),
         docs: {
           orgs_long: ['Digitaliseringsdirektoratet'],
           orgs_short: ['Digdir'],
           ...(d.digest ? { file_sha256: [d.digest] } : {}),
+          ...(d.report
+            ? {
+                report: {
+                  key: 'årsrapport|983544622|2023|årsrapport helsedirektoratet 2023',
+                  own: d.report.own,
+                  pages: d.report.pages,
+                },
+                publish_date: d.report.date,
+              }
+            : {}),
         },
       },
     };
@@ -110,15 +166,20 @@ const knowledgeStub = (script: Script, options: StubOptions = {}) => {
       profiles: () => options.profiles ?? ['phrase', 'metadata', 'content', 'doc-title'],
       search: async (_d, requests) => {
         batches.push(requests);
+        if (options.down) throw options.down;
         if (requests.some((r) => options.refuse?.(r)))
           throw new KnowledgeError('unsupported', 'engine cannot run this search');
-        return requests.map((r) => ({
-          hits: script(r).map((id, i) =>
-            r.profile === 'doc-title'
-              ? { id, score: 100 - i, text: id, document: id, fields: {} }
-              : toHit(id, 1 - i * 0.1),
-          ),
-        }));
+        return requests.map((r) => {
+          const warning = options.fail?.(r);
+          if (warning !== undefined) return { hits: [], warning };
+          return {
+            hits: script(r).map((id, i) =>
+              r.profile === 'doc-title'
+                ? { id, score: 100 - i, text: id, document: id, fields: {} }
+                : toHit(id, 1 - i * 0.1),
+            ),
+          };
+        });
       },
       fetch: async (_d, ids) => {
         fetched.push(ids);
@@ -158,6 +219,7 @@ const knowledgeStub = (script: Script, options: StubOptions = {}) => {
             orgs_short: 'multiselect',
             title: 'text',
             type: 'multiselect',
+            owner_orgnr: 'multiselect',
           },
         },
       ],
@@ -188,18 +250,18 @@ const rerankStub = (
   const port = new RerankRouter({
     catalog: {
       endpoints: {
-        colbert: {
+        omrangering: {
           engine: 'stub',
           baseURL: 'https://rerank.example',
           auth: { kind: 'api-key', secret: 'secret://env/k' },
         },
       },
-      rerankers: [{ id: 'colbert', endpoint: 'colbert', residency: 'norway', onFailure }],
+      rerankers: [{ id: 'omrangering', endpoint: 'omrangering', residency: 'norway', onFailure }],
     },
     adapters: [adapter],
     secrets: envSecrets({ K: 'k' }),
     onWarning: (m) => warnings.push(m),
-  }).open({ kind: 'dataset', id: 'colbert' }, ctx);
+  }).open({ kind: 'dataset', id: 'omrangering' }, ctx);
   return { port, requests, warnings };
 };
 
@@ -212,7 +274,7 @@ const at = <T>(items: readonly T[] | undefined, i: number): T => {
 const filtersOf = (r: SearchRequest): Record<string, FilterValue> => r.filters ?? {};
 
 describe('retrieval pipeline', () => {
-  it('runs every strategy for every query in one batch, with org and year auto-filters', async () => {
+  it('runs every strategy for every query in one batch, ranking by the organisation and year it detects', async () => {
     const k = knowledgeStub((r) =>
       r.profile === 'content' ? ['c1', 'c4'] : r.profile === 'phrase' ? ['c4'] : [],
     );
@@ -232,10 +294,7 @@ describe('retrieval pipeline', () => {
       'content:Hvor mange årsverk hadde Digdir i 2022?',
       'content:årsverk Digdir',
     ]);
-    expect(filtersOf(at(at(k.batches, 0), 0))).toEqual({
-      orgs_short: ['Digdir'],
-      title: { contains: ['2022'] },
-    });
+    expect(k.batches[0]?.every((r) => r.filters === undefined)).toBe(true);
     expect(k.batches[0]?.every((r) => r.limit === 30)).toBe(true);
     expect(k.facetCalls).toEqual([['orgs_long', 'orgs_short']]);
     expect(result.trace.expansion.hitsPerStrategy).toEqual({ phrase: 1, metadata: 0, content: 2 });
@@ -247,8 +306,8 @@ describe('retrieval pipeline', () => {
     );
   });
 
-  it('lets an explicit filter win over a detected one, and retries without auto-filters on zero hits', async () => {
-    const k = knowledgeStub((r) => ('title' in filtersOf(r) ? [] : ['c4']));
+  it('sends only the explicit filter when the query also names an organisation and a year', async () => {
+    const k = knowledgeStub(() => ['c4']);
 
     const result = await retrieve({
       knowledge: k.port,
@@ -258,13 +317,70 @@ describe('retrieval pipeline', () => {
       config: { strategies: [{ name: 'content', profiles: ['content'] }] },
     });
 
+    expect(k.batches).toHaveLength(1);
+    expect(filtersOf(at(at(k.batches, 0), 0))).toEqual({ orgs_short: ['NAV'] });
+    expect(result.trace.expansion.autoFilterFallback).toBe(false);
+    expect(result.chunks.map((c) => c.id)).toEqual(['c4']);
+  });
+
+  it('without an agent, a rule filter that finds nothing is retried with only the explicit filter', async () => {
+    const k = knowledgeStub((r) => ('type' in filtersOf(r) ? [] : ['c4']));
+
+    const result = await retrieve({
+      knowledge: k.port,
+      queries: ['tildelingsbrev'],
+      filters: { orgs_short: ['NAV'] },
+      facetCache: new FacetCache(),
+      config: {
+        strategies: [{ name: 'content', profiles: ['content'] }],
+        autoFilter: {
+          rules: [
+            {
+              type: 'shape-pattern',
+              field: 'type',
+              patterns: [{ value: 'Tildelingsbrev', regex: '(?i)tildelingsbrev' }],
+            },
+          ],
+        },
+      },
+    });
+
     expect(filtersOf(at(at(k.batches, 0), 0))).toEqual({
       orgs_short: ['NAV'],
-      title: { contains: ['2023'] },
+      type: ['Tildelingsbrev'],
     });
     expect(filtersOf(at(at(k.batches, 1), 0))).toEqual({ orgs_short: ['NAV'] });
     expect(result.trace.expansion.autoFilterFallback).toBe(true);
     expect(result.chunks.map((c) => c.id)).toEqual(['c4']);
+  });
+
+  it("keeps the model's owner_orgnr filter when the auto-filter finds nothing", async () => {
+    const k = knowledgeStub((r) => ('type' in filtersOf(r) ? [] : ['c4']));
+
+    const result = await retrieve({
+      knowledge: k.port,
+      queries: ['tildelingsbrev'],
+      filters: { owner_orgnr: ['991825827'] },
+      facetCache: new FacetCache(),
+      config: {
+        strategies: [{ name: 'content', profiles: ['content'] }],
+        autoFilter: {
+          rules: [
+            {
+              type: 'shape-pattern',
+              field: 'type',
+              patterns: [{ value: 'Tildelingsbrev', regex: '(?i)tildelingsbrev' }],
+            },
+          ],
+        },
+      },
+    });
+
+    expect(result.trace.expansion.autoFilterFallback).toBe(true);
+    expect(k.batches.flat().map(filtersOf)).toEqual([
+      { owner_orgnr: ['991825827'], type: ['Tildelingsbrev'] },
+      { owner_orgnr: ['991825827'] },
+    ]);
   });
 
   it('caches facet values per dataset for the configured time', async () => {
@@ -301,6 +417,157 @@ describe('retrieval pipeline', () => {
     expect(full.trace.expansion.droppedAsDuplicateFile).toBe(1);
     expect(metadataOnly.chunks.map((c) => c.id).sort()).toEqual(['c1', 'c2', 'c3']);
     expect(metadataOnly.chunks.every((c) => c.text === undefined)).toBe(true);
+  });
+
+  it("returns a page of a report KUDOS holds twice once, from the agency's own record", async () => {
+    const script: (r: SearchRequest) => string[] = (r) =>
+      r.profile === 'content' ? ['c7', 'c4', 'c6'] : [];
+
+    const result = await retrieve({
+      knowledge: knowledgeStub(script).port,
+      queries: ['gjennomsnittslønn kvinner Helsedirektoratet 2023'],
+      config: { autoFilter: { enabled: false }, queryAwareBoost: false },
+    });
+
+    expect(result.chunks.map((c) => c.id)).toEqual(['c6', 'c4']);
+    expect(result.chunks[0]?.copies).toEqual([{ id: 'c7', document: 'kudos:fdfac1a8' }]);
+    expect(result.trace.expansion.droppedAsReportCopy).toBe(1);
+  });
+
+  it("keeps the agency's own record when a copy of the same file ranks above it", async () => {
+    const script: (r: SearchRequest) => string[] = (r) =>
+      r.profile === 'content' ? ['c8', 'c6'] : [];
+
+    const result = await retrieve({
+      knowledge: knowledgeStub(script).port,
+      queries: ['gjennomsnittslønn kvinner Helsedirektoratet 2023'],
+      config: { autoFilter: { enabled: false }, queryAwareBoost: false },
+    });
+
+    expect(result.chunks.map((c) => c.id)).toEqual(['c6']);
+    expect(result.chunks[0]?.copies).toEqual([{ id: 'c8', document: 'kudos:a2a2fe02' }]);
+  });
+
+  it('a per-strategy rerank fills its final cap after collapsing records of one report', async () => {
+    const script: (r: SearchRequest) => string[] = (r) =>
+      r.profile === 'content' ? ['c7', 'c4'] : r.profile === 'phrase' ? ['c6'] : [];
+    const rr = rerankStub((r) => r.documents.map((_, i) => ({ index: i, score: 1, rank: 1 })));
+
+    const result = await retrieve({
+      knowledge: knowledgeStub(script).port,
+      rerank: rr.port,
+      queries: ['gjennomsnittslønn kvinner Helsedirektoratet 2023'],
+      config: {
+        autoFilter: { enabled: false },
+        rerank: { enabled: true, perStrategy: true, finalCap: 2 },
+      },
+    });
+
+    expect(result.chunks.map((c) => c.id).sort()).toEqual(['c4', 'c6']);
+  });
+
+  it('the user-intent union returns a page of one report once', async () => {
+    const script: (r: SearchRequest) => string[] = (r) =>
+      r.profile !== 'content' ? [] : r.query === 'intent' ? ['c6'] : ['c7'];
+
+    const result = await retrieve({
+      knowledge: knowledgeStub(script).port,
+      queries: ['gjennomsnittslønn'],
+      userIntent: 'intent',
+      config: { autoFilter: { enabled: false }, userIntentUnion: { enabled: true } },
+    });
+
+    expect(result.chunks.map((c) => c.id)).toEqual(['c6']);
+  });
+
+  it("the per-document cap never brings back a copy's page in place of the agency's own record", async () => {
+    const script: (r: SearchRequest) => string[] = (r) =>
+      r.profile === 'content' ? ['c9', 'c7', 'c6'] : [];
+
+    const result = await retrieve({
+      knowledge: knowledgeStub(script).port,
+      queries: ['gjennomsnittslønn kvinner Helsedirektoratet 2023'],
+      config: { autoFilter: { enabled: false }, queryAwareBoost: false, maxPerDocument: 1 },
+    });
+
+    expect(result.chunks.map((c) => c.id)).toEqual(['c9']);
+  });
+
+  it('the user-intent union compares the pages of one report by their text when hits carry none', async () => {
+    const script: (r: SearchRequest) => string[] = (r) =>
+      r.profile !== 'content' ? [] : r.query === 'intent' ? ['c6'] : ['c7'];
+
+    const result = await retrieve({
+      knowledge: knowledgeStub(script).port,
+      queries: ['gjennomsnittslønn'],
+      userIntent: 'intent',
+      config: {
+        autoFilter: { enabled: false },
+        metadataOnly: true,
+        userIntentUnion: { enabled: true },
+      },
+    });
+
+    expect(result.chunks.map((c) => c.id)).toEqual(['c6']);
+  });
+
+  it('the user-intent union compares pages by their text after a per-strategy rerank of hits that carry none', async () => {
+    const script: (r: SearchRequest) => string[] = (r) =>
+      r.query === 'intent'
+        ? r.profile === 'content'
+          ? ['c6']
+          : []
+        : r.profile === 'phrase'
+          ? ['c7']
+          : ['c1'];
+    const rr = rerankStub((r) => r.documents.map((_, i) => ({ index: i, score: 1, rank: 1 })));
+
+    const result = await retrieve({
+      knowledge: knowledgeStub(script).port,
+      rerank: rr.port,
+      queries: ['gjennomsnittslønn'],
+      userIntent: 'intent',
+      config: {
+        autoFilter: { enabled: false },
+        metadataOnly: true,
+        retrieveTopK: 1,
+        rerank: { enabled: true, perStrategy: true },
+        userIntentUnion: { enabled: true },
+      },
+    });
+
+    expect(result.chunks.map((c) => c.id)).not.toContain('c7');
+    expect(result.trace.union?.droppedAsReportCopy).toBe(1);
+  });
+
+  it('the trace counts the records of one report the user-intent union leaves out', async () => {
+    const script: (r: SearchRequest) => string[] = (r) =>
+      r.profile !== 'content' ? [] : r.query === 'intent' ? ['c6'] : ['c7'];
+
+    const result = await retrieve({
+      knowledge: knowledgeStub(script).port,
+      queries: ['gjennomsnittslønn'],
+      userIntent: 'intent',
+      config: { autoFilter: { enabled: false }, userIntentUnion: { enabled: true } },
+    });
+
+    expect(result.trace.union?.droppedAsReportCopy).toBe(1);
+  });
+
+  it('collapses records of one report that meet only after a per-strategy rerank', async () => {
+    const script: (r: SearchRequest) => string[] = (r) =>
+      r.profile === 'content' ? ['c7'] : r.profile === 'phrase' ? ['c6'] : [];
+    const rr = rerankStub((r) => r.documents.map((_, i) => ({ index: i, score: 1, rank: 1 })));
+
+    const result = await retrieve({
+      knowledge: knowledgeStub(script).port,
+      rerank: rr.port,
+      queries: ['gjennomsnittslønn kvinner Helsedirektoratet 2023'],
+      config: { autoFilter: { enabled: false }, rerank: { enabled: true, perStrategy: true } },
+    });
+
+    expect(result.chunks.map((c) => c.id)).toEqual(['c6']);
+    expect(result.trace.expansion.droppedAsReportCopy).toBe(1);
   });
 
   it('fetches at most retrieve-top-k chunks and caps chunks per document', async () => {
@@ -356,6 +623,27 @@ describe('retrieval pipeline', () => {
     expect(result.chunks[2]?.snippet).toBeUndefined();
     expect(result.chunks[0]?.text).toBeUndefined();
     expect(result.trace.expansion.rerank).toMatchObject({ status: 'reranked', candidates: 2 });
+  });
+
+  it("the text sent to the reranker carries the chunk's heading path when it has one", async () => {
+    const k = knowledgeStub((r) => (r.profile === 'content' ? ['c10', 'c4'] : []));
+    const rr = rerankStub((r) => r.documents.map((_, i) => ({ index: i, score: i, rank: i + 1 })));
+
+    await retrieve({
+      knowledge: k.port,
+      rerank: rr.port,
+      queries: ['likestilling'],
+      config: {
+        autoFilter: { enabled: false },
+        duplicateFiles: 'never',
+        rerank: { enabled: true, windowing: false, maxChunkLength: 4500 },
+      },
+    });
+
+    expect(rr.requests[0]?.documents).toEqual([
+      'Title: Årsrapport Helsedirektoratet 2023\n\nDel III Årets aktiviteter > Likestilling\n\nLønnsforskjellen mellom kvinner og menn ble mindre.',
+      'Title: Tildelingsbrev 2023\n\nTildelingen for 2023.',
+    ]);
   });
 
   it('keeps retrieval order when the reranker fails in degrade mode, and warns once per tenant', async () => {
@@ -417,8 +705,22 @@ describe('retrieval pipeline', () => {
       expect(result.chunks.map((c) => c.id)).toEqual(['c1', 'c4']);
       expect(result.chunks[0]?.snippet).toBe('Digdir hadde 326 årsverk i 2022.');
     }
-    expect(unconfigured.trace.expansion.rerank.status).toBe('unconfigured');
     expect(empty.trace.expansion.rerank.status).toBe('empty');
+  });
+
+  it('a service without a reranker runs retrieval with rerank off', async () => {
+    const script: (r: SearchRequest) => string[] = (r) =>
+      r.profile === 'content' ? ['c1', 'c4'] : r.profile === 'phrase' ? ['c4'] : [];
+    for (const rerank of [{ enabled: true }, { enabled: true, perStrategy: true }]) {
+      const result = await retrieve({
+        knowledge: knowledgeStub(script).port,
+        queries: ['årsverk'],
+        config: { autoFilter: { enabled: false }, rerank },
+      });
+
+      expect(result.trace.expansion.rerank.status).toBe('off');
+      expect(result.chunks.every((c) => c.rerankScore === undefined)).toBe(true);
+    }
   });
 
   it('adds a doc-title strategy that fans out to the first chunks of the best documents', async () => {
@@ -459,7 +761,7 @@ describe('retrieval pipeline', () => {
     });
 
     expect(result.chunks.map((c) => c.id)).toEqual(['c4', 'c1']);
-    expect(result.trace.union).toEqual({ mode: 'cap', cap: 1, rrfK: 60 });
+    expect(result.trace.union).toEqual({ mode: 'cap', cap: 1, rrfK: 60, droppedAsReportCopy: 0 });
     expect(result.trace.intent?.queries).toEqual(['intent']);
     expect(same.trace.intent).toBeUndefined();
   });
@@ -477,6 +779,140 @@ describe('retrieval pipeline', () => {
     expect(result.trace.expansion.autoFilterError).toBe('facets down');
     expect(result.chunks.map((c) => c.id)).toEqual(['c4']);
   });
+  describe('a timed-out metadata leg', () => {
+    const timeout = 'reading digdir/kudos was stopped by its statement timeout';
+    const question = 'Hvor mange årsverk og stillinger hadde Digdir i 2022?';
+    const searched = (k: ReturnType<typeof knowledgeStub>) =>
+      k.batches.map((b) => b.map((r) => `${r.profile}:${r.query}`));
+
+    it('tries a timed-out metadata leg once more with only the detected organisation and year, and merges its hits', async () => {
+      const k = knowledgeStub(
+        (r) => (r.profile === 'metadata' && r.query === 'Digdir 2022' ? ['c1'] : []),
+        { fail: (r) => (r.profile === 'metadata' && r.query === question ? timeout : undefined) },
+      );
+
+      const result = await retrieve({
+        knowledge: k.port,
+        queries: [question],
+        facetCache: new FacetCache(),
+      });
+
+      expect(searched(k)).toEqual([
+        [`phrase:${question}`, `metadata:${question}`, `content:${question}`],
+        ['metadata:Digdir 2022'],
+      ]);
+      expect(result.trace.expansion.hitsPerStrategy).toMatchObject({ metadata: 1 });
+      expect(result.chunks.map((c) => c.id)).toContain('c1');
+      expect(
+        result.trace.expansion.warnings.filter((w) => w.startsWith('metadata search:')),
+      ).toEqual([]);
+    });
+
+    it('does not retry a timed-out metadata leg when no organisation or year was detected', async () => {
+      const k = knowledgeStub(() => [], {
+        fail: (r) => (r.profile === 'metadata' ? timeout : undefined),
+      });
+
+      const result = await retrieve({
+        knowledge: k.port,
+        queries: ['andel digitale konsultasjoner hos fastlegen'],
+        facetCache: new FacetCache(),
+      });
+
+      expect(k.batches).toHaveLength(1);
+      expect(result.trace.expansion.warnings).toContain(`metadata search: ${timeout}`);
+    });
+
+    it('tries a timed-out metadata leg only once', async () => {
+      const k = knowledgeStub(() => ['c4'], {
+        fail: (r) => (r.profile === 'metadata' ? timeout : undefined),
+      });
+
+      const result = await retrieve({
+        knowledge: k.port,
+        queries: [question],
+        facetCache: new FacetCache(),
+      });
+
+      expect(searched(k)).toEqual([
+        [`phrase:${question}`, `metadata:${question}`, `content:${question}`],
+        ['metadata:Digdir 2022'],
+      ]);
+      expect(result.trace.expansion.warnings).toContain(`metadata search: ${timeout}`);
+    });
+
+    it('retries each timed-out metadata leg with the organisation and year of its own query', async () => {
+      const k = knowledgeStub(() => [], {
+        fail: (r) => (r.profile === 'metadata' ? timeout : undefined),
+      });
+
+      await retrieve({
+        knowledge: k.port,
+        queries: ['Digdir årsverk og stillinger 2022', 'Digdir lønn og stillinger 2023'],
+        facetCache: new FacetCache(),
+      });
+
+      expect(searched(k)[1]).toEqual(['metadata:Digdir 2022', 'metadata:Digdir 2023']);
+    });
+
+    it('sends one retry for timed-out metadata legs that name the same organisation and year', async () => {
+      const k = knowledgeStub(
+        (r) => (r.profile === 'metadata' && r.query === 'Digdir 2022' ? ['c1'] : []),
+        {
+          fail: (r) =>
+            r.profile === 'metadata' && r.query !== 'Digdir 2022' ? timeout : undefined,
+        },
+      );
+
+      const result = await retrieve({
+        knowledge: k.port,
+        queries: ['Digdir årsverk og stillinger 2022', 'Digdir lønn og stillinger 2022'],
+        facetCache: new FacetCache(),
+      });
+
+      expect(searched(k)[1]).toEqual(['metadata:Digdir 2022']);
+      expect(
+        result.trace.expansion.warnings.filter((w) => w.startsWith('metadata search:')),
+      ).toEqual([]);
+    });
+
+    it('keeps the other legs and the first warning when the metadata retry throws', async () => {
+      const k = knowledgeStub(() => ['c4'], {
+        fail: (r) => (r.profile === 'metadata' ? timeout : undefined),
+      });
+      const searchMany = k.port.searchMany.bind(k.port);
+      vi.spyOn(k.port, 'searchMany').mockImplementation(async (requests) =>
+        requests.every((r) => r.query === 'Digdir 2022')
+          ? Promise.reject(new KnowledgeError('timeout', timeout))
+          : searchMany(requests),
+      );
+
+      const result = await retrieve({
+        knowledge: k.port,
+        queries: [question],
+        facetCache: new FacetCache(),
+      });
+
+      expect(result.chunks.map((c) => c.id)).toEqual(['c4']);
+      expect(result.trace.expansion.warnings).toContain(`metadata search: ${timeout}`);
+    });
+
+    it('does not retry a content leg that timed out', async () => {
+      const k = knowledgeStub(() => ['c4'], {
+        fail: (r) => (r.profile === 'content' ? timeout : undefined),
+      });
+
+      const result = await retrieve({
+        knowledge: k.port,
+        queries: [question],
+        facetCache: new FacetCache(),
+      });
+
+      expect(k.batches).toHaveLength(1);
+      expect(result.trace.expansion.warnings).toContain(`content search: ${timeout}`);
+    });
+  });
+
   describe('engine capabilities', () => {
     const allCapabilities = [...knowledgeCapabilities];
     const numericQueries = ['Hvor mange årsverk hadde Digdir i 2022?', 'årsverk Digdir'];
@@ -505,6 +941,52 @@ describe('retrieval pipeline', () => {
         'skipped verified-phrases search: dataset lacks profile verified',
       ]);
       expect(result.chunks.map((c) => c.id)).toEqual(['c4']);
+    });
+
+    it('names the strategy whose search failed in its warning', async () => {
+      const k = knowledgeStub((r) => (r.profile === 'metadata' ? ['c4'] : []), {
+        fail: (r) =>
+          r.profile === 'content'
+            ? 'canceling statement due to statement timeout'
+            : r.profile === 'doc-title'
+              ? 'the query is too long'
+              : undefined,
+      });
+
+      const result = await retrieve({
+        knowledge: k.port,
+        queries: ['x', 'y'],
+        config: {
+          autoFilter: { enabled: false },
+          docTitle: { profiles: ['doc-title'], fanout: 2 },
+        },
+      });
+
+      expect(result.trace.expansion.warnings).toEqual([
+        'content search: canceling statement due to statement timeout',
+        'content search: canceling statement due to statement timeout',
+        'doc-title search: the query is too long',
+        'doc-title search: the query is too long',
+      ]);
+      expect(result.chunks.map((c) => c.id)).toEqual(['c4']);
+    });
+
+    it('keeps the detected organisations when every strategy search fails', async () => {
+      const k = knowledgeStub(numericScript, {
+        down: new Error('timeout exceeded when trying to connect'),
+      });
+
+      const search = retrieve({
+        knowledge: k.port,
+        queries: numericQueries,
+        facetCache: new FacetCache(),
+        detectionUse: 'hint',
+      });
+
+      await expect(search).rejects.toThrow('timeout exceeded when trying to connect');
+      await expect(search).rejects.toMatchObject({
+        detections: expect.arrayContaining([expect.objectContaining({ field: 'orgs_short' })]),
+      });
     });
 
     it('searches the first dataset profile with a notice when no configured profile exists', async () => {
@@ -538,7 +1020,7 @@ describe('retrieval pipeline', () => {
       ]);
     });
 
-    it('auto-filter is skipped without the facets capability', async () => {
+    it('organisation detection is skipped without the facets capability', async () => {
       const k = knowledgeStub(numericScript, {
         capabilities: allCapabilities.filter((c) => c !== 'facets'),
       });
@@ -550,7 +1032,7 @@ describe('retrieval pipeline', () => {
       });
 
       expect(k.facetCalls).toEqual([]);
-      expect(filtersOf(at(at(k.batches, 0), 0))).toEqual({ title: { contains: ['2022'] } });
+      expect(result.trace.expansion.detections?.map((d) => d.kind)).toEqual(['year']);
       expect(result.trace.expansion.autoFilterError).toBeUndefined();
       expect(result.trace.expansion.warnings).toEqual([
         'skipped org auto-filter: engine lacks facets',
@@ -558,7 +1040,7 @@ describe('retrieval pipeline', () => {
       expect(result.chunks.map((c) => c.id)).toEqual(['c4', 'c1']);
     });
 
-    it('skips a detected filter whose kind the engine cannot filter on', async () => {
+    it('offers an agent no hint on a field the engine cannot filter on', async () => {
       const k = knowledgeStub(numericScript, {
         capabilities: allCapabilities.filter((c) => c !== 'filter.text'),
       });
@@ -567,9 +1049,10 @@ describe('retrieval pipeline', () => {
         knowledge: k.port,
         queries: numericQueries,
         facetCache: new FacetCache(),
+        detectionUse: 'hint',
       });
 
-      expect(filtersOf(at(at(k.batches, 0), 0))).toEqual({ orgs_short: ['Digdir'] });
+      expect(result.trace.expansion.detections?.map((d) => d.field)).toEqual(['orgs_short']);
       expect(result.trace.expansion.warnings).toEqual([
         'skipped auto-filter on title: engine lacks filter.text',
       ]);

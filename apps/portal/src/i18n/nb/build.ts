@@ -5,6 +5,11 @@ import { serviceUi } from './build-serviceUi';
 import { stepflowsUi } from './build-stepflowsUi';
 import { batchUi } from './build-batchUi';
 import { playgroundUi } from './build-playgroundUi';
+import { blocksUi } from './build-blocksUi';
+import { designUi } from './build-designUi';
+import { themeUi } from './build-themeUi';
+import { serviceV3Ui } from './build-serviceV3Ui';
+import { catalogueUi } from './build-catalogueUi';
 
 export const build = {
   ...servicesUi,
@@ -14,4 +19,9 @@ export const build = {
   ...batchUi,
   ...playgroundUi,
   ...assistantUi,
+  ...blocksUi,
+  ...designUi,
+  ...themeUi,
+  ...serviceV3Ui,
+  ...catalogueUi,
 } as const;

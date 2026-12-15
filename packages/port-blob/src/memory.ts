@@ -1,4 +1,6 @@
 import {
+  byPath,
+  checkFolder,
   checkKey,
   checkPath,
   checkTenant,
@@ -44,11 +46,17 @@ export class InMemoryBlobStore implements BlobStore {
     return [...this.#blobs.values()]
       .map((b) => ({ ...b.info }))
       .filter((i) => i.tenant === tenant && i.path.startsWith(prefix))
-      .sort((a, b) => a.path.localeCompare(b.path));
+      .sort(byPath);
   }
 
   async delete(key: BlobKey): Promise<boolean> {
     checkKey(key);
     return this.#blobs.delete(`${key.tenant}/${key.path}`);
+  }
+
+  async deleteFolder(tenant: string, folder: string): Promise<void> {
+    checkFolder(tenant, folder);
+    for (const key of [...this.#blobs.keys()])
+      if (key.startsWith(`${tenant}/${folder}`)) this.#blobs.delete(key);
   }
 }

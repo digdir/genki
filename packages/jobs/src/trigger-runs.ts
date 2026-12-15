@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import type { Trigger, TriggerRun } from './triggers.js';
 
 export const triggerPauseKind = 'trigger-pause';
@@ -11,7 +12,7 @@ export const triggerTarget = (trigger: Trigger) =>
       : trigger.folder;
 
 export const triggerId = (service: string, trigger: Trigger) =>
-  `${service}-${createHash('sha256')
+  `${service}-${hasher('content')
     .update(`${trigger.kind}\n${triggerTarget(trigger)}`)
     .digest('hex')
     .slice(0, 10)}`;

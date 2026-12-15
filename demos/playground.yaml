@@ -1,0 +1,32 @@
+title: Prøv en tjeneste i prøveområdet
+language: nb-NO
+voice: nb-NO-PernilleNeural
+viewport: [1920, 1080]
+start: https://portal.genki.digdir.cloud/#/playground?service=smoke&edition=live
+signedIn: true
+ready: Start fra
+steps:
+  - say: Prøveområdet lar dere stille spørsmål til en tjeneste før den tas i bruk, uten å skrive en linje kode.
+    hold: 1
+  - say: Først velger vi hva vi vil prøve. Her er det tjenesten vår, slik den er i bruk. Vi kunne også startet fra testutgaven med endringer som ikke er publisert.
+    do:
+      - [find, text, Start fra, hover, --exact]
+    hold: 1
+  - say: Så stiller vi et spørsmål, slik en saksbehandler ville gjort det.
+    do:
+      - [find, label, Melding, fill, Hva sier evalueringene om digital veiledning?]
+      - [find, role, button, click, --name, Send, --exact]
+  - say: Svaret bygger på dokumentene tjenesten har tilgang til, og viser kildene, så dere kan sjekke hva det bygger på.
+    do:
+      - [wait, --text, Totalt, --timeout, '120000']
+    hold: 2
+  - say: Under svaret ser dere hvor lang tid det tok, hvor mange tokens som gikk med og hva det kostet.
+    do:
+      - [find, text, Tokens inn / ut, hover, --exact]
+  - say: Et godt spørsmål kan legges til i et testsett med ett klikk. Da blir det med i testsettet, og sjekkes hver gang tjenesten endres.
+    do:
+      - [find, role, button, hover, --name, Legg til i testsett]
+  - say: Med Sammenlign kan dere prøve to oppsett side om side, for eksempel tjenesten slik den er og med en annen modell.
+    do:
+      - [find, text, Sammenlign, hover, --exact]
+    hold: 1.5

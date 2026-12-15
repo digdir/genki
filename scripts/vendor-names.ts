@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import ts from 'typescript';
 
 export const repoRoot = join(import.meta.dirname, '..');
@@ -9,8 +9,6 @@ export const vendorNames = [
   'anthropic',
   'azure',
   'foundry',
-  'typesense',
-  'colbert',
   'langfuse',
   'pgvector',
   'cohere',
@@ -28,6 +26,7 @@ export const allowedPaths: { path: RegExp; why: string }[] = [
     path: /^(apps\/(api\/src\/(composition|main|knowledge-engines)|worker\/src\/main)|packages\/composition\/src\/runtime)\.ts$/,
     why: 'composition roots wire the providers in',
   },
+  { path: /^apps\/api\/src\/composition\//, why: "the API's composition root, one file per area" },
   { path: /^apps\/parity\/src\//, why: 'the parity CLI composes providers to compare engines' },
   { path: /^packages\/[^/]+\/src\/scripts\//, why: 'live scripts compose providers' },
   {
@@ -64,7 +63,7 @@ export const scannedFiles = (root = repoRoot) =>
         .filter((src) => statSync(src, { throwIfNoEntry: false })?.isDirectory()),
     )
     .flatMap((src) => sourceFiles(src))
-    .map((full) => relative(root, full))
+    .map((full) => relative(root, full).split(sep).join('/'))
     .filter((path) => !skippedFile(path))
     .sort();
 

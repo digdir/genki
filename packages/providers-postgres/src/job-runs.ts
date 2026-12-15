@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   knowledgeIngestQueue,
   knowledgeKeys,
+  knowledgePush2Queue,
   type JobQueue,
   type JobTransaction,
 } from '@genai/jobs';
@@ -29,8 +30,42 @@ export const ingestSender = (jobs: Pick<JobQueue, 'send'>): IngestSender => ({
     ),
 });
 
+/**
+ * Sends one document's `knowledge.push-2` job of a push run, in the transaction that records the
+ * run (issue 250): null when that document already has a queued push, which reads the file when it
+ * runs.
+ */
+export interface PushSender {
+  push(
+    run: IngestionExecution,
+    record: string,
+    transaction: JobTransaction,
+  ): Promise<string | null>;
+}
+
+export const pushSender = (jobs: Pick<JobQueue, 'send'>): PushSender => ({
+  push: (run, record, transaction) =>
+    jobs.send(
+      knowledgePush2Queue,
+      { run: run.id, tenant: executionScope(run.dataset), dataset: run.dataset, record },
+      { key: knowledgeKeys.push(run.dataset, record), transaction },
+    ),
+});
+
+/** pg-boss's code for a send to a queue that does not exist: the worker has not installed it yet. */
+const queueNotFound = (error: unknown) =>
+  typeof error === 'object' &&
+  error !== null &&
+  (error as { code?: string }).code === 'PGBOSS_QUEUE_NOT_FOUND';
+
+export const noPushQueueMessage =
+  'the push queue does not exist yet; the file is stored and a run of its pipeline reads it';
+
 export const queuedRunExistsMessage = (dataset: string, pipeline: string) =>
   `a run of ${dataset}/${pipeline} already waits for the open one; wait for it or cancel it`;
+
+export const readmitMessage =
+  'only a queued or running run that runs as jobs, and is not being cancelled, can be admitted again';
 
 export const sentBackMessage = 'only an ended run that runs as jobs can be sent back';
 
@@ -48,6 +83,14 @@ const uniqueViolation = (error: unknown) =>
 
 export type JobRunResult =
   { ok: true; value: IngestionExecution } | { ok: false; message: string; conflict?: boolean };
+
+/**
+ * A push run as it started: `joined` names the earlier push run whose queued jobs push every file
+ * of this one, which then ended at once. `missing` when the push queue does not exist yet.
+ */
+export type PushRunResult =
+  | { ok: true; value: IngestionExecution; joined?: string }
+  | { ok: false; message: string; missing?: true };
 
 interface StartInput {
   id: string;
@@ -70,7 +113,7 @@ interface StartInput {
 export class PostgresJobRuns {
   constructor(
     private readonly pool: Pool,
-    private readonly sender: IngestSender,
+    private readonly sender: IngestSender & Partial<PushSender>,
   ) {}
 
   async start(input: StartInput): Promise<JobRunResult> {
@@ -79,7 +122,8 @@ export class PostgresJobRuns {
       return await withTenant(this.pool, scope, async (client) => {
         const { rows: open } = await client.query<{ status: string }>(
           `select status from ingestion_executions
-            where dataset = $1 and pipeline = $2 and runs_as_jobs and status in ('queued', 'running')`,
+            where dataset = $1 and pipeline = $2 and runs_as_jobs and status in ('queued', 'running')
+              and replaces is null and push is null`,
           [input.dataset, input.pipeline],
         );
         if (open.some((row) => row.status === 'queued'))
@@ -129,6 +173,75 @@ export class PostgresJobRuns {
     }
   }
 
+  /**
+   * Starts a push run (issue 250): one run of the documents of an upload request or a file delete,
+   * beside the pipeline's open run, with one `knowledge.push-2` job per document in the same
+   * transaction. A document whose push is already queued joins it; when every one does, the run
+   * ends at once and names the latest other open push run that sent a job of one of them.
+   */
+  async push(
+    input: Omit<StartInput, 'generation' | 'engineSwitch'> & { records: string[] },
+  ): Promise<PushRunResult> {
+    const send = this.sender.push;
+    if (!send) return { ok: false as const, missing: true as const, message: noPushQueueMessage };
+    try {
+      return await withTenant(this.pool, executionScope(input.dataset), async (client) => {
+        const { rows } = await client.query<Row>(
+          `insert into ingestion_executions (id, scope, dataset, pipeline, pipeline_version, backend,
+             status, started_by, started_at, runs_as_jobs, admitted_at, push)
+           values ($1, $2, $3, $4, $5, $6, 'running', $7, $8, true, $9, true) returning *`,
+          [
+            input.id,
+            executionScope(input.dataset),
+            input.dataset,
+            input.pipeline,
+            input.pipelineVersion,
+            input.backend,
+            input.startedBy,
+            input.startedAt,
+            input.admittedAt,
+          ],
+        );
+        const run = toExecution(rows[0] as Row);
+        const sent: string[] = [];
+        const refused: string[] = [];
+        for (const record of new Set(input.records))
+          ((await send(run, record, client)) !== null ? sent : refused).push(record);
+        await client.query(`update ingestion_executions set push_records = $2 where id = $1`, [
+          run.id,
+          sent,
+        ]);
+        if (sent.length > 0) return { ok: true as const, value: run };
+        // The run whose job of the document is queued is the latest open push run that sent one.
+        const { rows: earlier } = await client.query<{ id: string }>(
+          `select id from ingestion_executions
+            where dataset = $1 and pipeline = $2 and runs_as_jobs and push and status = 'running'
+              and id <> $3 and push_records && $4::text[]
+            order by started_at desc, id desc limit 1`,
+          [input.dataset, input.pipeline, run.id, refused],
+        );
+        const joined = earlier[0]?.id;
+        const { rows: ended } = await client.query<Row>(
+          `update ingestion_executions
+              set status = 'succeeded', ended_at = $2,
+                  report = '{"stored": 0, "skipped": 0, "failed": []}'::jsonb
+                           || case when $3::text is null then '{}'::jsonb
+                                   else jsonb_build_object('joined', $3::text) end
+            where id = $1 returning *`,
+          [run.id, input.startedAt, joined ?? null],
+        );
+        return {
+          ok: true as const,
+          value: toExecution(ended[0] as Row),
+          ...(joined ? { joined } : {}),
+        };
+      });
+    } catch (error) {
+      if (!queueNotFound(error)) throw error;
+      return { ok: false as const, missing: true as const, message: noPushQueueMessage };
+    }
+  }
+
   /** Marks the run cancelled; one that has not started ends at once, a running one with its jobs. */
   async cancel(input: {
     dataset: string;
@@ -148,6 +261,28 @@ export class PostgresJobRuns {
         [input.execution, input.dataset, input.at, input.by],
       );
       return rows[0] && toExecution(rows[0]);
+    });
+  }
+
+  /** Admits a queued or running run again from `at`, and leaves its jobs as they are (ADR 0033). */
+  async readmit(input: {
+    dataset: string;
+    /** When given, the run must be one of this pipeline. */
+    pipeline?: string;
+    execution: string;
+    at: string;
+  }): Promise<JobRunResult> {
+    return withTenant(this.pool, executionScope(input.dataset), async (client) => {
+      const { rows } = await client.query<Row>(
+        `update ingestion_executions set admitted_at = $3
+          where id = $1 and dataset = $2 and runs_as_jobs and status in ('queued', 'running')
+            and cancel_requested_at is null and ($4::text is null or pipeline = $4)
+          returning *`,
+        [input.execution, input.dataset, input.at, input.pipeline ?? null],
+      );
+      return rows[0]
+        ? { ok: true as const, value: toExecution(rows[0]) }
+        : { ok: false as const, message: readmitMessage };
     });
   }
 
@@ -235,6 +370,10 @@ export class PostgresJobRunRecords {
   constructor(
     private readonly pool: Pool,
     private readonly sender: IngestSender,
+    private readonly options: {
+      /** Called once a run has ended, in any status: what was kept for it is forgotten (issue 1416). */
+      ended?: (run: IngestionExecution) => Promise<void>;
+    } = {},
   ) {}
 
   #platform<T>(purpose: string, run: (client: PoolClient) => Promise<T>) {
@@ -329,7 +468,10 @@ export class PostgresJobRunRecords {
     at: string,
     rules: QueuedRunRules,
   ): Promise<{ ended?: IngestionExecution; started?: IngestionExecution }> {
-    return this.#platform('knowledge-run-end', async (client) => {
+    const result = await this.#platform<{
+      ended?: IngestionExecution;
+      started?: IngestionExecution;
+    }>('knowledge-run-end', async (client) => {
       const { rows } = await client.query<Row>(
         'select * from end_job_ingestion_execution($1, $2, $3, $4, $5)',
         [
@@ -342,9 +484,35 @@ export class PostgresJobRunRecords {
       );
       const ended = rows[0] && toExecution(rows[0]);
       if (!ended) return {};
+      // A push run was never its pipeline's open run, so its end starts no queued run (issue 250).
+      if (ended.push) return { ended };
       const started = await this.#startQueued(client, ended, at, rules);
       return { ended, ...(started ? { started } : {}) };
     });
+    if (result.ended && this.options.ended)
+      // The run has ended either way: what it kept is gone by the retention sweep at the latest.
+      await this.options.ended(result.ended).catch(() => undefined);
+    return result;
+  }
+
+  /**
+   * Starts the replacement run of a run that ended with text-layer files (ADR 0042, "Conversion"),
+   * with its sender's admission. Nothing when the pipeline has one running already, or the sender
+   * is not an ended, admitted run of its own.
+   */
+  async startReplacement(
+    sender: IngestionExecution,
+    id: string,
+    at: string,
+  ): Promise<IngestionExecution | undefined> {
+    const { rows } = await this.#platform('knowledge-run-replacement', (client) =>
+      client.query<Row>('select * from start_replacement_job_ingestion_execution($1, $2, $3)', [
+        sender.id,
+        id,
+        at,
+      ]),
+    );
+    return rows[0] && toExecution(rows[0]);
   }
 
   /** Starts a pipeline's queued run when it has no open run, in case the run before did not. */

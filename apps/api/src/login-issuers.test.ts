@@ -39,6 +39,25 @@ describe('login issuers', () => {
     ]);
   });
 
+  it('accepts employee logins from the real Ansattporten only through EMPLOYEE_CLIENT_IDS', async () => {
+    const { trusted } = await loginIssuers(
+      options({
+        ANSATTPORTEN_ISSUER: 'https://ansattporten.no',
+        EMPLOYEE_CLIENT_IDS: ' genki-portal , genki-console ',
+      }),
+    );
+    expect(trusted).toEqual([
+      expect.objectContaining({ trustedClients: ['genki-portal', 'genki-console'] }),
+    ]);
+  });
+
+  it('accepts no employee login from the real Ansattporten when no client is trusted', async () => {
+    const { trusted } = await loginIssuers(
+      options({ GENAI_DEV_MODE: 'true', ANSATTPORTEN_ISSUER: 'https://ansattporten.no' }),
+    );
+    expect(trusted).toEqual([expect.objectContaining({ trustedClients: [] })]);
+  });
+
   it('reports the login keys it cannot fetch, with the issuer and the answer', async () => {
     const reported: Record<string, unknown>[] = [];
     const { trusted } = await loginIssuers({
@@ -71,5 +90,70 @@ describe('login issuers', () => {
         error: 'TypeError: fetch failed',
       },
     ]);
+  });
+
+  it('trusts every real issuer for RS256, ML-DSA-65 and ML-DSA-87 unless its signing algorithms are set', async () => {
+    const real = {
+      ANSATTPORTEN_ISSUER: 'https://ansattporten.no',
+      MASKINPORTEN_ISSUER: 'https://maskinporten.no/',
+      MASKINPORTEN_JWKS_URI: 'https://maskinporten.no/jwk',
+    };
+    const all = ['RS256', 'ML-DSA-65', 'ML-DSA-87'];
+    expect((await loginIssuers(options(real))).trusted).toEqual([
+      expect.objectContaining({ kind: 'ansattporten', algorithms: all }),
+      expect.objectContaining({ kind: 'maskinporten', algorithms: all }),
+    ]);
+    const { trusted } = await loginIssuers(
+      options({
+        ...real,
+        ANSATTPORTEN_SIGNING_ALGORITHMS: 'ML-DSA-65,RS256',
+        MASKINPORTEN_SIGNING_ALGORITHMS: 'ML-DSA-87',
+      }),
+    );
+    expect(trusted).toEqual([
+      expect.objectContaining({ kind: 'ansattporten', algorithms: ['ML-DSA-65', 'RS256'] }),
+      expect.objectContaining({ kind: 'maskinporten', algorithms: ['ML-DSA-87'] }),
+    ]);
+  });
+
+  it('rejects RS256 from an issuer once its classical signatures are retired', async () => {
+    const { trusted } = await loginIssuers(
+      options({
+        ANSATTPORTEN_ISSUER: 'https://ansattporten.no',
+        ANSATTPORTEN_RETIRE_CLASSICAL_SIGNATURES: 'true',
+      }),
+    );
+    expect(trusted).toEqual([
+      expect.objectContaining({ kind: 'ansattporten', algorithms: ['ML-DSA-65', 'ML-DSA-87'] }),
+    ]);
+  });
+
+  it('refuses to start when an issuer lists none or an HMAC algorithm', async () => {
+    await expect(
+      loginIssuers(
+        options({
+          ANSATTPORTEN_ISSUER: 'https://ansattporten.no',
+          ANSATTPORTEN_SIGNING_ALGORITHMS: 'RS256,HS256',
+        }),
+      ),
+    ).rejects.toThrow(/ANSATTPORTEN_SIGNING_ALGORITHMS/);
+  });
+
+  it('the dev mock publishes an ML-DSA-87 key by default', async () => {
+    const { mock } = await loginIssuers(options({ GENAI_DEV_MODE: 'true' }));
+    const jwks = (await (await mock?.app.request('/jwks.json'))?.json()) as {
+      keys: { kty: string; alg: string }[];
+    };
+    expect(jwks.keys).toEqual([expect.objectContaining({ kty: 'AKP', alg: 'ML-DSA-87' })]);
+  });
+
+  it('the dev mock publishes a key for the first Ansattporten signing algorithm when ML-DSA-87 is not listed', async () => {
+    const { mock } = await loginIssuers(
+      options({ GENAI_DEV_MODE: 'true', ANSATTPORTEN_SIGNING_ALGORITHMS: 'ML-DSA-65' }),
+    );
+    const jwks = (await (await mock?.app.request('/jwks.json'))?.json()) as {
+      keys: { kty: string; alg: string }[];
+    };
+    expect(jwks.keys).toEqual([expect.objectContaining({ kty: 'AKP', alg: 'ML-DSA-65' })]);
   });
 });

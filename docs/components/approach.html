@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Approach · Components</title>
+    <meta
+      name="description"
+      content="Shows how the assistant works on a question: the steps it takes, what it read, and which filter the answer is based on. Working name, may still be renamed."
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <nav aria-label="Breadcrumbs">
+        <p class="crumbs">
+          <a href="index.html">Components</a> / <span aria-current="page">Approach</span>
+        </p>
+      </nav>
+
+      <article
+        class="component"
+        id="approach"
+        data-component="approach"
+        data-phase="building"
+        data-optional="true"
+        aria-labelledby="approach-title"
+      >
+        <div class="component-head">
+          <div>
+            <h1 id="approach-title">Approach</h1>
+            <div class="badges">
+              <span class="badge phase">Building</span><span class="badge">Optional</span
+              ><span class="badge">Main area or tools</span>
+            </div>
+            <p class="summary">
+              Shows how the assistant works on a question: the steps it takes, what it read, and
+              which filter the answer is based on. Working name, may still be renamed.
+            </p>
+            <dl class="facts">
+              <dt>UI name</dt>
+              <dd>«Fremgangsmåte»</dd>
+              <dt>Sits in</dt>
+              <dd>A card above the answer, or the tools panel</dd>
+              <dt>Issue</dt>
+              <dd>
+                <a href="https://github.com/digdir/kunnskapsassistenten/issues/176"
+                  >kunnskapsassistenten#176</a
+                >
+              </dd>
+              <dt>Code</dt>
+              <dd><code>Approach</code> in <code>packages/ui-blocks</code></dd>
+              <dt>Canvas</dt>
+              <dd>00-Fremgangsmåte (FM-1, FM-2, FM-3, FMA-0 to FMA-4)</dd>
+            </dl>
+          </div>
+          <svg class="stamp" viewBox="0 0 160 100" aria-hidden="true">
+            <rect class="s-panel" x="16" y="12" width="128" height="100" rx="10" />
+            <rect class="s-soft" x="26" y="20" width="108" height="72" rx="10" />
+            <rect class="s-bar" x="39" y="34" width="2" height="36" rx="1" />
+            <circle class="s-accent" cx="40" cy="34" r="5" />
+            <circle class="s-accent" cx="40" cy="52" r="5" />
+            <circle class="s-bar" cx="40" cy="70" r="5" />
+            <rect class="s-bar" x="52" y="31" width="64" height="6" rx="3" />
+            <rect class="s-bar" x="52" y="49" width="50" height="6" rx="3" />
+            <rect class="s-bar" x="52" y="67" width="58" height="6" rx="3" />
+          </svg>
+        </div>
+        <div class="component-body">
+          <div>
+            <h2>Use it when</h2>
+            <ul>
+              <li>Users need to see what the assistant did, and what the answer is based on.</li>
+              <li>The assistant has a filter that can change between questions.</li>
+            </ul>
+            <h2>Variants</h2>
+            <ul>
+              <li>
+                <strong>A, card above the answer:</strong> can be collapsed and expanded. A4 has the
+                filter for each answer inside the card.
+              </li>
+              <li>
+                <strong>B, in the tools panel:</strong> as one of the tools, the detailed one: each
+                step's time, the filter the answer read from, the totals and, at the detailed level,
+                the step frames. The app builder places it as A, as B, or both; beside B, A keeps
+                only the steps, the totals, «filteret er endret» and, in the next look, how many
+                documents the answer read from.
+              </li>
+              <li><strong>What is missing:</strong> a section of its own (A3, A3b).</li>
+            </ul>
+          </div>
+          <div>
+            <h2>Props</h2>
+            <ul>
+              <li>
+                <code>steps</code>: the steps in order. A run of steps with the same title one after
+                another is one line with a count, «Leste de relevante delene nøye (4 ganger)», that
+                shows the last step's description, documents and links. The same step again after
+                another one is a line of its own, and a step that waits is never part of a run.
+              </li>
+              <li>
+                <code>working</code>, <code>startedAt</code> and <code>finishedAt</code>: while it
+                works, and when it started and finished, in milliseconds since the epoch.
+              </li>
+              <li>
+                <code>now</code>: the host's clock, for the seconds while it works, so they count
+                from the same clock as <code>startedAt</code>. Without it, the browser's.
+              </li>
+              <li>
+                <code>read</code> and <code>used</code>: the documents read and the sources used,
+                for the line at the bottom once the answer is done. The list draws that line only
+                when one of them is given.
+              </li>
+              <li>
+                <code>open</code> and <code>onOpenChange</code>: a host that keeps the card open or
+                shut passes <code>open</code>, and hears through <code>onOpenChange</code> when the
+                person opens or shuts it. Without <code>open</code> the card keeps its own state:
+                open while it works, shut when the answer is done, and as the person left it.
+              </li>
+              <li>
+                <code>onShowRead</code> and <code>onExplainMissing</code>: the links «Vis de 17 som
+                er lest» and «Utdyp hva som mangler», shown only when the app can open them.
+              </li>
+              <li>
+                <code>summary</code>: <code>totals</code> puts «Leste 44 dokumenter, brukte 4»
+                beside the title once the answer is done, so the folded card says it in one line,
+                and the foot keeps only «Tok 41 sekunder». The card is then the dev boards' bar
+                (dev-filter-panel): tinted, under a hairline, its chevron at the end. Left out, the
+                card is as before.
+              </li>
+              <li>
+                <code>note</code>: after the totals in the head, stronger: «· filteret er endret»,
+                which the host passes only when the answer's filter differs from the previous
+                answer's. In the list it is a line of its own under the caption.
+              </li>
+              <li>
+                <code>scope</code>: at the top of the open card, or of the list, before the steps,
+                such as the filter's <code>FilterRead</code>: «Leste fra 8 781 dokumenter:» and the
+                chosen values as chips.
+              </li>
+              <li>
+                <code>variant</code>: <code>list</code> draws the steps as the dev boards'
+                «Fremgangsmåte» tool in the secondary panel (dev-verktoy-1 to -3), with no card and
+                nothing that folds: the caption «Slik jobbet assistenten med svaret», then each step
+                with a mark (a check on success's tint when done, a spinner while it works), its
+                title, and a grey line under it: its <code>description</code>, or «Leste 11 utdrag
+                nøye» for the excerpts it read. Given a <code>note</code>, a <code>scope</code>, or
+                <code>read</code> or <code>used</code>, it draws those as well, and each step's time
+                when the steps carry one. <code>sections</code> is the dev boards' card above the
+                answer (dev-fremgangsmate-1 and -2): Card and Details as Designsystemet draws them,
+                as the Kildeliste is, closed once the answer is done. It holds the
+                <code>filter</code> when given, a line, then «Prosess» over the numbered steps, each
+                with its title and one grey line under it, and «Tok 41 sekunder» at the foot.
+                <code>card</code>, the default, is the card above the answer.
+              </li>
+              <li>
+                <code>filter</code>: in the <code>sections</code> variant, what the answer was asked
+                with, over the steps, such as the filter's <code>FilterBasis</code>. Left out for a
+                service with no filter, and the card starts at «Prosess».
+              </li>
+            </ul>
+            <h3>A step</h3>
+            <ul>
+              <li>
+                <code>id</code>, <code>title</code> and <code>status</code>: <code>done</code>,
+                <code>active</code> or <code>waiting</code>.
+              </li>
+              <li><code>description</code>: a line under the title.</li>
+              <li>
+                <code>documents</code> and <code>documentsRead</code>: the first documents the step
+                read, each a <code>title</code> with a <code>detail</code> saying where in it, and
+                how many it read in all.
+              </li>
+              <li>
+                <code>excerptsRead</code>: the excerpts the step read closely. A run of such steps
+                adds them up, and its line says «Leste 12 utdrag nøye» in place of the title.
+              </li>
+              <li><code>sourcesUsed</code>: the source numbers the answer used.</li>
+              <li><code>missing</code>: the step says what the assistant did not find.</li>
+              <li>
+                <code>duration</code>: how long the step took, in milliseconds, when the platform
+                said. The line shows it, «2,4 s», after the title in the card and at the end of the
+                row in the list, as a <code>&lt;time&gt;</code>; a run adds its steps' times up.
+              </li>
+            </ul>
+            <h2>Related</h2>
+            <ul>
+              <li>
+                <a href="chat.html">Chat</a>: sits above the answer, or in the panel beside it
+              </li>
+              <li><a href="filter.html">Filter</a>: shows the filter used for each answer</li>
+              <li><a href="sources.html">Sources</a>: the steps show which sources were used</li>
+            </ul>
+          </div>
+          <div class="wide">
+            <h2>Branding</h2>
+            <p>
+              A brand is a Designsystemet theme. The block sits in
+              <code>@layer genai.components</code>, after Designsystemet's layers, follows
+              <code>data-color-scheme</code> and <code>data-size</code>, and its stylesheet reads
+              every token through its own variable, with the token as the fallback. Set one on any
+              ancestor to change that detail only. The card is pinned to
+              <code>data-color="neutral"</code> and its grey lines to neutral tokens, as
+              kunnskapsassistenten draws them. Its words are in its own catalogue,
+              <code>approach</code>.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Variable</th>
+                  <th scope="col">Default</th>
+                  <th scope="col">Styles</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>--genai-approach-card-padding</code></td>
+                  <td><code>0</code></td>
+                  <td>the card's padding; the summary and the content hold their own</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-summary-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>gap between the robot and «Fremgangsmåte»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-title-font-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>a step's title</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-waiting-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>a waiting step's title</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-waiting-font-weight</code></td>
+                  <td><code>--ds-font-weight-regular</code></td>
+                  <td>a waiting step's title</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-status-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>«· pågår» and «· venter»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-status-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>«· pågår» and «· venter»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-status-font-weight</code></td>
+                  <td><code>--ds-font-weight-regular</code></td>
+                  <td>«· pågår» and «· venter»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-spacing</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>space over a step's description, documents and links</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-description-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>a step's description and «Brukt i svaret: …»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-description-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>a step's description and «Brukt i svaret: …»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-documents-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>the documents a step read</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-link-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>«Vis de 17 som er lest» and «Utdyp hva som mangler»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-sections-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>the sections card: its text</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-sections-line-height</code></td>
+                  <td><code>--ds-line-height-md</code></td>
+                  <td>the sections card: its line height</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-divider-spacing</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>the sections card: space over and under the line after the filter</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-heading-font-size</code></td>
+                  <td><code>--ds-font-size-3</code></td>
+                  <td>the sections card: «Prosess»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-heading-font-weight</code></td>
+                  <td><code>--ds-font-weight-semibold</code></td>
+                  <td>the sections card: «Prosess»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-heading-spacing</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>the sections card: space under «Prosess»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-process-indent</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>the sections card: the numbers' indent</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-process-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>the sections card: space between the steps</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-sections-footer-spacing</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>the sections card: space over the time</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-footer-spacing</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>space over the line at the bottom</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-footer-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>the line at the bottom</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-footer-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>the line at the bottom</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-border-color</code></td>
+                  <td><code>--ds-color-neutral-border-subtle</code></td>
+                  <td>the totals bar: bar border color</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>the totals bar: bar font size</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>the totals bar: bar gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-ground</code></td>
+                  <td><code>--ds-color-neutral-background-tinted</code></td>
+                  <td>the totals bar: bar ground</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-icon-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>the totals bar: bar icon color</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-icon-size</code></td>
+                  <td><code>--ds-font-size-3</code></td>
+                  <td>the totals bar: bar icon size</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-padding-block</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>the totals bar: bar padding block</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-padding-block-end</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>the totals bar: bar padding block end</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-padding-inline</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>the totals bar: bar padding inline</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the totals bar: bar radius</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-card-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the card's corners</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-note-color</code></td>
+                  <td><code>--ds-color-accent-text-default</code></td>
+                  <td>the totals bar: note color</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-note-font-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>the totals bar: note font weight</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-scope-border-width</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>the line between the scope and the steps (Divider): its width</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-scope-margin-block-end</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>space under the Divider under the scope</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-scope-padding-block-end</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>space over the Divider under the scope</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-list-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>the list: between the caption and the steps</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-caption-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>the list: «Slik jobbet assistenten med svaret» (pinned)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-caption-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>the list: the caption</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-caption-line-height</code></td>
+                  <td><code>--ds-line-height-md</code></td>
+                  <td>the list: the caption</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-list-item-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>the list: between a step's mark and its words</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-list-item-padding-block</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>the list: above and below a step</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-list-divider-color</code></td>
+                  <td><code>--ds-color-neutral-border-subtle</code></td>
+                  <td>the list: the hairline over each step (pinned)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-size</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>the list: a step's round mark</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-radius</code></td>
+                  <td><code>--ds-border-radius-full</code></td>
+                  <td>the list: the mark's corners</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-background</code></td>
+                  <td><code>--ds-color-success-surface-tinted</code></td>
+                  <td>the list: a done step's mark (pinned to success, the design's green)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-color</code></td>
+                  <td><code>--ds-color-success-text-subtle</code></td>
+                  <td>the list: a done step's check (pinned to success)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-icon-size</code></td>
+                  <td><code>--ds-font-size-3</code></td>
+                  <td>the list: the check</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-pending-background</code></td>
+                  <td><code>--ds-color-neutral-surface-tinted</code></td>
+                  <td>the list: a step's mark while it works or waits (pinned)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-pending-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>the list: the spinner (pinned)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-warning-background</code></td>
+                  <td><code>--ds-color-warning-surface-tinted</code></td>
+                  <td>the list: a warning step's mark</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-warning-color</code></td>
+                  <td><code>--ds-color-warning-text-subtle</code></td>
+                  <td>a warning or stopped step's icon, and «stoppet»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-failed-background</code></td>
+                  <td><code>--ds-color-danger-surface-tinted</code></td>
+                  <td>the list: a failed step's mark</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-failed-color</code></td>
+                  <td><code>--ds-color-danger-text-subtle</code></td>
+                  <td>a failed step's icon, and «feilet»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-entry-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>the list: between a step's title and its line</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-list-title-color</code></td>
+                  <td><code>--ds-color-neutral-text-default</code></td>
+                  <td>the list: a step's title (pinned)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-list-title-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>the list: a step's title</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-list-title-line-height</code></td>
+                  <td><code>--ds-line-height-md</code></td>
+                  <td>the list: a step's title</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-list-line-height</code></td>
+                  <td><code>--ds-line-height-md</code></td>
+                  <td>the list: the grey line under a step's title</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-list-note-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>the list: the note under the caption</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-time-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>a step's time</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-time-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>a step's time</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-step-time-font-weight</code></td>
+                  <td><code>--ds-font-weight-regular</code></td>
+                  <td>a step's time</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-subtitle-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>the totals bar: subtitle color</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-subtitle-font-weight</code></td>
+                  <td><code>--ds-font-weight-regular</code></td>
+                  <td>the totals bar: subtitle font weight</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-title-font-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>the totals bar: title font weight</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-background</code></td>
+                  <td><code>--ds-color-neutral-surface-tinted</code></td>
+                  <td>the totals bar: bar background</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-bar-hover-background</code></td>
+                  <td><code>--ds-color-neutral-surface-hover</code></td>
+                  <td>the totals bar: bar hover background</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="wide">
+            <h2>What we have learned</h2>
+            <ul>
+              <li>
+                In eight Kunnskapsassistenten runs from 26 and 30 November 2026, the step
+                «Kontrollerte kildehenvisningene» carried the time and tokens of the call that wrote
+                the answer, and the sentence check showed as «Ukjent hendelse». The sentence check
+                is now «Kontrollerte kildehenvisningene per setning». With
+                <code>strictAnswers</code>
+                an answer the strategy writes after the gate has its own step, «Skrev svaret».
+              </li>
+              <li>
+                A cut answer is a warning step, «Svaret ble kuttet», in every service, with or
+                without <code>strictAnswers</code>, and it names the length limit of the call that
+                was cut. A run that stops on its time budget is a warning step, «Tiden var brukt
+                opp»: it says the agent stopped searching and reading to keep the limit, or, with
+                <code>budget.answerSeconds</code>, which finishing steps were skipped.
+              </li>
+              <li>
+                <code>budget.seconds</code> stops the agent's model calls that are still waiting
+                when the time runs out: a model round ends as «Stoppet da tiden var brukt opp» and
+                the agent answers from what it read, and a check of what was read that has not come
+                back counts as no verdict, so an answer the model already wrote stands. Before this,
+                the limit was only checked between rounds: in a golden set run on 8 December 2026
+                with Borealis through the AI gateway, 6 of 45 runs waited on one model call or check
+                until the run's own limit of 300 seconds failed them, with no answer.
+              </li>
+              <li>
+                The audit of Ny KA on 9 December 2026 found that the final check declined follow-ups
+                such as «Oppsummer det», since it never saw the thread; rewrote a decline into an
+                answer about a nearby year; added «Dette mangler» to declines and to answers that
+                already named the gap; wrote notes in bokmål under English answers; and showed
+                «Error executing generate_response» or an earlier rejected draft when a write
+                failed. With <code>verification: final</code> the check now also reads the earlier
+                answers in the thread and keeps a follow-up claim they support, a decline stays as
+                written, the notes follow the answer's language, and the text is sent once, after
+                the check, instead of being retracted and sent again. A failed write never becomes
+                the answer, and a failed citation or gap call shows in its step.
+                <code>budget.seconds</code> above 300 is refused, since every run stops at 300
+                seconds. The calls after the loop, such as the last write, the citation calls and
+                the verifier, now also stop when <code>budget.seconds</code>
+                runs out, instead of only at the run's own limit.
+              </li>
+              <li>
+                In the ka-agent-test smoke test on 9 December 2026, every sentence check read «0 av
+                N peker på setninger i kilden» on answers the agent wrote itself, where no sentence
+                can carry a quote, and «Svarutkast forkastet» showed on answers that were delivered
+                with a few claims taken out. The sentence check now leaves that share out when no
+                sentence carried a quote and says how many paragraphs the gap call cited; trimmed
+                claims are «Påstander tatt ut». A verifier step that could not check the answer
+                lists why, for those who see the details. A guard step whose tokens add up from
+                several model calls, such as a verifier in batches, shows each call.
+              </li>
+              <li>
+                In the smoke test after the deploy of 9 December 2026, the agent wrote a cited draft
+                from two documents it had read, and the judge of the sources asked the user to
+                clarify instead. The draft was discarded and the answer was a question with no
+                sources. A judge that wants a clarification after a cited draft now gives the agent
+                its one repair pass, as a rejected cited draft already got, so the run ends with a
+                cited answer.
+              </li>
+              <li>
+                Hypothesis: A4 works best. It allows for the filter changing, and the placement
+                feels natural.
+              </li>
+              <li>
+                Collapsed, the card is one line, for example «Leste 44 dokumenter, brukte 4». The
+                line says «filteret er endret» only when it has changed.
+              </li>
+              <li>
+                The filter choices are shown as identical chips without borders or emphasis, and
+                can't be clicked. Changes are made only in the filter.
+              </li>
+              <li>The source trail is a compact strip that can be opened step by step.</li>
+              <li>
+                Can be added later: a line saying what changed in the filter since the previous
+                answer, for example «+ Tilsynsrapport».
+              </li>
+            </ul>
+          </div>
+          <div class="wide">
+            <h2>What is built</h2>
+            <ul>
+              <li>
+                Variant A, the card above the answer: Designsystemet <code>Card</code> with
+                <code>Details</code> and a numbered <code>List</code>, the robot icon and
+                «Fremgangsmåte». No subtitle.
+              </li>
+              <li>
+                Open while the assistant works, closed when the answer is done. If the person closes
+                it while the assistant works, it stays closed. It can be opened again. A host that
+                passes <code>open</code> keeps it open or shut instead.
+              </li>
+              <li>
+                A run of the same step one after another is one line with a count, «Lette etter
+                steder som handler om spørsmålet (2 ganger)», or, for a reading run that knows its
+                excerpts, «Leste 12 utdrag nøye». The hosted assistant already sends a tool called
+                again in a row as one step, so it draws no count.
+              </li>
+              <li>
+                Each step is done, in progress, waiting, stopped, failed or a warning. The status is
+                always text: «· pågår», «· venter», «· stoppet» and «· feilet» are visible, «ferdig»
+                and «med avvik» are for screen readers. A warning or stopped step has a warning icon
+                in the warning colour before its title, a failed step one in the danger colour, so
+                it stands apart from a normal step in every variant. The step a stopped or failed
+                run ended on says so, never «ferdig». The step in progress has
+                <code>aria-current="step"</code>. A step that waits shows only its title.
+              </li>
+              <li>
+                The hosted assistant shows what the run skipped or threw away as warning steps: a
+                check skipped for time («Hoppet over kontrollen, tiden var ute»), a loop out of time
+                («Tiden gikk ut»), claims taken out («Fjernet påstander kildene ikke støtter»), a
+                discarded draft («Forkastet et utkast») and a cut answer («Svaret ble kuttet»). A
+                renumbering of markers is not shown. A read that found nothing is a warning with
+                «Noe kunne ikke leses», and its passages are not counted as read.
+              </li>
+              <li>
+                One polite live region says «Steg 4 av 7: …» when the step in progress changes,
+                without reading the list again.
+              </li>
+              <li>
+                The bottom line counts seconds while it works («Har jobbet i 18 sekunder»), then
+                says what it read and used and how long it took.
+              </li>
+              <li>
+                A step can list documents with pages, link to everything it read, and say which
+                sources the answer used. The link is shown only when the app can open it.
+              </li>
+              <li>
+                The steps come from the platform, never from the component. The hosted assistant
+                asks for
+                <code>genai_steps</code>, shows a label as sent, and translates the tool names it
+                knows (<code>plan_queries</code>, <code>inspect_filters</code>, <code>search</code>,
+                <code>read_chunks</code>, <code>rerank_results</code>, <code>report_gaps</code>,
+                <code>generate_response</code>) in the person's language, also after a switch.
+                Frames a person cannot read are left out, a tool called again in a row stays one
+                step, and there is no card without steps.
+              </li>
+              <li>
+                A tool with its own data, such as <code>state-accounts@1</code> or
+                <code>state-organisation@1</code>, is one step titled by the label the platform
+                sends in the answer's language, «Slo opp i Statsregnskapet (DFØ)», from the source
+                in the tool's result. No title is kept per tool in the component; the run view in
+                the portal and console takes the same label, and Utforming's preview replaces a step
+                genki sends again under its id with the new title rather than adding one (#758).
+              </li>
+              <li>
+                A deep research run that searches each sub-question of its plan sends one step per
+                round with the coverage of each sub-question, «Delspørsmål: 2 dekket, 1 tynt, 1
+                mangler»: covered with two or more documents behind it, thin with one, missing with
+                none. The portal's run view lists each sub-question with its status and how many
+                documents back it, and how many documents the screening kept of those it found.
+              </li>
+              <li>
+                With the «Per virksomhet» preset, a deep research run for a table names one step per
+                organisation the question names, «Les hver virksomhet», each with its own search,
+                row and cell check, and the answer opens with the organisations whose documents do
+                not state a value, what was searched, and any the cap left out.
+              </li>
+              <li>
+                The service owner's view is in the portal's service page. A run opened from the page
+                shows the same steps grouped under the phase they belong to, or under the round for
+                an agent loop. Avansert › Teknikk lists the phases of the service's technique with
+                their settings and, from the strategy's phase map, the model each phase calls.
+              </li>
+              <li>
+                On Oppsett in the v3 page, Teknikk, Grundighet and Modell are each a card with a
+                plain sentence of what the setting does and one closed fold-out. For Teknikk the
+                fold-out is «Dette gjør den som standard», the technique's defaults read from its
+                steps and settings (a technique's <code>maxSources</code> reads «Leser høyst 6
+                utdrag»), with the technical values (steps, strategy, technique id) under
+                «Detaljer». Oppsett has no Kildekrav section; «Når kildene ikke dekker» is set under
+                Avansert › Teknikk with the strategy's other settings. The Teknikk card's chips
+                («Spørsmål → Svar») open «Brukeren sender» and «Resultat» in the card; Modell's
+                «Detaljer» has «Reservemodell» with «Endre», and a service whose variants use
+                different models gets one line pointing to Avansert › Varianter. The Teknikk card
+                names the technique by its recipe title in the reader's language («Svar kort med
+                kilder»), and has one «Bytt teknikk» that opens the technique chooser on the page;
+                where the chooser cannot bind the service, the same button goes to Katalog.
+              </li>
+              <li>
+                Oppsett has Kunnskap (document collections) and Verktøy (platform and integration
+                tools) as two sections, each with its own «Legg til fra Katalog». Instruksjoner
+                shows the service's own text right under the lead, with the technique's built-in
+                instruction folded away under «Kommer i tillegg til standardinstruksen».
+              </li>
+              <li>
+                Choosing a technique («Bytt teknikk» or Katalog) keeps the owner's own instructions
+                and leaves Formål for the publish step. A prompt file is never joined with other
+                text: when the service also has language text, the file becomes the technique's
+                service instructions and the language text stays per language.
+              </li>
+              <li>
+                When the agent asks for several searches or reads in one round, they run at once (at
+                most four), and their steps come in the order the agent asked for them. With the
+                context policy «Tøm brukte svar» (<code>ledger@1</code>), a read the agent has
+                already done is not read again, and its step says so.
+              </li>
+            </ul>
+          </div>
+          <div class="wide">
+            <h2>What the platform does not send yet</h2>
+            <ul>
+              <li>
+                Today only services that search with tools send steps a person can read: the tool
+                name, or for a tool with its own data what it looked up («Slo opp i …»). Services
+                with a fixed retrieval flow send none, so they show no card.
+              </li>
+              <li>
+                Until the platform sends more, the UI blocks preview shows the whole card, with the
+                text from the design, so it can be seen and tested in full.
+              </li>
+              <li>
+                Where «Vis de 38 som ble lest» and «Utdyp hva som mangler» lead is not designed yet,
+                so the hosted assistant shows neither link.
+              </li>
+            </ul>
+            <h3>Proposed step frame</h3>
+            <p>
+              What the card needs in each <code>genai_step</code> frame, on top of
+              <code>tool</code> and <code>label</code>. The hosted assistant reads these already
+              (<code>packages/ui-assembly/src/procedure.ts</code>); the platform needs to send them.
+            </p>
+            <ul>
+              <li>
+                <code>plan</code>: the tool names of every step the run will take, in the first
+                frame, so the ones not reached show as waiting.
+              </li>
+              <li><code>description</code>: one or two sentences under the title.</li>
+              <li>
+                <code>documents</code>: <code>{ title, pages }</code> for the documents a step read
+                closely, the first few.
+              </li>
+              <li><code>documents-read</code>: how many the step has read so far.</li>
+              <li>
+                <code>documents-total</code>: how many documents the run reads from, for the line at
+                the bottom.
+              </li>
+              <li><code>sources-used</code>: the source numbers the answer used.</li>
+              <li>
+                <code>missing</code>: the step says what was not found. The hosted assistant titles
+                a tool named <code>report_gaps</code> as this step; no strategy has that tool yet.
+              </li>
+            </ul>
+          </div>
+          <div class="wide open-questions">
+            <h2>Open questions</h2>
+            <ul>
+              <li>Is the approach shown above the answer or inside it? The canvas shows both.</li>
+              <li>
+                <strong>Relevant later: «Det jeg ikke fant» has no data.</strong> The step and its
+                link «Utdyp hva som mangler» need the platform to say what it looked for and did not
+                find, and where it looked. An agent service with
+                <code>verification: final</code> now names what is missing in its
+                <code>verifier</code> notice (ADR 0078), and the run timeline shows it, but no step
+                frame carries it to the card yet, so only the example data shows the step.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <nav class="pager" aria-label="Other components">
+        <a class="prev" href="chat.html" rel="prev"><small>Previous</small>Chat</a>
+        <a class="next" href="footnotes.html" rel="next"><small>Next</small>Footnotes</a>
+      </nav>
+    </main>
+  </body>
+</html>

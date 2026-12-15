@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
+import type { z } from '@hono/zod-openapi';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, platformSettings, SettingsRegistry } from '@genai/definitions';
 import { envSecrets } from '@genai/kernel';
@@ -11,6 +12,7 @@ import { createAdmin } from './admin.js';
 import type { AssistantTurn } from './assistant.js';
 import { resolveCatalog } from './catalogs.js';
 import { localeMiddleware } from './i18n/index.js';
+import { serviceRoutes } from './openapi/services.js';
 import { publishPlatformServices } from './platform-services.js';
 import { createPlatform } from './composition.js';
 import { proposalKind, type CatalogProposal } from './proposals.js';
@@ -160,12 +162,9 @@ const boot = async (replies: Reply[], { publish = true } = {}) => {
     if (reply.fail) return { status: 400, json: { error: { message: 'nede' } } };
     return body.stream ? streamed(reply) : completion(reply);
   });
-  const search = await fakeHttp(() => ({ status: 200, json: {} }));
-  servers.push(model, search);
+  servers.push(model);
   const env = {
     FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1`,
-    TYPESENSE_URL: search.url,
-    COLBERT_API_URL: search.url,
   };
   const settings = new SettingsRegistry(platformSettings);
   const platform = await createPlatform({
@@ -174,7 +173,7 @@ const boot = async (replies: Reply[], { publish = true } = {}) => {
       knowledge: resolveCatalog(yaml('knowledge.yaml'), 'datasets', env).catalog,
       rerank: resolveCatalog(yaml('rerank.yaml'), 'rerankers', env).catalog,
     },
-    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm', TYPESENSE_KEY: 't', COLBERT_API_KEY: 'c' }),
+    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
     definitions: (plugins) => new InMemoryDefinitionStore(plugins),
     settings,
     policy: { decide: async () => ({ allow: true }) },
@@ -247,6 +246,17 @@ const lowerTemperature = {
 
 const json = async (res: Response) => (await res.json()) as AssistantTurn;
 
+const documentedTurn = () => {
+  const route = serviceRoutes.find(
+    (r) => r.method === 'post' && r.path === '/tenants/{tenant}/services/{id}/assistant/turns',
+  );
+  const responses = route?.responses as
+    Record<number, { content: Record<string, { schema: z.ZodType }> }> | undefined;
+  const schema = responses?.[200]?.content['application/json']?.schema;
+  if (!schema) throw new Error('no documented assistant turn schema');
+  return schema;
+};
+
 const sseEvents = (text: string) =>
   text
     .split('\n\n')
@@ -285,6 +295,80 @@ describe('the builder assistant API', () => {
     expect(body.turnId).toEqual(expect.any(String));
   });
 
+  it("lets the builder assistant propose a platform tool the service's strategy can use", async () => {
+    const addTool = {
+      name: 'propose_change',
+      args: {
+        title: 'Statens organisasjon',
+        patch: [{ op: 'add', path: '/spec/tools', value: ['state-organisation@1'] }],
+      },
+    };
+    const { turn } = await boot([{ calls: [addTool] }, { text: 'Lagt til.' }]);
+    const agent = draft();
+    agent.spec.strategy = {
+      id: 'agent-loop',
+      version: 1,
+      config: { instructions: 'Svar kort.' },
+    } as never;
+
+    const body = await json(
+      await turn({ message: 'Legg til statens organisasjon', draft: { definition: agent } }),
+    );
+
+    expect(body).toMatchObject({ status: 'completed', proposals: [{ validation: { ok: true } }] });
+    expect(body).not.toHaveProperty('policy');
+  });
+
+  it('does not let the builder assistant propose a platform tool the strategy cannot use', async () => {
+    const addTool = {
+      name: 'propose_change',
+      args: {
+        title: 'Statens organisasjon',
+        patch: [{ op: 'add', path: '/spec/tools', value: ['state-organisation@1'] }],
+      },
+    };
+    const { turn } = await boot([{ calls: [addTool] }, { text: 'Det går ikke.' }]);
+
+    const body = await json(await turn({ message: 'Legg til statens organisasjon' }));
+
+    expect(body.proposals).toEqual([]);
+    expect(body).toMatchObject({
+      policy: {
+        code: 'block',
+        rule: 'Verktøyet «Statens organisasjon» kan ikke brukes av strategien single-call.',
+      },
+    });
+  });
+
+  it('does not let the builder assistant propose source facts for a service with no dataset', async () => {
+    const addTool = {
+      name: 'propose_change',
+      args: {
+        title: 'Fakta om kildene',
+        patch: [{ op: 'add', path: '/spec/tools', value: ['source-facts@1'] }],
+      },
+    };
+    const { turn } = await boot([{ calls: [addTool] }, { text: 'Det går ikke.' }]);
+    const agent = draft();
+    agent.spec.strategy = {
+      id: 'agent-loop',
+      version: 1,
+      config: { instructions: 'Svar kort.' },
+    } as never;
+
+    const body = await json(
+      await turn({ message: 'Legg til fakta om kildene', draft: { definition: agent } }),
+    );
+
+    expect(body.proposals).toEqual([]);
+    expect(body).toMatchObject({
+      policy: {
+        code: 'block',
+        rule: 'Verktøyet «Fakta om kildene» trenger minst én dokumentsamling i tjenesten.',
+      },
+    });
+  });
+
   it('assistant turns are left out of Kjøringer, Forbruk and the service quota', async () => {
     const { app, turn } = await boot([{ text: 'Ingen endring trengs.', tokens: [300, 40] }]);
     expect((await turn({ message: 'Ser oppsettet greit ut?' })).status).toBe(200);
@@ -302,7 +386,9 @@ describe('the builder assistant API', () => {
 
   it('a turn stops at the rest of the daily budget, and later turns do not call the model', async () => {
     const { settings, turn, chatCount } = await boot([{ text: 'Hei.', tokens: [30, 10] }]);
-    expect(settings.setTenant(tenant, 'assistant.dailyTokens', 25)).toMatchObject({ ok: true });
+    expect(settings.setTenant(tenant, 'assistant.dailyTokens', 25, 'operator')).toMatchObject({
+      ok: true,
+    });
 
     const first = await json(await turn({ message: 'Hjelp meg' }));
     const calls = chatCount();
@@ -319,6 +405,22 @@ describe('the builder assistant API', () => {
     });
     expect(second.message).toContain('fornyes kl. 00.00');
     expect(chatCount()).toBe(calls);
+  });
+
+  it('the usage after a turn counts the earlier turns of the day and this one', async () => {
+    const { turn } = await boot([
+      { text: 'Hei.', tokens: [30, 10] },
+      { text: 'Hei igjen.', tokens: [50, 20] },
+    ]);
+
+    await json(await turn({ message: 'Hjelp meg' }));
+    const second = await json(await turn({ message: 'Hjelp meg igjen' }));
+
+    expect(second.usage).toEqual({
+      tokens: 70,
+      budgetLeftToday: 200_000 - 40 - 70,
+      dailyBudget: 200_000,
+    });
   });
 
   it('a disabled assistant returns refused', async () => {
@@ -484,13 +586,13 @@ describe('the builder assistant API', () => {
 
     expect(nb.proposals[0]?.approval).toEqual({
       right: 'register-building-blocks',
-      label: 'Registrere byggeklosser',
-      message: 'Må godkjennes av noen med rettigheten «Registrere byggeklosser».',
+      label: 'Legge til i katalogen',
+      message: 'Må godkjennes av noen med rettigheten «Legge til i katalogen».',
     });
     expect(en.proposals[0]?.approval).toEqual({
       right: 'register-building-blocks',
-      label: 'Register building blocks',
-      message: 'Needs approval from someone with the right "Register building blocks".',
+      label: 'Add to the catalogue',
+      message: 'Needs approval from someone with the right "Add to the catalogue".',
     });
   });
 
@@ -674,6 +776,59 @@ describe('the builder assistant API', () => {
         },
       },
     ]);
+  });
+
+  it('gives the model the interface blocks the portal sends, and returns the block it chose', async () => {
+    const { turn, requests } = await boot([
+      {
+        calls: [
+          {
+            name: 'choose_interface_blocks',
+            args: { title: 'Legg til Dokumentvisning', blocks: ['document-view'] },
+          },
+        ],
+      },
+      { text: 'Dokumentvisning gir tilgang til originaldokumentet.' },
+    ]);
+    const interfaceBlocks = [
+      {
+        id: 'document-view',
+        name: { nb: 'Dokumentvisning', en: 'Document view' },
+        covers: [
+          {
+            nb: 'Enkel tilgang til originaldokumentet',
+            en: 'Easy access to the original document',
+          },
+        ],
+      },
+    ];
+
+    const body = await json(
+      await turn({
+        message: 'Leserne må ha enkel tilgang til originaldokumentet',
+        interfaceBlocks,
+      }),
+    );
+
+    expect(requests[0]?.[0]?.content).toContain('Enkel tilgang til originaldokumentet');
+    expect(body.proposals).toMatchObject([
+      { level: 1, kind: 'interface', blocks: ['document-view'], appliedToDraft: false },
+    ]);
+    const documented = documentedTurn().safeParse(body);
+    expect(documented.error?.issues ?? []).toEqual([]);
+    expect(documented.data).toEqual(body);
+  });
+
+  it('refuses interface blocks with an id that is not a block id', async () => {
+    const { turn, chatCount } = await boot([]);
+
+    const res = await turn({
+      message: 'Hei',
+      interfaceBlocks: [{ id: 'Document View!', name: { nb: 'x', en: 'x' }, covers: [] }],
+    });
+
+    expect(res.status).toBe(400);
+    expect(chatCount()).toBe(0);
   });
 
   it('the step flow route proposes level 1 patches against the step flow draft', async () => {

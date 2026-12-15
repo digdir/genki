@@ -1,7 +1,7 @@
 import type { Principal } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
-import { supportSessionHeader, tenantAccess } from './access.js';
-import { rightsOf } from './rights.js';
+import { tenantAccess } from './access.js';
+import { isOperator, rightsOf } from './rights.js';
 
 const resource = 'urn:altinn:resource:digdir-genai-platform';
 const own = '312521172';
@@ -14,37 +14,31 @@ const operator: Principal = {
   authorizedFor: [{ org: own, resource, actions: ['read'] }],
 };
 
-const access = (sessionFor?: string) =>
-  tenantAccess({
-    supportSession: (id, _operator, tenant) =>
-      id === 'session-1' && tenant === sessionFor ? ({ id } as never) : undefined,
-  });
-
-const request = (session?: string) =>
-  new Request('http://localhost/', {
-    headers: session ? { [supportSessionHeader]: session } : {},
-  });
+const access = (principal: Principal, tenant: string) =>
+  tenantAccess(principal, tenant, new Request('http://localhost/'));
 
 describe('operators in organisations', () => {
-  it('an operator with Altinn rights in an organisation acts there as an employee with those rights', () => {
-    const acting = access()(operator, own, request());
+  it('an operator with some Altinn rights in an organisation acts there with only those rights', () => {
+    const acting = access(operator, own);
     expect(acting?.kind).toBe('employee');
     expect(acting?.tenant).toBe(own);
     expect([...rightsOf(acting as Principal, own)].sort()).toEqual(['use-services', 'view-usage']);
+    expect(isOperator(acting as Principal)).toBe(false);
   });
 
-  it('an operator without Altinn rights in an organisation still needs a support session', () => {
-    expect(access()(operator, other, request())).toBeUndefined();
-    const acting = access(other)(operator, other, request('session-1'));
+  it('an operator with every platform right in an organisation keeps them there and counts as an operator', () => {
+    const member: Principal = { ...operator, authorizedFor: [{ org: own, resource }] };
+    const acting = access(member, own);
+    expect(acting?.kind).toBe('employee');
+    expect(rightsOf(acting as Principal, own).size).toBe(5);
+    expect(isOperator(acting as Principal)).toBe(true);
+  });
+
+  it('an operator without Altinn rights in an organisation acts there as an operator, not as a member', () => {
+    const acting = access(operator, other);
     expect(acting?.kind).toBe('operator');
+    expect(acting?.tenant).toBe(other);
     expect(acting?.actor).toEqual(operator);
-  });
-
-  it('an operator acting as an employee gets no operator rights in that organisation', () => {
-    const acting = access()(operator, own, request()) as Principal;
-    const rights = rightsOf(acting, own);
-    expect(rights.has('manage-services')).toBe(false);
-    expect(rights.has('manage-datasets')).toBe(false);
-    expect(rights.has('register-building-blocks')).toBe(false);
+    expect(acting?.authorizedFor?.some((a) => a.org === other)).toBe(false);
   });
 });

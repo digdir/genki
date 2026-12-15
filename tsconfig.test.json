@@ -2,6 +2,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "incremental": true,
     "composite": false,
     "declaration": false,
     "declarationMap": false,
@@ -11,10 +12,12 @@
   "exclude": [
     "apps/portal",
     "apps/console",
-    "apps/workspace",
+    "apps/assistant",
     "apps/docs",
     "packages/i18n/src/**/*.tsx",
     "packages/schema-forms",
-    "packages/docs-site"
+    "packages/docs-site",
+    "packages/ui-blocks",
+    "packages/ui-assembly"
   ]
 }

@@ -1,4 +1,6 @@
+import { addUsage, countedKeys, usageKeys } from './usage-sum.js';
 import {
+  providerFailureOf,
   strategyEventTypes,
   type CapabilityDescriptor,
   type Event,
@@ -25,7 +27,7 @@ import {
   type TaskStore,
 } from './memory.js';
 import { DeltaCoalescer } from './deltas.js';
-import type { UseOptions } from './gate.js';
+import type { QuotaCheck, UseOptions } from './gate.js';
 import {
   KERNEL_MAJOR,
   KernelError,
@@ -44,6 +46,8 @@ import {
   type Run,
   type StateScope,
   type Strategy,
+  type TurnSteering,
+  type UserContext,
 } from './spi.js';
 
 export interface KernelLimits {
@@ -52,6 +56,8 @@ export interface KernelLimits {
   maxConcurrentPerTenant: number;
   deltaFlushMs: number;
   deltaFlushChars: number;
+  cancelPollMs: number;
+  leaseRenewMs: number;
 }
 
 export interface CapabilitySource {
@@ -63,6 +69,9 @@ export interface KernelOptions {
   capabilities: Capability[] | CapabilitySource;
   ports: Record<string, PortProvider>;
   policy: PolicyDecisionPoint;
+  quota?: QuotaCheck;
+  /** Gives back what `quota` held for a run that then failed to start. */
+  quotaReturned?: (run: { tenant: string; task: string; principal: Principal }) => void;
   log?: EventLog;
   tasks?: TaskStore;
   state?: StateStore;
@@ -77,15 +86,9 @@ const defaultLimits: KernelLimits = {
   maxConcurrentPerTenant: 100,
   deltaFlushMs: 100,
   deltaFlushChars: 500,
+  cancelPollMs: 1000,
+  leaseRenewMs: 30_000,
 };
-
-const usageKeys = [
-  'inputTokens',
-  'outputTokens',
-  'cachedInputTokens',
-  'requests',
-  'costMicroNok',
-] as const;
 
 const strategyTypes = new Set<string>(strategyEventTypes);
 const extensionType = /^x\.[a-z0-9-]+\.[a-z0-9.-]+$/i;
@@ -117,15 +120,6 @@ const stableStringify = (value: unknown): string => {
 const sha256 = async (text: string) => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-};
-
-const addUsage = (a: Usage, b: Usage): Usage => {
-  const sum: Usage = {};
-  for (const k of usageKeys) {
-    const total = (a[k] ?? 0) + (b[k] ?? 0);
-    if (total) sum[k] = total;
-  }
-  return sum;
 };
 
 const tighter = (a: Usage | undefined, b: Usage): Usage => {
@@ -177,12 +171,15 @@ class BudgetNode {
   }
 
   charge(usage: Usage): void {
-    for (const k of usageKeys) {
+    for (const k of countedKeys) {
       const v = usage[k];
       if (v !== undefined && (!Number.isFinite(v) || v < 0)) {
         throw new KernelError('invalid_state', `usage ${k} must be a non-negative number`);
       }
     }
+    for (const [name, v] of Object.entries(usage.units ?? {}))
+      if (!Number.isFinite(v) || v < 0)
+        throw new KernelError('invalid_state', `usage unit ${name} must be a non-negative number`);
     const chain = this.chain();
     for (const node of chain) node.used = addUsage(node.used, usage);
     for (const node of chain) {
@@ -208,6 +205,10 @@ interface Live {
   budget: BudgetNode;
   maxOutputTokens?: number;
   entryPoint?: string;
+  userInstructions?: string;
+  userContext?: UserContext;
+  steering?: TurnSteering;
+  project?: string;
   checkpoint?: unknown;
   responder?: Principal;
   lastSeq: number;
@@ -215,6 +216,7 @@ interface Live {
   eventCount: number;
   depth: number;
   finished: boolean;
+  leased?: boolean;
   settle: { resolve(parts: Part[]): void; reject(error: Error): void };
 }
 
@@ -300,15 +302,27 @@ const validate = (options: KernelOptions) => {
   for (const cap of options.capabilities) checkCapability(options, cap);
 };
 
-export const createKernel = (options: KernelOptions): Kernel => {
+export interface StoppableKernel extends Kernel {
+  stop(): void;
+  drain(): Promise<void>;
+  running(): number;
+}
+
+export const createKernel = (options: KernelOptions): StoppableKernel => {
   validate(options);
   const log = options.log ?? new InMemoryEventLog();
-  const store = options.tasks ?? new InMemoryTaskStore();
+  const store: TaskStore = options.tasks ?? new InMemoryTaskStore();
   const state = options.state ?? new InMemoryStateStore();
   const limits = { ...defaultLimits, ...options.limits };
   const newId = options.newId ?? (() => crypto.randomUUID());
   const now = options.now ?? (() => new Date());
   const live = new Map<string, Live>();
+  const resuming = new Set<string>();
+  const idle: (() => void)[] = [];
+  let stopping = false;
+  const settleIdle = () => {
+    if (live.size === 0) for (const resolve of idle.splice(0)) resolve();
+  };
 
   const source = options.capabilities;
   const capabilities = (): readonly Capability[] => (Array.isArray(source) ? source : source.all());
@@ -390,18 +404,82 @@ export const createKernel = (options: KernelOptions): Kernel => {
     return appended;
   };
 
-  const setStatus = async (l: Live, status: TaskStatus) => {
+  const setStatus = async (l: Live, status: TaskStatus, leaseChecked = false) => {
+    if (!leaseChecked && !isRunning(status) && !(await holdsLease(l))) return release(l);
     await emit(l, { type: 'kernel.task.status', data: { status } }, 'kernel');
     l.task.status = status;
     if (isTerminal(status)) l.task.endedAt = now().toISOString();
     await persist(l);
     if (!isRunning(status)) live.delete(l.task.id);
     log.wake(l.task.id);
+    settleIdle();
   };
 
   const abort = (l: Live, reason: KernelError) => {
     l.abortReason ??= reason;
     l.controller.abort(reason);
+  };
+
+  const cancelled = () => new KernelError('cancelled', 'task was cancelled');
+
+  const holdsLease = async (l: Live) => {
+    if (!l.leased || !store.renewLeases) return true;
+    const held = await store.renewLeases([l.task.id]).catch(() => [l.task.id]);
+    return held.includes(l.task.id);
+  };
+
+  const lose = (l: Live) => {
+    if (l.finished) return;
+    l.finished = true;
+    release(l);
+  };
+
+  function release(l: Live) {
+    const error = new KernelError('server_stopped', 'the task lease ran out on this instance');
+    abort(l, error);
+    l.task.status = 'failed';
+    live.delete(l.task.id);
+    l.settle.reject(error);
+    log.wake(l.task.id);
+    settleIdle();
+  }
+
+  let renewedAt = Number.NEGATIVE_INFINITY;
+  const renewLeases = async () => {
+    if (!store.renewLeases || now().getTime() - renewedAt < limits.leaseRenewMs) return;
+    const leased = [...live.values()].filter((l) => l.leased);
+    if (leased.length === 0) return;
+    renewedAt = now().getTime();
+    const held = new Set(await store.renewLeases(leased.map((l) => l.task.id)));
+    for (const l of leased) if (!held.has(l.task.id)) lose(l);
+  };
+
+  let cancelWatch: ReturnType<typeof setInterval> | undefined;
+  let checkingCancels = false;
+  const checkCancels = async () => {
+    if (live.size === 0) {
+      clearInterval(cancelWatch);
+      cancelWatch = undefined;
+      return;
+    }
+    if (checkingCancels || (!store.cancelRequested && !store.renewLeases)) return;
+    checkingCancels = true;
+    try {
+      await renewLeases().catch(() => undefined);
+      for (const id of (await store.cancelRequested?.([...live.keys()])) ?? []) {
+        const running = live.get(id);
+        if (running) abort(running, cancelled());
+      }
+    } catch {
+      // The next round asks again.
+    } finally {
+      checkingCancels = false;
+    }
+  };
+  const watchCancels = () => {
+    if (cancelWatch || (!store.cancelRequested && !store.renewLeases)) return;
+    cancelWatch = setInterval(() => void checkCancels(), limits.cancelPollMs);
+    cancelWatch.unref?.();
   };
 
   const outputLimit = (l: Live) => {
@@ -452,20 +530,26 @@ export const createKernel = (options: KernelOptions): Kernel => {
   const fail = async (l: Live, error: Error) => {
     if (l.finished) return;
     l.finished = true;
+    if (!(await holdsLease(l))) return release(l);
     const code = error instanceof KernelError ? error.code : 'strategy_error';
+    const provider = providerFailureOf(error);
     await emit(
       l,
-      { type: 'kernel.error', data: { code, message: error.message }, audience: 'audit' },
+      {
+        type: 'kernel.error',
+        data: { code, message: error.message, ...(provider ? { provider } : {}) },
+        audience: 'audit',
+      },
       'kernel',
     );
     const clientMessage = error instanceof KernelError ? error.message : 'the service failed';
     await emit(l, { type: 'kernel.error', data: { code, message: clientMessage } }, 'kernel');
-    await setStatus(l, 'failed');
+    await setStatus(l, 'failed', true);
     l.settle.reject(error);
   };
 
   const finishAborted = async (l: Live) => {
-    const reason = l.abortReason ?? new KernelError('cancelled', 'task was cancelled');
+    const reason = l.abortReason ?? cancelled();
     if (reason.code !== 'cancelled') return fail(l, reason);
     if (l.finished) return;
     l.finished = true;
@@ -510,6 +594,8 @@ export const createKernel = (options: KernelOptions): Kernel => {
   const drive = async (l: Live, start: () => AsyncIterable<Emitted>) => {
     await setStatus(l, 'running');
     live.set(l.task.id, l);
+    l.leased = true;
+    watchCancels();
     const deadlineMs = l.capability.deadlineMs;
     const timer =
       deadlineMs === undefined
@@ -619,6 +705,10 @@ export const createKernel = (options: KernelOptions): Kernel => {
       task: l.task.id,
       ...(l.task.thread === undefined ? {} : { thread: l.task.thread }),
       ...(l.entryPoint === undefined ? {} : { entryPoint: l.entryPoint }),
+      ...(l.userInstructions === undefined ? {} : { userInstructions: l.userInstructions }),
+      ...(l.userContext === undefined ? {} : { userContext: l.userContext }),
+      ...(l.steering === undefined ? {} : { steering: l.steering }),
+      ...(l.project === undefined ? {} : { project: l.project }),
       signal: l.controller.signal,
       budget,
       state: {
@@ -660,21 +750,32 @@ export const createKernel = (options: KernelOptions): Kernel => {
           tenant: l.task.tenant,
           principal: l.principal,
           task: l.task.id,
-          signal: l.controller.signal,
-          meter: (usage, model) => chargeLive(l, usage, { port, ref, ...(model ? { model } : {}) }),
+          capability: l.capability.descriptor.id,
+          signal: useOptions.signal
+            ? AbortSignal.any([l.controller.signal, useOptions.signal])
+            : l.controller.signal,
+          meter: (usage, model, end) =>
+            chargeLive(l, usage, { port, ref, ...(model ? { model } : {}), ...end }),
           outputLimit: () => outputLimit(l),
           provenance: (resource) => recordResource(l, resource),
           ...(useOptions.guards?.length ? { guards: useOptions.guards } : {}),
           ...(useOptions.serviceResidency ? { serviceResidency: useOptions.serviceResidency } : {}),
+          ...(useOptions.unmaskedMedia?.length ? { unmaskedMedia: useOptions.unmaskedMedia } : {}),
           audit: async (record) => {
             await emit(l, { type: 'kernel.gate.call', data: record, audience: 'audit' }, 'kernel');
           },
         };
         return provider.open(ref, portContext) as P;
       },
-      invoke: async (capabilityId, input) => {
+      invoke: async (capabilityId, input, options = {}) => {
         requireFeature(l, 'subinvoke');
-        return invoke(l.principal, capabilityId, input, {}, l);
+        return invoke(
+          l.principal,
+          capabilityId,
+          input,
+          options.evaluation ? { evaluation: options.evaluation } : {},
+          l,
+        );
       },
     };
   };
@@ -701,6 +802,7 @@ export const createKernel = (options: KernelOptions): Kernel => {
       capabilityRef(capability.descriptor),
     );
     if (!decision.allow) throw new KernelError('forbidden', decision.reason);
+    if (!parent && stopping) throw new KernelError('server_stopped', 'the server is stopping');
     const depth = parent ? parent.depth + 1 : 0;
     if (depth > limits.maxDepth)
       throw new KernelError('limit_exceeded', `invocation depth over ${limits.maxDepth}`);
@@ -709,6 +811,17 @@ export const createKernel = (options: KernelOptions): Kernel => {
     );
     if (running.length >= limits.maxConcurrentPerTenant) {
       throw new KernelError('limit_exceeded', `tenant ${tenant} has too many running tasks`);
+    }
+    const taskId = newId();
+    if (!parent) {
+      const spent = await options.quota?.({
+        tenant,
+        capability: capability.descriptor.id,
+        principal,
+        run: true,
+        task: taskId,
+      });
+      if (spent) throw new KernelError('quota_exhausted', spent);
     }
 
     const thread = invokeOptions.thread ?? parent?.task.thread;
@@ -730,17 +843,24 @@ export const createKernel = (options: KernelOptions): Kernel => {
     const controller = new AbortController();
     const l: Live = {
       task: {
-        id: newId(),
+        id: taskId,
         service: {
           capability: { id: capability.descriptor.id, version: capability.descriptor.version },
           strategy: { id: strategy.id, version: strategy.version },
           configHash,
+          ...(invokeOptions.environment === undefined
+            ? {}
+            : { environment: invokeOptions.environment }),
+          ...(principal.confinedTo?.client === undefined
+            ? {}
+            : { frontend: principal.confinedTo.client }),
         },
         principal: principalRef(principal),
         tenant,
         owner: capability.descriptor.tenant,
         ...(parent ? { parent: parent.task.id } : {}),
         ...(thread === undefined ? {} : { thread }),
+        ...(invokeOptions.entryPoint === undefined ? {} : { entryPoint: invokeOptions.entryPoint }),
         status: 'queued',
         artifacts: [],
         usage: {},
@@ -755,6 +875,14 @@ export const createKernel = (options: KernelOptions): Kernel => {
         ? {}
         : { maxOutputTokens: invokeOptions.maxOutputTokens }),
       ...(invokeOptions.entryPoint === undefined ? {} : { entryPoint: invokeOptions.entryPoint }),
+      ...(invokeOptions.userInstructions === undefined
+        ? {}
+        : { userInstructions: invokeOptions.userInstructions }),
+      ...(invokeOptions.userContext === undefined
+        ? {}
+        : { userContext: invokeOptions.userContext }),
+      ...(invokeOptions.steering === undefined ? {} : { steering: invokeOptions.steering }),
+      ...(invokeOptions.project === undefined ? {} : { project: invokeOptions.project }),
       lastSeq: -1,
       chain: Promise.resolve(),
       eventCount: 0,
@@ -779,14 +907,28 @@ export const createKernel = (options: KernelOptions): Kernel => {
       );
     }
     live.set(l.task.id, l);
-    await persist(l);
-    await emit(l, { type: 'kernel.task.status', data: { status: 'queued' } }, 'kernel');
-    await emit(
-      l,
-      { type: 'kernel.task.input', data: { input }, audience: 'audit' },
-      principalRef(principal),
-    );
-    await persist(l);
+    try {
+      await persist(l);
+      await emit(l, { type: 'kernel.task.status', data: { status: 'queued' } }, 'kernel');
+      await emit(
+        l,
+        {
+          type: 'kernel.task.input',
+          data: {
+            input,
+            ...(invokeOptions.evaluation ? { evaluation: invokeOptions.evaluation } : {}),
+            ...(invokeOptions.reading ? { reading: invokeOptions.reading } : {}),
+          },
+          audience: 'audit',
+        },
+        principalRef(principal),
+      );
+      await persist(l);
+    } catch (error) {
+      live.delete(l.task.id);
+      if (!parent) options.quotaReturned?.({ tenant, task: taskId, principal });
+      throw error;
+    }
 
     const run = runFor(l, 0);
     runInBackground(l, () => strategy.run(contextFor(l), input, capability.config));
@@ -847,6 +989,13 @@ export const createKernel = (options: KernelOptions): Kernel => {
   };
 
   return {
+    stop: () => {
+      stopping = true;
+    },
+    drain: () =>
+      live.size === 0 ? Promise.resolve() : new Promise<void>((resolve) => idle.push(resolve)),
+    running: () => live.size,
+
     describe: async (principal) => {
       const visible: CapabilityDescriptor[] = [];
       for (const cap of capabilities()) {
@@ -864,31 +1013,50 @@ export const createKernel = (options: KernelOptions): Kernel => {
     invoke: (principal, capabilityId, input, invokeOptions) =>
       invoke(principal, capabilityId, input, invokeOptions),
 
-    resume: async (principal, taskId, interruptId, response) => {
+    resume: async (principal, taskId, interruptId, response, resumeOptions = {}) => {
       const stored = await authorize(principal, taskId, 'resume');
       const pending = stored.task.pendingInterrupt;
-      if (stored.task.status !== 'interrupted' || pending?.id !== interruptId) {
+      if (
+        resuming.has(taskId) ||
+        stored.task.status !== 'interrupted' ||
+        pending?.id !== interruptId
+      ) {
         throw new KernelError('invalid_state', `task ${taskId} is not waiting on ${interruptId}`);
       }
       if (pending.expiresAt && Date.parse(pending.expiresAt) < now().getTime()) {
         throw new KernelError('invalid_state', `interrupt ${interruptId} has expired`);
       }
+      if (stopping) throw new KernelError('server_stopped', 'the server is stopping');
+      const responder =
+        principal.kind === 'operator' && resumeOptions.onBehalfOf
+          ? resumeOptions.onBehalfOf
+          : principal;
       const l = revive(stored);
       if (!l.strategy.resume)
         throw new KernelError('invalid_state', `strategy ${l.strategy.id} cannot resume`);
       const resumeStrategy = l.strategy.resume.bind(l.strategy);
-      delete l.task.pendingInterrupt;
-      l.responder = principal;
-      await emit(
-        l,
-        {
-          type: 'kernel.interrupt.resolved',
-          data: { interrupt: interruptId, responder: principalRef(principal), response },
-          audience: 'audit',
-        },
-        principalRef(principal),
-      );
+      resuming.add(taskId);
+      try {
+        const current = (await load(taskId)).task;
+        if (current.status !== 'interrupted' || current.pendingInterrupt?.id !== interruptId)
+          throw new KernelError('invalid_state', `task ${taskId} is not waiting on ${interruptId}`);
+        delete l.task.pendingInterrupt;
+        l.responder = responder;
+        await emit(
+          l,
+          {
+            type: 'kernel.interrupt.resolved',
+            data: { interrupt: interruptId, responder: principalRef(responder), response },
+            audience: 'audit',
+          },
+          principalRef(principal),
+        );
+      } catch (error) {
+        resuming.delete(taskId);
+        throw error;
+      }
       const run = runFor(l, l.lastSeq + 1);
+      void run.result.catch(() => undefined).finally(() => resuming.delete(taskId));
       runInBackground(l, () =>
         resumeStrategy(contextFor(l), l.checkpoint, response, l.capability.config),
       );
@@ -898,7 +1066,8 @@ export const createKernel = (options: KernelOptions): Kernel => {
     cancel: async (principal, taskId) => {
       const stored = await authorize(principal, taskId, 'cancel');
       const running = live.get(taskId);
-      if (running) return abort(running, new KernelError('cancelled', 'task was cancelled'));
+      if (running) return abort(running, cancelled());
+      if (isRunning(stored.task.status)) return store.requestCancel?.(taskId, now().toISOString());
       if (stored.task.status !== 'interrupted') return;
       const l = revive(stored);
       l.finished = true;

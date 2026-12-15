@@ -1,16 +1,25 @@
 import type { Principal, Usage } from '@genai/contracts';
 import {
+  defaultStrategy,
+  cellarNarrowing,
+  cellarOnKnowledgeOnly,
+  stortingetOnKnowledgeOnly,
+  chunkStrategyKinds,
+  isPartsStrategy,
   knowledgeSourceRefusal,
+  kudosNarrowing,
+  partsChunkingRefusal,
   pipelineSpec,
   type PipelineSpec,
   type SkipReason,
   type SkippedDocument,
   type SourceEstimate,
 } from '@genai/ingest';
-import { nextRun, parseCron } from '@genai/jobs';
+import { admissionRunsOutAt, nextRun, parseCron } from '@genai/jobs';
 import { z } from 'zod';
 import {
   appendVersion,
+  platformScope,
   serialized,
   VersionConflict,
   type ConfigEntry,
@@ -75,6 +84,8 @@ export interface IngestionReport {
   usage?: Record<string, Usage>;
   /** Source-specific facts, such as how many rows a Parquet lookup matched. */
   source?: Record<string, unknown>;
+  /** A push run that sent no job: the queued push of the same file, in this earlier run, reads it. */
+  joined?: string;
 }
 
 export interface IngestionBackend {
@@ -101,7 +112,7 @@ export class IngestionUnavailable extends Error {
 }
 
 export const pendingWriteKeyReason =
-  'Real ingestion is pending a separate search write key and a decision by the platform owner. The shared search key is search-only.';
+  'Real ingestion is pending a search write key and a decision by the platform owner.';
 
 export const pendingIngestionBackend = (): IngestionBackend => ({
   name: 'pending',
@@ -182,10 +193,23 @@ export interface Execution {
   runsAsJobs?: boolean;
   /** When the API admitted the run; only the API sets it (ADR 0042, "Jobs"). */
   admittedAt?: string;
+  /** In lockdown, when an open run's admission runs out and its jobs stop (ADR 0033). */
+  admissionRunsOutAt?: string;
   cancelRequestedAt?: string;
   /** The generation a run of an engine switch writes into, and that switch (ADR 0025). */
   generation?: string;
   engineSwitch?: string;
+  /**
+   * A replacement run, by the run that sent it (ADR 0042, "Conversion"): it converts text-layer
+   * files again for weeks of nights, so it holds nothing a person waits on, and in lockdown its
+   * admission lasts until its files are converted.
+   */
+  replaces?: string;
+  /**
+   * A push run (issue 250): the documents of one upload request or file delete, written beside the
+   * pipeline's open run. It is not that open run, and is not the dataset's latest run.
+   */
+  push?: true;
 }
 
 export type JobRunResult =
@@ -222,14 +246,54 @@ export interface JobRunStore {
     reason: string;
     at: string;
   }): Promise<JobRunResult>;
+  /** Admits a queued or running run again from `at`; its jobs stay as they are (ADR 0033). */
+  readmit(input: {
+    dataset: string;
+    pipeline?: string;
+    execution: string;
+    at: string;
+  }): Promise<JobRunResult>;
+  /**
+   * Starts a push run with a `knowledge.push-2` job per document, in one transaction (issue 250).
+   * `joined` names the earlier push run whose queued jobs push every document of this one, which
+   * then ended at once; `missing` says the push queue does not exist yet.
+   */
+  push?(input: {
+    id: string;
+    dataset: string;
+    pipeline: string;
+    pipelineVersion: number;
+    backend: string;
+    startedBy: string;
+    startedAt: string;
+    admittedAt: string;
+    records: string[];
+  }): Promise<
+    { ok: true; value: Execution; joined?: string } | { ok: false; message: string; missing?: true }
+  >;
 }
+
+/** What starting a push gives: the run to watch, which is an earlier one when this one joined it. */
+export interface PushStarted {
+  run?: string;
+}
+
+export type PushPreparation =
+  | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean }
+  /** Without `push`, the dataset takes no pushes: its files are only stored. */
+  | { ok: true; push?: (records: string[]) => Promise<PushStarted> };
 
 export interface JobRuns {
   /** The datasets whose runs are jobs; #139 sets it to the datasets on `connection: knowledge`. */
   runsAsJobs(dataset: string): boolean;
   runs: JobRunStore;
-  /** Sends a `knowledge.drop` job for one generation on the knowledge server (ADR 0025). */
-  drop?(input: { tenant: string; dataset: string; generation: string }): Promise<void>;
+  /**
+   * Sends a `knowledge.drop` job: one generation on the knowledge server (ADR 0025), or a whole
+   * dataset whose deletion has committed (issue 250).
+   */
+  drop?(input: { tenant: string; dataset: string; generation?: string }): Promise<void>;
+  /** Sends a `knowledge.fields` job: new fields on a dataset's stored documents (ADR 0042). */
+  refreshFields?(input: { tenant: string; dataset: string; fill: string }): Promise<void>;
 }
 
 export interface ExecutionStore {
@@ -299,7 +363,12 @@ export type PipelineResult =
   | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean };
 
 const kind = 'ingestion-pipeline';
+
+/** Why a saved pipeline on the knowledge database keeps its chunking (issue 139). */
+export const chunkingLockMessage =
+  "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with";
 const scheduleKind = 'ingestion-schedule';
+const deleteHoldKind = 'dataset-delete';
 const scheduleActor = 'platform:ingestion-schedule';
 
 const toPipeline = (entry: ConfigEntry<unknown>): Pipeline => {
@@ -325,6 +394,9 @@ export const staleRunMessage = 'the platform restarted while the run was going';
 
 export const switchHoldMessage = (dataset: string, engineSwitch: string) =>
   `the dataset ${dataset} is being switched to another search engine (${engineSwitch}); its pipelines run again once the switch is ready, active or ended`;
+
+export const deleteHoldMessage = (dataset: string) =>
+  `the dataset ${dataset} is being deleted; its pipelines do not run`;
 
 const runHeartbeatMs = 30_000;
 
@@ -352,6 +424,7 @@ export class IngestionService {
   readonly #finished = new Set<(execution: Execution) => void>();
   readonly #running = new Map<string, RunningExecution>();
   #held: (dataset: string) => Promise<string | undefined> = async () => undefined;
+  #sendBackRefused: (run: Execution) => Promise<string | undefined> = async () => undefined;
 
   constructor(
     private readonly options: {
@@ -367,9 +440,53 @@ export class IngestionService {
     },
   ) {}
 
+  /** An engine switch refuses sending back a run that wrote to a generation it discarded (issue 598). */
+  refuseSendBackWith(refused: (run: Execution) => Promise<string | undefined>) {
+    this.#sendBackRefused = refused;
+  }
+
   /** An open engine switch holds every pipeline of its dataset while its own runs are open (ADR 0042). */
   holdWith(held: (dataset: string) => Promise<string | undefined>) {
     this.#held = held;
+  }
+
+  /** Records a delete in progress where every replica sees it; new runs are refused until it is released or stale. */
+  async hold(
+    dataset: string,
+    by: string,
+    reason: string,
+  ): Promise<(() => Promise<void>) | undefined> {
+    if (await this.#deleting(dataset)) return undefined;
+    let chain: Promise<unknown> = Promise.resolve();
+    const write = (deleted: boolean) =>
+      (chain = chain.then(() =>
+        appendVersion(this.options.store, {
+          kind: deleteHoldKind,
+          scope: platformScope,
+          id: dataset,
+          spec: { dataset },
+          deleted,
+          by,
+          reason,
+          at: this.#now(),
+        }),
+      ));
+    await write(false);
+    const beat = setInterval(() => void write(false).catch(() => undefined), runHeartbeatMs);
+    beat.unref?.();
+    return async () => {
+      clearInterval(beat);
+      await write(true);
+    };
+  }
+
+  async #deleting(dataset: string) {
+    const entry = (await this.options.store.history(deleteHoldKind, platformScope, dataset)).at(-1);
+    return (
+      entry !== undefined &&
+      !entry.deleted &&
+      Date.parse(entry.at) > Date.parse(this.#now()) - staleRunAfterMs
+    );
   }
 
   /**
@@ -390,6 +507,8 @@ export class IngestionService {
       );
       return { ok: false, message: ingestionLockedMessage };
     }
+    if (await this.#deleting(input.pipeline.dataset))
+      return { ok: false, message: deleteHoldMessage(input.pipeline.dataset) };
     const jobs = this.options.jobs;
     if (!jobs) return { ok: false, message: 'runs on the knowledge database need the job queue' };
     const now = this.#now();
@@ -413,6 +532,36 @@ export class IngestionService {
     if (!drop)
       throw new Error('dropping a generation on the knowledge database needs the job queue');
     await drop(input);
+  }
+
+  /**
+   * Sends the `knowledge.drop` job that removes a deleted dataset from the knowledge server (issue
+   * 250), with the organisation of its catalog scope. Without the job queue nothing is sent; the
+   * dataset's id stays held.
+   */
+  async dropDataset(input: { scope: string; dataset: string }) {
+    await this.options.jobs?.drop?.({ tenant: input.scope, dataset: input.dataset });
+  }
+
+  /**
+   * The dataset's queued, running or waiting runs, deleted pipelines' included. A replacement run
+   * is left out: it converts in the background for weeks, and a delete or a field refresh does not
+   * wait for it.
+   */
+  async openRuns(scope: string, dataset: string) {
+    const open = new Set(['queued', 'running', 'waiting']);
+    const runs = this.running(dataset).map((r) => r.id);
+    for (const pipeline of await this.pipelineIdsEver(scope, dataset))
+      for (const run of await this.executions(dataset, pipeline))
+        if (open.has(run.status) && !run.replaces) runs.push(run.id);
+    return [...new Set(runs)];
+  }
+
+  /** Sends the `knowledge.fields` job that writes new fields on a dataset's stored documents. */
+  async refreshFields(input: { tenant: string; dataset: string; fill: string }) {
+    const send = this.options.jobs?.refreshFields;
+    if (!send) throw new Error('refreshing fields on the knowledge database needs the job queue');
+    await send(input);
   }
 
   execution(id: string) {
@@ -461,6 +610,33 @@ export class IngestionService {
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
+  /** A dataset's default strategy, parts kinds and locked pipelines, deleted ones too (issue 1276). */
+  async chunking(scope: string, dataset: string) {
+    const onKnowledge = this.options.jobs?.runsAsJobs(dataset) ?? false;
+    const refused = partsChunkingRefusal(
+      { chunking: pipelineSpec.shape.chunking.parse({ strategy: defaultStrategy(true) }) },
+      onKnowledge,
+    );
+    const kinds = Object.keys(chunkStrategyKinds).filter((k) => isPartsStrategy({ kind: k }));
+    return {
+      default: defaultStrategy(onKnowledge),
+      parts: refused
+        ? { available: false, reason: refused.message, kinds }
+        : { available: true, kinds },
+      locked: Object.fromEntries(
+        onKnowledge
+          ? (await this.pipelineIdsEver(scope, dataset)).map((id) => [id, chunkingLockMessage])
+          : [],
+      ) as Record<string, string>,
+    };
+  }
+
+  async pipelineIdsEver(scope: string, dataset: string): Promise<string[]> {
+    return (await this.options.store.latest({ kind, scope }))
+      .filter((e) => e.id.startsWith(`${dataset}#`))
+      .map((e) => e.id.slice(dataset.length + 1));
+  }
+
   async get(scope: string, dataset: string, id: string): Promise<Pipeline | undefined> {
     const latest = (await this.options.store.history(kind, scope, `${dataset}#${id}`)).at(-1);
     return latest && !latest.deleted ? toPipeline(latest) : undefined;
@@ -481,11 +657,13 @@ export class IngestionService {
     by: string;
     reason: string;
     ifVersion?: number;
+    /** An engine switch's rebuild or roll back: the chunking follows the generation (issue 1237). */
+    rechunk?: true;
   }): Promise<PipelineResult> {
     return this.#serial(async () => {
       if (!slug.safeParse(input.id).success)
         return { ok: false, errors: [{ path: 'id', message: 'not a valid id' }] };
-      const parsed = pipelineSpec.safeParse(input.spec);
+      const parsed = pipelineSpec.safeParse(await this.#withStrategy(input));
       if (!parsed.success)
         return {
           ok: false,
@@ -494,9 +672,19 @@ export class IngestionService {
             message: i.message,
           })),
         };
-      const refused = this.options.jobs?.runsAsJobs(input.dataset)
-        ? await this.#knowledgeRefusal(input, parsed.data)
-        : undefined;
+      const onKnowledge = this.options.jobs?.runsAsJobs(input.dataset) ?? false;
+      const refused =
+        partsChunkingRefusal(parsed.data, onKnowledge) ??
+        (parsed.data.source.kind === 'cellar' && !onKnowledge
+          ? { path: 'spec.source.kind', message: cellarOnKnowledgeOnly }
+          : undefined) ??
+        (parsed.data.source.kind === 'stortinget' && !onKnowledge
+          ? { path: 'spec.source.kind', message: stortingetOnKnowledgeOnly }
+          : undefined) ??
+        (await this.#narrowing(input, parsed.data)) ??
+        (this.options.jobs?.runsAsJobs(input.dataset)
+          ? await this.#knowledgeRefusal(input, parsed.data, input.rechunk === true)
+          : undefined);
       if (refused) return { ok: false, errors: [refused] };
       try {
         const saved = await appendVersion(this.options.store, {
@@ -524,6 +712,56 @@ export class IngestionService {
   }
 
   /**
+   * A spec that names no chunking strategy takes the one its pipeline was saved with, so a saved
+   * pipeline keeps chunking as before; a new pipeline takes the default of its dataset's engine
+   * (issue 1275). The strategy is stored with the spec, so a later default never reaches it.
+   */
+  async #withStrategy(input: { scope: string; dataset: string; id: string; spec: unknown }) {
+    const spec = input.spec;
+    if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return spec;
+    // Only a chunking left out takes a strategy: a null one is the schema's to refuse.
+    const given = (spec as { chunking?: unknown }).chunking;
+    const chunking = given === undefined ? {} : given;
+    if (typeof chunking !== 'object' || chunking === null || Array.isArray(chunking)) return spec;
+    if ((chunking as { strategy?: unknown }).strategy !== undefined) return spec;
+    const previous = (
+      await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
+    ).at(-1);
+    const before = previous ? pipelineSpec.safeParse(previous.spec) : undefined;
+    const strategy = before?.success
+      ? before.data.chunking.strategy
+      : defaultStrategy(this.options.jobs?.runsAsJobs(input.dataset) ?? false);
+    return { ...spec, chunking: { ...chunking, strategy } };
+  }
+
+  /**
+   * A Kudos or CELLAR slice only grows, whatever engine its dataset is on: an engine switch fills
+   * the knowledge database while the dataset is still on its old engine, and two complete listings
+   * delete what a narrower slice leaves out. Compared with the last version of the same kind saved,
+   * deleted or not, so a change to another kind and back narrows nothing either.
+   */
+  async #narrowing(
+    input: { scope: string; dataset: string; id: string },
+    spec: PipelineSpec,
+  ): Promise<{ path: string; message: string } | undefined> {
+    if (spec.source.kind !== 'kudos' && spec.source.kind !== 'cellar') return undefined;
+    const sourceKind = spec.source.kind;
+    const before = (
+      await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
+    )
+      .map((version) => pipelineSpec.safeParse(version.spec))
+      .findLast((parsed) => parsed.success && parsed.data.source.kind === sourceKind);
+    if (!before?.success) return undefined;
+    if (spec.source.kind === 'kudos')
+      return before.data.source.kind === 'kudos'
+        ? kudosNarrowing(before.data.source, spec.source)
+        : undefined;
+    return before.data.source.kind === 'cellar'
+      ? cellarNarrowing(before.data.source, spec.source)
+      : undefined;
+  }
+
+  /**
    * What a dataset on the knowledge database does not take yet (issue 139): a second pipeline, until
    * co-owners are built; search phrases, until recipes hold them; a source kind no dataset there
    * needs yet; and a changed chunking, which its generation keeps from its first run.
@@ -531,6 +769,7 @@ export class IngestionService {
   async #knowledgeRefusal(
     input: { scope: string; dataset: string; id: string },
     spec: PipelineSpec,
+    rechunk = false,
   ): Promise<{ path: string; message: string } | undefined> {
     const source = knowledgeSourceRefusal(spec.source.kind);
     if (source) return { path: 'spec.source.kind', message: source };
@@ -538,7 +777,7 @@ export class IngestionService {
       return {
         path: 'spec.phrases',
         message:
-          'search phrases cannot fill a dataset on the knowledge database until recipes hold them',
+          'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them',
       };
     const others = (await this.options.store.latest({ kind, scope: input.scope })).filter(
       (e) =>
@@ -558,11 +797,14 @@ export class IngestionService {
       await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
     ).at(-1);
     const before = previous ? pipelineSpec.safeParse(previous.spec) : undefined;
-    if (before?.success && JSON.stringify(before.data.chunking) !== JSON.stringify(spec.chunking))
+    if (
+      !rechunk &&
+      before?.success &&
+      JSON.stringify(before.data.chunking) !== JSON.stringify(spec.chunking)
+    )
       return {
         path: 'spec.chunking',
-        message:
-          "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with",
+        message: chunkingLockMessage,
       };
     return undefined;
   }
@@ -603,6 +845,87 @@ export class IngestionService {
       .map((r) => r.execution);
   }
 
+  /**
+   * Why a run may not start now, as a run start refuses: in lockdown without a configured key,
+   * while the dataset is being deleted, and while an engine switch holds it.
+   */
+  async #startRefusal(dataset: string, principal: Principal | undefined, what: string) {
+    if (this.options.admits && !this.options.admits(principal)) {
+      this.options.onRefused?.(`${ingestionLockedMessage}; ${what}`);
+      return {
+        ok: false as const,
+        errors: [{ path: 'principal', message: ingestionLockedMessage }],
+      };
+    }
+    if (await this.#deleting(dataset))
+      return {
+        ok: false as const,
+        conflict: true,
+        errors: [{ path: 'dataset', message: deleteHoldMessage(dataset) }],
+      };
+    const holder = await this.#held(dataset);
+    if (holder)
+      return {
+        ok: false as const,
+        conflict: true,
+        errors: [{ path: 'dataset', message: switchHoldMessage(dataset, holder) }],
+      };
+    return undefined;
+  }
+
+  /**
+   * Prepares a push of uploaded or deleted files (issue 250), before anything is stored: refused as
+   * a run start is; for a dataset on the knowledge database whose upload pipeline has had a full
+   * run that succeeded, a `push` that starts one push run for the documents. Any other dataset
+   * gets no `push`, and its files are only stored, for a full run to read.
+   */
+  async preparePush(input: {
+    scope: string;
+    dataset: string;
+    by: string;
+    principal?: Principal;
+  }): Promise<PushPreparation> {
+    const jobs = this.options.jobs;
+    const start = jobs?.runs.push?.bind(jobs.runs);
+    if (!jobs?.runsAsJobs(input.dataset) || !start) return { ok: true };
+    const pipeline = (await this.list(input.scope, input.dataset)).find(
+      (p) => p.spec.source.kind === 'upload' && p.spec.enabled,
+    );
+    if (!pipeline) return { ok: true };
+    // A generation is built and attached by its first full run: until one has succeeded, a full
+    // run reads the files, so they are searchable once it ends.
+    const built = (await this.executions(input.dataset, pipeline.id)).some(
+      (run) => run.status === 'succeeded' && !run.push && !run.replaces,
+    );
+    if (!built) return { ok: true };
+    const refused = await this.#startRefusal(
+      input.dataset,
+      input.principal,
+      `a push into ${input.dataset} by ${input.by} did not run`,
+    );
+    if (refused) return refused;
+    return {
+      ok: true,
+      push: async (records) => {
+        const now = this.#now();
+        const started = await start({
+          id: this.options.newId?.() ?? crypto.randomUUID(),
+          dataset: pipeline.dataset,
+          pipeline: pipeline.id,
+          pipelineVersion: pipeline.version,
+          backend: this.options.backend.name,
+          startedBy: input.by,
+          startedAt: now,
+          admittedAt: now,
+          records,
+        });
+        if (started.ok) return { run: started.joined ?? started.value.id };
+        if (started.missing) return {};
+        throw new Error(started.message);
+      },
+    };
+  }
+
   async execute(input: {
     pipeline: Pipeline;
     target: IngestionTarget;
@@ -613,19 +936,12 @@ export class IngestionService {
     | { ok: true; value: Execution; done: Promise<Execution> }
     | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean }
   > {
-    if (this.options.admits && !this.options.admits(input.principal)) {
-      this.options.onRefused?.(
-        `${ingestionLockedMessage}; ${input.pipeline.dataset}/${input.pipeline.id} by ${input.by} did not run`,
-      );
-      return { ok: false, errors: [{ path: 'principal', message: ingestionLockedMessage }] };
-    }
-    const holder = await this.#held(input.pipeline.dataset);
-    if (holder)
-      return {
-        ok: false,
-        conflict: true,
-        errors: [{ path: 'dataset', message: switchHoldMessage(input.pipeline.dataset, holder) }],
-      };
+    const refused = await this.#startRefusal(
+      input.pipeline.dataset,
+      input.principal,
+      `${input.pipeline.dataset}/${input.pipeline.id} by ${input.by} did not run`,
+    );
+    if (refused) return refused;
     const backend = this.options.backend;
     const status = this.availability(input.target, input.pipeline);
     if (!status.available)
@@ -786,12 +1102,17 @@ export class IngestionService {
       );
       return { ok: false, errors: [{ path: 'principal', message: ingestionLockedMessage }] };
     }
+    // The store checks the run ran as jobs: a switch's fill does before its dataset moves (issue 598).
     const jobs = this.options.jobs;
-    if (!jobs?.runsAsJobs(input.dataset))
+    if (!jobs)
       return {
         ok: false,
         errors: [{ path: 'execution', message: 'only a run that runs as jobs can be sent back' }],
       };
+    const run = await this.options.executions.get(input.execution);
+    const refused = run?.dataset === input.dataset ? await this.#sendBackRefused(run) : undefined;
+    if (refused)
+      return { ok: false, conflict: true, errors: [{ path: 'execution', message: refused }] };
     const sent = await jobs.runs.redrive({
       dataset: input.dataset,
       pipeline: input.pipeline,
@@ -807,6 +1128,53 @@ export class IngestionService {
           ...(sent.conflict ? { conflict: true } : {}),
           errors: [{ path: 'execution', message: sent.message }],
         };
+  }
+
+  /** Admits a queued or running run that runs as jobs again from now (ADR 0033). */
+  async readmit(input: {
+    dataset: string;
+    pipeline?: string;
+    execution: string;
+    by: string;
+    principal?: Principal;
+  }): Promise<
+    | { ok: true; value: Execution }
+    | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean }
+  > {
+    if (this.options.admits && !this.options.admits(input.principal)) {
+      this.options.onRefused?.(
+        `${ingestionLockedMessage}; admitting ${input.execution} again by ${input.by} was refused`,
+      );
+      return { ok: false, errors: [{ path: 'principal', message: ingestionLockedMessage }] };
+    }
+    const jobs = this.options.jobs;
+    if (!jobs)
+      return {
+        ok: false,
+        errors: [
+          { path: 'execution', message: 'only a run that runs as jobs can be admitted again' },
+        ],
+      };
+    const admitted = await jobs.runs.readmit({
+      dataset: input.dataset,
+      ...(input.pipeline ? { pipeline: input.pipeline } : {}),
+      execution: input.execution,
+      at: this.#now(),
+    });
+    return admitted.ok
+      ? { ok: true, value: this.admission(admitted.value) }
+      : { ok: false, errors: [{ path: 'execution', message: admitted.message }] };
+  }
+
+  /** In lockdown, an open run that runs as jobs, and is not being cancelled, says when its admission runs out (ADR 0033). */
+  admission(run: Execution): Execution {
+    return this.options.admits &&
+      run.admittedAt &&
+      !run.replaces &&
+      !run.cancelRequestedAt &&
+      (run.status === 'queued' || run.status === 'running')
+      ? { ...run, admissionRunsOutAt: admissionRunsOutAt(run.admittedAt) }
+      : run;
   }
 
   onFinished(listener: (execution: Execution) => void) {

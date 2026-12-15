@@ -115,6 +115,72 @@
           "citations": "{{compare.citations}}"
         }
       }
+    ],
+    "phases": [
+      {
+        "id": "retrieve",
+        "title": {
+          "nb": "Søk",
+          "en": "Search"
+        },
+        "description": {
+          "nb": "Planlegger søk og henter tekstbiter fra dokumentsamlingene til tjenesten.",
+          "en": "Plans searches and fetches text chunks from the service's document collections."
+        },
+        "settings": ["settings.documentField", "settings.documentTypes"],
+        "models": [
+          {
+            "use": "planner",
+            "fallback": "primary"
+          }
+        ],
+        "tools": []
+      },
+      {
+        "id": "context",
+        "title": {
+          "nb": "Ranger treff",
+          "en": "Rank the results"
+        },
+        "description": {
+          "nb": "Rangerer tekstbitene og setter sammen grunnlaget modellen leser.",
+          "en": "Ranks the text chunks and puts together the basis the model reads."
+        },
+        "settings": [],
+        "tools": []
+      },
+      {
+        "id": "compare",
+        "title": {
+          "nb": "Skriv svar fra grunnlaget",
+          "en": "Write the answer from the basis"
+        },
+        "description": {
+          "nb": "Skriver et svar med kildehenvisninger fra grunnlaget.",
+          "en": "Writes an answer with source references from the basis."
+        },
+        "settings": ["settings.focus"],
+        "instructions": "params.generationPrompt",
+        "models": [
+          {
+            "use": "primary"
+          }
+        ],
+        "tools": []
+      },
+      {
+        "id": "answer",
+        "title": {
+          "nb": "Lever svar med kilder",
+          "en": "Deliver the answer with sources"
+        },
+        "description": {
+          "nb": "Setter sammen svaret og kildelisten som tjenesten leverer.",
+          "en": "Puts together the answer and the list of sources the service delivers."
+        },
+        "settings": [],
+        "tools": []
+      }
     ]
   },
   {
@@ -212,6 +278,72 @@
           "chunks": "{{rerank.contextChunks}}",
           "citations": "{{synthesize.citations}}"
         }
+      }
+    ],
+    "phases": [
+      {
+        "id": "retrieve",
+        "title": {
+          "nb": "Søk",
+          "en": "Search"
+        },
+        "description": {
+          "nb": "Planlegger søk og henter tekstbiter fra dokumentsamlingene til tjenesten.",
+          "en": "Plans searches and fetches text chunks from the service's document collections."
+        },
+        "settings": [],
+        "models": [
+          {
+            "use": "planner",
+            "fallback": "primary"
+          }
+        ],
+        "tools": []
+      },
+      {
+        "id": "rerank",
+        "title": {
+          "nb": "Ranger treff",
+          "en": "Rank the results"
+        },
+        "description": {
+          "nb": "Rangerer tekstbitene og setter sammen grunnlaget modellen leser.",
+          "en": "Ranks the text chunks and puts together the basis the model reads."
+        },
+        "settings": ["settings.maxSources"],
+        "tools": []
+      },
+      {
+        "id": "synthesize",
+        "title": {
+          "nb": "Skriv svar fra grunnlaget",
+          "en": "Write the answer from the basis"
+        },
+        "description": {
+          "nb": "Skriver et svar med kildehenvisninger fra grunnlaget.",
+          "en": "Writes an answer with source references from the basis."
+        },
+        "settings": ["settings.answerLength"],
+        "instructions": "params.generationPrompt",
+        "models": [
+          {
+            "use": "primary"
+          }
+        ],
+        "tools": []
+      },
+      {
+        "id": "answer",
+        "title": {
+          "nb": "Lever svar med kilder",
+          "en": "Deliver the answer with sources"
+        },
+        "description": {
+          "nb": "Setter sammen svaret og kildelisten som tjenesten leverer.",
+          "en": "Puts together the answer and the list of sources the service delivers."
+        },
+        "settings": [],
+        "tools": []
       }
     ]
   },
@@ -342,6 +474,72 @@
           "chunks": "{{context.contextChunks}}",
           "citations": "{{synthesize.citations}}"
         }
+      }
+    ],
+    "phases": [
+      {
+        "id": "retrieve",
+        "title": {
+          "nb": "Søk",
+          "en": "Search"
+        },
+        "description": {
+          "nb": "Planlegger søk og henter tekstbiter fra dokumentsamlingene til tjenesten.",
+          "en": "Plans searches and fetches text chunks from the service's document collections."
+        },
+        "settings": ["settings.documentField", "settings.documentTypes"],
+        "models": [
+          {
+            "use": "planner",
+            "fallback": "primary"
+          }
+        ],
+        "tools": []
+      },
+      {
+        "id": "context",
+        "title": {
+          "nb": "Ranger treff",
+          "en": "Rank the results"
+        },
+        "description": {
+          "nb": "Rangerer tekstbitene og setter sammen grunnlaget modellen leser.",
+          "en": "Ranks the text chunks and puts together the basis the model reads."
+        },
+        "settings": [],
+        "tools": []
+      },
+      {
+        "id": "synthesize",
+        "title": {
+          "nb": "Skriv svar fra grunnlaget",
+          "en": "Write the answer from the basis"
+        },
+        "description": {
+          "nb": "Skriver et svar med kildehenvisninger fra grunnlaget.",
+          "en": "Writes an answer with source references from the basis."
+        },
+        "settings": ["settings.answerLength"],
+        "instructions": "params.generationPrompt",
+        "models": [
+          {
+            "use": "primary"
+          }
+        ],
+        "tools": []
+      },
+      {
+        "id": "answer",
+        "title": {
+          "nb": "Lever svar med kilder",
+          "en": "Deliver the answer with sources"
+        },
+        "description": {
+          "nb": "Setter sammen svaret og kildelisten som tjenesten leverer.",
+          "en": "Puts together the answer and the list of sources the service delivers."
+        },
+        "settings": [],
+        "tools": []
       }
     ]
   }

@@ -1,16 +1,21 @@
 import { createHash } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Hono } from 'hono';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { testSet } from '@genai/eval';
+import { onePage } from '@genai/ingest';
 import { envSecrets } from '@genai/kernel';
 import { fakeEmbeddingAdapter, testContext } from '@genai/port-embedding/testing';
-import type { IndexDocument, KnowledgeAdapter } from '@genai/port-knowledge';
-import { typesense } from '@genai/providers-typesense';
+import type {
+  DatasetConfig,
+  Hit,
+  IndexDocument,
+  IndexWriterAdapter,
+  KnowledgeAdapter,
+} from '@genai/port-knowledge';
+import { memoryEngine } from '@genai/port-knowledge/testing';
 import { createPool } from '@genai/providers-postgres';
 import { PLATFORM_RIGHTS, trustedEntraScope } from '@genai/identity';
 import { createAdmin } from './admin.js';
@@ -50,26 +55,30 @@ const principals: Record<string, Principal> = {
   },
 };
 
+const kudosPage = {
+  data: [
+    {
+      id: 7,
+      title: 'Tildelingsbrev 2025',
+      type: 'Tildelingsbrev',
+      publish_date: '2025-01-15',
+      files: [
+        {
+          url: 'https://93.184.216.34/filer/7.pdf',
+          mimetype: 'application/pdf',
+          sha256: createHash('sha256').update('%PDF-1.7').digest('hex'),
+        },
+      ],
+    },
+    { id: 8, title: 'Årsrapport', type: 'Årsrapport', publish_date: '2025-03-01', files: [] },
+  ],
+  meta: { current_page: 1, last_page: 1, total: 2 },
+};
+// The estimate reads the first page in KUDOS's own order; a listing names its order.
 const kudosPages: Record<string, unknown> = {
-  'https://kudos.dfo.no/api/v0/documents/search?page=1&type=Tildelingsbrev': {
-    data: [
-      {
-        id: 7,
-        title: 'Tildelingsbrev 2025',
-        type: 'Tildelingsbrev',
-        publish_date: '2025-01-15',
-        files: [
-          {
-            url: 'https://93.184.216.34/filer/7.pdf',
-            mimetype: 'application/pdf',
-            sha256: createHash('sha256').update('%PDF-1.7').digest('hex'),
-          },
-        ],
-      },
-      { id: 8, title: 'Årsrapport', type: 'Årsrapport', publish_date: '2025-03-01', files: [] },
-    ],
-    meta: { current_page: 1, last_page: 1 },
-  },
+  'https://kudos.dfo.no/api/v0/documents?page=1&per_page=50&type=Tildelingsbrev': kudosPage,
+  'https://kudos.dfo.no/api/v0/documents?page=1&per_page=50&type=Tildelingsbrev&sort=newest':
+    kudosPage,
 };
 const kudosFetch = (async (input: string | URL | Request) => {
   const url = String(input);
@@ -101,72 +110,116 @@ const chunks = [
 
 let container: StartedPostgreSqlContainer;
 let pool: ReturnType<typeof createPool>;
-let typesenseServer: Server;
-let typesenseUrl: string;
-const writes: string[] = [];
 
-const exported = (collection: string, filter: string | null) => {
-  const rows = collection.endsWith('docs') ? docs : collection.endsWith('chunks') ? chunks : [];
-  const ids = filter ? [...filter.matchAll(/`([^`]+)`/g)].map((m) => m[1]) : undefined;
-  return rows.filter((r) => !ids || ids.includes(r.doc_num));
+const sourceDocuments = (): IndexDocument[] =>
+  docs.map((d) => ({
+    id: d.doc_num,
+    title: d.title,
+    url: d.url,
+    fields: {},
+    chunks: chunks
+      .filter((c) => c.doc_num === d.doc_num)
+      .map((c) => ({ id: c.chunk_id, position: c.chunk_index, text: c.content_markdown })),
+    phrases: [],
+  }));
+
+const ghost: Hit = {
+  id: 'spokelse-0',
+  score: 99,
+  text: 'x',
+  document: 'spokelse',
+  position: 0,
+  fields: {},
 };
 
-const searched = (collection: string, q: string) => {
-  const words = q.toLowerCase().split(/\W+/).filter(Boolean);
-  const found = chunks
-    .filter((c) => words.some((w) => c.content_markdown.toLowerCase().includes(w)))
-    .map((c) => ({ ...c, title: docs.find((d) => d.doc_num === c.doc_num)?.title }));
-  const hits = collection.startsWith('ghost')
-    ? [
-        { chunk_id: 'spokelse-0', doc_num: 'spokelse', chunk_index: 0, content_markdown: 'x' },
-        ...found,
-      ]
-    : found;
-  return {
-    hits: hits.map((document) => ({ document, text_match_info: { score: 1 } })),
-    found: hits.length,
-  };
+const remote = memoryEngine({ engine: 'kilde' });
+const remoteStore = remote.writer.connect({ engine: 'kilde' } as never, {
+  signal: new AbortController().signal,
+});
+const sourceAdapter: KnowledgeAdapter = {
+  ...(remote.adapter as KnowledgeAdapter),
+  title: 'Kildesøk',
+  requiresBaseURL: true,
+  connect: (endpoint) => {
+    const inner = (remote.adapter as KnowledgeAdapter).connect(endpoint);
+    const indexOf = (dataset: DatasetConfig) =>
+      (dataset.options as { index?: string }).index ?? dataset.id;
+    return {
+      ...inner,
+      search: async (dataset, requests, signal) => {
+        const results = await inner.search(dataset, requests, signal);
+        return indexOf(dataset) === 'ghost'
+          ? results.map((r) => ({ ...r, hits: [ghost, ...r.hits] }))
+          : results;
+      },
+      export: {
+        vectors: false,
+        documents: (dataset) => {
+          if (!remoteStore.read) throw new Error('the memory engine reads its index back');
+          return remoteStore.read({ ...dataset, options: { index: 'ka' } } as DatasetConfig<never>);
+        },
+        count: async (_dataset, cap) => Math.min(docs.length, cap),
+      },
+    };
+  },
+};
+const writes: string[] = [];
+const recordingSource: IndexWriterAdapter = {
+  ...remote.writer,
+  connect: (endpoint, context) => {
+    const inner = (remote.writer as IndexWriterAdapter).connect(endpoint, context);
+    return {
+      ...inner,
+      prepare: async (dataset, generation) => {
+        writes.push(`prepare ${generation}`);
+        return inner.prepare(dataset, generation);
+      },
+      store: async (dataset, generation, doc) => {
+        writes.push(`store ${doc.id}`);
+        return inner.store(dataset, generation, doc);
+      },
+      promote: async (dataset, generation) => {
+        writes.push(`promote ${generation}`);
+        return inner.promote(dataset, generation);
+      },
+      drop: async (dataset, generation, options) => {
+        writes.push(`drop ${generation}`);
+        return inner.drop(dataset, generation, options);
+      },
+    };
+  },
+};
+
+const readOnly = memoryEngine({ engine: 'lesekilde' });
+const readOnlyEngine = {
+  adapter: { ...(readOnly.adapter as KnowledgeAdapter), title: 'Lesekilde' },
+  writer: { ...readOnly.writer, engine: 'lesekilde-uten-skriving' },
 };
 
 beforeAll(async () => {
   container = await new PostgreSqlContainer('pgvector/pgvector:0.8.2-pg17').start();
   pool = createPool({ connectionString: container.getConnectionUri() });
-  typesenseServer = createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://typesense');
-    const send = (status: number, body: string, type = 'application/json') => {
-      response.writeHead(status, { 'content-type': type });
-      response.end(body);
-    };
-    if (request.method === 'POST' && url.pathname === '/multi_search') {
-      let raw = '';
-      request.on('data', (part: Buffer) => (raw += part.toString()));
-      request.on('end', () => {
-        const { searches } = JSON.parse(raw) as { searches: { collection: string; q: string }[] };
-        send(200, JSON.stringify({ results: searches.map((s) => searched(s.collection, s.q)) }));
-      });
-      return;
-    }
-    if (request.method !== 'GET') {
-      writes.push(`${request.method} ${url.pathname}`);
-      send(403, '{}');
-      return;
-    }
-    if (url.pathname === '/health') return send(200, '{"ok":true}');
-    if (url.pathname === '/collections') return send(200, '[]');
-    const match = /^\/collections\/([^/]+)\/documents\/export$/.exec(url.pathname);
-    if (!match) return send(404, '{}');
-    const rows = exported(match[1] as string, url.searchParams.get('filter_by'));
-    send(200, rows.map((r) => JSON.stringify(r)).join('\n'), 'application/jsonl');
-  });
-  await new Promise<void>((resolve) => typesenseServer.listen(0, '127.0.0.1', resolve));
-  typesenseUrl = `http://127.0.0.1:${(typesenseServer.address() as AddressInfo).port}`;
 }, 120_000);
+
+beforeEach(async () => {
+  for (const index of ['ka', 'ghost']) {
+    const dataset = { id: index, filters: {}, options: { index } } as DatasetConfig<never>;
+    if ((await remoteStore.active(dataset)) !== undefined) continue;
+    const generation = `g${crypto.randomUUID()}`;
+    await remoteStore.prepare(dataset, generation);
+    for (const doc of sourceDocuments()) await remoteStore.store(dataset, generation, doc);
+    await remoteStore.promote(dataset, generation);
+  }
+  writes.length = 0;
+});
 
 afterAll(async () => {
   await pool?.end();
   await stopPostgres(container);
-  await new Promise((resolve) => typesenseServer?.close(resolve));
 });
+
+/** The engine datasets switch to, kept across boots as a database would be. */
+const localEngine = memoryEngine();
 
 const embeddingModel = (id: string) => ({
   id,
@@ -179,7 +232,7 @@ const embeddingModel = (id: string) => ({
 const boot = async (
   shared: { entries?: InMemoryConfigEntryStore; clock?: { now: Date }; lockdown?: boolean } = {},
 ) => {
-  const secrets = envSecrets({ TS_KEY: 'k', EMBED_KEY: 'k' });
+  const secrets = envSecrets({ SOURCE_KEY: 'k', EMBED_KEY: 'k' });
   const clock = shared.clock ?? { now: new Date('2026-10-07T10:00:00Z') };
   const late: { platform?: Awaited<ReturnType<typeof createPlatform>> } = {};
   const platform = await createPlatform({
@@ -187,15 +240,18 @@ const boot = async (
       models: { endpoints: {}, models: [] },
       knowledge: {
         endpoints: {
-          'ka-typesense': {
-            engine: 'typesense',
-            baseURL: typesenseUrl,
-            auth: { kind: 'api-key', secret: 'secret://env/ts-key' },
+          'ka-kilde': {
+            engine: 'kilde',
+            baseURL: 'http://127.0.0.1:9',
+            auth: { kind: 'api-key', secret: 'secret://env/source-key' },
             sharing: { tenants: '*' },
           },
-          'platform-pg': {
+          'ka-lesekilde': { engine: 'lesekilde', sharing: { tenants: '*' } },
+          // The engine datasets switch to and from: an in-memory one, as platform-pg went with issue 151.
+          lokal: { engine: 'memory', sharing: { tenants: '*' } },
+          'knowledge-pg': {
             engine: 'pgvector',
-            options: { connection: 'platform' },
+            options: { connection: 'knowledge' },
             sharing: { tenants: '*' },
           },
         },
@@ -205,7 +261,7 @@ const boot = async (
       embeddings: {
         endpoints: {
           fake: {
-            protocol: 'fake-embeddings',
+            protocol: 'fake',
             baseURL: 'https://embed.invalid',
             auth: { kind: 'api-key', secret: 'secret://env/embed-key' },
           },
@@ -220,12 +276,16 @@ const boot = async (
       const principal = principals[request.headers.get('authorization')?.slice(7) ?? ''];
       return principal ? { principal } : undefined;
     },
-    knowledgePool: pool,
-    embeddingAdapters: [fakeEmbeddingAdapter('fake-embeddings')],
-    searchOnlyClusters: [typesenseUrl],
+    knowledgeEngines: [
+      localEngine,
+      { adapter: sourceAdapter, writer: recordingSource },
+      readOnlyEngine,
+    ],
+    knowledgeServer: { reader: pool },
+    embeddingAdapters: [fakeEmbeddingAdapter()],
     documentConverter: {
-      toMarkdown: async () =>
-        '# Tildelingsbrev\n\nDepartementet tildeler midler til skyplattformen.',
+      convert: async () =>
+        onePage('# Tildelingsbrev\n\nDepartementet tildeler midler til skyplattformen.'),
     },
     kudos: { fetch: kudosFetch, sleep: async () => undefined },
     ...(shared.entries ? { configurables: { store: shared.entries } } : {}),
@@ -233,7 +293,6 @@ const boot = async (
     modules: [
       knowledgeEndpointsModule,
       createEngineSwitchesModule({
-        knowledgeAdapters: [typesense as KnowledgeAdapter],
         secrets,
         embedders: {
           has: (model) => Boolean(late.platform?.embedders.describe().some((e) => e.id === model)),
@@ -276,7 +335,7 @@ const base = (dataset: string) => `/tenants/${digdir}/datasets/${dataset}`;
 const createDataset = async (
   { call, platform }: Booted,
   id: string,
-  collections = { docs: 'ka_docs', chunks: 'ka_chunks' },
+  index = 'ka',
   extra: Record<string, unknown> = {},
 ) => {
   const created = await call(`/tenants/${digdir}/datasets`, {
@@ -284,7 +343,7 @@ const createDataset = async (
       id,
       name: 'Kunnskapsassistenten',
       residency: 'norway',
-      index: { endpoint: 'ka-typesense', collections },
+      index: { endpoint: 'ka-kilde', options: { index } },
       ...extra,
     },
   });
@@ -308,7 +367,7 @@ const createDataset = async (
             split: 'validation',
             input: 'Hvorfor flytter etaten til skyplattform?',
             expected: {
-              sources: [{ document: collections.docs.startsWith('ghost') ? 'spokelse' : 'sky' }],
+              sources: [{ document: index === 'ghost' ? 'spokelse' : 'sky' }],
             },
           },
         ],
@@ -330,7 +389,7 @@ const settled = async ({ call }: Booted, dataset: string, sid: string) => {
 const switchTo = async (booted: Booted, dataset: string) => {
   const started = await booted.call(`${base(dataset)}/engine-switches`, {
     body: {
-      to: 'platform-pg',
+      to: 'lokal',
       method: 'copy',
       embedding: { model: 'fake/embed', dimensions: 8 },
       reason: 'Flytter til plattformens database',
@@ -338,7 +397,7 @@ const switchTo = async (booted: Booted, dataset: string) => {
   });
   expect(started.status).toBe(202);
   const view = await json<EngineSwitchView>(started);
-  expect(view).toMatchObject({ state: 'running', from: 'ka-typesense', to: 'platform-pg' });
+  expect(view).toMatchObject({ state: 'running', from: 'ka-kilde', to: 'lokal' });
   return settled(booted, dataset, view.sid);
 };
 
@@ -356,7 +415,7 @@ const sweeper = (platform: Booted['platform']) =>
   platform.modules.find((m) => m.id === 'engine-switches') as unknown as EngineSwitchesModule;
 
 const pgRoute = (platform: Booted['platform'], dataset: string) =>
-  platform.writers.openAt(`${digdir}/${dataset}`, 'platform-pg', {
+  platform.writers.openAt(`${digdir}/${dataset}`, 'lokal', {
     signal: new AbortController().signal,
   });
 
@@ -369,8 +428,8 @@ const placeSwitch = async (
   const at = clock.now.toISOString();
   const spec: EngineSwitchSpec = {
     dataset: `${digdir}/${dataset}`,
-    from: 'ka-typesense',
-    to: 'platform-pg',
+    from: 'ka-kilde',
+    to: 'lokal',
     method: 'copy',
     state: 'running',
     embedding: { model: 'fake/embed', dimensions: 8 },
@@ -413,7 +472,7 @@ describe('switching the search engine of a dataset', () => {
         'change-reason': encodeURIComponent('Flytter til plattformens database'),
       },
       body: JSON.stringify({
-        to: 'platform-pg',
+        to: 'lokal',
         method: 'copy',
         embedding: { model: 'fake/embed', dimensions: 8 },
         reason: 'Teksten i kroppen brukes ikke',
@@ -444,7 +503,7 @@ describe('switching the search engine of a dataset', () => {
       const started = await booted.call(`${base(dataset)}/engine-switches`, {
         as: who,
         body: {
-          to: 'platform-pg',
+          to: 'lokal',
           method: 'copy',
           embedding: { model: 'fake/embed', dimensions: 8 },
         },
@@ -463,7 +522,7 @@ describe('switching the search engine of a dataset', () => {
     await createDataset(booted, 'ka-kopi');
 
     const estimate = await json<SwitchEstimate>(
-      await call(`${base('ka-kopi')}/engine-switches/estimate?to=platform-pg&method=copy`),
+      await call(`${base('ka-kopi')}/engine-switches/estimate?to=lokal&method=copy`),
     );
     expect(estimate).toMatchObject({
       estimate: true,
@@ -480,11 +539,11 @@ describe('switching the search engine of a dataset', () => {
       comparison: { cases: 2, testSets: ['ka-kopi-sporsmal'] },
     });
     expect(ready.comparison?.hitAt5[0]).toBe(1);
-    expect(engineOf(platform, 'ka-kopi')).toBe('typesense');
+    expect(engineOf(platform, 'ka-kopi')).toBe('kilde');
     const before = await json<DatasetEngineView>(await call(`${base('ka-kopi')}/engine`));
     expect(before).toMatchObject({
-      endpoint: 'ka-typesense',
-      engine: 'typesense',
+      endpoint: 'ka-kilde',
+      engine: 'kilde',
       runsAt: '127.0.0.1',
       embedding: null,
       canSwitch: true,
@@ -503,7 +562,7 @@ describe('switching the search engine of a dataset', () => {
       previousKeptUntil: '2026-10-21T10:00:00.000Z',
       decision: { action: 'activate', reason: 'Bedre treff i testsettet' },
     });
-    expect(engineOf(platform, 'ka-kopi')).toBe('pgvector');
+    expect(engineOf(platform, 'ka-kopi')).toBe('memory');
     const { ctx } = testContext();
     const hits = await platform.knowledge
       .open(
@@ -514,14 +573,14 @@ describe('switching the search engine of a dataset', () => {
     expect(hits.hits[0]?.document).toBe('tilskudd');
     const after = await json<DatasetEngineView>(await call(`${base('ka-kopi')}/engine`));
     expect(after).toMatchObject({
-      endpoint: 'platform-pg',
-      engine: 'pgvector',
+      endpoint: 'lokal',
+      engine: 'memory',
       runsAt: 'platform',
       embedding: { model: 'fake/embed', dimensions: 8 },
       retentionDays: 14,
       previous: {
-        endpoint: 'ka-typesense',
-        title: 'Typesense',
+        endpoint: 'ka-kilde',
+        title: 'Kildesøk',
         keptUntil: '2026-10-21T10:00:00.000Z',
       },
     });
@@ -532,12 +591,12 @@ describe('switching the search engine of a dataset', () => {
       body: { reason: 'Tjenestene svarer dårligere nå' },
     });
     expect(back.status).toBe(200);
-    expect(engineOf(platform, 'ka-kopi')).toBe('typesense');
+    expect(engineOf(platform, 'ka-kopi')).toBe('kilde');
   });
 
   it('activating a worse engine needs a 20-character reason', async () => {
     const booted = await boot();
-    await createDataset(booted, 'ka-svakere', { docs: 'ghost_docs', chunks: 'ghost_chunks' });
+    await createDataset(booted, 'ka-svakere', 'ghost');
     const ready = await switchTo(booted, 'ka-svakere');
     expect(ready).toMatchObject({ state: 'ready', minimumReasonLength: 20 });
     expect(ready.comparison).toMatchObject({ verdict: 'worse', hitAt5: [1, 0.5] });
@@ -568,11 +627,11 @@ describe('switching the search engine of a dataset', () => {
     const refused = await booted.call(
       `${base('ka-oppbevaring')}/engine-switches/${ready.sid}/rollback`,
       {
-        body: { reason: 'Vil tilbake til Typesense' },
+        body: { reason: 'Vil tilbake til kilden' },
       },
     );
     expect(refused.status).toBe(409);
-    expect(engineOf(booted.platform, 'ka-oppbevaring')).toBe('pgvector');
+    expect(engineOf(booted.platform, 'ka-oppbevaring')).toBe('memory');
     expect(await sweeper(booted.platform).sweep()).toMatchObject({ ran: true, expired: 1 });
   });
 
@@ -611,7 +670,7 @@ describe('switching the search engine of a dataset', () => {
     const cancelled = await call(`${base('ka-revisjon')}/engine-switches/1/cancel`, { body: {} });
     const started = await call(`${base('ka-revisjon')}/engine-switches`, {
       body: {
-        to: 'platform-pg',
+        to: 'lokal',
         method: 'copy',
         embedding: { model: 'fake/embed', dimensions: 8 },
         reason: 'Flytter til plattformens database',
@@ -657,14 +716,14 @@ describe('switching the search engine of a dataset', () => {
     await route.writer.promote(route.dataset, 'g-gammel');
     const item = booted.platform.catalog.get('dataset', `${digdir}/ka-gammel`);
     await placeSwitch(booted, 'ka-gammel', {
-      from: 'platform-pg',
-      to: 'ka-typesense',
+      from: 'lokal',
+      to: 'ka-kilde',
       state: 'active',
       previous: {
-        endpoint: 'platform-pg',
+        endpoint: 'lokal',
         keptUntil: '2026-10-06T10:00:00.000Z',
         catalogVersion: 1,
-        spec: { ...item?.spec, endpoint: 'platform-pg', options: {} },
+        spec: { ...item?.spec, endpoint: 'lokal', options: {} },
       },
     });
 
@@ -678,7 +737,7 @@ describe('switching the search engine of a dataset', () => {
       scope: digdir,
     });
     expect((entry?.spec as EngineSwitchSpec).cleanup).toEqual([
-      { endpoint: 'platform-pg', generation: 'g-gammel', dropped: expect.any(String) },
+      { endpoint: 'lokal', generation: 'g-gammel', dropped: expect.any(String) },
     ]);
     expect(await sweeper(booted.platform).sweep()).toMatchObject({ dropped: 0, expired: 0 });
   });
@@ -707,13 +766,13 @@ describe('switching the search engine of a dataset', () => {
       embedding: { model: 'fake/embed', dimensions: 8 },
     });
     const estimate = await json<SwitchEstimate>(
-      await booted.call(`${base('ka-vektor')}/engine-switches/estimate?to=platform-pg`),
+      await booted.call(`${base('ka-vektor')}/engine-switches/estimate?to=lokal`),
     );
     expect(estimate.copy.available).toBe(true);
 
     const refused = await booted.call(`${base('ka-vektor')}/engine-switches`, {
       body: {
-        to: 'platform-pg',
+        to: 'lokal',
         method: 'copy',
         embedding: { model: 'fake/other', dimensions: 8 },
       },
@@ -722,7 +781,7 @@ describe('switching the search engine of a dataset', () => {
     expect(JSON.stringify(await refused.json())).toContain('Kopiering krever samme vektormodell');
   });
 
-  it('switching to Typesense needs its own write key', async () => {
+  it('switching to an engine the platform cannot write to is refused', async () => {
     const booted = await boot();
     await createDataset(booted, 'ka-tilbake');
     const ready = await switchTo(booted, 'ka-tilbake');
@@ -730,10 +789,12 @@ describe('switching the search engine of a dataset', () => {
       body: { reason: 'Bedre treff i testsettet' },
     });
     const refused = await booted.call(`${base('ka-tilbake')}/engine-switches`, {
-      body: { to: 'ka-typesense', method: 'copy' },
+      body: { to: 'ka-lesekilde', method: 'copy' },
     });
     expect(refused.status).toBe(409);
-    expect(await refused.json()).toMatchObject({ title: 'Krever egen skrivenøkkel' });
+    expect(await refused.json()).toMatchObject({
+      title: 'Plattformen kan ikke skrive til denne søkemotoren.',
+    });
     expect(writes).toEqual([]);
   });
 
@@ -742,7 +803,7 @@ describe('switching the search engine of a dataset', () => {
     await createDataset(booted, 'ka-rett');
     const refused = await booted.call(`${base('ka-rett')}/engine-switches`, {
       as: 'ingrid',
-      body: { to: 'platform-pg', method: 'copy' },
+      body: { to: 'lokal', method: 'copy' },
     });
     expect(refused.status).toBe(403);
     expect((await booted.call(`${base('ka-rett')}/engine`, { as: 'ingrid' })).status).toBe(200);
@@ -758,24 +819,24 @@ describe('switching the search engine of a dataset', () => {
     const unused = { reload: async () => undefined, sync: async () => undefined };
     followChanges(feed, {
       settings: unused,
-      supportSessions: unused,
+      contentReasons: unused,
       catalog: b.platform.catalog,
       definitions: unused,
-      models: { refresh: async () => undefined },
+      models: { loadDiscovered: async () => undefined },
       toolConnections: unused,
     });
     const ready = await switchTo(a, 'ka-delt');
     await a.call(`${base('ka-delt')}/engine-switches/${ready.sid}/activate`, {
       body: { reason: 'Bedre treff i testsettet' },
     });
-    expect(engineOf(b.platform, 'ka-delt')).toBe('typesense');
+    expect(engineOf(b.platform, 'ka-delt')).toBe('kilde');
 
     await feed.emit('config-entries');
 
-    expect(engineOf(b.platform, 'ka-delt')).toBe('pgvector');
+    expect(engineOf(b.platform, 'ka-delt')).toBe('memory');
     expect(
       (await json<DatasetEngineView>(await b.call(`${base('ka-delt')}/engine`))).endpoint,
-    ).toBe('platform-pg');
+    ).toBe('lokal');
   });
 });
 
@@ -788,7 +849,7 @@ describe('operators switching the engine of a platform dataset', () => {
         id,
         name: 'Kudos',
         residency: 'norway',
-        index: { endpoint: 'ka-typesense', collections: { docs: 'ka_docs', chunks: 'ka_chunks' } },
+        index: { endpoint: 'ka-kilde', options: { index: 'ka' } },
       },
     });
     expect(created.status).toBe(201);
@@ -811,7 +872,7 @@ describe('operators switching the engine of a platform dataset', () => {
       .info().engine;
   };
 
-  it('copies a platform dataset from the shared Typesense to platform-pg, activates and rolls back', async () => {
+  it('copies a platform dataset from a read-only engine to another engine, activates and rolls back', async () => {
     const booted = await boot();
     const { call, platform } = booted;
     await createPlatformDataset(booted, 'digdir/kudos-kopi');
@@ -821,7 +882,7 @@ describe('operators switching the engine of a platform dataset', () => {
     expect(
       (
         await call(`/tenants/${digdir}/datasets/${encodeURIComponent(id)}/engine-switches`, {
-          body: { to: 'platform-pg', method: 'copy' },
+          body: { to: 'lokal', method: 'copy' },
         })
       ).status,
     ).toBe(404);
@@ -829,7 +890,7 @@ describe('operators switching the engine of a platform dataset', () => {
     const started = await call(`${operatorBase(id)}/engine-switches`, {
       as: 'drift',
       body: {
-        to: 'platform-pg',
+        to: 'lokal',
         method: 'copy',
         embedding: { model: 'fake/embed', dimensions: 8 },
         reason: 'Flytter Kudos til plattformens database',
@@ -839,26 +900,64 @@ describe('operators switching the engine of a platform dataset', () => {
     const view = await json<EngineSwitchView>(started);
     const ready = await settledAt(booted, id, view.sid);
     expect(ready).toMatchObject({ state: 'ready', progress: { percent: 100, documents: 2 } });
-    expect(platformEngineOf(platform, id)).toBe('typesense');
+    expect(platformEngineOf(platform, id)).toBe('kilde');
 
     const activated = await call(`${operatorBase(id)}/engine-switches/${ready.sid}/activate`, {
       as: 'drift',
       body: { reason: 'Kudos skal ligge i Norge' },
     });
     expect(activated.status).toBe(200);
-    expect(platformEngineOf(platform, id)).toBe('pgvector');
+    expect(platformEngineOf(platform, id)).toBe('memory');
     expect(await json(await call(`${operatorBase(id)}/engine`, { as: 'drift' }))).toMatchObject({
-      endpoint: 'platform-pg',
+      endpoint: 'lokal',
       canSwitch: true,
     });
 
     const back = await call(`${operatorBase(id)}/engine-switches/${ready.sid}/rollback`, {
       as: 'drift',
-      body: { reason: 'Tilbake til Typesense for nå' },
+      body: { reason: 'Tilbake til kilden for nå' },
     });
     expect(back.status).toBe(200);
-    expect(platformEngineOf(platform, id)).toBe('typesense');
+    expect(platformEngineOf(platform, id)).toBe('kilde');
     expect(writes).toEqual([]);
+  });
+
+  it("compares a platform dataset's switch with the platform organisation's test sets", async () => {
+    const booted = await boot();
+    const id = 'digdir/kudos-sammenlign';
+    await createPlatformDataset(booted, id);
+    await booted.platform.evalStores.testSets.put(
+      testSet.parse({
+        apiVersion: 'genai/v1',
+        kind: 'TestSet',
+        metadata: { tenant: digdir, id: 'kudos-sporsmal', name: 'Spørsmål', version: 1 },
+        spec: {
+          corpus: id,
+          cases: [
+            {
+              id: 'tilskudd',
+              split: 'validation',
+              input: 'Hvem gir tilskudd til foreninger?',
+              expected: { sources: [{ document: 'tilskudd' }] },
+            },
+          ],
+        },
+      }),
+    );
+
+    const started = await booted.call(`${operatorBase(id)}/engine-switches`, {
+      as: 'drift',
+      body: {
+        to: 'lokal',
+        method: 'copy',
+        embedding: { model: 'fake/embed', dimensions: 8 },
+        reason: 'Sammenligner før Kudos flytter',
+      },
+    });
+    expect(started.status).toBe(202);
+    const ready = await settledAt(booted, id, (await json<EngineSwitchView>(started)).sid);
+
+    expect(ready.comparison).toMatchObject({ cases: 1, testSets: ['kudos-sporsmal'] });
   });
 
   it('tells the portal the default embedding model for new pgvector datasets', async () => {
@@ -875,7 +974,7 @@ describe('operators switching the engine of a platform dataset', () => {
     const created = await call(`/tenants/${digdir}/datasets`, {
       body: {
         name: 'Nye filer',
-        endpoint: 'platform-pg',
+        endpoint: 'knowledge-pg',
         residency: 'eu',
         embedding: endpoints.defaultEmbedding,
       },
@@ -883,12 +982,114 @@ describe('operators switching the engine of a platform dataset', () => {
     expect(created.status).toBe(201);
     expect(await json(created)).toMatchObject({
       id: 'nye-filer',
-      index: { endpoint: 'platform-pg' },
+      index: { endpoint: 'knowledge-pg' },
       embedding: { model: 'fake/embed', dimensions: 8 },
     });
   });
 
-  it('re-ingests Kudos into platform-pg through the converter', async () => {
+  it('a switch to an engine other than the knowledge database cannot re-ingest or copy a parts pipeline', async () => {
+    const entries = new InMemoryConfigEntryStore();
+    const booted = await boot({ entries });
+    const { call } = booted;
+    const id = 'digdir/kudos-deler';
+    await createPlatformDataset(booted, id);
+    const saved = await call(`${operatorBase(id)}/pipelines`, {
+      as: 'drift',
+      body: {
+        id: 'kudos',
+        name: 'Kudos',
+        source: { kind: 'kudos', types: ['Tildelingsbrev'] },
+        chunking: { minimumLength: 1 },
+      },
+    });
+    expect(saved.status).toBe(201);
+    // A pipeline saved with a parts chunking before the refusal, or written past the API.
+    const [entry] = (await entries.latest({ kind: 'ingestion-pipeline' })).filter((e) =>
+      e.id.startsWith(`${id}#`),
+    );
+    if (!entry) throw new Error('no pipeline entry');
+    const spec = entry.spec as { chunking: Record<string, unknown> };
+    await appendVersion(entries, {
+      ...entry,
+      spec: {
+        ...spec,
+        chunking: { ...spec.chunking, strategy: { kind: 'parts-unit', splitMaxLength: 4000 } },
+      },
+      by: 'drift',
+      reason: 'test',
+      at: new Date().toISOString(),
+    });
+
+    const estimate = await json<SwitchEstimate>(
+      await call(`${operatorBase(id)}/engine-switches/estimate?to=lokal&method=reingest`, {
+        as: 'drift',
+      }),
+    );
+
+    // A copy would leave a pipeline whose every document fails to chunk.
+    expect(estimate.copy).toMatchObject({
+      available: false,
+      reason:
+        'Innlesingen kudos deler opp etter konverteringens deler, som bare finnes i kunnskapsdatabasen.',
+    });
+
+    expect(estimate.reingest).toMatchObject({
+      available: false,
+      reason:
+        'Innlesingen kudos deler opp etter konverteringens deler, som bare finnes i kunnskapsdatabasen.',
+    });
+  });
+
+  it.each([
+    ['cellar', 'Innlesingen eu leser fra CELLAR, og det kan bare kunnskapsdatabasen fylles fra.'],
+    [
+      'stortinget',
+      'Innlesingen eu leser fra Stortinget, og det kan bare kunnskapsdatabasen fylles fra.',
+    ],
+  ])(
+    'a switch to an engine other than the knowledge database cannot re-ingest or copy a %s pipeline',
+    async (kind, reason) => {
+      const entries = new InMemoryConfigEntryStore();
+      const booted = await boot({ entries });
+      const { call } = booted;
+      const id = 'digdir/eu-dokumenter';
+      await createPlatformDataset(booted, id);
+      const saved = await call(`${operatorBase(id)}/pipelines`, {
+        as: 'drift',
+        body: {
+          id: 'eu',
+          name: 'EU',
+          source: { kind: 'kudos', types: ['Tildelingsbrev'] },
+          chunking: { minimumLength: 1 },
+        },
+      });
+      expect(saved.status).toBe(201);
+      // A pipeline of the source with a chunking any engine takes, written past the API.
+      const [entry] = (await entries.latest({ kind: 'ingestion-pipeline' })).filter((e) =>
+        e.id.startsWith(`${id}#`),
+      );
+      if (!entry) throw new Error('no pipeline entry');
+      await appendVersion(entries, {
+        ...entry,
+        spec: { ...(entry.spec as Record<string, unknown>), source: { kind } },
+        by: 'drift',
+        reason: 'test',
+        at: new Date().toISOString(),
+      });
+
+      const estimate = await json<SwitchEstimate>(
+        await call(`${operatorBase(id)}/engine-switches/estimate?to=lokal&method=reingest`, {
+          as: 'drift',
+        }),
+      );
+
+      // Off the knowledge database, every run of the pipeline would fail.
+      expect(estimate.copy).toMatchObject({ available: false, reason });
+      expect(estimate.reingest).toMatchObject({ available: false, reason });
+    },
+  );
+
+  it('re-ingests Kudos into another engine through the converter', async () => {
     const booted = await boot();
     const { call, platform } = booted;
     const id = 'digdir/kudos-ny';
@@ -910,7 +1111,7 @@ describe('operators switching the engine of a platform dataset', () => {
     const started = await call(`${operatorBase(id)}/engine-switches`, {
       as: 'drift',
       body: {
-        to: 'platform-pg',
+        to: 'lokal',
         method: 'reingest',
         embedding: { model: 'fake/embed', dimensions: 8 },
       },
@@ -921,7 +1122,7 @@ describe('operators switching the engine of a platform dataset', () => {
 
     const route = platform.writers.openAt(
       id,
-      'platform-pg',
+      'lokal',
       {
         signal: new AbortController().signal,
       },

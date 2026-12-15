@@ -8,11 +8,16 @@
   "include": ["src"],
   "exclude": ["src/**/*.test.ts", "src/scripts"],
   "references": [
+    { "path": "../crypto-policy" },
+
     {
       "path": "../contracts"
     },
     {
       "path": "../kernel"
+    },
+    {
+      "path": "../port-model"
     }
   ]
 }

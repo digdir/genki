@@ -12,6 +12,7 @@ import {
   type CatalogKnowledgeEndpoint,
   type KnowledgeCatalog,
 } from './catalog.js';
+import type { ConverterKey } from './conversions.js';
 import { probeWith, type EndpointProbe } from './probe.js';
 import {
   aliasesOf,
@@ -24,6 +25,10 @@ import {
   KnowledgeError,
   kindsOf,
   legacyCapabilities,
+  maxDocumentQueryLength,
+  maxPartsAround,
+  maxPartsBudget,
+  partReads,
   searchCapabilities,
   type DocumentsRequest,
   type FieldFilter,
@@ -34,6 +39,7 @@ import {
   type Hit,
   type KnowledgeCapability,
   type KnowledgePort,
+  type PartRead,
   type Residency,
   type SearchRequest,
 } from './port.js';
@@ -177,6 +183,7 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
       description?: string;
       aliases: string[];
       valueTypes?: Record<string, FilterValueType>;
+      filters: Record<string, unknown>;
     }
   > {
     return new Map(
@@ -185,6 +192,7 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
         {
           residency: dataset.residency,
           aliases: dataset.aliases,
+          filters: dataset.filters,
           ...(dataset.tenants ? { tenants: dataset.tenants } : {}),
           ...(dataset.name ? { name: dataset.name } : {}),
           ...(dataset.description ? { description: dataset.description } : {}),
@@ -345,7 +353,29 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
     const linkHits = (hits: Hit[]) => hits.map((hit) => linked(hit, hit.document));
     const maxBatch = this.options.maxBatch ?? 50;
     const listDocuments = connection.documents?.bind(connection);
+    const conversionState = connection.conversionState?.bind(connection);
+    const listing = listDocuments ? connection.documentListing?.(config) : undefined;
+    const checkListing = (request: DocumentsRequest) => {
+      const query = request.query?.trim();
+      if (query && !listing?.query)
+        throw new KnowledgeError(
+          'unsupported',
+          `dataset ${dataset.id} on ${engine} cannot search document titles`,
+        );
+      if (query && query.length > maxDocumentQueryLength)
+        throw new KnowledgeError(
+          'bad_request',
+          `a document search is at most ${maxDocumentQueryLength} characters`,
+        );
+      if (request.sort && !listing?.sort.includes(request.sort.key))
+        throw new KnowledgeError(
+          'unsupported',
+          `dataset ${dataset.id} on ${engine} cannot sort documents by ${request.sort.key}`,
+        );
+      return query;
+    };
     const resolveCitations = connection.resolveCitations?.bind(connection);
+    const readParts = connection.parts?.bind(connection);
     const exporter = connection.export;
 
     return {
@@ -356,6 +386,7 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
         profiles,
         engine,
         capabilities: [...capabilities],
+        ...(listing ? { documentListing: { query: listing.query, sort: [...listing.sort] } } : {}),
       }),
       search: async (request) => {
         const checked = check(request);
@@ -391,6 +422,25 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
           await guard(() => connection.range(config, document, from, to, ctx.signal)),
         );
       },
+      ...(readParts
+        ? {
+            parts: async (chunkId: string, read: PartRead, n: number, budget: number) => {
+              need('parts');
+              if (typeof chunkId !== 'string' || chunkId === '')
+                throw new KnowledgeError('bad_request', 'a read around a hit names its chunk');
+              if (!partReads.includes(read))
+                throw new KnowledgeError('bad_request', `a read is ${partReads.join(', ')}`);
+              if (!Number.isInteger(n) || n < 0 || n > maxPartsAround)
+                throw new KnowledgeError('bad_request', `n is 0 to ${maxPartsAround}`);
+              if (!Number.isInteger(budget) || budget < 1 || budget > maxPartsBudget)
+                throw new KnowledgeError(
+                  'bad_request',
+                  `a budget is 1 to ${maxPartsBudget} characters`,
+                );
+              return guard(() => readParts(config, chunkId, read, n, budget, ctx.signal));
+            },
+          }
+        : {}),
       facets: async (fields, filters) => {
         need('facets');
         for (const field of fields) {
@@ -405,11 +455,19 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
               const limit = Math.min(Math.max(request.limit ?? 100, 1), 250);
               const offset = Math.max(request.offset ?? 0, 0);
               const filters = checkFilters(request.filters);
-              const page = await guard(() =>
-                listDocuments(config, { ...request, filters, limit, offset }, ctx.signal),
-              );
+              const query = checkListing(request);
+              const listed: DocumentsRequest = { ...request, filters, limit, offset };
+              delete listed.query;
+              if (query) listed.query = query;
+              const page = await guard(() => listDocuments(config, listed, ctx.signal));
               return { ...page, documents: page.documents.map((d) => linked(d, d.id)) };
             },
+          }
+        : {}),
+      ...(conversionState
+        ? {
+            conversionState: (current: ConverterKey) =>
+              guard(() => conversionState(config, current, ctx.signal)),
           }
         : {}),
       ...(resolveCitations
@@ -430,6 +488,24 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
               vectors: exporter.vectors,
               documents: () => exporter.documents(config, ctx.signal),
               count: (cap: number) => guard(() => exporter.count(config, cap, ctx.signal)),
+              ...(exporter.list
+                ? {
+                    list: () =>
+                      (exporter.list as NonNullable<typeof exporter.list>)(config, ctx.signal),
+                  }
+                : {}),
+              ...(exporter.document
+                ? {
+                    document: (id: string) =>
+                      guard(() =>
+                        (exporter.document as NonNullable<typeof exporter.document>)(
+                          config,
+                          id,
+                          ctx.signal,
+                        ),
+                      ),
+                  }
+                : {}),
             },
           }
         : {}),

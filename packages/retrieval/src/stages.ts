@@ -1,10 +1,13 @@
 import type { FacetValue, Hit } from '@genai/port-knowledge';
 import { selectedOptions, type FilterInput } from './filters.js';
 import {
-  containsWord,
+  containsFoldedWord,
+  foldCase,
+  foldNordic,
   intersect,
   metadataMap,
   numbersIn,
+  queryYearsIn,
   tokenize,
   yearsIn,
   javaBoundary,
@@ -31,7 +34,14 @@ export interface Chunk {
   retrievalBoosts?: Record<string, number>;
   rerankScore?: number;
   rerankRank?: number;
+  /** Hits on the same page of other records of this report, collapsed into this one (issue 677). */
+  copies?: ReportCopy[];
   fields: Record<string, unknown>;
+}
+
+export interface ReportCopy {
+  id: string;
+  document?: string;
 }
 
 const nested = (fields: Record<string, unknown>, name: string): unknown => {
@@ -88,7 +98,7 @@ export const isNumericFactQuery = (queries: string[]) =>
 
 export const queryYears = (queries: string[]) => {
   const years = new Set<string>();
-  for (const q of queries) for (const y of yearsIn(q)) years.add(y);
+  for (const q of queries) for (const y of queryYearsIn(q)) years.add(y);
   return years;
 };
 
@@ -99,11 +109,15 @@ export const prioritize = (
   orgFields: string[],
   weights: BoostWeights,
   useContent: boolean,
+  detectedOrgs: string[] = [],
 ): Chunk[] => {
   const queryTokens = new Set(queries.flatMap((q) => [...tokenize(q)]));
   const years = queryYears(queries);
   const numeric = isNumericFactQuery(queries);
-  const filterOrgs = new Set(orgFields.flatMap((f) => selectedOptions(filters, f)));
+  const filterOrgs = new Set([
+    ...orgFields.flatMap((f) => selectedOptions(filters, f)),
+    ...detectedOrgs,
+  ]);
   return chunks
     .map((chunk) => {
       const title = chunk.title ?? '';
@@ -215,29 +229,219 @@ export const suppressDuplicateFiles = (chunks: Chunk[]): Chunk[] => {
   });
 };
 
-export const detectOrgFilter = (
+interface ReportInfo {
+  key: string;
+  own: boolean;
+  pages: number;
+  date: string;
+}
+
+const reportOf = (c: Chunk): ReportInfo | undefined => {
+  const report = nested(c.fields, 'report') as Record<string, unknown> | null | undefined;
+  const key = report?.key;
+  const pages = report?.pages;
+  if (typeof key !== 'string' || key === '' || typeof pages !== 'number' || !(pages > 0))
+    return undefined;
+  const date = nested(c.fields, 'publish_date');
+  return { key, own: report?.own === true, pages, date: typeof date === 'string' ? date : '' };
+};
+
+/** Records whose page counts differ by more than this are kept apart, whatever their key. */
+const reportPageTolerance = 0.05;
+/** Two hits are the same page when this share of the shorter hit's words is in the longer one. */
+const samePageShorterShare = 0.8;
+/** The shared words are also this share of the longer hit, so a much longer hit stays apart. */
+const samePageLongerShare = 0.75;
+/** Below this many words one word is a large share, so 0.8 of both hits' words together is needed. */
+const samePageShareMinWords = 20;
+/** Fewer words than this, such as a footer, are compared by page instead. */
+const samePageMinWords = 5;
+
+const closePages = (a: number, b: number) =>
+  Math.abs(a - b) <= reportPageTolerance * Math.max(a, b);
+
+const sameWords = (a: Set<string>, b: Set<string>) => {
+  const shared = intersect(a, b).size;
+  const shorter = Math.min(a.size, b.size);
+  const longer = Math.max(a.size, b.size);
+  if (shorter === 0) return false;
+  if (shorter < samePageShareMinWords)
+    return shared / (a.size + b.size - shared) >= samePageShorterShare;
+  return shared >= samePageShorterShare * shorter && shared >= samePageLongerShare * longer;
+};
+
+/** The agency's own record first, then the latest publish date. */
+const preferred = (a: ReportInfo, b: ReportInfo) => (a.own !== b.own ? a.own : a.date > b.date);
+
+/** Hits on the same page of records of one report come back once, from the preferred record. */
+export const collapseReportCopies = (
+  chunks: Chunk[],
+  textOf: (c: Chunk) => string | undefined = (c) => c.text,
+): Chunk[] => {
+  interface Member {
+    info: ReportInfo;
+    words: Set<string>;
+    page: unknown;
+  }
+  interface Slot {
+    keeper: Chunk;
+    info: ReportInfo;
+    members: Member[];
+    documents: Set<string>;
+    copies: Chunk[];
+  }
+  const samePage = (a: Member, b: Member) => {
+    const aLong = a.words.size >= samePageMinWords;
+    const bLong = b.words.size >= samePageMinWords;
+    if (aLong && bLong) return sameWords(a.words, b.words);
+    // A short hit, such as a footer, only matches another short one on the same page.
+    return (
+      !aLong && !bLong && a.info.pages === b.info.pages && a.page !== undefined && a.page === b.page
+    );
+  };
+  const slotsByKey = new Map<string, Slot[]>();
+  const out: (Chunk | Slot)[] = [];
+  for (const c of chunks) {
+    const info = reportOf(c);
+    const document = c.document ?? c.id;
+    if (!info) {
+      out.push(c);
+      continue;
+    }
+    const member = { info, words: tokenize(textOf(c)), page: c.fields.page };
+    const slots = slotsByKey.get(info.key) ?? [];
+    const slot = slots.find(
+      (s) =>
+        !s.documents.has(document) &&
+        s.members.every((m) => closePages(m.info.pages, info.pages) && samePage(m, member)),
+    );
+    if (!slot) {
+      const fresh = {
+        keeper: c,
+        info,
+        members: [member],
+        documents: new Set([document]),
+        copies: [],
+      };
+      slots.push(fresh);
+      slotsByKey.set(info.key, slots);
+      out.push(fresh);
+      continue;
+    }
+    slot.documents.add(document);
+    slot.members.push(member);
+    if (preferred(info, slot.info)) {
+      slot.copies.push(slot.keeper);
+      Object.assign(slot, { keeper: c, info });
+    } else slot.copies.push(c);
+  }
+  return out.map((x): Chunk => {
+    if (!('keeper' in x)) return x;
+    if (x.copies.length === 0) return x.keeper;
+    const named = new Map<string, ReportCopy>();
+    for (const copy of [
+      ...(x.keeper.copies ?? []),
+      ...x.copies.flatMap((c) => [
+        { id: c.id, ...(c.document === undefined ? {} : { document: c.document }) },
+        ...(c.copies ?? []),
+      ]),
+    ])
+      if (copy.id !== x.keeper.id && !named.has(copy.id)) named.set(copy.id, copy);
+    return { ...x.keeper, copies: [...named.values()] };
+  });
+};
+
+export type DetectionUse = 'boost' | 'hint' | 'filter';
+
+export interface Detection {
+  kind: 'organisation' | 'year' | 'rule';
+  field: string;
+  values: string[];
+  queries: string[];
+  use: DetectionUse;
+}
+
+export type Detected = Pick<Detection, 'field' | 'values' | 'queries'>;
+
+export type AliasTable = Record<string, string[]>;
+
+interface MatchName {
+  plain: string;
+  nordic?: string;
+  reports: string[];
+}
+
+const matchNames = (
+  facetValues: FacetValue[],
+  minLength: number,
+  aliases: AliasTable,
+): MatchName[] => {
+  const indexed = new Map<string, string>();
+  for (const { value } of facetValues) {
+    const key = foldCase(value);
+    if (key !== '' && !indexed.has(key)) indexed.set(key, value);
+  }
+  const reportsByName = new Map<string, { name: string; reports: Set<string> }>();
+  const add = (name: string, report: string) => {
+    const key = foldCase(name);
+    const entry = reportsByName.get(key) ?? { name, reports: new Set<string>() };
+    entry.reports.add(report);
+    reportsByName.set(key, entry);
+  };
+  for (const [key, value] of indexed) if (key.length >= minLength) add(value, value);
+  for (const [head, rest] of Object.entries(aliases)) {
+    const group = [head, ...rest].map((n) => n.trim()).filter((n) => n !== '');
+    const reports = group.flatMap((n) => indexed.get(foldCase(n)) ?? []);
+    for (const name of group) for (const report of reports) add(name, report);
+  }
+  const entries = [...reportsByName.entries()].map(([plain, { reports }]) => ({
+    plain,
+    folded: foldNordic(plain),
+    reports: [...reports],
+  }));
+  const signatures = new Map<string, Set<string>>();
+  for (const e of entries) {
+    const seen = signatures.get(e.folded) ?? new Set<string>();
+    seen.add(e.reports.join('\u0000'));
+    signatures.set(e.folded, seen);
+  }
+  return entries.map(({ plain, folded, reports }) => ({
+    plain,
+    reports,
+    ...([...plain].length >= 3 && signatures.get(folded)?.size === 1 ? { nordic: folded } : {}),
+  }));
+};
+
+export const detectOrganisations = (
   queries: string[],
   facets: Record<string, FacetValue[]>,
   orgFields: string[],
   minLength: number,
-): { field: string; values: string[] } | undefined => {
-  if (queries.length === 0) return undefined;
-  const text = queries.join(' ');
-  for (const field of orgFields) {
-    const matches = [
-      ...new Set(
-        (facets[field] ?? [])
-          .filter((f) => f.value.length >= minLength && containsWord(text, f.value))
-          .map((f) => f.value),
-      ),
-    ];
-    if (matches.length > 0) return { field, values: matches };
-  }
-  return undefined;
+  aliases: AliasTable = {},
+): Detected[] => {
+  const plain = queries.map(foldCase);
+  const nordic = queries.map(foldNordic);
+  return orgFields.flatMap((field) => {
+    const values = new Set<string>();
+    const found = new Set<number>();
+    for (const name of matchNames(facets[field] ?? [], minLength, aliases)) {
+      const naming = queries.flatMap((_, i) =>
+        containsFoldedWord(plain[i] as string, name.plain) ||
+        (name.nordic !== undefined && containsFoldedWord(nordic[i] as string, name.nordic))
+          ? [i]
+          : [],
+      );
+      if (naming.length === 0) continue;
+      for (const value of name.reports) values.add(value);
+      for (const i of naming) found.add(i);
+    }
+    return values.size > 0
+      ? [{ field, values: [...values], queries: queries.filter((_, i) => found.has(i)) }]
+      : [];
+  });
 };
 
-export const detectYears = (queries: string[]): string[] =>
-  queries.length === 0 ? [] : [...yearsIn(queries.join(' '))];
+export const detectYears = (queries: string[]): string[] => [...queryYears(queries)];
 
 export const unionModes = ['cap', 'interleave', 'rrf'] as const;
 export type UnionMode = (typeof unionModes)[number];

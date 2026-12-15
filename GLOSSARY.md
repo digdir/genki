@@ -74,12 +74,36 @@ _Avoid_: takedown, purge
 The stop on an ingestion run that would change, take over or delete an unusually large share of its pipeline's documents, until a person approves it.
 _Avoid_: circuit breaker, safety limit
 
+**Native output**:
+What a converter itself returns for one file, such as a `DoclingDocument`, kept in Blob storage under the file's sha256 so its text can be derived again without converting.
+_Avoid_: raw output, JSON dump
+
 **Stored conversion**:
-A converter's text for one file, kept so that no file is converted twice with the same converter, version and settings.
+The text derived from one file's conversion, per page or as conversion parts, kept so that no file is converted twice by a converter its pipeline keeps: keyed by the file's sha256, the converter, its version and settings, and the derivation and its version.
 _Avoid_: parse, extraction, cache (alone)
 
+**Derivation**:
+How the text the chunker reads is made from a native output or from another stored conversion, such as `docling-pages`, `docling-parts` or `text-layer-parts`. A new derivation needs no download and no converter call.
+_Avoid_: post-processing, normalisation
+
+**Conversion part**:
+One piece of a stored conversion, in reading order: a heading, paragraph, list item, table, picture, caption, footnote or piece of furniture, with its place in each unit it covers (a box on a page or slide, or a locator into the source) and its span in the conversion's text. Shared by every document and dataset that holds the file (ADR 0055).
+_Avoid_: block, element, document part, segment
+
+**Furniture**:
+The parts of a file that a reader sees but that carry nothing of their own, such as page headers and footers, page numbers and a site's menu. The converter marks them; a lone page number it leaves in the body counts as furniture too. Kept in the stored conversion so it can be drawn, never chunked or cited.
+_Avoid_: boilerplate, chrome, artefact
+
+**Kept conversion**:
+A stored conversion from a converter a pipeline keeps, such as Docling, which is never converted again unless an upgrade is chosen, or it was cut short: a seeded Docling conversion the export stopped at its timeout is converted again by a replacement run. One from a converter the pipeline only accepts, such as the text layer, is replaced by a replacement run.
+_Avoid_: final conversion, pinned conversion
+
+**Replacement run**:
+A run a pipeline's run sends for the files whose only conversion is one to be replaced, such as the text layer, or whose kept conversions are all cut short, converting them again in the night window. It is not the pipeline's open run, so the next run does not wait for it.
+_Avoid_: upgrade, backfill
+
 **Recipe**:
-How documents become searchable: the converter, how text is cut into chunks and which search phrases are made, the embedding model, and how full text is indexed.
+How documents become searchable: the converters accepted and how their text is derived, how text is cut into chunks and which search phrases are made, the embedding model, and how full text is indexed.
 _Avoid_: pipeline, profile, configuration
 
 **Generation**:
@@ -113,3 +137,42 @@ _Avoid_: batch job, maintenance
 **Job**:
 A piece of background work the platform keeps until it is done, and retries when it fails. A task is something else: the kernel's record of one call.
 _Avoid_: task, message
+
+## Services and how they work
+
+**Technique**:
+The steps a service follows to make its answer, which an organisation can copy, change one step at a time and bind a service to, shown as «Teknikk» ([ADR 0084](docs/adr/0084-techniques-are-step-flows-with-slots-and-presets.md)). The built-in strategies, such as `agent-loop`, are shown as techniques too, and step flows with `spec.listing` (old name `spec.recipe`) are techniques. Not the ingestion recipe above.
+_Avoid_: way of working, arbeidsmåte, recipe, oppskrift, in text people read
+
+**Step**:
+One building block of a service's technique, such as search, the agent or the source check, stored in the service definition, shown as «Steg».
+_Avoid_: byggekloss and building block in text people read, node; `kind: Block` is a design element
+
+**Agent**:
+The `agent@2` step in a technique, a model that picks its own tools in a loop (ADR 0084), or the built-in `agent-loop` technique, shown as «Agent (søker selv)» (ADR 0031). A service or a variant is never called an agent.
+_Avoid_: calling a service or a variant an agent
+
+**Source check**:
+The step that checks each claim in an answer against what the run read, shown as «Kildesjekk».
+_Avoid_: verifier, grounding gate, in text for owners
+
+**Effort**:
+The agent's preset for how much work it does per answer, `fast`, `deep` or `custom`, shown as «Innsats».
+_Avoid_: mode
+
+**Own engine**:
+A team's own code that answers a whole turn behind its endpoint, the `engine@1` block or the `remote-agent` technique, shown as «Egen motor».
+_Avoid_: remote agent, in text for owners
+
+**Grant**:
+What a service lets its blocks use: datasets, tools, skills and the models it names. A block can only narrow it.
+
+**Run toolbox**:
+The per-run MCP endpoint (`/mcp/run`) through which an own engine or an external block reaches the model gate, the caller's knowledge, granted tools and pinned skills ([ADR 0080](docs/adr/0080-run-toolbox-for-own-engines.md)).
+
+**Run token**:
+The opaque, short-lived token that opens the run toolbox for one run, stored only as a hash and revoked when the run ends.
+_Avoid_: API key, access token
+
+**Offer**:
+One call the run toolbox allows in a run, such as `model.chat` or `tool.<name>`, computed from what the block uses and what the service grants.

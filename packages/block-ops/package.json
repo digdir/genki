@@ -1,0 +1,21 @@
+{
+  "name": "@genai/block-ops",
+  "version": "0.0.0",
+  "description": "One edit language for design elements: ops by node id, applied to the definition and its YAML",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  }
+}

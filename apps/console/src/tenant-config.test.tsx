@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApiClient } from './api';
 import { mockFetch } from './mock';
 import { Catalog } from './screens/Catalog';
+import { Datasets } from './screens/Datasets';
 import { Policies } from './screens/Policies';
 
 document.getAnimations ??= () => [];
@@ -72,7 +73,7 @@ const shared = {
   scope: 'platform',
   origin: 'seed',
   version: 2,
-  spec: { engine: 'typesense', baseURL: 'https://search.example.no' },
+  spec: { engine: 'elasticsearch', baseURL: 'https://search.example.no' },
 };
 
 const own = {
@@ -146,7 +147,7 @@ describe('an operator working on one tenant', () => {
     fireEvent.change(screen.getByRole('textbox', { name: /Begrunnelse/ }), {
       target: { value: 'Ny adresse etter flytting' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Lagre ny versjon' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre ny utgave' }));
 
     expect(
       await screen.findByText('sok er lagret. Endringen er logget hos Testetaten.'),
@@ -171,7 +172,7 @@ describe('an operator working on one tenant', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Vis search' }));
     const json = screen.getByRole('textbox', { name: 'Innhold (JSON)' });
     expect(json.hasAttribute('readonly')).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Lagre ny versjon' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Lagre ny utgave' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Slett' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: /Begrunnelse/ })).toBeNull();
 
@@ -251,6 +252,18 @@ describe('an operator working on one tenant', () => {
     expect(await screen.findByText(/Du endrer oppføringer for Testetaten/)).toBeTruthy();
   });
 
+  it("serves a tenant's dataset status in mock mode", async () => {
+    at(`/datasets?tenant=${org}`);
+    const api = createApiClient({ baseUrl: '/api', fetch: mockFetch(), token: () => 'ops' });
+    render(<Datasets api={api} />);
+
+    const row = (await screen.findAllByRole('link'))
+      .find((l) => l.closest('tr'))
+      ?.closest('tr') as HTMLElement;
+    expect(await within(row).findByText('Elasticsearch')).toBeTruthy();
+    expect(screen.queryByText(/Fikk ikke hentet status/)).toBeNull();
+  });
+
   it('refuses a mandatory flag on a tenant gate in mock mode', async () => {
     const fetch = mockFetch();
     const put = await fetch(`/api/tenants/${org}/gates/streng`, {
@@ -266,5 +279,55 @@ describe('an operator working on one tenant', () => {
       ['klarsprak-overall', false],
       ['hjelpsom', true],
     ]);
+  });
+});
+
+describe("an agency's dataset in the console", () => {
+  it("shows the search engine switch under an agency's dataset", async () => {
+    at(`/datasets?tenant=${org}&id=${encodeURIComponent(`${org}/notater`)}&tab=engine`);
+    const dataset = {
+      id: `${org}/notater`,
+      kind: 'dataset',
+      scope: org,
+      origin: 'api',
+      version: 1,
+      spec: { name: 'Notater', endpoint: 'kudos-elastic', residency: 'norway' },
+    };
+    const engine = {
+      dataset: `${org}/notater`,
+      endpoint: 'kudos-elastic',
+      embedding: null,
+      canSwitch: true,
+      retentionDays: 14,
+    };
+    const { api } = platform({
+      ...tenantCatalog,
+      [`GET /tenants/${org}/catalog?kind=dataset`]: () => [200, { data: [dataset] }],
+      [`GET /tenants/${org}/datasets`]: () => [200, { data: [] }],
+      [`GET /tenants/${org}/catalog/dataset/notater/versions`]: () => [200, { data: [] }],
+      [`GET /tenants/${org}/datasets/notater/pipelines`]: () => [200, { data: [] }],
+      [`GET /tenants/${org}/datasets/notater/engine`]: () => [200, engine],
+      'GET /operator/catalog/entries?kind=knowledge-endpoint': () => [
+        200,
+        {
+          data: [
+            {
+              ...shared,
+              id: 'knowledge-pg',
+              spec: {
+                engine: 'pgvector',
+                options: { connection: 'knowledge' },
+                sharing: { tenants: '*' },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    render(<Datasets api={api} />);
+
+    expect(
+      await screen.findByRole('button', { name: 'Flytt til kunnskapsdatabasen' }),
+    ).toBeTruthy();
   });
 });

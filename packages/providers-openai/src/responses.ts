@@ -1,4 +1,5 @@
 import {
+  imageDataUrl,
   ModelError,
   shape,
   type ChatChunk,
@@ -6,14 +7,14 @@ import {
   type ChatResult,
   type DeploymentConfig,
 } from '@genai/port-model';
+import { z } from 'zod';
 import type {
   Response,
-  ResponseCreateParamsBase,
+  ResponseCreateParams,
   ResponseInputItem,
   ResponseOutputItem,
   ResponseStreamEvent,
-} from 'openai/resources/responses/responses';
-import { z } from 'zod';
+} from './wire.js';
 
 const reasoningSchema = z.object({
   type: z.literal('reasoning'),
@@ -106,7 +107,7 @@ export const responsesParams = (
   model: DeploymentConfig,
   request: ChatRequest,
   omitTemperature: boolean,
-): ResponseCreateParamsBase => {
+): ResponseCreateParams => {
   const input: ResponseInputItem[] = [];
   for (const message of request.messages) {
     if (message.role === 'tool') {
@@ -133,6 +134,18 @@ export const responsesParams = (
           arguments: call.arguments,
         });
       }
+    } else if (message.role === 'user' && message.images?.length) {
+      input.push({
+        role: 'user',
+        content: [
+          ...(message.content ? [{ type: 'input_text' as const, text: message.content }] : []),
+          ...message.images.map((i) => ({
+            type: 'input_image' as const,
+            image_url: imageDataUrl(i),
+            detail: i.detail ?? ('auto' as const),
+          })),
+        ],
+      });
     } else {
       input.push({
         role: message.role === 'system' ? 'developer' : 'user',

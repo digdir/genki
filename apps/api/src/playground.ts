@@ -1,14 +1,37 @@
-import { invalidInputProblem, type SourceRecord } from '@genai/adapter-openai';
+import { attachedTextLimit } from '@genai/strategy-agent-loop';
+import {
+  checkContent,
+  convertedTypes,
+  documentLimits,
+  invalidInputProblem,
+  markersOf,
+  openable,
+  type AnswerMarker,
+  type RuntimeDocument,
+  type SourceRecord,
+} from '@genai/adapter-openai';
+import { runtimeDocumentTypes } from './runtime-documents.js';
+import { sharedRecipeFinder } from '@genai/composition';
 import { failureReason } from './failures.js';
 import { requestLocale, t } from './i18n/index.js';
 import {
+  figuresOf,
+  planFrom,
   withPlainHeadings,
   type Event,
+  type Figure,
+  type ResearchPlan,
   type InputField,
   type Part,
   type Principal,
+  type QuestionReading,
+  type UiText,
+  type UsagePrice,
+  leftOutList,
+  maxLeftOut,
+  maxLeftOutId,
 } from '@genai/contracts';
-import { BlobError } from '@genai/port-blob';
+import { BlobError, pathIn } from '@genai/port-blob';
 import { TABLE_MIME } from '@genai/strategy-step-flow';
 import type { Residency } from '@genai/port-model';
 import type { Context } from 'hono';
@@ -28,6 +51,7 @@ import {
   type DraftRunOutcome,
   type DraftRunSuccess,
 } from './draft-runner.js';
+import type { QuotaProblem } from './rate-limit.js';
 import {
   mapRun,
   RunMapper,
@@ -36,9 +60,21 @@ import {
   type RunStats,
   type TimelineStep,
 } from './run-steps.js';
-import { modelDisplayNames, modelsForTenant } from './model-access.js';
+import {
+  candidatesIn,
+  isCandidate,
+  modelDisplayNames,
+  modelsForTenant,
+  withCandidateTrial,
+} from './model-access.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
+import { publicPrice } from './public-models.js';
+import { datasetDataLocation, setupResidency } from './residency.js';
 import { requireRight, rightLabels, type Right } from './rights.js';
+import { strategyTitle } from './schemas.js';
+import { strategyCatalogue, type StrategyEntry } from './strategy-catalogue.js';
+import { ungrantedPresetModels } from './techniques.js';
+import { environmentsOf, environmentViews, productionEnvironment } from './service-environments.js';
 
 export type PlaygroundOutput = 'text' | 'fields';
 export type PlaygroundSetupName = 'setup' | 'compareWith';
@@ -70,8 +106,17 @@ export interface PlaygroundSetup {
 export type PlaygroundFile =
   string | { name: string; mediaType?: string; data: string } | { name?: string; sample: true };
 
+/** A file sent with a question in the builder's preview, as `genai_documents` takes one (#1170). */
+export interface PlaygroundQuestionFile {
+  name: string;
+  mediaType: string;
+  data: string;
+}
+
 export type PlaygroundInput =
-  { text: string } | { file: PlaygroundFile } | { fields: Record<string, unknown>; text?: string };
+  | { text: string; files?: PlaygroundQuestionFile[] }
+  | { file: PlaygroundFile }
+  | { fields: Record<string, unknown>; text?: string };
 
 export interface PlaygroundTurn {
   role: 'user' | 'assistant';
@@ -84,6 +129,8 @@ export interface PlaygroundRunRequest {
   input: PlaygroundInput;
   history?: PlaygroundTurn[];
   answerLanguage?: 'nb' | 'nn' | 'en';
+  /** Documents of the reader's filter the person took out, left out of every search as `genai_left_out` is. */
+  leftOut?: string[];
 }
 
 export interface PlaygroundSearchNote {
@@ -99,6 +146,10 @@ export interface PlaygroundResult {
   noAnswer?: true;
   sources: (SourceRecord & { score?: number })[];
   citations?: { index: number; chunkId: string }[];
+  /** The excerpt each `[N]` cites, as `/v1` gives them; left out when none names an excerpt. */
+  markers?: AnswerMarker[];
+  figures?: Figure[];
+  plan?: ResearchPlan;
   clarification?: { question: string; options: string[] };
   byModel: { model: string; inputTokens: number; outputTokens: number; costNok: number }[];
   steps: TimelineStep[];
@@ -138,6 +189,7 @@ export interface PlaygroundRefusal {
 }
 
 export const playgroundUnavailableType = 'urn:genai:problem:playground-unavailable';
+export const definitionOutdatedType = 'urn:genai:problem:definition-outdated';
 
 export interface PlaygroundUnavailable {
   type: typeof playgroundUnavailableType;
@@ -151,9 +203,10 @@ export interface PlaygroundUnavailable {
 }
 
 export interface PlaygroundQuotaExhausted {
-  type: 'about:blank';
+  type: QuotaProblem['type'];
   title: string;
   status: 429;
+  detail: string;
   quota: PlaygroundQuota;
 }
 
@@ -165,17 +218,35 @@ export interface PlaygroundVersionSetup {
   output: PlaygroundOutput;
 }
 
+export interface PlaygroundFlow {
+  ref: string;
+  id: string;
+  version: number;
+  title: UiText;
+}
+
+export interface PlaygroundStrategy {
+  id: string;
+  version: number;
+  title: UiText;
+  takesInstructions: boolean;
+  flow?: PlaygroundFlow;
+}
+
 export interface PlaygroundVariant {
   id: string;
   title?: string;
   model?: string;
+  strategy?: PlaygroundStrategy;
 }
 
 export interface PlaygroundServiceVersion {
   version: number;
   draft: boolean;
   inUse: boolean;
+  environments?: string[];
   setup: PlaygroundVersionSetup;
+  strategy?: PlaygroundStrategy;
   variants?: PlaygroundVariant[];
   inputFields?: InputField[];
 }
@@ -202,6 +273,8 @@ export interface PlaygroundOptions {
     dataLocation: Residency;
     status: ModelStatus;
     policy?: PlaygroundPolicy;
+    candidate?: true;
+    price: UsagePrice | null;
   }[];
   datasets: { id: string; name: string; dataLocation: Residency; status: ModelStatus }[];
   skills: { id: string; name: string; version: number; ref: string }[];
@@ -257,7 +330,12 @@ const setupSchema = z.strictObject({
     })
     .optional(),
   model: z.string().min(1).optional(),
-  datasets: z.array(z.string().min(1)).optional(),
+  datasets: z
+    .array(z.string().min(1))
+    .optional()
+    .describe(
+      "The datasets to search; with a service, they replace the version's datasets for this run only",
+    ),
   skills: z.array(z.string().min(1)).optional(),
   blocks: z
     .array(
@@ -267,7 +345,13 @@ const setupSchema = z.strictObject({
       ]),
     )
     .optional(),
-  instructions: z.string().min(1).optional(),
+  instructions: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'With a service, replaces the instructions of the strategy the chosen variant runs, for this run only',
+    ),
   fields: z.array(field).min(1).optional(),
   output: z.enum(['text', 'fields']),
 });
@@ -285,9 +369,22 @@ const fileSchema = z.union([
   z.strictObject({ name: z.string().min(1).optional(), sample: z.literal(true) }),
 ]);
 
+const leftOutMessage = `leftOut is a list of at most ${maxLeftOut} document ids of 1 to ${maxLeftOutId} characters`;
+
 export const runSchema = z.strictObject({
   setup: setupSchema,
   answerLanguage: z.enum(['nb', 'nn', 'en']).optional(),
+  // Read whole, so any refusal is one error at leftOut with the catalogued message, as on the estimate.
+  leftOut: z
+    .unknown()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) return undefined;
+      const read = leftOutList(value);
+      if (read.ok) return read.ids;
+      ctx.addIssue({ code: 'custom', message: leftOutMessage });
+      return z.NEVER;
+    }),
   compareWith: setupSchema.optional(),
   history: z
     .array(
@@ -299,13 +396,40 @@ export const runSchema = z.strictObject({
     .max(20)
     .optional(),
   input: z.union([
-    z.strictObject({ text: z.string().trim().min(1) }),
+    z.strictObject({
+      text: z.string().trim().min(1),
+      // The question's files, as the hosted assistant sends them with `genai_documents` (#1170).
+      files: z
+        .array(
+          z.strictObject({
+            name: z.string().min(1).max(200),
+            mediaType: z.string().min(1),
+            data: z
+              .string()
+              .min(1)
+              .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'must be base64'),
+          }),
+        )
+        .min(1)
+        .max(5)
+        .optional(),
+    }),
     z.strictObject({ file: fileSchema }),
     z.strictObject({
       fields: z.record(z.string(), z.unknown()),
       text: z.string().trim().optional(),
     }),
   ]),
+});
+
+/** The run body as the API reference shows it, with `leftOut` as the ids that `leftOutList` takes. */
+export const documentedRunSchema = runSchema.extend({
+  leftOut: z
+    .array(z.string().regex(/\S/))
+    .optional()
+    .describe(
+      `Ids of documents the reader's filter keeps that the person took out, left out of every search: at most ${maxLeftOut} different ids, each 1 to ${maxLeftOutId} characters once trimmed.`,
+    ),
 });
 
 const defaultFields: PlaygroundField[] = [
@@ -337,7 +461,7 @@ export const withAnswerLanguage = <D>(
 
 const problem = (
   c: Context,
-  status: 400 | 401 | 404 | 409 | 413 | 422,
+  status: 400 | 401 | 404 | 409 | 413 | 415 | 422 | 504,
   title: string,
   errors: { path: string; message: string }[] = [],
 ) =>
@@ -415,6 +539,29 @@ const versionSetup = (definition: unknown): PlaygroundVersionSetup => {
   };
 };
 
+const strategyRefOf = (value: unknown) => {
+  const ref = record(value);
+  const id = text(ref.id);
+  const version = Number(ref.version);
+  return id && Number.isInteger(version) ? { id, version, config: record(ref.config) } : undefined;
+};
+
+const takesInstructionsIn =
+  (catalogue: StrategyEntry[]) => (strategy: { id: string; version: number }) =>
+    catalogue.some(
+      (s) =>
+        s.id === strategy.id && s.version === strategy.version && s.takes.instructions !== 'no',
+    );
+
+const chosenVariant = (spec: Record<string, unknown>, variant: string | undefined) => {
+  const list = Array.isArray(spec.variants) && spec.variants.length ? spec.variants : ['default'];
+  const index =
+    variant === undefined
+      ? 0
+      : list.findIndex((v) => (typeof v === 'string' ? v : record(v).id) === variant);
+  return { list, index };
+};
+
 const ownerName = (owner: string) => (owner.toLowerCase() === 'digdir' ? 'Digdir' : owner);
 
 const policyFrom = (
@@ -429,7 +576,7 @@ const policyFrom = (
   link: rule?.match.residency ? '#/settings' : link,
 });
 
-const verdict = (
+export const verdict = (
   policy: BlockPolicy,
   kind: BlockKind,
   id: string,
@@ -506,7 +653,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
 
     const guard = async (
       c: Context,
-    ): Promise<{ principal: Principal; tenant: string } | Response> => {
+    ): Promise<{ principal: Principal; tenant: string; operator: boolean } | Response> => {
       const principal = await deps.authenticate(c.req.raw);
       if (!principal) return problem(c, 401, 'Unauthorized');
       const tenant = c.req.param('tenant') ?? '';
@@ -524,11 +671,142 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           { 'content-type': 'application/problem+json' },
         );
       if (!enabled(tenant)) return problem(c, 409, disabledTitle);
-      return { principal: scoped, tenant };
+      return { principal: scoped, tenant, operator: principal.kind === 'operator' };
+    };
+
+    const sharedFlow = sharedRecipeFinder(
+      deps.configEntries,
+      () => deps.definitions,
+      deps.platformTenant,
+      'shared-once',
+    );
+
+    const flowTitle = async (tenant: string, id: string, version: number): Promise<UiText> => {
+      const own = record((await deps.definitions.get('StepFlow', tenant, id, version))?.definition);
+      const flow = Object.keys(own).length ? own : record(await sharedFlow(tenant, id, version));
+      const recipe = record(record(flow.spec).recipe).title;
+      const nb = text(record(recipe).nb);
+      const en = text(record(recipe).en);
+      if (nb && en) return { nb, en };
+      const name = text(record(flow.metadata).name) ?? id;
+      return { nb: name, en: name };
+    };
+
+    const describeStrategy = async (
+      tenant: string,
+      value: unknown,
+      takes: (strategy: { id: string; version: number }) => boolean,
+    ): Promise<PlaygroundStrategy | undefined> => {
+      const ref = strategyRefOf(value);
+      if (!ref) return undefined;
+      const flowRef = ref.id === 'step-flow' ? text(ref.config.flow) : undefined;
+      const at = flowRef?.lastIndexOf('@') ?? -1;
+      const flowId = flowRef && at > 0 ? flowRef.slice(0, at) : undefined;
+      const flowVersion = flowRef ? Number(flowRef.slice(at + 1)) : NaN;
+      const flow =
+        flowRef && flowId && Number.isInteger(flowVersion)
+          ? {
+              ref: flowRef,
+              id: flowId,
+              version: flowVersion,
+              title: await flowTitle(tenant, flowId, flowVersion),
+            }
+          : undefined;
+      return {
+        id: ref.id,
+        version: ref.version,
+        title: strategyTitle(ref.id) ?? { nb: ref.id, en: ref.id },
+        takesInstructions: takes(ref),
+        ...(flow ? { flow } : {}),
+      };
+    };
+
+    const datasetRefused = (tenant: string, ids: string[], known: Set<string>) => {
+      const index = ids.findIndex((id) => {
+        if (known.has(id)) return false;
+        const dataset = deps.knowledge.datasets().get(id);
+        return !dataset || (dataset.tenants !== undefined && !dataset.tenants.includes(tenant));
+      });
+      return index < 0
+        ? undefined
+        : {
+            ok: false as const,
+            path: `datasets[${index}]`,
+            message: t('problems.playgroundDatasetNotAvailable', { dataset: ids[index] ?? '' }),
+          };
+    };
+
+    const withOverrides = (
+      tenant: string,
+      definition: Record<string, unknown>,
+      setup: PlaygroundSetup,
+    ):
+      | { ok: true; definition: Record<string, unknown> }
+      | { ok: false; path: string; message: string } => {
+      let spec = record(definition.spec);
+      if (setup.datasets) {
+        const declared = (
+          Array.isArray(record(spec.knowledge).datasets)
+            ? (record(spec.knowledge).datasets as unknown[])
+            : []
+        ).map(record);
+        const refused = datasetRefused(tenant, setup.datasets, new Set(datasetIds(spec)));
+        if (refused) return refused;
+        spec = {
+          ...spec,
+          knowledge: {
+            ...record(spec.knowledge),
+            datasets: setup.datasets.map(
+              (dataset) => declared.find((d) => d.dataset === dataset) ?? { dataset },
+            ),
+          },
+        };
+      }
+      if (setup.instructions !== undefined) {
+        const { list, index } = chosenVariant(spec, setup.service?.variant);
+        const variant = index < 0 ? undefined : list[index];
+        const own = variant && typeof variant !== 'string' ? record(variant) : undefined;
+        const ownStrategy = own && strategyRefOf(own.strategy);
+        const strategy = ownStrategy ?? strategyRefOf(spec.strategy);
+        if (
+          !strategy ||
+          !takesInstructionsIn(strategyCatalogue(deps.plugins.strategies))(strategy)
+        ) {
+          const id = strategy?.id ?? '';
+          const title = strategyTitle(id)?.[requestLocale()] ?? id;
+          return {
+            ok: false,
+            path: 'instructions',
+            message: t('problems.playgroundInstructionsNotSingle', { strategy: title }),
+          };
+        }
+        const replaced = (value: unknown) => {
+          const ref = record(value);
+          return { ...ref, config: { ...record(ref.config), instructions: setup.instructions } };
+        };
+        if (own) {
+          const overrides = record(own.overrides);
+          const changed = {
+            ...own,
+            ...(ownStrategy ? { strategy: replaced(own.strategy) } : {}),
+            ...('instructions' in overrides
+              ? { overrides: { ...overrides, instructions: setup.instructions } }
+              : {}),
+          };
+          spec = { ...spec, variants: list.map((v, i) => (i === index ? changed : v)) };
+        }
+        if (!ownStrategy) spec = { ...spec, strategy: replaced(spec.strategy) };
+      }
+      return { ok: true, definition: { ...definition, spec } };
     };
 
     const modelResidency = (id: string) => deps.models.models().get(id)?.residency;
     const datasetResidency = (id: string) => deps.knowledge.datasets().get(id)?.residency;
+    const residencyFor = (model: string, datasets: string[]) =>
+      setupResidency(
+        modelResidency(model),
+        datasets.map((d) => datasetDataLocation(deps.plugins, d)),
+      );
 
     const refusalOf = (policy: BlockPolicy, definition: unknown) => {
       const spec = record(record(definition).spec);
@@ -565,14 +843,29 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       return schema.safeParse(true).success ? true : {};
     };
 
-    const withModel = (definition: Record<string, unknown>, model: string | undefined) => {
+    const withModel = (
+      definition: Record<string, unknown>,
+      model: string | undefined,
+      datasets: string[] | undefined,
+    ) => {
       if (!model) return definition;
       const spec = record(definition.spec);
+      const declared = { ...record(spec.model) };
+      delete declared.fallback;
+      const roles = Object.entries(record(declared.roles)).map(([role, id]) => [
+        role,
+        id === declared.primary ? model : id,
+      ]);
       return {
         ...definition,
         spec: {
           ...spec,
-          model: { primary: model, residency: modelResidency(model) ?? 'global' },
+          model: {
+            ...declared,
+            primary: model,
+            residency: declared.residency ?? residencyFor(model, datasets ?? datasetIds(spec)),
+            ...(roles.length ? { roles: Object.fromEntries(roles) } : {}),
+          },
         },
       };
     };
@@ -597,23 +890,29 @@ export const playgroundModule: PlatformModuleFactory = () => ({
             } catch (error) {
               return { ok: false, path: 'service.definition', message: (error as Error).message };
             }
-          return {
-            ok: true,
-            definition: withModel(record(parsed), setup.model),
-            files: setup.service.files ?? {},
-          };
+          const changed = withOverrides(
+            tenant,
+            withModel(record(parsed), setup.model, setup.datasets),
+            setup,
+          );
+          if (!changed.ok) return changed;
+          return { ok: true, definition: changed.definition, files: setup.service.files ?? {} };
         }
         const found = await deps.definitions.get('Service', tenant, id, version);
         if (!found)
           return { ok: false, path: 'service', message: `no version ${version} of ${id}` };
-        return {
-          ok: true,
-          definition: withModel(structuredClone(record(found.definition)), setup.model),
-          files: found.files,
-        };
+        const changed = withOverrides(
+          tenant,
+          withModel(structuredClone(record(found.definition)), setup.model, setup.datasets),
+          setup,
+        );
+        if (!changed.ok) return changed;
+        return { ok: true, definition: changed.definition, files: found.files };
       }
       if (!setup.model) return { ok: false, path: 'model', message: 'choose a model or a service' };
       const datasets = setup.datasets ?? [];
+      const refused = datasetRefused(tenant, datasets, new Set());
+      if (refused) return refused;
       const instructions =
         setup.instructions ??
         (setup.output === 'fields'
@@ -653,7 +952,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
             tools,
             skills: await Promise.all((setup.skills ?? []).map((k) => skillRef(tenant, k))),
             guardrails,
-            model: { primary: setup.model, residency: modelResidency(setup.model) ?? 'global' },
+            model: { primary: setup.model, residency: residencyFor(setup.model, datasets) },
           },
         },
       };
@@ -682,15 +981,27 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       const fields = output === 'fields' ? outputFieldsOf(run.parts) : undefined;
       const table = tableOf(run.parts);
       const citations = citationsOf(run.parts);
+      const markers = markersOf(run.parts);
       const clarification = clarificationOf(run.parts);
+      const figures = figuresOf(run.parts);
+      const plan = planFrom(run.parts);
       return {
         ...(fields ? { fields } : table ? table : { text: run.answer }),
         ...(run.noAnswer && !clarification ? { noAnswer: true as const } : {}),
-        sources: run.sources.map(withPlainHeadings).map((source) => {
+        sources: run.sources.map(withPlainHeadings).map(({ url, ...source }) => {
           const score = mapper.hits.get(source.chunkId)?.score;
-          return score === undefined ? source : { ...source, score };
+          // Only an address a browser opens as a page, as /v1 gives it.
+          const link = openable(url);
+          return {
+            ...source,
+            ...(link === undefined ? {} : { url: link }),
+            ...(score === undefined ? {} : { score }),
+          };
         }),
         ...(citations.length ? { citations } : {}),
+        ...(markers.length ? { markers } : {}),
+        ...(figures.length ? { figures } : {}),
+        ...(plan ? { plan } : {}),
         ...(clarification ? { clarification } : {}),
         byModel: run.usage.byModel.map((m) => ({
           model: m.model,
@@ -769,27 +1080,96 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       return { path, mediaType: upload.mediaType, body: upload.body };
     };
 
+    // A file is the run's input: text as it is, PDF and Word read to text by the same intake as a
+    // question's files, checked by content first (ADR 0077).
     const fileParts = async (
+      principal: Principal,
       tenant: string,
       file: PlaygroundFile,
     ): Promise<
-      { parts: DraftInputPart[]; uploaded?: string } | { path: string; message: string }
+      | { parts: DraftInputPart[]; uploaded?: string }
+      | { path: string; message: string; status?: 400 | 413 | 415 | 422 | 504 }
     > => {
-      if (typeof file === 'string') {
-        const found = await deps.blobs.get({ tenant, path: file });
-        if (!found) return { path: 'input.file', message: `no file ${file}` };
-        return {
-          parts: textual(found.info.contentType)
-            ? [{ kind: 'text', text: new TextDecoder().decode(found.body) }]
-            : [{ kind: 'file', blob: file }],
-        };
+      // Only a file the playground stored itself: never another place in the organisation's blobs,
+      // such as a person's kept documents under `users/` (ADR 0077).
+      const ours = pathIn(file, uploadFolder);
+      const found = ours ? await deps.blobs.get({ tenant, path: file }) : undefined;
+      if (typeof file === 'string' && !found)
+        return { path: 'input.file', message: `no file ${file}` };
+      const saved = found
+        ? { path: found.info.path, mediaType: found.info.contentType, body: found.body }
+        : await stored(tenant, file as Exclude<PlaygroundFile, string>);
+      const uploaded = found ? {} : { uploaded: saved.path };
+      const name = saved.path.slice(saved.path.lastIndexOf('/') + 1);
+      const type = saved.mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+      // A file it refuses is not kept; the one it reads stays as the run's input until the run ends.
+      const refuse = async (refused: { message: string; status: 400 | 413 | 415 | 422 | 504 }) => {
+        if (!found) await deps.blobs.delete({ tenant, path: saved.path });
+        return { path: 'input.file', message: refused.message, status: refused.status };
+      };
+      const wrong = checkContent(name, type, saved.body);
+      if (wrong) return refuse(wrong);
+      if (convertedTypes.includes(type)) {
+        const intake = await deps.uploads.store(
+          principal,
+          [{ name, mediaType: type, body: saved.body }],
+          'playground',
+        );
+        const read = await intake.parts;
+        // The run's input is the text, so the intake's copy and its reading go at once.
+        await intake.discard();
+        if (!('parts' in read)) return refuse(read);
+        const text = read.parts.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : []));
+        return { ...uploaded, parts: [{ kind: 'text', text: text.join('\n\n') }] };
       }
-      const saved = await stored(tenant, file);
+      if (!textual(saved.mediaType))
+        return { ...uploaded, parts: [{ kind: 'file', blob: saved.path }] };
+      // The intake's limit on text, as for a question's files (ADR 0077).
+      const text = new TextDecoder().decode(saved.body);
+      if (text.length > attachedTextLimit)
+        return refuse({
+          message: `${name} holds ${text.length} characters of text; a run can take at most ${attachedTextLimit}.`,
+          status: 422,
+        });
+      return { ...uploaded, parts: [{ kind: 'text', text }] };
+    };
+
+    // The question's files in the builder's preview: checked and read as a real question's are, and
+    // given to the run whole. The preview keeps no conversation, so a file too long to read whole is
+    // refused with `document_too_long` as a question without one is (#1170).
+    const questionFiles = async (
+      principal: Principal,
+      definitions: Prepared['definitions'],
+      files: PlaygroundQuestionFile[],
+    ): Promise<
+      | { parts: DraftInputPart[]; read?: QuestionReading['files'] }
+      | { status: 400 | 413 | 415 | 422 | 504; error: { path: string; message: string } }
+    > => {
+      const refused = (status: 400 | 413 | 415 | 422 | 504, message: string, at = 0) => ({
+        status,
+        error: { path: `input.files.${at}`, message },
+      });
+      const accepted = definitions.map((d) => runtimeDocumentTypes(d.definition.spec));
+      const documents: RuntimeDocument[] = [];
+      for (const [at, file] of files.entries()) {
+        const type = file.mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+        if (!accepted.every((types) => types.includes(type)))
+          return refused(415, `${file.name}: the service takes no ${type} files`, at);
+        const body = new Uint8Array(Buffer.from(file.data, 'base64'));
+        if (body.byteLength > documentLimits.maxBytes)
+          return refused(413, `${file.name} is larger than ${documentLimits.maxBytes} bytes`, at);
+        const wrong = checkContent(file.name, type, body);
+        if (wrong) return refused(wrong.status, wrong.message, at);
+        documents.push({ name: file.name, mediaType: type, body });
+      }
+      const intake = await deps.uploads.store(principal, documents, 'playground');
+      const read = await intake.parts;
+      // The run's input is the text, so the intake's copies and their readings go at once.
+      await intake.discard();
+      if (!('parts' in read)) return refused(read.status, read.message);
       return {
-        uploaded: saved.path,
-        parts: textual(saved.mediaType)
-          ? [{ kind: 'text', text: new TextDecoder().decode(saved.body) }]
-          : [{ kind: 'file', blob: saved.path }],
+        parts: read.parts.map((part) => ({ kind: 'read', part })),
+        ...(read.read?.length ? { read: read.read } : {}),
       };
     };
 
@@ -802,6 +1182,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         deps.evalStores.testSets.list(g.tenant),
         quotaOf(g.tenant),
       ]);
+      const takes = takesInstructionsIn(strategyCatalogue(deps.plugins.strategies));
       const unordered = await Promise.all(
         listed
           .filter((d) => d.kind === 'Service')
@@ -809,6 +1190,10 @@ export const playgroundModule: PlatformModuleFactory = () => ({
             const versions = await deps.definitions.versions('Service', g.tenant, id);
             const latest = versions.at(-1);
             const latestSpec = record(record(latest?.definition).spec);
+            const pointers = environmentViews(
+              await environmentsOf(deps.configEntries, g.tenant, id),
+              latest?.version,
+            );
             return {
               id,
               name: text(record(latest?.definition.metadata).name) ?? id,
@@ -822,12 +1207,30 @@ export const playgroundModule: PlatformModuleFactory = () => ({
                       g.tenant,
                       v.definition,
                     );
-                    const variants = variantsIn(v.definition, requestLocale());
+                    const spec = record(record(v.definition).spec);
+                    const rawVariants = Array.isArray(spec.variants) ? spec.variants : [];
+                    const variants = await Promise.all(
+                      variantsIn(v.definition, requestLocale()).map(async (variant) => {
+                        const raw = rawVariants
+                          .map(record)
+                          .find((r) => r.id === variant.id)?.strategy;
+                        const strategy = raw
+                          ? await describeStrategy(g.tenant, raw, takes)
+                          : undefined;
+                        return strategy ? { ...variant, strategy } : variant;
+                      }),
+                    );
+                    const strategy = await describeStrategy(g.tenant, spec.strategy, takes);
+                    const environments = pointers
+                      .filter((p) => p.version === v.version)
+                      .map((p) => p.name);
                     return {
                       version: v.version,
                       draft: false,
-                      inUse: v.version === latest?.version,
+                      inUse: environments.includes(productionEnvironment),
+                      ...(environments.length ? { environments } : {}),
                       setup: versionSetup(v.definition),
+                      ...(strategy ? { strategy } : {}),
                       ...(variants.length ? { variants } : {}),
                       ...(fields.length ? { inputFields: fields } : {}),
                     };
@@ -866,7 +1269,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
             }),
         )
       ).flat();
-      const tenantModels = modelsForTenant(deps, g.tenant);
+      const tenantModels = modelsForTenant(deps, g.tenant, g.operator);
       const modelNames = modelDisplayNames(tenantModels);
       const options: PlaygroundOptions = {
         services,
@@ -878,16 +1281,21 @@ export const playgroundModule: PlatformModuleFactory = () => ({
             dataLocation: m.residency,
             status: v.status,
             ...(v.policy ? { policy: v.policy } : {}),
+            ...(isCandidate(deps.catalog, m.id) ? { candidate: true } : {}),
+            price: publicPrice(deps.prices, m.id),
           };
         }),
         datasets: [...deps.knowledge.datasets()]
           .filter(([, d]) => !d.tenants || d.tenants.includes(g.tenant))
-          .map(([id, d]) => ({
-            id,
-            name: d.name ?? id,
-            dataLocation: d.residency,
-            status: verdict(policy, 'dataset', id, d.residency).status,
-          })),
+          .map(([id, d]) => {
+            const dataLocation = datasetDataLocation(deps.plugins, id) ?? d.residency;
+            return {
+              id,
+              name: d.name ?? id,
+              dataLocation,
+              status: verdict(policy, 'dataset', id, dataLocation).status,
+            };
+          }),
         skills,
         blocks: [...deps.plugins.guardrails.keys()].map((id) => ({
           id,
@@ -902,7 +1310,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       return c.json(options);
     });
 
-    type Guarded = { principal: Principal; tenant: string };
+    type Guarded = { principal: Principal; tenant: string; operator: boolean };
     interface Prepared {
       request: PlaygroundRunRequest;
       definitions: {
@@ -913,9 +1321,13 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       }[];
       parts: DraftInputPart[];
       uploaded?: string;
+      /** The question's files the worker read while it waited: the run's reading step (#1316). */
+      reading?: QuestionReading;
     }
 
     const prepare = async (c: Context, g: Guarded): Promise<Prepared | Response> => {
+      // The question's own time: a reading step counts from it, not from the run (#1316).
+      const askedAt = Date.now();
       const parsed = runSchema.safeParse(await c.req.json().catch(() => undefined));
       if (!parsed.success)
         return c.json(
@@ -964,6 +1376,18 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           };
           return c.json(refusal, 403, { 'content-type': 'application/problem+json' });
         }
+        const ungranted = await ungrantedPresetModels(deps, definition.definition);
+        if (ungranted.length)
+          return c.json(
+            {
+              type: 'about:blank',
+              title: 'Invalid setup',
+              status: 422,
+              errors: ungranted.map((e) => ({ path: `${name}.${e.path}`, message: e.message })),
+            },
+            422,
+            { 'content-type': 'application/problem+json' },
+          );
         definitions.push({
           name,
           setup,
@@ -971,28 +1395,32 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           files: definition.files,
         });
       }
-      const quota = await quotaOf(g.tenant, true);
-      if (quota.exhausted) {
-        const exhausted: PlaygroundQuotaExhausted = {
-          type: 'about:blank',
-          title: quotaTitle,
-          status: 429,
-          quota: quotaView(quota),
-        };
-        return c.json(exhausted, 429, { 'content-type': 'application/problem+json' });
-      }
       if ('fields' in request.input)
         return {
           request,
           definitions,
           parts: request.input.text ? [{ kind: 'text', text: request.input.text }] : [],
         };
-      if ('text' in request.input)
-        return { request, definitions, parts: [{ kind: 'text', text: request.input.text }] };
+      if ('text' in request.input) {
+        const question: DraftInputPart = { kind: 'text', text: request.input.text };
+        if (!request.input.files) return { request, definitions, parts: [question] };
+        const read = await questionFiles(g.principal, definitions, request.input.files);
+        if (!('parts' in read)) return problem(c, read.status, 'Invalid input', [read.error]);
+        return {
+          request,
+          definitions,
+          parts: [question, ...read.parts],
+          ...(read.read
+            ? { reading: { waitedMs: Math.max(0, Date.now() - askedAt), files: read.read } }
+            : {}),
+        };
+      }
       try {
-        const found = await fileParts(g.tenant, request.input.file);
+        const found = await fileParts(g.principal, g.tenant, request.input.file);
         if (!('parts' in found))
-          return problem(c, 422, 'Invalid input', [{ path: found.path, message: found.message }]);
+          return problem(c, found.status ?? 422, 'Invalid input', [
+            { path: found.path, message: found.message },
+          ]);
         return {
           request,
           definitions,
@@ -1018,7 +1446,10 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       onEvent?: (event: Event) => void,
     ) =>
       deps.drafts.run({
-        principal: g.principal,
+        principal:
+          g.operator && candidatesIn(deps.catalog, d.definition).length > 0
+            ? withCandidateTrial(g.principal)
+            : g.principal,
         tenant: g.tenant,
         definition: withAnswerLanguage(d.definition, prepared.request.answerLanguage),
         files: d.files,
@@ -1027,15 +1458,85 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         ...(d.setup.service?.variant ? { variant: d.setup.service.variant } : {}),
         input: 'fields' in prepared.request.input ? prepared.request.input.fields : {},
         ...(prepared.request.history ? { history: prepared.request.history } : {}),
+        ...(prepared.request.leftOut?.length
+          ? { data: { leftOut: { documents: prepared.request.leftOut } } }
+          : {}),
         ...(onEvent ? { onEvent } : {}),
+        ...(prepared.reading ? { reading: prepared.reading } : {}),
       });
 
-    const failureOf = (
+    const modelPath = /^spec\.(model($|\.)|variants\[\d+\]\.(model|strategy)$)/;
+    const datasetPath = /^spec\.(knowledge($|\.)|variants\[\d+\]\.filters($|\.))/;
+
+    const outdatedOf = async (
       g: Guarded,
       outcome: DraftRunFailure,
       name: PlaygroundSetupName,
-    ): { status: 400 | 403 | 422 | 502; body: unknown } => {
-      if (outcome.status === 400) return { status: 400, body: invalidInputProblem(outcome.errors) };
+      setup: PlaygroundSetup | undefined,
+    ) => {
+      const chosen = setup?.service;
+      if (outcome.status !== 422 || !chosen || chosen.version === 'draft') return undefined;
+      if (outcome.errors.some((e) => e.path === 'variant' || e.path.startsWith('parts')))
+        return undefined;
+      if (setup?.model && outcome.errors.some((e) => modelPath.test(e.path))) return undefined;
+      if (setup?.datasets && outcome.errors.some((e) => datasetPath.test(e.path))) return undefined;
+      if (setup?.instructions && outcome.errors.some((e) => e.path.includes('instructions')))
+        return undefined;
+      const version = chosen.version;
+      const latest =
+        (await deps.definitions.versions('Service', g.tenant, chosen.id)).at(-1)?.version ??
+        version;
+      const first = outcome.errors[0];
+      const params = {
+        service: chosen.id,
+        version,
+        latest,
+        problem: first ? (first.path ? `${first.path}: ${first.message}` : first.message) : '',
+      };
+      return {
+        type: definitionOutdatedType,
+        title:
+          latest > version
+            ? t('problems.definitionOutdated', params)
+            : t('problems.definitionOutdatedNewest', params),
+        status: 422 as const,
+        setup: name,
+        service: chosen.id,
+        version,
+        latestVersion: latest,
+        errors: outcome.errors.map((e) => ({ ...e, path: `${name}.${e.path}` })),
+      };
+    };
+
+    const failureOf = async (
+      g: Guarded,
+      outcome: DraftRunFailure,
+      name: PlaygroundSetupName,
+      setup?: PlaygroundSetup,
+    ): Promise<{
+      status: DraftRunFailure['status'];
+      body: unknown;
+      headers: Record<string, string>;
+    }> => {
+      const headers: Record<string, string> = { 'content-type': 'application/problem+json' };
+      const outdated = await outdatedOf(g, outcome, name, setup);
+      if (outdated) return { status: 422, body: outdated, headers };
+      if (outcome.status === 400)
+        return { status: 400, body: invalidInputProblem(outcome.errors), headers };
+      if (outcome.quota) {
+        const exhausted: PlaygroundQuotaExhausted = {
+          type: outcome.quota.type,
+          title: quotaTitle,
+          status: 429,
+          detail: outcome.quota.detail,
+          quota: quotaView(await quotaOf(g.tenant, true)),
+        };
+        return {
+          status: 429,
+          body: exhausted,
+          headers: { ...headers, 'retry-after': String(outcome.quota.retryAfterSeconds) },
+        };
+      }
       if (outcome.status === 502) {
         const code = outcome.code ?? 'model_error';
         const detailed = requireRight(g.principal, g.tenant, 'manage-services').ok;
@@ -1052,7 +1553,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           ...(detailed && outcome.errors[0]?.message ? { detail: outcome.errors[0].message } : {}),
           ...(outcome.task ? { runId: outcome.task } : {}),
         };
-        return { status: 502, body: unavailable };
+        return { status: 502, body: unavailable, headers };
       }
       return {
         status: outcome.status,
@@ -1062,6 +1563,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           status: outcome.status,
           errors: outcome.errors.map((e) => ({ ...e, path: `${name}.${e.path}` })),
         },
+        headers,
       };
     };
 
@@ -1080,10 +1582,13 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         await deps.blobs.delete({ tenant: g.tenant, path: uploaded });
       for (const [i, outcome] of outcomes.entries()) {
         if (outcome.ok) continue;
-        const failed = failureOf(g, outcome, definitions[i]?.name ?? 'setup');
-        return c.json(failed.body, failed.status, {
-          'content-type': 'application/problem+json',
-        });
+        const failed = await failureOf(
+          g,
+          outcome,
+          definitions[i]?.name ?? 'setup',
+          definitions[i]?.setup,
+        );
+        return c.json(failed.body, failed.status, failed.headers);
       }
       const results = await Promise.all(
         outcomes.map((o, i) =>
@@ -1107,6 +1612,10 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       const details = mayDetail(g);
       const encoder = new TextEncoder();
       let open = true;
+      let begun = false;
+      let started: () => void = () => undefined;
+      const startedOrSettled = new Promise<void>((resolve) => (started = resolve));
+      let refusal: Awaited<ReturnType<typeof failureOf>> | undefined;
       const body = new ReadableStream<Uint8Array>({
         start: (controller) => {
           const send = (event: string, data: unknown) => {
@@ -1135,10 +1644,12 @@ export const playgroundModule: PlatformModuleFactory = () => ({
             const outcomes = await Promise.all(
               prepared.definitions.map(async (d) => {
                 const mapper = new RunMapper({ details });
-                let started = false;
+                let running = false;
                 const outcome = await runOne(g, prepared, d, (event) => {
-                  if (!started) {
-                    started = true;
+                  if (!running) {
+                    running = true;
+                    begun = true;
+                    started();
                     send('started', { setup: d.name, runId: event.task, startedAt: event.ts });
                   }
                   forward(d.name, mapper, mapper.push(event));
@@ -1148,10 +1659,15 @@ export const playgroundModule: PlatformModuleFactory = () => ({
                     setup: d.name,
                     result: await resultOf(outcome, d.setup.output, details, mapper),
                   });
-                else send('failed', { setup: d.name, problem: failureOf(g, outcome, d.name).body });
+                else {
+                  const failed = await failureOf(g, outcome, d.name, d.setup);
+                  if (failed.status === 429) refusal ??= failed;
+                  send('failed', { setup: d.name, problem: failed.body });
+                }
                 return outcome;
               }),
             );
+            started();
             if (prepared.uploaded && outcomes.some((o) => !o.ok))
               await deps.blobs.delete({ tenant: g.tenant, path: prepared.uploaded });
             send('done', { quota: quotaView(await quotaOf(g.tenant, true)) });
@@ -1171,6 +1687,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
               }),
             )
             .finally(() => {
+              started();
               if (!open) return;
               open = false;
               controller.close();
@@ -1180,6 +1697,11 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           open = false;
         },
       });
+      await startedOrSettled;
+      if (refusal && !begun) {
+        open = false;
+        return c.json(refusal.body, 429, refusal.headers);
+      }
       return new Response(body, {
         status: 200,
         headers: {

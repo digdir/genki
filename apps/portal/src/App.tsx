@@ -4,16 +4,19 @@ import { LocaleProvider, storedPreference, useFormat, useLocale } from '@genai/i
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createApiClient } from './api';
 import { appTitle } from './app-title';
+import { organisationName } from './data/organisations';
 import type { AuthClient } from './auth';
-import { navigate, parseRoute, useRoute } from './hooks';
+import { navigate, parseRoute, useDelayed, useRoute } from './hooks';
 import { prefetchOnIntent, prefetchPath } from './prefetch';
 import { tenantNotRegistered } from './problem-types';
 import { PublicLanding } from './screens/about/PublicLanding';
 import { translator, useT } from './i18n';
 import { useSessionTimer } from './session-timer';
-import { EmptyState, Loading } from './states';
+import { EmptyState, Loading, NavigationProgress } from './states';
 import { pendingInputHash, restoreUnsavedInput, saveUnsavedInput } from './unsaved-input';
 import type { Organisation, Session } from './types';
+import { forgetNotYetSaved } from './screens/services/not-yet-saved';
+import { FlagsProvider } from './flags';
 
 const Shell = lazy(() => import('./Shell').then((m) => ({ default: m.Shell })));
 const NoAccess = lazy(() => import('./screens/NoAccess').then((m) => ({ default: m.NoAccess })));
@@ -74,20 +77,23 @@ const Portal = ({
   save: { current: (next: Locale | null) => void };
 }) => {
   const t = useT();
-  const route = useRoute();
+  const [route, navigating] = useRoute();
+  const slowNavigation = useDelayed(navigating, 200);
   const orgParam = route.query.get('org');
   const [session, setSession] = useState<Session | undefined>(auth.current());
+  useEffect(() => {
+    if (!session) forgetNotYetSaved();
+  }, [session]);
   const [picked, setOrganisation] = useState<Organisation | undefined>(
     () => session && chosen(session, orgParam),
   );
   const organisation = session
     ? (session.organisations.find((o) => o.orgNumber === orgParam) ?? picked)
     : undefined;
-  const [busy, setBusy] = useState(() => auth.callbackPending?.() ?? false);
+  const [busy, setBusy] = useState(() => !session && auth.restore !== undefined);
   const [failed, setFailed] = useState(false);
   const [unregistered, setUnregistered] = useState<Set<string>>(() => new Set());
   const [expired, setExpired] = useState(false);
-  const [failingIngests, setFailingIngests] = useState<Record<string, number>>({});
   const [serverRights, setServerRights] = useState<Record<string, string[]>>({});
   const active = useLocale().locale;
   const locale = useRef<Locale>(active);
@@ -132,25 +138,15 @@ const Portal = ({
       void auth.logout().then(() => setSession(undefined));
     },
   );
-  const token = session?.token;
   useEffect(() => {
-    if (!token) return;
+    if (!session) return;
     const store = inputStore();
     const hash = pendingInputHash(store);
     if (hash === undefined) return;
     if (hash && hash !== window.location.hash) navigate(hash.replace(/^#/, ''));
     return restoreUnsavedInput(store);
-  }, [token]);
+  }, [session]);
   const tenantKey = organisation?.orgNumber;
-  const reportFailing = useCallback(
-    (count: number) => {
-      if (tenantKey)
-        setFailingIngests((all) =>
-          all[tenantKey] === count ? all : { ...all, [tenantKey]: count },
-        );
-    },
-    [tenantKey],
-  );
 
   const login = async () => {
     if (busy) return;
@@ -168,13 +164,15 @@ const Portal = ({
   };
 
   useEffect(() => {
-    if (!auth.callbackPending?.()) return;
+    if (!auth.restore || auth.current()) return;
     let active = true;
-    auth.login().then(
+    auth.restore().then(
       (s) => {
         if (!active) return;
-        setSession(s);
-        setOrganisation(chosen(s, parseRoute(window.location.hash).query.get('org')));
+        if (s) {
+          setSession(s);
+          setOrganisation(chosen(s, parseRoute(window.location.hash).query.get('org')));
+        }
         setBusy(false);
       },
       () => {
@@ -205,7 +203,7 @@ const Portal = ({
 
   useEffect(() => {
     setServerRights({});
-  }, [token]);
+  }, [session]);
 
   useEffect(() => {
     if (!live || !tenantKey) return;
@@ -215,16 +213,23 @@ const Portal = ({
       () => undefined,
     );
     return () => controller.abort();
-  }, [api, live, tenantKey, token]);
+  }, [api, live, tenantKey, session]);
 
   const routePath = route.path;
+  const [rightsKey, setRightsKey] = useState('');
+  const reportRights = useCallback(
+    (rights: readonly string[]) => setRightsKey(rights.join(' ')),
+    [],
+  );
   useEffect(() => {
-    if (tenantKey && token) prefetchPath(routePath, api, tenantKey, live);
-  }, [routePath, api, tenantKey, token, live]);
+    const rights = new Set(rightsKey.split(' '));
+    if (tenantKey && session) prefetchPath(routePath, api, tenantKey, live, rights);
+  }, [routePath, api, tenantKey, session, live, rightsKey]);
   useEffect(() => {
-    if (!tenantKey || !token) return;
-    return prefetchOnIntent(document, (path) => prefetchPath(path, api, tenantKey, live));
-  }, [api, tenantKey, token, live]);
+    if (!tenantKey || !session) return;
+    const rights = new Set(rightsKey.split(' '));
+    return prefetchOnIntent(document, (path) => prefetchPath(path, api, tenantKey, live, rights));
+  }, [api, tenantKey, session, live, rightsKey]);
 
   save.current = (next) => {
     locale.current = next ?? negotiate(languages) ?? 'nb';
@@ -279,11 +284,10 @@ const Portal = ({
         />
       );
 
-    const failing = failingIngests[organisation.orgNumber] ?? 0;
     const reported = serverRights[organisation.orgNumber];
     const effective =
       route.segments.length === 0 ? { ...route, path: '/overview', segments: ['overview'] } : route;
-    return (
+    const shell = (
       <Shell
         session={session}
         organisation={reported ? { ...organisation, actions: reported } : organisation}
@@ -301,16 +305,7 @@ const Portal = ({
           .filter((o) => o.orgNumber !== organisation.orgNumber && !unregistered.has(o.orgNumber))
           .map((o) => o.name)}
         api={api}
-        badges={
-          failing > 0
-            ? {
-                '/datasets': {
-                  count: failing,
-                  label: t('shell.badgeIngest', { count: failing }),
-                },
-              }
-            : {}
-        }
+        onRights={reportRights}
       >
         {warnAt !== undefined ? (
           <Alert data-color="warning" data-size="sm" className="session-warning">
@@ -329,17 +324,28 @@ const Portal = ({
             </Button>
           </Alert>
         ) : null}
-        <Suspense fallback={<Loading label={t('common.loading')} />}>
+        {slowNavigation ? <NavigationProgress label={t('common.loading')} /> : null}
+        <Suspense
+          fallback={
+            <div className="screen-loading">
+              <Loading label={t('common.loading')} shape="detail" />
+            </div>
+          }
+        >
           <Page
             api={api}
             tenant={organisation.orgNumber}
-            tenantName={organisation.name}
+            tenantName={organisationName(organisation, t)}
             route={effective}
             live={live}
-            onFailingIngests={reportFailing}
           />
         </Suspense>
       </Shell>
+    );
+    return (
+      <FlagsProvider api={api} tenant={organisation.orgNumber}>
+        {shell}
+      </FlagsProvider>
     );
   }
 };

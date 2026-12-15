@@ -1,4 +1,7 @@
-import { Button, Spinner, Tag } from '@digdir/designsystemet-react';
+import { Button, Tag } from '@digdir/designsystemet-react';
+import { SparklesIcon } from '@navikt/aksel-icons';
+import { BusyButton } from '../../../components/BusyButton';
+import { Icon } from '../../../components/Icon';
 import { useT } from '../../../i18n';
 import type { ImproveState } from './useAssistant';
 
@@ -9,7 +12,9 @@ export const ImproveInstructions = ({
   onApply,
   onUndo,
   onClose,
+  look = 'button',
 }: {
+  look?: 'button' | 'chip';
   state: ImproveState;
   off: boolean;
   onToggle: () => void;
@@ -21,22 +26,19 @@ export const ImproveInstructions = ({
   const open = state.status === 'open' || state.status === 'applied';
   return (
     <div className="stack-xs">
-      <Button
-        variant="secondary"
+      <BusyButton
+        variant={look === 'chip' ? 'tertiary' : 'secondary'}
         data-size="sm"
-        className="align-start"
+        className={look === 'chip' ? 'ask-chip align-start' : 'align-start'}
         aria-expanded={open}
-        aria-disabled={off || state.status === 'busy' || undefined}
-        onClick={() => !off && state.status !== 'busy' && onToggle()}
+        busy={state.status === 'busy'}
+        busyLabel={t('assistant.improveBusy')}
+        aria-disabled={off || undefined}
+        onClick={() => !off && onToggle()}
       >
+        {look === 'chip' ? <Icon icon={SparklesIcon} size={18} /> : null}
         {t('assistant.improve')}
-      </Button>
-      {state.status === 'busy' ? (
-        <span role="status" className="ax-spinner-line">
-          <Spinner aria-hidden data-size="xs" />
-          {t('assistant.improveBusy')}
-        </span>
-      ) : null}
+      </BusyButton>
       {open ? (
         <div className="ax-suggestion-panel">
           <Tag data-size="sm" data-color="info">

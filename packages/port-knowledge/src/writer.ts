@@ -24,7 +24,33 @@ export interface IndexChunk {
   text: string;
   metadata?: Record<string, unknown>;
   vector?: number[];
+  /** The file the chunk was cut from, by its name in the record, and that file's sha256. */
+  file?: string;
+  fileSha256?: string;
+  /** The first and last page of its file the chunk spans, from 1. */
+  pageFrom?: number;
+  pageTo?: number;
+  /** The headings above the chunk, outermost first, when the converter gives headings. */
+  headingPath?: string[];
+  /**
+   * A chunk made from conversion parts (ADR 0055, issue 635): the conversion's number, its first
+   * and last part, and its span of the conversion's text in code points. Chunks from pages have none.
+   */
+  conversion?: string;
+  seqFrom?: number;
+  seqTo?: number;
+  textStart?: number;
+  textEnd?: number;
+  /**
+   * The line embedded and searched before the chunk's text, and never shown or part of its span:
+   * the document title and the heading path joined by " > " (`parts-section`, issue 636).
+   */
+  contextLine?: string;
 }
+
+/** What a chunk is embedded by: its context line, a blank line and its text, or its text alone. */
+export const embeddedText = (chunk: { text: string; contextLine?: string | undefined }) =>
+  chunk.contextLine ? `${chunk.contextLine}\n\n${chunk.text}` : chunk.text;
 
 export interface IndexPhrase {
   id: string;
@@ -206,8 +232,8 @@ export class IndexWriterRouter {
   }
 
   async #refuseServed(id: string, engine: string, generation: string, context: IndexWriterContext) {
-    const served = this.#required(id);
-    if (this.#catalog.endpoints[served.endpoint]?.engine !== engine) return;
+    const served = this.#dataset(id);
+    if (!served || this.#catalog.endpoints[served.endpoint]?.engine !== engine) return;
     let active: string | undefined;
     try {
       const route = this.open(id, context);

@@ -1,10 +1,10 @@
 import {
-  exampleAgencies,
   exampleBlockTypes,
   exampleEffective,
   exampleHistory,
   exampleJudges,
   exampleLabelQueue,
+  exampleSinkLabels,
   exampleMatrix,
   exampleModelUsage,
   exampleOnboarding,
@@ -18,7 +18,13 @@ import {
   exampleTracing,
 } from './example-data';
 import { fixtureSchemaFetch } from '@genai/schema-forms/fixtures';
+import { exampleDescriptors, operationsMock } from './screens/models/operations-mock';
+import type { demosMock } from './screens/demos/mock';
+import { flagsMock } from './screens/flags/mock';
 import { queueMock } from './screens/queue/mock';
+import { orgMock, type OrgMockContext } from './screens/org/mock';
+import { operateMock } from './screens/operate/mock';
+import { quotaRequestsMock } from './screens/quota-requests/mock';
 import { searchEnginesMock } from './screens/search-engines/mock';
 import { translator } from './i18n';
 import { reasonProblem, reasonTooShort } from './reason';
@@ -27,6 +33,8 @@ import type {
   AuditEntry,
   BuildingBlocks,
   Capability,
+  DescriptorDetail,
+  ModelApi,
   ModelPrice,
   DefaultVersion,
   OperationKind,
@@ -37,12 +45,8 @@ import type {
   SettingInfo,
   SharedService,
   OnboardingRequest,
-  SupportSession,
-  SupportSessionRow,
   Residency,
   Tenant,
-  TraceConnection,
-  TraceSettings,
   TenantKey,
 } from './types';
 
@@ -51,11 +55,12 @@ export { exampleTenants } from './example-data';
 const baseModels: OperatorModel[] = [
   {
     id: 'foundry-openai/gpt-4o-2m-tps',
-    endpoint: 'foundry-openai',
+    endpoint: 'foundry',
     deployment: 'gpt-4o-2M-tps',
     family: 'gpt-4o',
     residency: 'global',
     capabilities: ['stream', 'tools', 'json-schema'],
+    apis: { chat: 'openai/chat-completions@1' },
     operations: ['chat'],
     enabled: true,
     origin: 'discovered',
@@ -63,12 +68,17 @@ const baseModels: OperatorModel[] = [
   },
   {
     id: 'foundry-openai/gpt-4.1',
-    endpoint: 'foundry-openai',
+    endpoint: 'foundry',
     deployment: 'gpt-4.1',
     family: 'gpt-4.1',
     residency: 'eu',
     capabilities: ['stream', 'tools', 'json-schema'],
-    operations: ['chat', 'decide'],
+    apis: {
+      chat: 'openai/chat-completions@1',
+      decide: 'openai/decide@1',
+      'plain-language': 'openai/plain-language@1',
+    },
+    operations: ['chat', 'decide', 'plain-language'],
     enabled: true,
     origin: 'discovered',
     classified: true,
@@ -77,22 +87,25 @@ const baseModels: OperatorModel[] = [
   },
   {
     id: 'foundry-claude/claude-sonnet-5-5',
-    endpoint: 'foundry-claude',
+    endpoint: 'foundry',
     deployment: 'claude-sonnet-5-5',
     family: 'claude-sonnet-5-5',
     residency: 'global',
     capabilities: ['stream', 'tools', 'json-schema', 'reasoning'],
+    apis: { chat: 'anthropic/messages@1' },
+    operations: ['chat'],
     enabled: false,
     origin: 'discovered',
     classified: true,
   },
   {
     id: 'foundry-openai/gpt-image-1.5',
-    endpoint: 'foundry-openai',
+    endpoint: 'foundry',
     deployment: 'gpt-image-1.5',
     family: 'gpt-image-1.5',
     residency: 'global',
     capabilities: [],
+    apis: { 'generate-image': 'openai/generate-image@1' },
     operations: ['generate-image'],
     enabled: true,
     origin: 'catalog',
@@ -107,9 +120,46 @@ export const exampleOperationKinds: OperationKind[] = [
     kind: 'generate-image',
     builtIn: false,
     maturity: 'test',
-    descriptors: [{ id: 'foundry-openai/generate-image@1', status: 'review' }],
+    descriptors: [{ id: 'openai/generate-image@1', status: 'review', family: 'openai' }],
   },
 ];
+
+const builtInApi = (id: string, kind: string, family: string): ModelApi => ({
+  id,
+  kind,
+  family,
+  source: 'built-in',
+  status: 'typed',
+  models: [],
+});
+
+const builtInApis: ModelApi[] = [
+  builtInApi('anthropic/messages@1', 'chat', 'anthropic'),
+  builtInApi('openai/chat-completions@1', 'chat', 'openai'),
+  builtInApi('openai/decide@1', 'decide', 'openai'),
+  builtInApi('openai/responses@1', 'chat', 'openai'),
+];
+
+const registryOf = (descriptors: DescriptorDetail[]): ModelApi[] =>
+  [
+    ...builtInApis.map((a) => {
+      const described = descriptors.find((d) => d.id === a.id);
+      return described ? { ...a, summary: described.summary } : a;
+    }),
+    ...descriptors
+      .filter((d) => !builtInApis.some((a) => a.id === d.id))
+      .map((d): ModelApi => ({
+        id: d.id,
+        kind: d.operation,
+        family: d.family ?? 'openai',
+        source: d.source,
+        status: d.status,
+        summary: d.summary,
+        models: [],
+      })),
+  ].sort((a, b) => a.id.localeCompare(b.id));
+
+export const exampleApis: ModelApi[] = registryOf(exampleDescriptors());
 
 export const exampleModels: OperatorModel[] = baseModels.map((m) => {
   const usage = exampleModelUsage[m.id];
@@ -159,14 +209,13 @@ export const exampleBlocks: BuildingBlocks = {
       description: 'Klassifiser tekst',
       usedBy: ['999888777/postsortering-flyt'],
     },
-    { ref: 'retrieve@1', description: 'Søk i datasett', usedBy: [] },
+    { ref: 'retrieve@1', description: 'Søk i dokumentsamlinger', usedBy: [] },
   ],
   tools: [
     { ref: 'rag@1', configSchema: { type: 'object' }, usedBy: ['991825827/kunnskapsassistenten'] },
   ],
   types: exampleBlockTypes,
   registry: exampleRegistry,
-  agencies: exampleAgencies,
 };
 
 export const exampleQuality: QualityOverview = {
@@ -193,18 +242,6 @@ export const exampleQuality: QualityOverview = {
   history: exampleHistory,
 };
 
-export const exampleSupport: SupportSessionRow[] = [
-  {
-    id: 's2',
-    operator: 'Jon Øien',
-    tenant: '983888999',
-    reason: 'Feil i datasett meldt av kunden, sak DIG-4409',
-    openedAt: '2026-10-07T09:12:00+02:00',
-    expiresAt: '2026-10-07T09:42:00+02:00',
-    status: 'expired',
-  },
-];
-
 export const exampleRunning: RunningTask[] = [
   {
     task: 't-101',
@@ -220,6 +257,12 @@ export const exampleRunning: RunningTask[] = [
     at: '2026-10-07T09:59:00Z',
     service: 'hoeringsoppsummering',
   },
+];
+
+export const exampleFinished: RunningTask[] = [
+  { task: 't-090', tenant: '974222333', status: 'completed', at: '2026-10-07T08:12:00Z' },
+  { task: 't-091', tenant: '999888777', status: 'failed', at: '2026-10-07T08:40:00Z' },
+  { task: 't-092', tenant: '983555666', status: 'cancelled', at: '2026-10-07T09:05:00Z' },
 ];
 
 const json = (body: unknown, status = 200) =>
@@ -258,7 +301,14 @@ const asAccessRequest = (o: OnboardingRequest): AccessRequest => ({
   status: o.steps.access.doneAt ? 'approved' : 'pending',
   ...(o.steps.terms.doneAt ? { terms: { at: o.steps.terms.doneAt } } : {}),
   ...(o.steps.access.doneAt
-    ? { decision: { by: o.steps.access.doneBy ?? 'Digdir', at: o.steps.access.doneAt, reason: '' } }
+    ? {
+        decision: {
+          by: 'operator:entra:lise',
+          ...(o.steps.access.doneBy ? { byName: o.steps.access.doneBy } : {}),
+          at: o.steps.access.doneAt,
+          reason: '',
+        },
+      }
     : {}),
 });
 
@@ -274,16 +324,66 @@ export const mockFetch = (
   refresh: RefreshResult = { discovered: 3, failed: [] },
   audit: AuditEntry[] = exampleOperatorAudit,
 ): typeof fetch => {
-  const sessions = new Map<string, SupportSession>();
+  const contentReasons = new Map<string, string>();
+  const flagRoutes = flagsMock(json);
   let shared = structuredClone(exampleShared);
   let queue = structuredClone(exampleLabelQueue);
-  let support = structuredClone(exampleSupport);
+  const sinkLabels = structuredClone(exampleSinkLabels);
   let running = structuredClone(exampleRunning);
   let current = structuredClone(models);
   let blocks = structuredClone(exampleBlocks);
   let onboarding = structuredClone(exampleOnboarding);
-  const tenantValues = new Map<string, Record<string, unknown>>();
+  let blockReviews = [
+    {
+      id: '6f1c2b0e-8c1a-4a55-9d0c-2f7d3c1e9a10',
+      tenant: '974760673',
+      tenantName: 'Brønnøysundregistrene',
+      block: 'figur',
+      version: 2,
+      status: 'pending',
+      requestedBy: 'Kari Nordmann',
+      requestedAt: '2026-11-20T09:30:00Z',
+      reason: 'Flere virksomheter trenger samme figur.',
+      title: { nb: 'Figur', en: 'Figure' },
+      reads: ['answer.text', 'sources.title'],
+      events: ['ask', 'notify'],
+      bytes: 412,
+      sha256: 'a'.repeat(64),
+      sourceFiles: [{ path: 'block/source/figur.ts', bytes: 96 }],
+      bundle: "genki.onRender(() => { document.body.innerHTML = '<script>alert(1)</script>'; });",
+      sources: { 'block/source/figur.ts': 'export const figur = "<script>alert(1)</script>";' },
+    },
+  ];
+  const tenantValues = new Map<string, Record<string, unknown>>([
+    ['974222333', { 'usage.monthlyTokens': 40_000_000 }],
+  ]);
   const tenantKeys = new Map<string, TenantKey[]>([
+    [
+      '974222333',
+      [
+        {
+          id: 'k-ed-1',
+          name: 'horingsanalyse-i-bruk',
+          createdAt: '2026-09-02T09:00:00Z',
+          expiresAt: '2027-03-02T09:00:00Z',
+          revokedAt: null,
+        },
+        {
+          id: 'k-ed-2',
+          name: 'svarbrev-testutgave',
+          createdAt: '2026-10-14T09:00:00Z',
+          expiresAt: null,
+          revokedAt: null,
+        },
+        {
+          id: 'k-ed-3',
+          name: 'regelverk-gammel',
+          createdAt: '2026-05-03T09:00:00Z',
+          expiresAt: '2026-11-03T09:00:00Z',
+          revokedAt: null,
+        },
+      ],
+    ],
     [
       '999888777',
       [
@@ -309,12 +409,13 @@ export const mockFetch = (
   const matrixRuns = new Map<string, { run: Record<string, unknown>; polls: number }>();
   let tenantList = structuredClone(tenants);
   let log = structuredClone(audit);
-  const tracing = structuredClone(exampleTracing);
   const grid = structuredClone(exampleSettingsGrid);
   const history = structuredClone(exampleSettingHistory);
   const searchEngines = searchEnginesMock();
+  let demos: Promise<ReturnType<typeof demosMock>> | undefined;
   const schemaFixtures = fixtureSchemaFetch();
-  const secrets = new Set<string>(['foundry-openai-key', 'foundry-claude-key']);
+  const secrets = new Set<string>(['foundry-key', 'local-model-key', 'gammel-testnokkel']);
+  const secretChanges = new Map<string, string>([['foundry-key', '2026-10-01T09:30:00Z']]);
 
   const tenantName = (org: string) => tenantList.find((t) => t.orgNumber === org)?.name ?? org;
   const record = (
@@ -344,8 +445,27 @@ export const mockFetch = (
     ];
   };
 
+  const recordAction = (action: string, target: string, reason = '') => {
+    log = [
+      {
+        task: `a-${log.length + 100}`,
+        tenant: 'alle',
+        tenantName: 'Alle',
+        action,
+        actor: `operator:${operatorName}`,
+        actorName: operatorName,
+        actorOrg: 'Digdir',
+        at: new Date().toISOString(),
+        outcome: 'applied',
+        target,
+        reason,
+      },
+      ...log,
+    ];
+  };
+
   const catalog = (): SettingInfo[] =>
-    grid.settings.map((s) => ({
+    grid.settings.map((s): SettingInfo => ({
       key: s.key,
       description: s.description,
       category: s.category,
@@ -353,6 +473,11 @@ export const mockFetch = (
       sensitivity: s.type === 'secret' ? 'secret' : 'normal',
       default: s.platform,
       settableAt: ['platform', ...s.scope],
+      ...(s.type === 'enum' && s.options
+        ? { schema: { enum: s.options.map((o) => o.value) } }
+        : s.type === 'int'
+          ? { schema: { type: 'integer', ...(s.min === undefined ? {} : { minimum: s.min }) } }
+          : {}),
     }));
   const defaults = (): DefaultVersion[] =>
     grid.settings
@@ -364,25 +489,43 @@ export const mockFetch = (
       '/operator/catalog/entries?kind=model-endpoint',
       [
         {
-          id: 'foundry-openai',
+          id: 'foundry',
           scope: 'platform',
           origin: 'seed',
-          version: 1,
+          version: 2,
           spec: {
-            protocol: 'openai-chat',
             baseURL: 'https://foundry.example',
-            auth: { kind: 'api-key', secret: 'secret://platform/foundry-openai-key' },
+            families: { openai: '/openai/v1', anthropic: '/anthropic' },
+            auth: { kind: 'api-key', secret: 'secret://platform/foundry-key' },
+            settings: { keyId: 'AKID-7' },
+            keys: { signing: 'secret://platform/foundry-signing-key' },
+            discovery: [
+              {
+                source: 'azure-deployments',
+                idPrefix: 'foundry-openai',
+                exclude: ['claude-*', 'text-embedding-*'],
+                capabilities: ['stream', 'tools', 'json-schema'],
+                apis: { chat: 'openai/chat-completions@1' },
+              },
+              {
+                source: 'azure-deployments',
+                idPrefix: 'foundry-claude',
+                include: ['claude-*'],
+                capabilities: ['stream', 'tools', 'json-schema', 'reasoning'],
+                apis: { chat: 'anthropic/messages@1' },
+              },
+            ],
           },
         },
         {
-          id: 'foundry-claude',
+          id: 'local-model',
           scope: 'platform',
           origin: 'seed',
           version: 1,
           spec: {
-            protocol: 'anthropic-messages',
-            baseURL: 'https://foundry.example/anthropic',
-            auth: { kind: 'api-key', secret: 'secret://platform/foundry-claude-key' },
+            baseURL: 'https://local-model.example',
+            families: { openai: '' },
+            auth: { kind: 'bearer', secret: 'secret://platform/local-model-key' },
           },
         },
       ],
@@ -395,7 +538,7 @@ export const mockFetch = (
           scope: 'platform',
           origin: 'seed',
           version: 1,
-          spec: { name: 'Kudos', endpoint: 'typesense', residency: 'norway' },
+          spec: { name: 'Kudos', endpoint: 'elasticsearch', residency: 'norway' },
         },
       ],
     ],
@@ -568,11 +711,79 @@ export const mockFetch = (
         },
         409,
       );
+    // The mock starts no runs (its execute refuses), so a pipeline has none to show or act on.
+    if (method === 'GET' && /\/pipelines\/[^/]+\/executions$/.test(path))
+      return json({
+        data: [],
+        backend: { name: 'elasticsearch', available: false, reason: 'no write key configured' },
+        nextRunAt: null,
+      });
+    if (method === 'POST' && /\/executions\/[^/]+\/(cancel|redrive|readmit)$/.test(path))
+      return json(
+        {
+          title: 'No such run',
+          status: 409,
+          errors: [{ path: 'execution', message: 'the mock has no runs' }],
+        },
+        409,
+      );
     if (method === 'GET' && /\/pipelines$/.test(path))
       return json({
         data: configs.get(path) ?? [],
-        backend: { name: 'typesense', available: false, reason: 'no write key configured' },
+        backend: { name: 'elasticsearch', available: false, reason: 'no write key configured' },
       });
+    const statusOf = (
+      e: Record<string, unknown>,
+      owner: { tenant: string; name: string | null },
+    ) => ({
+      id: e.id,
+      fullId: e.id,
+      owner,
+      engine: 'elasticsearch',
+      engineTitle: 'Elasticsearch',
+      documents: null,
+      lastExecution: null,
+      nextRunAt: null,
+    });
+    const platformOwner = { tenant: '991825827', name: 'Digitaliseringsdirektoratet' };
+    if (method === 'GET' && path === '/operator/datasets')
+      return json({
+        data: (configs.get('/operator/catalog/entries?kind=dataset') ?? []).map((e) =>
+          statusOf(e, platformOwner),
+        ),
+      });
+    // A tenant's list: the platform datasets it sees and its own, as the tenant catalogue lists them.
+    const tenantStatus = /^\/tenants\/(\d{9})\/datasets$/.exec(path);
+    if (method === 'GET' && tenantStatus) {
+      const tenant = tenantStatus[1] as string;
+      return json({
+        data: [
+          ...(configs.get('/operator/catalog/entries?kind=dataset') ?? []).map((e) =>
+            statusOf(e, platformOwner),
+          ),
+          ...(tenantConfigs.get(`${tenant}:catalog:dataset`) ?? []).map((e) =>
+            statusOf(e, { tenant, name: null }),
+          ),
+        ],
+      });
+    }
+    const engineOf = /^\/operator\/datasets\/([^/]+)\/engine$/.exec(path);
+    if (method === 'GET' && engineOf) {
+      const id = decodeURIComponent(engineOf[1] as string);
+      const entry = (configs.get('/operator/catalog/entries?kind=dataset') ?? []).find(
+        (e) => e.id === id,
+      );
+      if (!entry) return json({ title: 'Not found', status: 404 }, 404);
+      return json({
+        dataset: id,
+        endpoint: String((entry.spec as { endpoint?: string }).endpoint),
+        embedding: null,
+        canSwitch: true,
+        retentionDays: 14,
+      });
+    }
+    if (method === 'GET' && full === '/operator/catalog/entries?kind=knowledge-endpoint')
+      return json({ data: configs.get(full) ?? [] });
     if (method === 'GET') {
       const key = configListOf(full);
       return key ? json({ data: configs.get(key) }) : undefined;
@@ -619,7 +830,36 @@ export const mockFetch = (
   };
 
   const decisions = queueMock(record);
+  const quotaRoutes = quotaRequestsMock(json, recordAction, (org, monthlyTokens) =>
+    tenantValues.set(org, { ...tenantValues.get(org), 'usage.monthlyTokens': monthlyTokens }),
+  );
+  let readContent: OrgMockContext['contentRead'] = () => undefined;
+  const orgRoutes = orgMock(json, {
+    now: () => new Date(),
+    tenants: () => tenantList,
+    log: () => log,
+    quotaOf: (org) => {
+      const own = tenantValues.get(org)?.['usage.monthlyTokens'];
+      return typeof own === 'number' ? own : undefined;
+    },
+    quotaRequests: () => quotaRoutes.rows(),
+    flagRows: () => flagRoutes.rows(),
+    contentRead: (tenant, target) => readContent(tenant, target),
+  });
+  const operateRoutes = operateMock(json, {
+    now: () => new Date(),
+    tenants: () => tenantList,
+    log: () => log,
+    recordAction,
+    failedRuns: (now) => orgRoutes.failedRuns(now),
+  });
   const endpointKey = '/operator/catalog/entries?kind=model-endpoint';
+  const operations = operationsMock(
+    () => current,
+    'test',
+    () => (configs.get(endpointKey) ?? []).map((e) => String(e.id)),
+    recordAction,
+  );
   const modelRoute = (
     path: string,
     method: string,
@@ -638,22 +878,41 @@ export const mockFetch = (
         return json({ title: 'Hemmeligheten mangler en verdi', status: 400 }, 400);
       const name = decodeURIComponent(secret[1] ?? '');
       secrets.add(name);
+      secretChanges.set(name, new Date().toISOString());
       record('alle', 'Lagret hemmelighet', name, reason);
       return new Response(null, { status: 204 });
     }
-    if (endpoint && method === 'POST') {
+    if (secret && method === 'DELETE') {
+      const name = decodeURIComponent(secret[1] ?? '');
+      const used = (configs.get(endpointKey) ?? []).some((entry) =>
+        JSON.stringify(entry.spec ?? {}).includes(`secret://platform/${name}"`),
+      );
+      if (used) return json({ title: 'Plattformhemmeligheten er i bruk', status: 409 }, 409);
+      if (!secrets.delete(name)) return notFound();
+      secretChanges.delete(name);
+      record('alle', 'Slettet hemmelighet', name, reason);
+      return new Response(null, { status: 204 });
+    }
+    if (endpoint && (method === 'POST' || (method === 'PUT' && endpoint[1]))) {
+      const editing = method === 'PUT' ? decodeURIComponent(endpoint[1] ?? '') : undefined;
       const b = body() as {
         id?: string;
-        protocol?: string;
+        families?: Record<string, string>;
         baseURL?: string;
         auth?: { kind?: string; secret?: string };
+        discovery?: unknown[];
+        settings?: Record<string, string>;
+        keys?: Record<string, string>;
       };
+      const id = editing ?? b.id;
       const list = configs.get(endpointKey) ?? [];
+      const known = new Set(registryOf(operations.descriptors()).map((a) => a.family));
+      const families = Object.keys(b.families ?? {});
       const errors = [
-        ...(b.id && /^[a-z0-9-]+$/.test(b.id) ? [] : [{ path: 'id', message: 'Ugyldig navn' }]),
-        ...(b.protocol === 'openai-chat' || b.protocol === 'anthropic-messages'
+        ...(id && /^[a-z0-9-]+$/.test(id) ? [] : [{ path: 'id', message: 'Ugyldig navn' }]),
+        ...(families.length > 0 && families.every((f) => known.has(f))
           ? []
-          : [{ path: 'protocol', message: 'Ukjent protokoll' }]),
+          : [{ path: 'families', message: 'Ukjent API-familie' }]),
         ...(/^https:\/\//.test(b.baseURL ?? '')
           ? []
           : [{ path: 'baseURL', message: 'Adressen må starte med https://' }]),
@@ -663,20 +922,40 @@ export const mockFetch = (
       ];
       if (errors.length)
         return json({ title: 'Ugyldig modellendepunkt', status: 400, errors }, 400);
-      if (list.some((e) => e.id === b.id))
+      const existing = list.find((e) => e.id === id);
+      if (editing && !existing) return notFound();
+      if (!editing && existing)
         return json({ title: 'Endepunktet finnes allerede', status: 409 }, 409);
       const entry = {
-        id: b.id,
+        id,
         scope: 'platform',
         origin: 'api',
-        version: 1,
-        spec: { protocol: b.protocol, baseURL: b.baseURL, auth: b.auth },
+        version: Number(existing?.version ?? 0) + 1,
+        spec: {
+          baseURL: b.baseURL,
+          auth: b.auth,
+          families: b.families,
+          ...(b.discovery
+            ? { discovery: b.discovery }
+            : existing && (existing.spec as Record<string, unknown>).discovery
+              ? { discovery: (existing.spec as Record<string, unknown>).discovery }
+              : {}),
+          ...(b.settings ? { settings: b.settings } : {}),
+          ...(b.keys ? { keys: b.keys } : {}),
+        },
         by: 'operator:entra:lise',
         at: new Date().toISOString(),
       };
-      configs.set(endpointKey, [...list, entry]);
-      record('alle', 'La til modellendepunkt', b.id ?? '', reason);
-      return json(entry, 201);
+      configs.set(
+        endpointKey,
+        existing ? list.map((e) => (e.id === id ? entry : e)) : [...list, entry],
+      );
+      recordAction(
+        'platform.catalog.publish',
+        `catalog:model-endpoint/${id}@${entry.version}`,
+        reason,
+      );
+      return json(entry, existing ? 200 : 201);
     }
     if (endpoint?.[1] && method === 'DELETE') {
       const id = decodeURIComponent(endpoint[1]);
@@ -693,7 +972,7 @@ export const mockFetch = (
         list.filter((e) => e.id !== id),
       );
       current = current.filter((m) => m.endpoint !== id);
-      record('alle', 'Fjernet modellendepunkt', id, reason);
+      recordAction('platform.catalog.delete', `catalog:model-endpoint/${id}`, reason);
       return new Response(null, { status: 204 });
     }
     if (price && method === 'PUT') {
@@ -712,7 +991,7 @@ export const mockFetch = (
         },
       };
       current = current.map((m) => (m.id === id ? next : m));
-      record('alle', 'Satte pris', found.deployment, reason);
+      recordAction('platform.catalog.publish', `catalog:price/${id}@1`, reason);
       return json(next.price);
     }
     if (model && method === 'PUT') {
@@ -722,6 +1001,7 @@ export const mockFetch = (
         deployment: string;
         residency: Residency;
         capabilities: Capability[];
+        apis?: Record<string, string>;
         enabled: boolean;
       };
       if (!(configs.get(endpointKey) ?? []).some((e) => e.id === b.endpoint))
@@ -734,12 +1014,13 @@ export const mockFetch = (
         deployment: b.deployment,
         residency: b.residency,
         capabilities: b.capabilities,
+        ...(b.apis ? { apis: b.apis, operations: Object.keys(b.apis) } : {}),
         enabled: b.enabled,
         origin: found?.origin ?? 'catalog',
         classified: true,
       };
       current = found ? current.map((m) => (m.id === id ? next : m)) : [...current, next];
-      record('alle', found ? 'Endret modell' : 'La til modell', b.deployment, reason);
+      recordAction('platform.catalog.publish', `catalog:model/${id}@1`, reason);
       return json(next);
     }
     return undefined;
@@ -757,10 +1038,46 @@ export const mockFetch = (
     const given = raw === null ? null : decodeURIComponent(raw);
     const reason = given === null || reasonTooShort(given) ? null : given;
     const body = () => JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
-    const session = (tenant: string | undefined) => {
-      const s = sessions.get(headers.get('support-session') ?? '');
-      return s && s.tenant === tenant ? s : undefined;
+    const contentRead = (tenant: string, target: string) => {
+      const given = contentReasons.get(tenant);
+      if (given === undefined)
+        return json(
+          {
+            type: 'urn:genai:problem:content-reason-required',
+            title: 'Give a reason to see this content',
+            status: 403,
+            tenant,
+          },
+          403,
+        );
+      log = [
+        {
+          task: `a-${log.length + 100}`,
+          tenant,
+          onBehalfOf: tenant,
+          tenantName: tenantName(tenant),
+          action: 'platform.content.read',
+          actor: `operator:${operatorName}`,
+          actorName: operatorName,
+          actorOrg: 'Digdir',
+          at: new Date().toISOString(),
+          outcome: 'applied',
+          target: `content:${target}`,
+          reason: given,
+        },
+        ...log,
+      ];
+      return undefined;
     };
+    readContent = contentRead;
+    const organisation = orgRoutes(path, method, url.searchParams, body, reason);
+    if (organisation) return organisation;
+    const operate = operateRoutes(path, method, url.searchParams, body, reason, contentRead);
+    if (operate) return operate;
+    const flagged = flagRoutes(path, method, reason, body);
+    if (flagged) return flagged;
+    const quota = quotaRoutes(path, method, url.searchParams, reason, body);
+    if (quota) return quota;
 
     if (path === '/operator/onboarding/requests' && method === 'GET') {
       const queued =
@@ -773,6 +1090,26 @@ export const mockFetch = (
           ...queued,
         ],
       });
+    }
+    if (path === '/operator/block-share-requests' && method === 'GET') {
+      return json({
+        data: blockReviews.map(({ bundle: _bundle, sources: _sources, ...row }) => row),
+      });
+    }
+    const blockReview = /^\/operator\/block-share-requests\/([^/]+)(?:\/(approve|decline))?$/.exec(
+      path,
+    );
+    if (blockReview) {
+      const found = blockReviews.find((r) => r.id === blockReview[1]);
+      if (!found) return notFound();
+      if (method === 'GET' && !blockReview[2]) return json(found);
+      if (method === 'POST' && blockReview[2]) {
+        if (!reason) return needReason();
+        blockReviews = blockReviews.filter((r) => r !== found);
+        return blockReview[2] === 'approve'
+          ? json({ status: 'approved', version: found.version + 1 })
+          : json({ status: 'declined' });
+      }
     }
     const onboardingDecision = /^\/operator\/onboarding\/requests\/(\d{9})\/decision$/.exec(path);
     if (onboardingDecision && method === 'POST') {
@@ -797,10 +1134,21 @@ export const mockFetch = (
     }
     const schemaReply = method === 'GET' ? schemaFixtures(path) : undefined;
     if (schemaReply !== undefined) return json(schemaReply);
+    const operationReply = operations(path, method, reason, body);
+    if (operationReply) return operationReply;
     const queueReply = decisions(path, method, reason, body);
     if (queueReply) return queueReply;
     const modelReply = modelRoute(path, method, reason, body);
     if (modelReply) return modelReply;
+    if (
+      /^\/operator\/(demos(\/|$)|recordings\/|demo-settings$|demo-service-apps$|demo-drafts$|demo-voices(\/|$)|demo-line-previews\/)/.test(
+        path,
+      )
+    ) {
+      demos ??= import('./screens/demos/mock').then((m) => m.demosMock());
+      const demoReply = await (await demos)(path, method, reason, body, headers.get('if-match'));
+      if (demoReply) return demoReply;
+    }
     const engineReply = searchEngines(path, method, reason, body);
     if (engineReply) return engineReply;
     const configReply = configRoute(path, url.search, method, reason, body);
@@ -852,7 +1200,33 @@ export const mockFetch = (
     if (path === '/health') return json({ status: 'ok', version: '484179f' });
     if (path === '/settings') return json({ data: catalog() });
     if (path === '/settings/defaults') return json({ data: defaults() });
-    if (path === '/operator/settings/grid') return json(grid);
+    if (path === '/operator/settings/overrides')
+      return json({
+        tenants: Object.fromEntries(
+          grid.tenants.map((tenant) => [
+            tenant,
+            {
+              values: Object.fromEntries(
+                grid.settings.flatMap((s) =>
+                  tenant in s.tenants ? [[s.key, s.tenants[tenant]]] : [],
+                ),
+              ),
+              pins: {},
+            },
+          ]),
+        ),
+        services: grid.services.map((service) => ({
+          tenant: service.tenant,
+          service: service.name,
+          version: 1,
+          settings: Object.fromEntries(
+            grid.settings.flatMap((s) => {
+              const id = `${service.tenant}/${service.name}`;
+              return id in s.services ? [[s.key, s.services[id]]] : [];
+            }),
+          ),
+        })),
+      });
     const changelogPath = /^\/settings\/defaults\/([^/]+)\/changelog$/.exec(path);
     if (changelogPath) {
       const key = decodeURIComponent(changelogPath[1] ?? '');
@@ -893,16 +1267,15 @@ export const mockFetch = (
           dryRun: true,
           services: grid.services.map((s) => {
             const id = `${s.tenant}/${s.name}`;
-            const pinned = setting.pins?.[id];
             const own = setting.services[id] ?? setting.tenants[s.tenant];
-            const status = pinned ? 'pinned' : own !== undefined ? 'overridden' : 'changes';
+            const status = own !== undefined ? 'overridden' : 'changes';
             return {
               tenant: s.tenant,
               service: s.name,
               version: 7,
               status,
-              before: pinned?.value ?? own ?? setting.platform,
-              after: status === 'changes' ? value : (pinned?.value ?? own),
+              before: own ?? setting.platform,
+              after: status === 'changes' ? value : own,
             };
           }),
         });
@@ -918,8 +1291,6 @@ export const mockFetch = (
     }
     const transfer = /^\/tenants\/([^/]+)\/(export|import)$/.exec(path);
     if (transfer) {
-      if (!session(transfer[1]))
-        return json({ title: 'Not allowed for this tenant', status: 403 }, 403);
       if (transfer[2] === 'export')
         return json({
           format: 'genai-tenant-export/v1',
@@ -963,7 +1334,6 @@ export const mockFetch = (
     const tenantSetting = /^\/tenants\/([^/]+)\/settings\/([^/]+)$/.exec(path);
     if (tenantSetting && tenantSetting[2] !== 'effective' && method === 'PUT') {
       const org = tenantSetting[1] ?? '';
-      if (!session(org)) return json({ title: 'Not allowed for this tenant', status: 403 }, 403);
       if (!reason) return needReason();
       const key = decodeURIComponent(tenantSetting[2] ?? '');
       const value = body().value;
@@ -973,14 +1343,11 @@ export const mockFetch = (
     }
     const keysPath = /^\/tenants\/([^/]+)\/access$/.exec(path);
     if (keysPath && method === 'GET') {
-      if (!session(keysPath[1]))
-        return json({ title: 'Not allowed for this tenant', status: 403 }, 403);
       return json({ services: [], keys: tenantKeys.get(keysPath[1] ?? '') ?? [] });
     }
     const revokeKey = /^\/tenants\/([^/]+)\/api-keys\/([^/]+)\/revoke$/.exec(path);
     if (revokeKey && method === 'POST') {
       const org = revokeKey[1] ?? '';
-      if (!session(org)) return json({ title: 'Not allowed for this tenant', status: 403 }, 403);
       if (!reason) return needReason();
       const list = tenantKeys.get(org) ?? [];
       const found = list.find((k) => k.id === revokeKey[2] && !k.revokedAt);
@@ -995,8 +1362,6 @@ export const mockFetch = (
     }
     const effective = /^\/tenants\/([^/]+)\/settings\/effective$/.exec(path);
     if (effective) {
-      if (!session(effective[1]))
-        return json({ title: 'Not allowed for this tenant', status: 403 }, 403);
       const service = url.searchParams.get('service') ?? '';
       if (!service)
         return json(
@@ -1026,57 +1391,99 @@ export const mockFetch = (
     }
     const timeline = /^\/tenants\/([^/]+)\/tasks\/([^/]+)\/timeline$/.exec(path);
     if (timeline) {
-      if (!session(timeline[1]))
-        return json({ title: 'Not allowed for this tenant', status: 403 }, 403);
+      const refused = contentRead(timeline[1] ?? '', `task/${timeline[2] ?? ''}/timeline`);
+      if (refused) return refused;
       return timeline[1] === '999888777' && timeline[2] === exampleTimeline.id
         ? json(exampleTimeline)
         : notFound();
     }
-    if (path === '/operator/models' && method === 'GET') return json({ data: current });
-    if (path === '/operator/operation-kinds' && method === 'GET')
+    if (path === '/operator/secrets' && method === 'GET') {
+      const users = new Map<string, { kind: string; id: string }[]>();
+      for (const entry of configs.get(endpointKey) ?? []) {
+        const spec = (entry.spec ?? {}) as {
+          auth?: { secret?: string };
+          keys?: Record<string, string>;
+        };
+        for (const ref of [spec.auth?.secret, ...Object.values(spec.keys ?? {})]) {
+          const name = ref?.startsWith('secret://platform/')
+            ? ref.slice('secret://platform/'.length)
+            : undefined;
+          if (name)
+            users.set(name, [
+              ...(users.get(name) ?? []),
+              { kind: 'model-endpoint', id: String(entry.id) },
+            ]);
+        }
+      }
       return json({
-        environment: 'test',
-        governs: 'descriptor-calls',
-        data: exampleOperationKinds,
+        data: [...new Set([...secrets, ...users.keys()])].sort().map((name) => ({
+          name,
+          ref: `secret://platform/${name}`,
+          set: secrets.has(name),
+          ...(secretChanges.has(name) ? { changedAt: secretChanges.get(name) } : {}),
+          usedBy: users.get(name) ?? [],
+        })),
       });
-    if (path === '/operator/models/refresh' && method === 'POST')
-      return reason ? json(refresh) : json({ error: 'a change reason is required' }, 400);
+    }
+    if (path === '/operator/apis' && method === 'GET')
+      return json({
+        data: registryOf(operations.descriptors()).map((a) => ({
+          ...a,
+          models: current
+            .filter((m) => Object.values(m.apis ?? {}).includes(a.id))
+            .map((m) => m.id),
+        })),
+      });
+    if (path === '/operator/models' && method === 'GET') return json({ data: current });
+    if (path === '/operator/models/refresh' && method === 'POST') {
+      if (!reason) return json({ error: 'a change reason is required' }, 400);
+      recordAction('platform.models.refresh', 'models', reason);
+      return json(refresh);
+    }
     if (path.startsWith('/operator/models/') && method === 'PATCH') {
       if (!reason) return json({ error: 'a change reason is required' }, 400);
       const id = path.slice('/operator/models/'.length);
       const found = current.find((m) => m.id === id);
       if (!found) return json({ error: `no model ${id}` }, 404);
-      const updated = { ...found, ...body(), classified: true };
+      const change = body() as Partial<OperatorModel>;
+      const updated = {
+        ...found,
+        ...change,
+        ...(change.apis ? { operations: Object.keys(change.apis) } : {}),
+        classified: true,
+      };
       current = current.map((m) => (m.id === id ? updated : m));
-      record('alle', 'Endret modell', found.deployment, reason);
+      recordAction('platform.models.classify', `model:${id}`, reason);
       return json(updated);
     }
-    if (path === '/support-sessions' && method === 'POST') {
-      const b = body() as { tenant: string; reason: string; minutes?: number };
-      const minutes = b.minutes ?? 30;
-      const opened: SupportSession = {
-        id: `s-${sessions.size + 10}`,
-        operator: operatorName,
-        operatorName,
-        tenant: b.tenant,
-        reason: b.reason,
-        openedAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + minutes * 60000).toISOString(),
-      };
-      sessions.set(opened.id, opened);
-      support = [{ ...opened, status: 'active' }, ...support];
-      record(
-        b.tenant,
-        `Støttetilgang startet (${minutes} min)`,
-        'Hele portalen, endringer logges',
-        b.reason,
-      );
-      return json(opened, 201);
+    const contentReason = /^\/operator\/tenants\/(\d{9})\/content-reason$/.exec(path);
+    if (contentReason && method === 'POST') {
+      const org = contentReason[1] ?? '';
+      const given = String(body().reason ?? '').trim();
+      if (reasonTooShort(given)) return needReason();
+      contentReasons.set(org, given);
+      log = [
+        {
+          task: `a-${log.length + 100}`,
+          tenant: org,
+          onBehalfOf: org,
+          tenantName: tenantName(org),
+          action: 'platform.content.reason',
+          actor: `operator:${operatorName}`,
+          actorName: operatorName,
+          actorOrg: 'Digdir',
+          at: new Date().toISOString(),
+          outcome: 'applied',
+          target: `tenant:${org}`,
+          reason: given,
+        },
+        ...log,
+      ];
+      const day = new Date().toISOString().slice(0, 10);
+      return json({ tenant: org, reason: given, day, expiresAt: `${day}T22:59:59.999Z` }, 201);
     }
     const auditPath = /^\/tenants\/([^/]+)\/audit$/.exec(path);
     if (auditPath && method === 'GET') {
-      if (!session(auditPath[1]))
-        return json({ title: 'Not allowed for this tenant', status: 403 }, 403);
       return json(log.filter((a) => a.tenant === auditPath[1]));
     }
     if (path === '/operator/audit' && method === 'GET') return json({ data: log });
@@ -1144,61 +1551,17 @@ export const mockFetch = (
       return json({ availableTo: b.availableTo });
     }
     if (path === '/operator/building-blocks') return json(blocks);
-    const block =
-      /^\/operator\/building-blocks\/([^/]+)\/(availability|disable|contract-tests|versions\/([^/]+)\/release)$/.exec(
-        path,
-      );
-    if (block) {
-      const id = decodeURIComponent(block[1] ?? '');
+    const contractTests = /^\/operator\/building-blocks\/([^/]+)\/contract-tests$/.exec(path);
+    if (contractTests && method === 'POST') {
+      const id = decodeURIComponent(contractTests[1] ?? '');
       const found = blocks.registry?.find((b) => b.id === id);
       if (!found) return notFound();
-      if (block[2] === 'contract-tests') return json({ ok: true });
-      if (!reason) return needReason();
-      const update = (patch: Partial<typeof found>) => {
-        blocks = {
-          ...blocks,
-          registry: (blocks.registry ?? []).map((b) => (b.id === id ? { ...b, ...patch } : b)),
-        };
-      };
-      if (block[2] === 'availability') {
-        const b = body() as { availability: 'all' | 'selected' | 'none'; agencies: string[] };
-        update({ availability: b.availability, agencies: b.agencies });
-        record('alle', 'Endret tilgjengelighet', found.name, reason);
-      } else if (block[2] === 'disable') {
-        update({
-          availability: 'none',
-          agencies: [],
-          badge: 'Deaktivert',
-          serviceCount: 0,
-          services: [],
-        });
-        record('alle', 'Deaktiverte byggekloss', found.name, reason);
-      } else {
-        if (!found.next || !found.next.testPassed)
-          return json({ title: 'Contract tests failed', status: 409 }, 409);
-        const released = { ...found };
-        delete released.next;
-        blocks = {
-          ...blocks,
-          registry: (blocks.registry ?? []).map((b) =>
-            b.id === id
-              ? {
-                  ...released,
-                  changelog: [
-                    {
-                      version: `${found.next?.version ?? ''} (tilgjengelig)`,
-                      at: 'I dag',
-                      text: found.next?.description ?? '',
-                    },
-                    ...(found.changelog ?? []),
-                  ],
-                }
-              : b,
-          ),
-        };
-        record('alle', 'Gjorde versjon tilgjengelig', `${found.name} ${block[3] ?? ''}`, reason);
-      }
-      return json({ ok: true });
+      return json({
+        passed: true,
+        version: found.version,
+        endedAt: new Date().toISOString(),
+        results: [],
+      });
     }
     if (path === '/operator/quality') return json(exampleQuality);
     if (path === '/operator/quality/matrix/estimate' && method === 'POST') {
@@ -1315,7 +1678,7 @@ export const mockFetch = (
           },
         ],
       };
-      record('alle', 'Registrerte ekstern byggekloss', manifest.id, reason);
+      record('alle', 'Registrerte ekstern del', manifest.id, reason);
       return json({ manifest: { ...manifest, origin: 'external' } }, 201);
     }
     if (path === '/operator/quality/matrix/release' && method === 'POST') {
@@ -1323,84 +1686,52 @@ export const mockFetch = (
       return json({ ok: true });
     }
     if (path === '/operator/quality/label-queue') return json({ data: queue, total: queue.length });
+    if (path === '/operator/quality/sink-labels' && method === 'GET') return json(sinkLabels);
+    if (path === '/operator/quality/sink-labels/fetch' && method === 'POST')
+      return json({ pending: 0, shared: [] });
+    const sinkDecision = /^\/operator\/quality\/sink-labels\/(accept|reject)$/.exec(path);
+    if (sinkDecision && method === 'POST') {
+      if (!reason) return needReason();
+      const b = body() as { tenant: string; connection: string; judge: string };
+      const found = sinkLabels.batches.find(
+        (x) => x.tenant === b.tenant && x.connection === b.connection && x.judge === b.judge,
+      );
+      if (!found) return notFound();
+      sinkLabels.batches = sinkLabels.batches.filter((x) => x !== found);
+      record(
+        b.tenant,
+        sinkDecision[1] === 'accept' ? 'Godtok etiketter' : 'Avviste etiketter',
+        `judge:${b.judge}`,
+        reason,
+      );
+      return json(
+        sinkDecision[1] === 'accept'
+          ? { accepted: found.labels.length }
+          : { rejected: found.labels.length },
+      );
+    }
     if (path === '/operator/quality/labels' && method === 'POST') {
       if (!reason) return needReason();
       const b = body() as { item: string };
       queue = queue.filter((q) => q.item !== b.item);
       return json(b);
     }
-    if (path === '/operator/tracing' && method === 'GET') return json(tracing);
-    const trace = /^\/operator\/tracing\/([^/]+)(\/test)?$/.exec(path);
-    if (trace) {
-      const tool = decodeURIComponent(trace[1] ?? '');
-      const existing = tracing.connections?.[tool];
-      if (trace[2]) {
-        return existing?.status === 'failing'
-          ? json({ delivered: false, code: '401' })
-          : json({ delivered: true, seconds: 0.8 });
-      }
-      if (!reason) return needReason();
-      if (method === 'DELETE') {
-        tracing.connections = Object.fromEntries(
-          Object.entries(tracing.connections ?? {}).filter(([id]) => id !== tool),
-        );
-        return json({ ok: true });
-      }
-      const b = body() as TraceSettings;
-      const newSecret = Object.values(b.secrets).some(Boolean);
-      const next: TraceConnection = {
-        hosting: b.hosting,
-        values: b.values,
-        scope: b.scope,
-        content: b.content,
-        mask: b.mask,
-        sampleRate: b.sampleRate,
-        syncScores: b.syncScores,
-        annotations: b.annotations,
-        status: !existing || newSecret ? 'ok' : existing.status,
-        secretsStored: true,
-        lastDelivery: existing?.lastDelivery ?? new Date().toISOString(),
-        sent24h: existing?.sent24h ?? 0,
-        queued: existing?.queued ?? 0,
-      };
-      tracing.connections = { ...tracing.connections, [tool]: next };
-      record('alle', existing ? 'Endret sporing' : 'Koblet til sporing', tool, reason);
-      return json(next);
-    }
-    if (path === '/operator/support-sessions') return json({ data: support });
-    const extendSession = /^\/operator\/support-sessions\/([^/]+)\/extend$/.exec(path);
-    if (extendSession && method === 'POST') {
-      if (!reason) return needReason();
-      const found = sessions.get(extendSession[1] ?? '');
-      if (!found) return notFound();
-      const minutes = Number(body().minutes ?? 15);
-      const next = {
-        ...found,
-        expiresAt: new Date(new Date(found.expiresAt).getTime() + minutes * 60000).toISOString(),
-      };
-      sessions.set(found.id, next);
-      support = support.map((x) => (x.id === found.id ? { ...x, expiresAt: next.expiresAt } : x));
-      record(found.tenant, `Støttetilgang forlenget (${minutes} min)`, 'Hele portalen', reason);
-      return json(next);
-    }
-    const endSession = /^\/operator\/support-sessions\/([^/]+)\/end$/.exec(path);
-    if (endSession && method === 'POST') {
-      if (!reason) return needReason();
-      const found = support.find((x) => x.id === endSession[1] && x.status === 'active');
-      if (!found) return notFound();
-      support = support.map((x) =>
-        x === found ? { ...x, status: 'ended', endedAt: new Date().toISOString() } : x,
-      );
-      sessions.delete(found.id);
-      record(found.tenant, 'Støttetilgang avsluttet', 'Hele portalen', reason);
-      return json({ ...found, status: 'ended' });
-    }
+    if (path === '/operator/tracing' && method === 'GET') return json(exampleTracing);
     if (path === '/operator/running-tasks') {
       const tenant = url.searchParams.get('tenant');
       const service = url.searchParams.get('service');
       return json({
         data: running.filter(
           (t) => (!tenant || t.tenant === tenant) && (!service || t.service === service),
+        ),
+      });
+    }
+    if (path === '/operator/tasks') {
+      const status = url.searchParams.get('status') ?? 'running';
+      const all = [...running, ...exampleFinished];
+      return json({
+        data: all.filter((t) =>
+          status === 'running' ? ['running', 'queued'].includes(t.status) : t.status === status,
         ),
       });
     }
@@ -1412,15 +1743,6 @@ export const mockFetch = (
       return json({ task: cancel[1], cancelled: true });
     }
     if (path === '/operator/operations') return json(exampleOperations);
-    const remind = /^\/operator\/onboarding\/(\d+)\/reminders$/.exec(path);
-    if (remind && method === 'POST') {
-      const found =
-        onboarding.find((o) => o.orgNumber === remind[1]) ??
-        tenantList.find((t) => t.orgNumber === remind[1]);
-      if (!found) return notFound();
-      record(found.orgNumber, 'Sendte påminnelse', found.name);
-      return json({ ok: true });
-    }
     return notFound();
   };
 };

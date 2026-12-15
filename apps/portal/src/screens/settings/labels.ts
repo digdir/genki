@@ -32,9 +32,14 @@ export const settingLabels: Record<string, { label: string; cat: string; desc?: 
   'retrieval.autoFilter.enabled': {
     label: 'Automatisk filter',
     cat: 'Søk',
-    desc: 'Legg til filter ut fra virksomhets- og årstall-navn i spørsmålet.',
+    desc: 'Finner virksomheter og årstall som søket nevner. En agent får dem som et hint og velger selv om den filtrerer. Andre tjenester løfter treff fra dem høyere opp uten å utelate noe.',
   },
   'retrieval.autoFilter.rules': { label: 'Regler for automatisk filter', cat: 'Søk' },
+  'retrieval.autoFilter.aliases': {
+    label: 'Andre navn på verdier',
+    cat: 'Søk',
+    desc: 'Navn som betyr det samme som en verdi i dokumentsamlingen, for eksempel en forkortelse. Hver oppføring er en gruppe navn. Når søket nevner ett av dem, gjelder det verdien slik den er lagret i dokumentsamlingen.',
+  },
   'retrieval.docTitle.fanout': { label: 'Tekstbiter per titteltreff', cat: 'Søk' },
   'retrieval.merge.mode': { label: 'Måte å flette søkene på', cat: 'Søk' },
   'retrieval.merge.rrfK': { label: 'Utjevning ved fletting (RRF k)', cat: 'Søk' },
@@ -58,7 +63,7 @@ export const settingLabels: Record<string, { label: string; cat: string; desc?: 
   'rag.topK': {
     label: 'Treff når tjenesten bare søker',
     cat: 'Søk',
-    desc: 'Tomt bruker standarden til arbeidsmåten.',
+    desc: 'Tomt bruker standarden til teknikken.',
   },
   'synthesis.contextTopK': {
     label: 'Kontekstvindu etter omrangering',
@@ -80,7 +85,7 @@ export const settingLabels: Record<string, { label: string; cat: string; desc?: 
   'synthesis.temperature': {
     label: 'Temperatur for svaret',
     cat: 'Svar',
-    desc: 'Tomt bruker standarden til arbeidsmåten.',
+    desc: 'Tomt bruker standarden til teknikken.',
   },
   'knowledge.nightWindow': { label: 'Nattvindu for tungt arbeid', cat: 'Søk' },
   'knowledge.heavyThreshold': { label: 'Grense for tungt arbeid (tekstbiter)', cat: 'Søk' },
@@ -89,7 +94,7 @@ export const settingLabels: Record<string, { label: string; cat: string; desc?: 
   'assistant.dailyTokens': {
     label: 'Tokens per dag for assistenten',
     cat: 'Assistent',
-    desc: 'Nullstilles kl. 00.00 norsk tid.',
+    desc: 'Nullstilles kl. 00:00 norsk tid.',
   },
   'assistant.model': { label: 'Modell for byggeassistenten', cat: 'Assistent' },
   'answers.writtenStandard': {
@@ -114,19 +119,20 @@ export const settingLabels: Record<string, { label: string; cat: string; desc?: 
   },
   'services.defaultModel': { label: 'Standardmodell for nye tjenester', cat: 'Modell' },
   'skills.defaultPassThreshold': {
-    label: 'Krav for publisering av ferdigheter',
+    label: 'Krav for publisering av arbeidsinstrukser',
     cat: 'Ferdigheter',
     desc: 'Andel testtilfeller som må bestå når testsettet ikke har eget krav.',
   },
-  'skills.testModel': { label: 'Modell for testkjøring av ferdigheter', cat: 'Ferdigheter' },
+  'skills.testModel': { label: 'Modell for testkjøring av arbeidsinstrukser', cat: 'Ferdigheter' },
   'skills.judgeModel': { label: 'Modell som vurderer testsvar', cat: 'Ferdigheter' },
   'playground.enabled': { label: 'Prøveområdet er på', cat: 'Prøveområde' },
   'usage.monthlyTokens': { label: 'Tokens per måned', cat: 'Forbruk' },
   'usage.tenantCallsPerMinute': { label: 'Kall per minutt for virksomheten', cat: 'Forbruk' },
   'retention.class': { label: 'Hvor lenge innhold beholdes', cat: 'Oppbevaring' },
   'retention.auditDays': { label: 'Dager revisjonsspor beholdes', cat: 'Oppbevaring' },
+  'uploads.keptIdleDays': { label: 'Dager et eget dokument beholdes ubrukt', cat: 'Oppbevaring' },
   'batch.approvalLimitNok': {
-    label: 'Grense per samlet jobb før godkjenning (kr)',
+    label: 'Grense per massekjøring før godkjenning (kr)',
     cat: 'Forbruk',
   },
 };

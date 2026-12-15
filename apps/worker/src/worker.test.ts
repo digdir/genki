@@ -2,13 +2,30 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { createRuntime, mayUseModels, resolveCatalog, TenantSecretVault } from '@genai/composition';
+import {
+  createRuntime,
+  InMemoryConfigEntryStore,
+  mayUseModels,
+  productionAnsattporten,
+  productionLoginSwitchId,
+  productionLoginSwitchKind,
+  resolveCatalog,
+  TenantSecretVault,
+  type RuntimeInput,
+} from '@genai/composition';
 import { InMemoryDefinitionStore } from '@genai/definitions';
-import { batchResultMime, systemPrincipal, type BatchResult, type TriggerRun } from '@genai/jobs';
+import {
+  batchResultMime,
+  monthlyModelQuota,
+  systemPrincipal,
+  type BatchResult,
+  type TriggerRun,
+} from '@genai/jobs';
 import { envSecrets, InMemoryEventLog, InMemoryStateStore, InMemoryTaskStore } from '@genai/kernel';
 import { InMemoryBlobStore, observable } from '@genai/port-blob';
 import { fakeHttp, type FakeReply, type FakeServer } from '@genai/port-model/testing';
-import { createWorker, ownTenantOnly } from './worker.js';
+import { seededKnowledge, seedOnMemory } from '@genai/composition/memory-seed.test-utils';
+import { createWorker, ownTenantOnly, triggerLock } from './worker.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const examples = join(root, 'packages', 'jobs', 'examples');
@@ -135,28 +152,30 @@ const setup = async (
   active?: () => boolean,
   blocked?: Parameters<typeof createWorker>[0]['blocked'],
   lockdown = false,
+  modelQuota?: RuntimeInput['modelQuota'],
+  kudosOnMemory = false,
 ) => {
   const upstream = await fakeHttp(reply);
   servers.push(upstream);
-  const env = {
-    FOUNDRY_OPENAI_BASE_URL: `${upstream.url}/v1`,
-    TYPESENSE_URL: upstream.url,
-    COLBERT_API_URL: upstream.url,
-  };
+  const env = { FOUNDRY_OPENAI_BASE_URL: `${upstream.url}/v1` };
+  const seed = config('knowledge.yaml');
+  const knowledge = resolveCatalog(kudosOnMemory ? seedOnMemory(seed) : seed, 'datasets', env);
   const blob = observable(new InMemoryBlobStore());
   const tasks = new InMemoryTaskStore();
   const runtime = await createRuntime({
     platformTenant: tenant,
     catalogs: {
       models: resolveCatalog(config('models.yaml'), 'models', env).catalog,
-      knowledge: resolveCatalog(config('knowledge.yaml'), 'datasets', env).catalog,
+      knowledge: knowledge.catalog,
       rerank: resolveCatalog(config('rerank.yaml'), 'rerankers', env).catalog,
     },
-    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm', TYPESENSE_KEY: 't', COLBERT_API_KEY: 'c' }),
+    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
+    ...(kudosOnMemory ? { knowledgeEngines: [(await seededKnowledge()).engine] } : {}),
     vault: new TenantSecretVault(),
     definitions: (plugins) => new InMemoryDefinitionStore(plugins),
     policy: ownTenantOnly(),
     ...(lockdown ? { admitsModelUse: mayUseModels } : {}),
+    ...(modelQuota ? { modelQuota } : {}),
     log: new InMemoryEventLog(),
     tasks,
     state: new InMemoryStateStore(),
@@ -179,13 +198,29 @@ const setup = async (
     ...(blocked ? { blocked } : {}),
     locked: lockdown,
   });
-  return { worker, runtime, blob, runs, tasks, upstream, publish };
+  return { worker, runtime, blob, runs, tasks, upstream, publish, knowledge };
 };
 
 const drop = (blob: ReturnType<typeof observable>, path: string, text: string) =>
   blob.put({ tenant, path }, new TextEncoder().encode(text), 'text/plain');
 
 describe('worker', () => {
+  it('the worker starts and seeds its catalog with no search engine settings', async () => {
+    const { runtime, knowledge } = await setup();
+
+    expect(knowledge.skipped).toEqual([]);
+    expect(
+      runtime.catalog
+        .skipped()
+        .filter((e) => e.kind === 'dataset' || e.kind === 'knowledge-endpoint'),
+    ).toEqual([]);
+
+    expect([...(runtime.plugins.rerankers ?? [])]).toEqual([]);
+    const seed = config('models.yaml') as { models: { id: string; apis?: { rerank?: string } }[] };
+    expect(seed.models.filter((m) => m.apis?.rerank !== undefined).map((m) => m.id)).toEqual([]);
+    expect(runtime.plugins.models.size).toBeGreaterThan(0);
+  });
+
   it('registers each service, a batch companion when batch is on, and its triggers', async () => {
     const { worker } = await setup();
 
@@ -275,6 +310,41 @@ describe('worker', () => {
     worker.stop();
   });
 
+  it('on test with production Ansattporten the worker runs no triggers until the switch is done', async () => {
+    const { runtime, blob, runs } = await setup();
+    const config = new InMemoryConfigEntryStore();
+    const env = { GENAI_ENV: 'test', ANSATTPORTEN_ISSUER: productionAnsattporten };
+    const worker = createWorker({
+      runtime,
+      onRun: (r) => runs.push(r),
+      locked: triggerLock(env, tenant, config),
+    });
+    const marker = (version: number, state: string) =>
+      config.append({
+        kind: productionLoginSwitchKind,
+        scope: tenant,
+        id: productionLoginSwitchId,
+        version,
+        spec: { state, since: '2026-11-26T10:00:00Z' },
+        deleted: false,
+        by: 'platform:production-login-switch',
+        at: '2026-11-26T10:00:00Z',
+        reason: 'test',
+      });
+
+    expect(await worker.sync()).toMatchObject({ locked: true, active: false, started: 0 });
+    await marker(1, 'running');
+    expect(await worker.sync()).toMatchObject({ locked: true, active: false, started: 0 });
+    await drop(blob, 'klarsprak/innboks/c.txt', 'x');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runs).toHaveLength(0);
+
+    await marker(2, 'done');
+    expect(await worker.sync()).toMatchObject({ active: true, started: 1 });
+    expect(await worker.sync()).not.toHaveProperty('locked');
+    worker.stop();
+  });
+
   it('the worker skips its triggers in lockdown and says so', async () => {
     const { worker, blob, runs, upstream } = await setup(undefined, undefined, true);
 
@@ -344,8 +414,52 @@ describe('worker', () => {
     worker.stop();
   });
 
+  it('refuses the next model call of a run once its tenant crosses the monthly token quota mid-run', async () => {
+    const held: { upstream?: FakeServer } = {};
+    const modelCalls = () => held.upstream?.seen.filter((r) => r.body.messages).length ?? 0;
+    const { worker, blob, runs, upstream, publish } = await setup(
+      undefined,
+      undefined,
+      false,
+      monthlyModelQuota({
+        monthlyTokens: () => 15,
+        usedTokens: async () => modelCalls() * 15,
+        now: () => new Date(Date.parse('2026-11-16T10:00:00Z') + modelCalls() * 60_000),
+      }),
+    );
+    held.upstream = upstream;
+    await publish({
+      ...classifyFlow,
+      spec: {
+        ...classifyFlow.spec,
+        steps: [
+          { id: 'first', block: 'classify@1', params: { labels: ['tilskudd', 'klage'] } },
+          { id: 'second', block: 'classify@1', params: { labels: ['tilskudd', 'klage'] } },
+        ],
+      },
+    });
+    await publish(sortering);
+    await worker.sync();
+
+    await drop(blob, 'sortering/innboks/brev.txt', 'Jeg klager på vedtaket.');
+    await vi.waitFor(() => expect(runs).toHaveLength(1));
+
+    expect(runs[0]).toMatchObject({
+      outcome: 'failed',
+      error: expect.stringMatching(/monthly token quota/),
+    });
+    expect(modelCalls()).toBe(1);
+    worker.stop();
+  });
+
   it('runs an agent-loop service with its datasets and reranker instead of skipping it, metering usage on the task', async () => {
-    const { worker, runtime, blob, runs, tasks, publish } = await setup();
+    const { worker, runtime, blob, runs, tasks, publish } = await setup(
+      undefined,
+      undefined,
+      false,
+      undefined,
+      true,
+    );
     await publish(kunnskapsassistent(), {
       'prompts/ka-system.nb.md': readFileSync(
         join(root, 'packages', 'definitions', 'examples', 'prompts', 'ka-system.nb.md'),

@@ -1,9 +1,14 @@
-import { checkInputFields, reservedInputFieldIds } from '@genai/contracts';
+import { checkInputFields, isBuiltInBlockId, reservedInputFieldIds } from '@genai/contracts';
+import { checkBlockCode } from './block-code.js';
+import { checkBuiltInLook } from './block-look.js';
+import { checkBlockTemplate } from './block-template.js';
 import { parse as parseYaml } from 'yaml';
 import { flowSettingRefs } from './flow-settings.js';
+import { checkTechnique } from './technique.js';
 import { checkSettingValue, type SettingDefinition } from './settings.js';
 import type { z } from 'zod';
 import {
+  blockDefinition,
   decisionModelOf,
   publicNamesOf,
   residencies,
@@ -14,6 +19,7 @@ import {
   variantId,
   variantModelOf,
   variantStrategyOf,
+  type BlockDefinition,
   type Definition,
   type FlowStep,
   type ServiceDefinition,
@@ -40,17 +46,24 @@ export interface PluginSchemas {
   blocks: Set<string>;
   models: Map<
     string,
-    { residency: (typeof residencies)[number]; capabilities: string[]; operations?: string[] }
+    {
+      residency: (typeof residencies)[number];
+      capabilities: string[];
+      operations?: string[];
+      checked?: Record<string, string>;
+    }
   >;
   settings?: SettingDefinition[];
   retrieval?: z.ZodType;
   rerankers?: Set<string>;
   rerankerResidency?: (id: string) => Residency | undefined;
   datasets?: Set<string>;
+  datasetFilters?: (dataset: string) => Record<string, unknown> | undefined;
   datasetLocation?: (dataset: string) => DatasetLocation | undefined;
   traceSink?: () => TraceSink | undefined;
   strategyResidency?: (strategy: string, config: unknown) => Residency | undefined;
   modelNeeds?: Map<string, string[]>;
+  datasetNeeds?: Set<string>;
   allowHighRisk?: boolean;
   allowPublicAudience?: boolean;
 }
@@ -127,6 +140,43 @@ const placeWords: Record<Residency, string> = {
 
 const wider = (actual: Residency, allowed: Residency) =>
   residencies.indexOf(actual) > residencies.indexOf(allowed);
+
+/** Where a service processes data: the widest place of every model, dataset, reranker, agent and trace sink it uses; undefined while one is unknown. */
+export const serviceDataLocation = (
+  spec: ServiceDefinition['spec'],
+  plugins: Pick<
+    PluginSchemas,
+    'models' | 'datasetLocation' | 'rerankerResidency' | 'strategyResidency' | 'traceSink'
+  >,
+): Residency | undefined => {
+  const strategies = [spec.strategy, ...spec.variants.map((v) => variantStrategyOf(spec, v))];
+  const external = strategies.map((s) =>
+    plugins.strategyResidency?.(strategyKey(s.id, s.version), s.config),
+  );
+  const modelIds = [
+    spec.model.primary,
+    spec.model.fallback,
+    ...Object.values(spec.model.roles ?? {}),
+    ...Object.values(spec.model.operations ?? {}),
+    decisionModelOf(spec),
+    ...spec.variants.map(variantModelOf),
+  ].filter((id): id is string => typeof id === 'string' && id !== '');
+  const places: (Residency | undefined)[] = [
+    ...modelIds.map((id) => plugins.models.get(id)?.residency),
+    ...external.filter((r): r is Residency => r !== undefined),
+  ];
+  for (const { dataset } of spec.knowledge.datasets) {
+    const location = plugins.datasetLocation?.(dataset);
+    places.push(location?.stored);
+    if (location?.embedding) places.push(location.embedding.residency);
+  }
+  const reranker = spec.knowledge.reranker;
+  if (reranker) places.push(plugins.rerankerResidency?.(reranker));
+  const traces = plugins.traceSink?.();
+  if (traces?.content) places.push(traces.residency);
+  if (places.length === 0 || places.some((p) => p === undefined)) return undefined;
+  return (places as Residency[]).reduce((a, b) => (wider(b, a) ? b : a));
+};
 
 const residencyProblems = (
   spec: ServiceDefinition['spec'],
@@ -493,9 +543,17 @@ const checkService = (definition: ServiceDefinition, plugins: PluginSchemas): Va
       (c) => !model.capabilities.includes(c) && !(c === 'tools' && spec.tools.length > 0),
     );
     if (missing.length > 0) {
+      const checked = missing.filter((c) => model.checked?.[c]);
+      const on = checked
+        .map((c) => model.checked?.[c] ?? '')
+        .sort()
+        .at(-1)
+        ?.slice(0, 10);
       errors.push({
         path,
-        message: `model ${id} lacks ${missing.join(', ')}, which ${strategy.id} needs`,
+        message: `model ${id} lacks ${missing.join(', ')}, which ${strategy.id} needs${
+          checked.length > 0 ? `; checked ${checked.join(', ')} on ${on}` : ''
+        }`,
       });
     }
   }
@@ -523,6 +581,7 @@ const checkService = (definition: ServiceDefinition, plugins: PluginSchemas): Va
         });
     });
   }
+  errors.push(...variantFilterProblems(spec, plugins));
   errors.push(...residencyProblems(spec, plugins));
   errors.push(...decisionProblems(spec, plugins));
   errors.push(...inputFieldProblems(spec));
@@ -621,6 +680,7 @@ const checkStepFlow = (
         path: 'spec.steps',
         message: `a step reads settings.${name}, which spec.settings does not declare`,
       });
+  errors.push(...checkTechnique(definition));
   return errors;
 };
 
@@ -631,8 +691,23 @@ const checkSkill = (definition: SkillDefinition, plugins: PluginSchemas): Valida
       : [{ path: `spec.tools[${i}]`, message: `unknown tool or tool version ${ref}` }],
   );
 
+const checkBlock = (definition: BlockDefinition): ValidationError[] => {
+  const { spec } = definition;
+  if (spec.tier === 'declarative') return [...checkBuiltInLook(spec), ...checkBlockTemplate(spec)];
+  if (spec.tier === 'code') return [...checkBuiltInLook(spec), ...checkBlockCode(spec)];
+  return isBuiltInBlockId(spec.builtIn)
+    ? checkBuiltInLook(spec)
+    : [{ path: 'spec.builtIn', message: `unknown built-in block ${spec.builtIn}` }];
+};
+
 export const validateDefinition = (input: unknown, plugins: PluginSchemas): Validated => {
   const kind = input && typeof input === 'object' ? (input as { kind?: unknown }).kind : undefined;
+  if (kind === 'Block') {
+    const parsed = parse(blockDefinition, input);
+    if (!parsed.ok) return parsed;
+    const errors = checkBlock(parsed.definition);
+    return errors.length > 0 ? { ok: false, errors } : parsed;
+  }
   if (kind === 'Skill') {
     const parsed = parse(skillDefinition, input);
     if (!parsed.ok) return parsed;
@@ -684,3 +759,47 @@ export const validateYaml = (text: string, plugins: PluginSchemas): Validated =>
     };
   }
 };
+
+const kindsOf = (declared: unknown): string[] =>
+  Array.isArray(declared) ? declared.map(String) : typeof declared === 'string' ? [declared] : [];
+
+// Mirrors clauseFits in port-knowledge: contains needs a text field, the others a multiselect one.
+const filterKindFor = (type: string | undefined) => (type === 'contains' ? 'text' : 'multiselect');
+
+/** A variant's fixed filter may only name fields a dataset of the service declares with a fitting kind. */
+const variantFilterProblems = (
+  spec: ServiceDefinition['spec'],
+  plugins: PluginSchemas,
+): ValidationError[] =>
+  spec.variants.flatMap((variant, i) => {
+    if (typeof variant === 'string' || !variant.filters) return [];
+    if (spec.knowledge.datasets.length === 0)
+      return [
+        { path: `spec.variants[${i}].filters`, message: 'a filter needs a dataset to search' },
+      ];
+    const lookup = plugins.datasetFilters;
+    if (!lookup) return [];
+    return variant.filters.fields.flatMap((f, j) => {
+      const path = `spec.variants[${i}].filters.fields[${j}]`;
+      const declared = spec.knowledge.datasets.flatMap((d) => {
+        const fields = lookup(d.dataset) ?? {};
+        return Object.hasOwn(fields, f.field) ? [kindsOf(fields[f.field])] : [];
+      });
+      if (declared.length === 0)
+        return [
+          {
+            path: `${path}.field`,
+            message: `no dataset of this service declares the filter field ${f.field}`,
+          },
+        ];
+      const kind = filterKindFor(f.type);
+      return declared.some((kinds) => kinds.includes(kind))
+        ? []
+        : [
+            {
+              path: `${path}.type`,
+              message: `the filter field ${f.field} is not a ${kind} field, so it cannot be filtered as ${f.type ?? 'multiselect'}`,
+            },
+          ];
+    });
+  });

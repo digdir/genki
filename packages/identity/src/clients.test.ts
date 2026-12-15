@@ -10,10 +10,12 @@ import {
   createMockAnsattporten,
   createSigningKey,
   createTokenVerifier,
+  isHostname,
   InMemoryApiKeys,
   InMemoryClients,
   keyGrantPolicy,
   LEGACY_KEY_ISSUER,
+  loginModeOf,
   oidcAudienceOf,
   originAllowed,
   verifyApiKey,
@@ -21,6 +23,7 @@ import {
   type RegisteredClient,
   type SigningKey,
   type StoredClient,
+  usesPlatformLogin,
 } from './index.js';
 
 const ISSUER = 'http://ansattporten.test';
@@ -65,6 +68,12 @@ describe('client definitions', () => {
     ]);
   });
 
+  it('binds a client to environments by name and refuses a name that is not one', () => {
+    expect(checkClient(ka({ environments: ['test'] }), []).ok).toBe(true);
+    const checked = checkClient(ka({ environments: ['Test env'] }), []);
+    expect(checked.ok ? [] : checked.errors.map((e) => e.path)).toEqual(['spec.environments.0']);
+  });
+
   it('lets a server client go without OIDC or origins', () => {
     expect(checkClient(ka({ kind: 'server', oidc: undefined, allowedOrigins: [] }), []).ok).toBe(
       true,
@@ -100,8 +109,17 @@ describe('client definitions', () => {
     expect(channelOf('/v1/chat/completions')).toBe('openai');
     expect(channelOf('/api/tools/call/search')).toBe('rest');
     expect(channelOf('/api/conversations/abc')).toBe('conversations');
+    expect(channelOf('/api/conversations/abc/project')).toBe('conversations');
+    expect(channelOf('/api/projects')).toBe('conversations');
+    expect(channelOf('/api/projects/p1')).toBe('conversations');
+    expect(channelOf('/api/memory')).toBe('conversations');
+    expect(channelOf('/api/memory/m1')).toBe('conversations');
+    expect(channelOf('/api/memoryx')).toBeUndefined();
+    expect(channelOf('/api/kept-documents')).toBe('conversations');
+    expect(channelOf('/api/kept-documents/d1/file')).toBe('conversations');
     expect(channelOf('/tasks/t1/feedback')).toBe('feedback');
     expect(channelOf('/api/facets')).toBe('facets');
+    expect(channelOf('/api/documents')).toBe('facets');
     expect(channelOf('/tenants/991825827/overview')).toBeUndefined();
   });
 
@@ -111,6 +129,176 @@ describe('client definitions', () => {
     const all = await clients.list();
     expect(originAllowed(all, 'http://localhost:5177')).toBe(true);
     expect(originAllowed(all, 'http://localhost:5178')).toBe(false);
+  });
+});
+
+describe('hosted clients', () => {
+  const hosted = (overrides: Partial<ClientDefinition['spec']> = {}) =>
+    ka({
+      hosted: true,
+      environments: ['test', 'prod'],
+      hostnames: [
+        { hostname: 'test.kunnskap.digdir.cloud', environment: 'test' },
+        { hostname: 'kunnskap.digdir.cloud', environment: 'prod' },
+      ],
+      allowedOrigins: [],
+      ...overrides,
+    });
+
+  const errorsOf = (definition: unknown) => {
+    const checked = checkClient(definition, []);
+    return checked.ok ? [] : checked.errors.map((e) => e.message).join(' ');
+  };
+  const noOidc = (login: unknown) => {
+    const d = hosted({ login } as Partial<ClientDefinition['spec']>);
+    delete (d.spec as Record<string, unknown>).oidc;
+    return d;
+  };
+
+  it('lets only people of the organisation log in when a hosted client names no login mode', () => {
+    const checked = checkClient(noOidc(undefined), []);
+    if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+    expect(loginModeOf(checked.definition)).toBe('organisation');
+  });
+
+  it('refuses login mode open with the reason it is not offered', () => {
+    expect(errorsOf(noOidc({ mode: 'open', guestLimit: { questionsPerDay: 5 } }))).toContain(
+      'not offered',
+    );
+  });
+
+  it('refuses a guest mode without a limit per guest', () => {
+    expect(errorsOf(noOidc({ mode: 'invited' }))).toContain('limit per guest');
+  });
+
+  it('refuses a guest mode on a client with its own login', () => {
+    expect(
+      errorsOf(hosted({ login: { mode: 'invited', guestLimit: { questionsPerDay: 5 } } })),
+    ).not.toEqual([]);
+  });
+
+  it('refuses a limit per guest above what genki allows', () => {
+    expect(
+      errorsOf(noOidc({ mode: 'invited', guestLimit: { questionsPerDay: 1001 } })),
+    ).not.toEqual([]);
+    expect(errorsOf(noOidc({ mode: 'invited', guestLimit: { krPerDay: 10_001 } }))).not.toEqual([]);
+  });
+
+  it('accepts invited guests with a limit on a hosted client on the platform login', () => {
+    expect(errorsOf(noOidc({ mode: 'invited', guestLimit: { krPerDay: 20 } }))).toEqual([]);
+  });
+
+  it('keeps a hosted client’s origins to its hostnames’ origins', () => {
+    const checked = checkClient(hosted({ allowedOrigins: ['https://elsewhere.example.no'] }), []);
+    if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+    expect(checked.definition.spec.allowedOrigins).toEqual([
+      'https://test.kunnskap.digdir.cloud',
+      'https://kunnskap.digdir.cloud',
+    ]);
+  });
+
+  it('names prod for a hostname that names no environment', () => {
+    const checked = checkClient(
+      hosted({ environments: undefined, hostnames: [{ hostname: 'ka.example.no' }] as never }),
+      [],
+    );
+    if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+    expect(checked.definition.spec.hostnames).toEqual([
+      { hostname: 'ka.example.no', environment: 'prod' },
+    ]);
+  });
+
+  it('lets a hosted client wait without hostnames for its claimed address to bind', () => {
+    const checked = checkClient(hosted({ hostnames: [], oidc: undefined }), []);
+    expect(checked.ok).toBe(true);
+    expect(checked.ok && checked.definition.spec.allowedOrigins).toEqual([]);
+  });
+
+  it.each([
+    ['a hosted server client', { kind: 'server' as const, oidc: undefined }],
+    ['hostnames on a client that is not hosted', { hosted: false }],
+    [
+      'a hostname listed twice',
+      {
+        hostnames: [
+          { hostname: 'ka.example.no', environment: 'prod' },
+          { hostname: 'ka.example.no', environment: 'test' },
+        ],
+      },
+    ],
+    [
+      'an environment the client may not use',
+      { hostnames: [{ hostname: 'ka.example.no', environment: 'qa' }] },
+    ],
+    [
+      'more than four hostnames',
+      {
+        hostnames: ['a', 'b', 'c', 'd', 'e'].map((x) => ({
+          hostname: `${x}.example.no`,
+          environment: 'prod',
+        })),
+      },
+    ],
+  ])('refuses %s', (_, overrides) => {
+    expect(checkClient(hosted(overrides), []).ok).toBe(false);
+  });
+
+  it('lets a hosted client leave out oidc and log in through genki’s platform login', () => {
+    const checked = checkClient(hosted({ oidc: undefined }), []);
+    expect(checked.ok).toBe(true);
+    expect(checked.ok && usesPlatformLogin(checked.definition)).toBe(true);
+  });
+
+  it('still needs oidc on a browser client that is not hosted', () => {
+    expect(checkClient(ka({ oidc: undefined }), []).ok).toBe(false);
+  });
+
+  it('refuses an audience on a client that uses the platform login, and says it takes the platform login’s resource', () => {
+    const checked = checkClient(hosted({ oidc: { audience: 'digdir:klarsprak' } } as never), []);
+    expect(checked.ok).toBe(false);
+    expect(!checked.ok && checked.errors).toContainEqual({
+      path: 'spec.oidc.clientId',
+      message: expect.stringContaining('platform login, whose resource it takes'),
+    });
+  });
+
+  it('lets only a hosted client name a client secret for genki to log in with', () => {
+    const oidc = {
+      clientId: 'ka-local',
+      redirectUris: ['https://ka.example.no/auth/callback'],
+      secret: 'ka-login',
+    };
+    expect(checkClient(hosted({ oidc } as never), []).ok).toBe(true);
+    expect(checkClient(ka({ oidc } as never), []).ok).toBe(false);
+  });
+
+  it.each([
+    '*.example.no',
+    '10.0.0.1',
+    'KA.example.no',
+    'ka.example.no:443',
+    'localhost',
+    'ka..example.no',
+    '-ka.example.no',
+    `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(60)}.no`,
+  ])('refuses %s as a hostname', (name) => {
+    expect(isHostname(name)).toBe(false);
+  });
+
+  it('refuses a hostname longer than 253 characters before reading its labels', () => {
+    const name = (top: string) => `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${top}`;
+    expect(name('d'.repeat(61))).toHaveLength(253);
+    expect(isHostname(name('d'.repeat(61)))).toBe(true);
+    expect(isHostname(name('d'.repeat(62)))).toBe(false);
+  });
+
+  it('reads the hardest 253-character hostname in linear time', () => {
+    const dashes = `a${'-'.repeat(62)}`;
+    const hard = `${[dashes, dashes, dashes].join('.')}.${'a'.repeat(61)}`;
+    expect(hard).toHaveLength(253);
+    const started = performance.now();
+    expect(isHostname(hard)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });
 
@@ -254,6 +442,23 @@ describe('service-scoped API keys', () => {
     });
     expect(verified.grants.allowedOverrides).toEqual(['retrieve-top-k']);
     expect((await keys.findByDigest(apiKeyDigest('gp_one')))?.lastUsedAt).toBe(at.toISOString());
+  });
+
+  it('carries the environments a service key may use into its confinement', async () => {
+    const keys = new InMemoryApiKeys();
+    keys.add({
+      ...base,
+      id: 'k4',
+      digest: apiKeyDigest('gp_four'),
+      agents: [],
+      service: 'kunnskapsassistenten',
+      environments: ['prod', 'test'],
+    });
+    expect((await verifyApiKey(keys, 'gp_four')).principal.confinedTo).toEqual({
+      tenant: DIGDIR,
+      service: 'kunnskapsassistenten',
+      environments: ['prod', 'test'],
+    });
   });
 
   it('reads a service binding stored as a grant, and hides the grant', async () => {

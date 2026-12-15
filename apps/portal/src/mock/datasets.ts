@@ -1,12 +1,27 @@
 import type {
+  DatasetDeleteResult,
   DatasetDetailView,
+  DatasetDocumentDetail,
+  DatasetSearchHit,
+  DocumentListing,
+  DocumentSortKey,
   ExecutionView,
   PipelineView,
+  DatasetChange,
+  NewDatasetSpec,
+  NewEndpointDataset,
   SkippedDocument,
   UploadedFile,
   UploadResult,
 } from '../api/datasets';
+import { isOpen } from '../api/datasets';
 import type { MockHandler } from '../mock';
+import {
+  exampleExtraDatasets,
+  exampleExtraExecutions,
+  exampleExtraPipelines,
+  withRecentDates,
+} from './example/datasets';
 
 export interface DatasetsMockOptions {
   datasets?: DatasetDetailView[];
@@ -15,11 +30,17 @@ export interface DatasetsMockOptions {
   uploads?: Record<string, UploadedFile[]>;
   pollsUntilDone?: number;
   report?: { stored: number; skipped: SkippedDocument[] };
+  documents?: Record<string, DatasetDocumentDetail[]>;
+  documentsFound?: Record<string, number | undefined>;
+  listing?: Record<string, DocumentListing>;
+  /** Datasets on the knowledge database: an upload answers with a push run of its upload pipeline. */
+  pushes?: string[];
+  example?: boolean;
 }
 
 const day = 86_400_000;
 const maxUploadBytes = 50 * 1024 * 1024;
-const uploadTypes = /\.(pdf|docx|txt|md|html?)$/i;
+const uploadTypes = /\.(pdf|docx|txt|md|html?|xhtml)$/i;
 
 const tomorrow = () => new Date(Date.now() + day).toISOString();
 
@@ -28,15 +49,16 @@ export const exampleLiveDatasets: DatasetDetailView[] = [
     id: 'digdir/kudos',
     fullId: 'digdir/kudos',
     name: 'Kudos-rapporter',
+    aliases: ['eksempel:kudos-rapporter'],
     description: 'Rapporter fra statlige virksomheter i rapportarkivet Kudos.',
     scope: 'platform',
     editable: false,
     residency: 'norway',
-    index: { endpoint: 'typesense-digdir' },
+    index: { endpoint: 'elastic-digdir' },
     facets: ['type', 'orgs_long'],
     source: 'kudos',
-    documents: 48312,
-    chunks: 612400,
+    documents: null,
+    chunks: null,
     lastExecution: {
       status: 'succeeded',
       startedAt: '2026-10-07T01:00:00Z',
@@ -50,16 +72,19 @@ export const exampleLiveDatasets: DatasetDetailView[] = [
     id: 'veiledere',
     fullId: '999888777/veiledere',
     name: 'Veiledere og rundskriv',
+    aliases: ['eksempel:veiledere-og-rundskriv'],
     description: 'Veiledere og rundskriv lastet opp av fagavdelingen.',
     scope: '999888777',
     editable: true,
     residency: 'global',
     effectiveResidency: 'global',
-    index: { endpoint: 'platform-pg' },
+    index: { endpoint: 'kunnskapsserveren' },
     facets: [],
+    searchScope: 'tenant',
     source: 'upload',
     documents: 6,
     chunks: 48,
+    usedBy: [],
     lastExecution: {
       status: 'succeeded',
       startedAt: '2026-10-07T09:12:00Z',
@@ -82,11 +107,23 @@ export const exampleLiveDatasets: DatasetDetailView[] = [
     editable: true,
     residency: 'global',
     effectiveResidency: 'global',
-    index: { endpoint: 'platform-pg' },
+    index: { endpoint: 'kunnskapsserveren' },
     facets: [],
+    searchScope: 'tenant',
     source: 'website',
     documents: 1240,
     chunks: 9810,
+    usedBy: [
+      {
+        kind: 'service',
+        tenant: '999888777',
+        id: 'rapportassistenten',
+        name: 'Rapportassistenten',
+        addedAt: '2026-10-01T09:30:00Z',
+        addedBy: 'kari.nordmann@testetaten.example.no',
+        addedByName: 'Kari Nordmann',
+      },
+    ],
     lastExecution: {
       status: 'failed',
       startedAt: '2026-10-08T02:00:00Z',
@@ -97,6 +134,22 @@ export const exampleLiveDatasets: DatasetDetailView[] = [
     nextRunAt: '2026-10-09T02:00:00Z',
   },
 ];
+
+const ownerNames: Record<string, string> = {
+  '999888777': 'Testetaten',
+  '999777666': 'Prøvekommunen',
+  '999666555': 'Eksempeldirektoratet',
+  digdir: 'Digitaliseringsdirektoratet',
+};
+
+const ownerFacts = (viewer: string, d: DatasetDetailView) => {
+  const tenant = d.scope === 'platform' ? 'digdir' : (d.scope ?? viewer);
+  const succeeded = d.lastExecution?.status === 'succeeded' ? d.lastExecution.endedAt : null;
+  return {
+    owner: { tenant, name: ownerNames[tenant] ?? null },
+    updatedAt: d.scope === viewer ? succeeded : null,
+  };
+};
 
 const examplePipelines: Record<string, PipelineView[]> = {
   '999888777/veiledere': [
@@ -129,6 +182,8 @@ const exampleExecutions: Record<string, ExecutionView[]> = {
     {
       id: 'ex-veiledere-1',
       status: 'succeeded',
+      startedBy: 'kari.nordmann@testetaten.example.no',
+      startedByName: 'Kari Nordmann',
       startedAt: '2026-10-07T09:12:00Z',
       endedAt: '2026-10-07T09:13:10Z',
       report: {
@@ -146,6 +201,8 @@ const exampleExecutions: Record<string, ExecutionView[]> = {
     {
       id: 'ex-nettsider-2',
       status: 'failed',
+      startedBy: 'kari.nordmann@testetaten.example.no',
+      startedByName: 'Kari Nordmann',
       startedAt: '2026-10-08T02:00:00Z',
       endedAt: '2026-10-08T02:03:00Z',
       error: 'sitemap returned 503',
@@ -167,22 +224,157 @@ const exampleUploads: Record<string, UploadedFile[]> = {
   ],
 };
 
+const doc = (
+  id: string,
+  title: string,
+  fields: Record<string, unknown>,
+  extra: Partial<DatasetDocumentDetail> = {},
+): DatasetDocumentDetail => ({ id, title, fields, status: 'indexed', ...extra });
+
+const chunksOf = (...texts: string[]) =>
+  texts.map((text, position) => ({ id: `c${position}`, position, page: position + 1, text }));
+
+export const exampleDocuments: Record<string, DatasetDocumentDetail[]> = {
+  '999888777/veiledere': [
+    doc(
+      'rundskriv-3-2026',
+      'Rundskriv 3-2026',
+      { type: 'Rundskriv', year: '2026', unit: 'Fagavdelingen' },
+      {
+        original: { name: 'Rundskriv 3-2026.pdf', size: 634_880, type: 'pdf' },
+        excerpt:
+          'Rundskrivet gjelder fra 1. mars 2026 og erstatter rundskriv 7-2024. Endringene gjelder fristene for klage.',
+        chunks: chunksOf(
+          'Rundskrivet gjelder fra 1. mars 2026 og erstatter rundskriv 7-2024.',
+          'Endringene gjelder fristene for klage.',
+        ),
+        chunkCount: 2,
+      },
+    ),
+    doc(
+      'veileder-for-sokere',
+      'Veileder for søkere',
+      { type: 'Veileder', year: '2025', unit: 'Fagavdelingen' },
+      {
+        original: { name: 'Veileder for søkere.docx', size: 348_160, type: 'docx' },
+        excerpt:
+          'Veilederen forklarer hvordan du søker, hva du må legge ved og hvor lang tid det tar.',
+      },
+    ),
+    doc(
+      'veileder-tilsyn',
+      'Veileder for tilsyn',
+      { type: 'Veileder', year: '2024', unit: 'Tilsynsavdelingen' },
+      {
+        original: { name: 'Veileder for tilsyn.pdf', size: 512_000, type: 'pdf' },
+        excerpt: 'Tilsynet varsles minst tre uker før det gjennomføres.',
+      },
+    ),
+  ],
+  '999888777/nettsider': [
+    doc(
+      'side-om-oss',
+      'Om Testetaten',
+      { type: 'Nettside', year: '2026' },
+      { url: 'https://testetaten.example.no/om-oss' },
+    ),
+    doc(
+      'side-kontakt',
+      'Kontakt oss',
+      { type: 'Nettside', year: '2026' },
+      { url: 'https://testetaten.example.no/kontakt' },
+    ),
+  ],
+  'digdir/kudos': [
+    doc('kudos-1', 'Årsrapport 2025 Testetaten', { type: 'Årsrapport', orgs_long: 'Testetaten' }),
+    doc('kudos-2', 'Tildelingsbrev 2026 Testetaten', {
+      type: 'Tildelingsbrev',
+      orgs_long: 'Testetaten',
+    }),
+  ],
+};
+
+const exampleFound: Record<string, number | undefined> = { 'digdir/kudos': 48312 };
+
+const exampleListing: Record<string, DocumentListing> = {
+  'digdir/kudos': { query: true, sort: ['title', 'year'] },
+};
+
+const noListing: DocumentListing = { query: false, sort: [] };
+
+const sortValue = (d: DatasetDocumentDetail, key: DocumentSortKey) =>
+  key === 'title' ? (d.title ?? d.id) : String(d.fields[key] ?? '');
+
 const slugOk = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => {
-  const datasets = structuredClone(options.datasets ?? exampleLiveDatasets);
-  const pipelines = new Map(Object.entries(structuredClone(options.pipelines ?? examplePipelines)));
+  const example = options.example ?? import.meta.env.MODE !== 'test';
+  const datasets = structuredClone(
+    options.datasets ??
+      (example
+        ? [...withRecentDates(exampleLiveDatasets), ...exampleExtraDatasets()]
+        : exampleLiveDatasets),
+  );
+  const pipelines = new Map(
+    Object.entries(
+      structuredClone(
+        options.pipelines ??
+          (example ? { ...examplePipelines, ...exampleExtraPipelines } : examplePipelines),
+      ),
+    ),
+  );
   const executions = new Map(
-    Object.entries(structuredClone(options.executions ?? exampleExecutions)),
+    Object.entries(
+      structuredClone(
+        options.executions ??
+          (example ? { ...exampleExecutions, ...exampleExtraExecutions() } : exampleExecutions),
+      ),
+    ),
   );
   const uploads = new Map(Object.entries(structuredClone(options.uploads ?? exampleUploads)));
   const polls = new Map<string, number>();
+  const keyed = new Set<string>();
   const until = options.pollsUntilDone ?? 1;
+  const documents = structuredClone(options.documents ?? exampleDocuments);
+  const found = options.documentsFound ?? exampleFound;
+  const listings = options.listing ?? exampleListing;
+
+  const push = (fullId: string) => {
+    const pushing = options.pushes?.includes(fullId)
+      ? (pipelines.get(fullId) ?? []).find((p) => p.spec.source.kind === 'upload')
+      : undefined;
+    if (!pushing) return undefined;
+    const key = `${fullId}/${pushing.id}`;
+    const pushed: ExecutionView = {
+      id: `push-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+      status: 'running',
+      startedAt: new Date().toISOString(),
+      push: true,
+    };
+    executions.set(key, [pushed, ...(executions.get(key) ?? [])]);
+    polls.set(pushed.id, until);
+    return pushed.id;
+  };
 
   const find = (tenant: string, id: string) =>
     datasets.find((d) => d.fullId === id || d.fullId === `${tenant}/${id}`);
   const visible = (tenant: string) =>
-    datasets.filter((d) => d.scope === 'platform' || d.fullId.startsWith(`${tenant}/`));
+    datasets.filter((d) => d.scope === 'platform' || d.scope === tenant || d.searchScope === 'all');
+  const foreign = (tenant: string, d: DatasetDetailView) =>
+    d.scope !== 'platform' && d.scope !== tenant;
+  const seenBy = (tenant: string, d: DatasetDetailView): DatasetDetailView =>
+    foreign(tenant, d)
+      ? {
+          ...d,
+          id: d.fullId,
+          editable: false,
+          source: 'none',
+          lastExecution: null,
+          nextRunAt: null,
+          skipped: [],
+          usedBy: [],
+        }
+      : d;
   const nextRun = (schedule: string) =>
     schedule === 'daily' ? tomorrow() : schedule === 'weekly' ? tomorrow() : null;
 
@@ -231,7 +423,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     const writes = method !== 'GET';
     if (writes && !request.reason) {
       if (
-        /^\/tenants\/[^/]+\/(catalog\/dataset\/[^/]+|datasets\/[^/]+(\/pipelines|\/uploads)(\/.*)?|datasets\/[^/]+)$/.test(
+        /^\/tenants\/[^/]+\/(catalog\/dataset\/[^/]+|datasets|datasets\/[^/]+(\/pipelines|\/uploads)(\/.*)?|datasets\/[^/]+)$/.test(
           path,
         )
       )
@@ -242,12 +434,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     if (create && method === 'PUT') {
       const tenant = decodeURIComponent(create[1] ?? '');
       const id = decodeURIComponent(create[2] ?? '');
-      const spec = request.body<{
-        name: string;
-        description?: string;
-        endpoint: string;
-        residency: DatasetDetailView['residency'];
-      }>();
+      const spec = request.body<NewDatasetSpec>();
       const fresh: DatasetDetailView = {
         id,
         fullId: `${tenant}/${id}`,
@@ -260,6 +447,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
           : {}),
         index: { endpoint: spec.endpoint },
         facets: [],
+        searchScope: spec.searchScope ?? 'tenant',
         source: 'none',
         documents: 0,
         chunks: 0,
@@ -273,13 +461,239 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     }
 
     const list = /^\/tenants\/([^/]+)\/datasets$/.exec(path);
+    if (list && method === 'POST') {
+      const tenant = decodeURIComponent(list[1] ?? '');
+      const input = request.body<NewEndpointDataset>();
+      const source = input.endpointSource;
+      const invalid = (path: string, message: string) =>
+        json({ title: 'Invalid request', status: 400, errors: [{ path, message }] }, 400);
+      if (!/^https:\/\//.test(source?.url ?? ''))
+        return invalid('endpointSource.url', 'Invalid URL');
+      if (
+        source.auth.kind === 'api-key' &&
+        source.auth.header !== undefined &&
+        !/^[A-Za-z0-9-]{1,64}$/.test(source.auth.header)
+      )
+        return invalid('endpointSource.auth.header', 'Invalid string');
+      const url = new URL(source.url);
+      if (
+        url.username ||
+        url.password ||
+        /^[\d.]+$|^\[|(^|\.)(localhost|local|internal)$/i.test(url.hostname) ||
+        !url.hostname.includes('.')
+      )
+        return json(
+          {
+            type: 'urn:genai:problem:endpoint-not-allowed',
+            title: 'genki does not call this address',
+            status: 422,
+            errors: [{ path: 'endpointSource.url', message: 'not a public host name' }],
+          },
+          422,
+        );
+      const id = input.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      if (find(tenant, id))
+        return json(
+          {
+            title: 'Conflict',
+            status: 409,
+            errors: [{ path: 'id', message: `dataset ${id} exists` }],
+          },
+          409,
+        );
+      const fresh: DatasetDetailView = {
+        id,
+        fullId: `${tenant}/${id}`,
+        name: input.name,
+        scope: tenant,
+        editable: true,
+        residency: input.residency,
+        index: { endpoint: `endpoint-${id}` },
+        facets: [],
+        searchScope: input.searchScope ?? 'tenant',
+        source: 'endpoint',
+        state: 'external',
+        documents: null,
+        chunks: null,
+        lastExecution: null,
+        nextRunAt: null,
+        usedBy: [],
+      };
+      datasets.push(fresh);
+      if (source.auth.kind === 'api-key') keyed.add(fresh.fullId);
+      return json(fresh, 201);
+    }
     if (list && method === 'GET')
       return json({
-        data: visible(decodeURIComponent(list[1] ?? '')).map(({ skipped: _, ...d }) => d),
+        data: visible(decodeURIComponent(list[1] ?? ''))
+          .map((d) => seenBy(decodeURIComponent(list[1] ?? ''), d))
+          .map(({ skipped: _, usedBy, ...d }) => ({
+            ...d,
+            documents: d.documents ?? (d.state === 'external' ? null : (found[d.fullId] ?? null)),
+            ...ownerFacts(decodeURIComponent(list[1] ?? ''), d),
+            usedByCount: usedBy?.length ?? 0,
+          })),
       });
 
+    const content =
+      /^\/tenants\/([^/]+)\/datasets\/([^/]+)\/(documents|search)(?:\/([^/]+))?$/.exec(path);
+    if (content) {
+      const tenant = decodeURIComponent(content[1] ?? '');
+      const dataset = find(tenant, decodeURIComponent(content[2] ?? ''));
+      if (!dataset) return notFound();
+      const own = dataset.scope === tenant;
+      const all = (documents[dataset.fullId] ?? []).map(
+        ({ original, ...d }): DatasetDocumentDetail => (own && original ? { ...d, original } : d),
+      );
+      const matches = (d: DatasetDocumentDetail, filters: [string, unknown][]) =>
+        filters.every(([field, wanted]) =>
+          [wanted].flat().some((w) => [d.fields[field]].flat().map(String).includes(String(w))),
+        );
+      if (content[3] === 'search' && method === 'POST') {
+        const body = request.body<{ query: string; filters?: Record<string, unknown> }>();
+        const words = body.query.toLowerCase().split(/\s+/).filter(Boolean);
+        const filters = Object.entries(body.filters ?? {});
+        const hits: DatasetSearchHit[] = all
+          .filter((d) =>
+            words.every((w) =>
+              `${d.title ?? ''} ${Object.values(d.fields).join(' ')} ${d.original?.name ?? ''}`
+                .toLowerCase()
+                .includes(w),
+            ),
+          )
+          .filter((d) => matches(d, filters))
+          .map((d, i) => ({
+            id: `${d.id}#0`,
+            document: d.id,
+            ...(d.title ? { title: d.title } : {}),
+            ...(d.url ? { url: d.url } : {}),
+            score: 1 - i / 100,
+            text: d.excerpt ?? '',
+            fields: d.fields,
+          }));
+        return json({ dataset: dataset.fullId, limit: 100, found: hits.length, hits });
+      }
+      if (content[3] !== 'documents' || method !== 'GET') return undefined;
+      const item = content[4] ? decodeURIComponent(content[4]) : undefined;
+      const invalid = (errors: { path: string; message: string }[]) =>
+        json({ title: 'Invalid request', status: 422, errors }, 422);
+      const shown = ({ excerpt: _, chunks, ...rest }: DatasetDocumentDetail) => ({
+        ...rest,
+        ...(rest.chunkCount === undefined && chunks ? { chunkCount: chunks.length } : {}),
+      });
+      if (item) {
+        const one = all.find((d) => d.id === item);
+        if (!one)
+          return json(
+            {
+              type: 'urn:genai:problem:dataset-document-not-found',
+              title: 'The dataset has no such document',
+              status: 404,
+            },
+            404,
+          );
+        const range = request.url.searchParams.get('chunks');
+        if (range === null)
+          return json({ ...shown(one), ...(one.excerpt ? { excerpt: one.excerpt } : {}) });
+        const [from, to] = /^(\d+)-(\d+)$/.exec(range)?.slice(1).map(Number) ?? [];
+        if (from === undefined || to === undefined || to < from || to - from >= 50)
+          return invalid([{ path: 'chunks', message: 'chunks must be from-to, at most 50' }]);
+        return json({
+          ...shown(one),
+          ...(one.excerpt ? { excerpt: one.excerpt } : {}),
+          chunks: (one.chunks ?? []).slice(from, to + 1),
+        });
+      }
+      const params = request.url.searchParams;
+      const limit = Number(params.get('limit') ?? 50);
+      const offset = Number(params.get('offset') ?? 0);
+      const query = params.get('query') ?? '';
+      const sort = params.get('sort') as DocumentSortKey | null;
+      const order = params.get('order') === 'desc' ? 'desc' : 'asc';
+      const status = params.get('status') ?? 'indexed';
+      const listing = listings[dataset.fullId] ?? noListing;
+      if (offset % limit !== 0)
+        return invalid([{ path: 'offset', message: 'offset must be a multiple of limit' }]);
+      const raw = params.get('filters');
+      if ((status === 'failed' || status === 'pending') && (raw || sort))
+        return invalid([
+          { path: raw ? 'filters' : 'sort', message: 'only query, limit and offset' },
+        ]);
+      if (query && (status === 'indexed' || status === 'all') && !listing.query)
+        return invalid([{ path: 'query', message: 'The engine cannot search titles' }]);
+      if (sort && !listing.sort.includes(sort))
+        return invalid([{ path: 'sort', message: `The engine cannot sort by ${sort}` }]);
+      let filters: Record<string, unknown> | undefined;
+      if (raw) {
+        const parsed: unknown = (() => {
+          try {
+            return JSON.parse(raw) as unknown;
+          } catch {
+            return undefined;
+          }
+        })();
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+          return invalid([{ path: 'filters', message: 'filters must be a JSON object' }]);
+        filters = parsed as Record<string, unknown>;
+        const undeclared = Object.keys(filters).filter((f) => !(dataset.facets ?? []).includes(f));
+        if (undeclared.length)
+          return invalid(
+            undeclared.map((field) => ({
+              path: `filters.${field}`,
+              message: `The dataset ${dataset.fullId} has no filter ${field}`,
+            })),
+          );
+      }
+      const failed: DatasetDocumentDetail[] = own
+        ? (dataset.skipped ?? []).map((s) => ({
+            id: s.document,
+            title: s.document,
+            fields: {},
+            status: 'failed',
+            reason: s.reason,
+          }))
+        : [];
+      const needle = query.toLowerCase();
+      const titled = (d: DatasetDocumentDetail) =>
+        !needle || `${d.title ?? ''} ${d.id}`.toLowerCase().includes(needle);
+      const indexedCount = found[dataset.fullId] ?? all.length;
+      const statusCounts = { indexed: indexedCount, failed: failed.length, pending: 0 };
+      const pool = status === 'failed' ? failed : status === 'pending' ? [] : all;
+      const indexedKept = pool
+        .filter(titled)
+        .filter((d) => !filters || matches(d, Object.entries(filters)));
+      if (sort) {
+        indexedKept.sort((a, b) => sortValue(a, sort).localeCompare(sortValue(b, sort), 'nb'));
+        if (order === 'desc') indexedKept.reverse();
+      }
+      const head = status === 'all' && !filters ? failed.filter(titled) : [];
+      const kept = [...head, ...indexedKept];
+      const total =
+        (status === 'indexed' || status === 'all') && !filters && !query && dataset.fullId in found
+          ? head.length + (found[dataset.fullId] ?? indexedKept.length)
+          : kept.length;
+      return json({
+        dataset: dataset.fullId,
+        limit,
+        offset,
+        found: total,
+        total,
+        totalExact: true,
+        status,
+        statusCounts,
+        listing,
+        ...(query ? { query } : {}),
+        ...(sort ? { sort: { key: sort, order } } : {}),
+        ...(filters ? { filters } : {}),
+        documents: kept.slice(offset, offset + limit).map(shown),
+      });
+    }
+
     const one =
-      /^\/tenants\/([^/]+)\/datasets\/([^/]+)(?:\/(pipelines|uploads)(?:\/([^/]+))?(?:\/(execute|executions)(?:\/([^/]+)\/cancel)?)?)?$/.exec(
+      /^\/tenants\/([^/]+)\/datasets\/([^/]+)(?:\/(pipelines|uploads)(?:\/([^/]+))?(?:\/(execute|executions)(?:\/([^/]+)\/(cancel|redrive))?)?)?$/.exec(
         path,
       );
     if (!one) return undefined;
@@ -288,16 +702,77 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     const area = one[3];
     const item = one[4] ? decodeURIComponent(one[4]) : undefined;
     const action = one[5];
-    const cancelling = one[6] ? decodeURIComponent(one[6]) : undefined;
-    if (!dataset) return notFound();
+    const runAction = one[7];
+    const cancelling = one[6] && runAction === 'cancel' ? decodeURIComponent(one[6]) : undefined;
+    const redriving = one[6] && runAction === 'redrive' ? decodeURIComponent(one[6]) : undefined;
+    if (!dataset || !visible(tenant).includes(dataset)) return notFound();
+    if (foreign(tenant, dataset) && (area || method !== 'GET')) return notFound();
 
     if (!area) {
-      if (method === 'GET') return json(dataset);
+      if (method === 'GET')
+        return json({ ...seenBy(tenant, dataset), ...ownerFacts(tenant, dataset) });
       if (method === 'PUT') {
-        const change = request.body<{ name?: string; description?: string }>();
+        const change = request.body<DatasetChange>();
+        const empty = (['name', 'description'] as const).filter((k) => change[k] === '');
+        if (empty.length)
+          return json(
+            {
+              title: 'Invalid request',
+              status: 400,
+              errors: empty.map((path) => ({
+                path,
+                message: 'Too small: expected string to have >=1 characters',
+              })),
+            },
+            400,
+          );
         if (change.name) dataset.name = change.name;
         if (change.description !== undefined) dataset.description = change.description;
+        if (change.searchScope) dataset.searchScope = change.searchScope;
+        if (change.residency) dataset.residency = change.residency;
+        if (change.filters) dataset.filters = change.filters;
+        if (change.facets) dataset.facets = change.facets;
+        if (change.valueTypes) dataset.valueTypes = change.valueTypes;
         return json(dataset);
+      }
+      if (method === 'DELETE') {
+        if (dataset.usedBy?.length)
+          return json(
+            {
+              title: 'Conflict',
+              status: 409,
+              errors: dataset.usedBy.map((r) => ({
+                path: 'usedBy',
+                message: `${r.kind} ${r.tenant}/${r.id}`,
+              })),
+            },
+            409,
+          );
+        datasets.splice(datasets.indexOf(dataset), 1);
+        const own = pipelines.get(dataset.fullId) ?? [];
+        const result: DatasetDeleteResult = {
+          deleted: dataset.fullId,
+          removed: {
+            catalogEntry: true,
+            pipelines: own.map((p) => p.id),
+            uploads: (uploads.get(dataset.fullId) ?? []).map((f) => f.name),
+            generations: own.flatMap((p) =>
+              (executions.get(`${dataset.fullId}/${p.id}`) ?? []).map((e) => e.id),
+            ),
+            ...(dataset.source === 'endpoint'
+              ? {
+                  endpoint: `endpoint-${dataset.id}`,
+                  ...(keyed.has(dataset.fullId) ? { secret: `endpoint-${dataset.id}-key` } : {}),
+                }
+              : {}),
+            knowledgeRecords: dataset.index?.endpoint === 'knowledge-pg',
+          },
+          kept: { knowledgeRecords: dataset.index?.endpoint === 'knowledge-pg', generations: [] },
+        };
+        pipelines.delete(dataset.fullId);
+        uploads.delete(dataset.fullId);
+        for (const p of own) executions.delete(`${dataset.fullId}/${p.id}`);
+        return json(result);
       }
       return undefined;
     }
@@ -305,6 +780,25 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     if (area === 'uploads') {
       const files = uploads.get(dataset.fullId) ?? [];
       if (!item && method === 'GET') return json({ data: files });
+      if (item && method === 'GET') {
+        const file = files.find((f) => f.name === item);
+        if (!file)
+          return json(
+            {
+              type: 'urn:genai:problem:original-not-kept',
+              title: 'The original file is not kept',
+              status: 404,
+            },
+            404,
+          );
+        return new Response(new Blob([`original ${file.name}`]), {
+          status: 200,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-disposition': `attachment; filename="${encodeURIComponent(file.name)}"`,
+          },
+        });
+      }
       if (!item && method === 'POST') {
         const body = request.init?.body;
         const sent = body instanceof FormData ? (body.getAll('files') as File[]) : [];
@@ -325,7 +819,8 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
           ...files.filter((f) => !result.uploaded.some((u) => u.name === f.name)),
           ...result.uploaded,
         ]);
-        return json(result, 201);
+        const pushed = result.uploaded.length > 0 ? push(dataset.fullId) : undefined;
+        return json(pushed ? { ...result, run: pushed } : result, 201);
       }
       if (item && method === 'DELETE') {
         if (!files.some((f) => f.name === item)) return notFound();
@@ -333,6 +828,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
           dataset.fullId,
           files.filter((f) => f.name !== item),
         );
+        push(dataset.fullId);
         return json({ deleted: item });
       }
       return undefined;
@@ -406,7 +902,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     if (action === 'executions' && cancelling && method === 'POST') {
       const key = `${dataset.fullId}/${pipeline.id}`;
       const found = (executions.get(key) ?? []).find((e) => e.id === cancelling);
-      if (!found || found.status !== 'running')
+      if (!found || !isOpen(found))
         return json({ title: 'Conflict', status: 409, errors: [] }, 409);
       const cancelled: ExecutionView = {
         ...found,
@@ -426,6 +922,19 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
         skipped: 0,
       };
       return json(cancelled);
+    }
+    if (action === 'executions' && redriving && method === 'POST') {
+      const found = (executions.get(key) ?? []).find((e) => e.id === redriving);
+      if (!found?.runsAsJobs || isOpen(found))
+        return json({ title: 'Invalid request', status: 400, errors: [] }, 400);
+      const reopened: ExecutionView = { ...found, status: 'running' };
+      delete reopened.endedAt;
+      executions.set(
+        key,
+        (executions.get(key) ?? []).map((e) => (e.id === reopened.id ? reopened : e)),
+      );
+      polls.set(reopened.id, until);
+      return json(reopened, 202);
     }
     if (action === 'execute' && method === 'POST') {
       const running: ExecutionView = {

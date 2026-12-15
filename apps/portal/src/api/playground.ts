@@ -1,3 +1,4 @@
+import type { Figure } from '@genai/contracts/figures';
 import type { ApiContext } from '../api';
 import type { Problem, Residency, TimelineStep } from '../types';
 import { ApiError } from './error';
@@ -19,13 +20,35 @@ export interface PlaygroundSetup {
   datasets: string[];
   skills: string[];
   blocks: string[];
+  instructions?: string;
   output: PlaygroundOutput;
+}
+
+export interface PlaygroundText {
+  nb: string;
+  en: string;
+}
+
+export interface PlaygroundFlow {
+  ref: string;
+  id: string;
+  version: number;
+  title: PlaygroundText;
+}
+
+export interface PlaygroundStrategy {
+  id: string;
+  version: number;
+  title: PlaygroundText;
+  takesInstructions: boolean;
+  flow?: PlaygroundFlow;
 }
 
 export interface PlaygroundVariant {
   id: string;
   title?: string;
   model?: string;
+  strategy?: PlaygroundStrategy;
 }
 
 export interface PlaygroundServiceVersion {
@@ -33,6 +56,7 @@ export interface PlaygroundServiceVersion {
   draft: boolean;
   inUse: boolean;
   setup: Omit<PlaygroundSetup, 'service'>;
+  strategy?: PlaygroundStrategy;
   variants?: PlaygroundVariant[];
   inputFields?: PlaygroundInputField[];
 }
@@ -59,6 +83,13 @@ export interface PlaygroundModelOption {
   dataLocation: Residency;
   status: PlaygroundModelStatus;
   policy?: PlaygroundPolicy;
+  candidate?: true;
+  price?: PlaygroundPrice | null;
+}
+
+export interface PlaygroundPrice {
+  inputPerThousand: number;
+  outputPerThousand: number;
 }
 
 export interface PlaygroundNamed {
@@ -107,8 +138,15 @@ export interface PlaygroundOptions {
 export type PlaygroundFile =
   string | { name: string; mediaType?: string; data: string } | { name?: string; sample: true };
 
+/** A file sent with a question in the builder's preview, as `genai_documents` takes one (#1170). */
+export interface PlaygroundQuestionFile {
+  name: string;
+  mediaType: string;
+  data: string;
+}
+
 export type PlaygroundInput =
-  | { text: string }
+  | { text: string; files?: PlaygroundQuestionFile[] }
   | { file: PlaygroundFile }
   | { fields: Record<string, string | number | string[]>; text?: string };
 
@@ -134,6 +172,8 @@ export interface PlaygroundRunRequest {
   input: PlaygroundInput;
   history?: PlaygroundHistoryTurn[];
   answerLanguage?: 'nb' | 'nn' | 'en';
+  /** Documents of the reader's filter the person took out, left out of every search. */
+  leftOut?: string[];
 }
 
 export interface PlaygroundSource {
@@ -142,12 +182,23 @@ export interface PlaygroundSource {
   url?: string;
   text?: string;
   headers?: string[];
+  /** The page the chunk starts on, the page it ends on when another, and its PDF's address. */
+  page?: number;
+  pageEnd?: number;
+  fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in (issue 1351). */
+  elementId?: string;
   document?: string;
   position?: number;
   excerpt?: string;
   version?: string | number;
   publishedAt?: string;
+  tool?: string;
   score?: number;
+  /** `lookup` for a source from a tool's own data, «Oppslag» in «Kilder» (#758). */
+  kind?: 'lookup';
+  /** Whose data a lookup is and under which licence, as `/v1` gives it. */
+  credit?: { text: string; licence?: string; url?: string };
 }
 
 export interface PlaygroundSearchNote {
@@ -170,6 +221,9 @@ export interface PlaygroundResult {
   costNok: number | null;
   dataLocation: Residency | null;
   citations?: PlaygroundCitation[];
+  /** The excerpt each `[N]` cites; left out when no `[N]` names an excerpt among the sources. */
+  markers?: PlaygroundMarker[];
+  figures?: Figure[];
   byModel?: PlaygroundModelUsage[];
   clarification?: PlaygroundClarification;
   steps?: TimelineStep[];
@@ -179,6 +233,15 @@ export interface PlaygroundResult {
 export interface PlaygroundCitation {
   index: number;
   chunkId: string;
+}
+
+/** As `/v1` gives it: `marker` as written in the answer, without brackets. */
+export interface PlaygroundMarker {
+  marker: string;
+  chunk_id: string;
+  document: string;
+  /** The words the marker rests on in its excerpt, as `/v1` gives them. */
+  quote?: { type: 'TextQuoteSelector'; exact: string; prefix: string; suffix: string };
 }
 
 export interface PlaygroundModelUsage {

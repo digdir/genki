@@ -1,0 +1,69 @@
+{
+  "data": [
+    {
+      "ref": "source-facts@1",
+      "name": {
+        "nb": "Fakta om kildene",
+        "en": "Source facts"
+      },
+      "description": {
+        "nb": "Hvor mange dokumenter kildene har, når de sist ble hentet, de nyeste dokumentene og verdiene i filtrene.",
+        "en": "How many documents the sources hold, when they were last imported, the newest documents and the values of the filters."
+      },
+      "strategies": ["agent-loop", "step-flow"],
+      "needs": ["dataset"]
+    },
+    {
+      "ref": "service-facts@1",
+      "name": {
+        "nb": "Fakta om tjenesten",
+        "en": "Service facts"
+      },
+      "description": {
+        "nb": "Navnet, eieren, versjonen, miljøet, modellen og risikonivået til tjenesten.",
+        "en": "The service's name, owner, version, environment, model and risk class."
+      },
+      "strategies": ["agent-loop", "step-flow"],
+      "needs": []
+    },
+    {
+      "ref": "state-organisation@1",
+      "name": {
+        "nb": "Statens organisasjon",
+        "en": "State organisation"
+      },
+      "description": {
+        "nb": "Enhetene under eller over en statlig virksomhet, og enheter etter navn, fra Enhetsregisteret.",
+        "en": "The units under or over a state agency, and units by name, from the Central Coordinating Register."
+      },
+      "strategies": ["agent-loop", "step-flow"],
+      "needs": []
+    },
+    {
+      "ref": "state-accounts@1",
+      "name": {
+        "nb": "Statsregnskapet",
+        "en": "State accounts"
+      },
+      "description": {
+        "nb": "Summer fra statsregnskapet hos DFØ, og en posts bevilgning mot det som er brukt.",
+        "en": "Sums from DFØ's state accounts, and a post's appropriation against what was spent."
+      },
+      "strategies": ["agent-loop", "step-flow"],
+      "needs": []
+    },
+    {
+      "ref": "stortinget@1",
+      "name": {
+        "nb": "Stortinget",
+        "en": "Stortinget"
+      },
+      "description": {
+        "nb": "Stortingets saker med komité og voteringer, og skriftlige spørsmål med statsrådens svar, fra data.stortinget.no.",
+        "en": "Stortinget's cases with their committee and votes, and written questions with the minister's answer, from data.stortinget.no."
+      },
+      "strategies": ["agent-loop", "step-flow"],
+      "needs": []
+    }
+  ]
+}

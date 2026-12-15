@@ -1,3 +1,4 @@
+import { MemoryKeptDocuments } from './kept-documents-memory.js';
 import { describe, expect, it } from 'vitest';
 import { textPart, type Event, type RiskClass, type Task } from '@genai/contracts';
 import { platformSettings, SettingsRegistry, type CompiledCapability } from '@genai/definitions';
@@ -10,9 +11,10 @@ import {
   retentionPolicy,
 } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
-import { runDocumentFolder } from './run-documents.js';
+import { runDocumentFolder, serviceDocumentFolder } from './run-documents.js';
 import { retentionFor } from './retention-policy.js';
 import { purgeExpired, scheduleRetention } from './retention.js';
+import { InMemoryTraceDeliveries } from './trace-deliveries.js';
 import type { Clock } from './scheduler.js';
 
 const tenant = '991825827';
@@ -131,6 +133,28 @@ describe('retention policy', () => {
   });
 });
 
+describe('purging content that went to a trace sink', () => {
+  it("marks a purged task's traces in the sink for deletion, and no other task's", async () => {
+    const { deps } = await setup(
+      [taskOf('fresh', 'svar', 10), taskOf('old', 'svar', 100)],
+      [capability('svar', 'minimal')],
+    );
+    const deliveries = new InMemoryTraceDeliveries();
+    await deliveries.record(
+      [
+        { tenant, sink: 'etaten', task: 'old', trace: 'trace-old' },
+        { tenant, sink: 'etaten', task: 'fresh', trace: 'trace-fresh' },
+      ],
+      now.toISOString(),
+    );
+
+    const run = await purgeExpired({ ...deps, deliveries });
+
+    expect(run.traceDeletes).toBe(1);
+    expect((await deliveries.pending(10)).map((d) => d.trace)).toEqual(['trace-old']);
+  });
+});
+
 describe('purging expired tasks', () => {
   it('drops the content after the retention class and keeps the envelope until the audit period ends', async () => {
     const { log, store, deps } = await setup(
@@ -205,6 +229,96 @@ describe('purging expired conversations', () => {
       vedtak: daysAgo(183),
       borte: daysAgo(183),
     });
+  });
+});
+
+describe("purging a purged conversation's files", () => {
+  it("the retention purge deletes a purged conversation's file index", async () => {
+    const { deps } = await setup([], [capability('svar', 'minimal')]);
+    const store = new MemoryKeptDocuments(() => now);
+    const file = await store.addConversationFile(tenant, {
+      id: '55555555-5555-4555-8555-555555555555',
+      conversation: 'gammel-samtale',
+      folder: 'run-documents/x/conversations/c-gammel-samtale/u1',
+      name: 'arsrapport.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const kept = await store.addConversationFile(tenant, {
+      id: '66666666-6666-4666-8666-666666666666',
+      conversation: 'ny-samtale',
+      folder: 'run-documents/x/conversations/c-ny-samtale/u2',
+      name: 'notat.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const sent: unknown[] = [];
+    const threads = {
+      agents: async () => ['svar'],
+      purge: async (cutoff: { onRemoved?: (ids: string[]) => Promise<void> }) => {
+        await cutoff.onRemoved?.(['gammel-samtale']);
+        return 1;
+      },
+    };
+
+    await purgeExpired({
+      ...deps,
+      threads,
+      kept: {
+        store,
+        blobs: new InMemoryBlobStore(),
+        sendDelete: async (job) => void sent.push(job),
+      },
+    });
+
+    expect((await store.find(tenant, file.id))?.status).toBe('deleting');
+    expect((await store.find(tenant, kept.id))?.status).toBe('reading');
+    expect(sent).toContainEqual({ tenant, document: file.id });
+  });
+
+  it("a searched file is deleted once the service's retention period has passed since upload, also in a conversation still in use", async () => {
+    const svar = capability('svar', 'minimal');
+    const { deps, settings } = await setup([], [svar]);
+    const days = retentionFor(settings, tenant, svar).payloadDays;
+    const folder = runDocumentFolder(svar.capability.descriptor.id);
+    let at = new Date(daysAgo(days + 1));
+    const store = new MemoryKeptDocuments(() => at);
+    const old = await store.addConversationFile(tenant, {
+      id: '77777777-7777-4777-8777-777777777777',
+      conversation: 'levende-samtale',
+      folder: `${folder}/conversations/c-levende-samtale/u1`,
+      name: 'arsrapport.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    at = new Date(daysAgo(days - 1));
+    const recent = await store.addConversationFile(tenant, {
+      id: '88888888-8888-4888-8888-888888888888',
+      conversation: 'levende-samtale',
+      folder: `${folder}/conversations/c-levende-samtale/u2`,
+      name: 'notat.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const sent: unknown[] = [];
+    // The conversation has had a message today, so the thread purge removes nothing.
+    const threads = { agents: async () => ['svar'], purge: async () => 0 };
+
+    const run = await purgeExpired({
+      ...deps,
+      threads,
+      kept: {
+        store,
+        blobs: new InMemoryBlobStore(),
+        sendDelete: async (job) => void sent.push(job),
+      },
+    });
+
+    expect((await store.find(tenant, old.id))?.status).toBe('deleting');
+    expect((await store.find(tenant, old.id))?.deletedBy).toBe('retention');
+    expect((await store.find(tenant, recent.id))?.status).toBe('reading');
+    expect(sent).toEqual([{ tenant, document: old.id }]);
+    expect(run.keptExpired).toBe(1);
   });
 });
 
@@ -314,6 +428,48 @@ describe('purging uploaded documents', () => {
     expect(await blobs.head(key)).toBeDefined();
   });
 
+  it("keeps a pinned version's, a variant's and a service folder's upload by the service's own retention, never the tenant default", async () => {
+    const { deps } = await setup(
+      [],
+      [capability('vedtak', 'high', { 'retention.class': 'transient' })],
+    );
+    const blobs = blobsFrom(100);
+    const keys = [];
+    for (const folder of [
+      runDocumentFolder(`${tenant}/vedtak/default@3`),
+      runDocumentFolder(`${tenant}/vedtak/kort`),
+      serviceDocumentFolder(`${tenant}/vedtak/default.research@3`),
+    ]) {
+      const key = { tenant, path: `${folder}/a/brev.txt` };
+      await blobs.put(key, new Uint8Array([1]), 'text/plain');
+      keys.push(key);
+    }
+
+    await purgeExpired({ ...deps, documents: blobs });
+
+    for (const key of keys) expect(await blobs.head(key)).toBeDefined();
+  });
+
+  it("purges a service folder's upload by the shortest retention among the service's variants", async () => {
+    const short = capability('svar', 'minimal');
+    const long = capability('svar', 'high');
+    const variant = {
+      ...long,
+      capability: {
+        ...long.capability,
+        descriptor: { ...long.capability.descriptor, id: `${tenant}/svar/lang` },
+      },
+    } as CompiledCapability;
+    const { deps } = await setup([], [variant, short]);
+    const blobs = blobsFrom(91);
+    const key = { tenant, path: `${serviceDocumentFolder(`${tenant}/svar/lang`)}/a/brev.txt` };
+    await blobs.put(key, new Uint8Array([1]), 'text/plain');
+
+    await purgeExpired({ ...deps, documents: blobs });
+
+    expect(await blobs.head(key)).toBeUndefined();
+  });
+
   it('documents of a conversation erased as idle are deleted in the same run', async () => {
     const { deps } = await setup([], [capability('svar', 'minimal')]);
     const blobs = blobsFrom(91);
@@ -383,5 +539,30 @@ describe('the scheduled purge', () => {
     active.stop();
 
     expect(runs).toEqual([1]);
+  });
+
+  it('works through the deletes owed to trace sinks after every purge, also one that failed', async () => {
+    const { deps } = await setup([taskOf('old', 'svar', 100)], [capability('svar', 'minimal')]);
+    const afterPurge: string[] = [];
+    const leader = manualClock();
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+    const failing = scheduleRetention({
+      ...deps,
+      store: {
+        groups: () => deps.store.groups(),
+        purge: () => Promise.reject(new Error('the database is down')),
+      },
+      clock: leader.clock,
+      afterPurge: async () => {
+        afterPurge.push('deletes');
+      },
+      onError: () => undefined,
+    });
+    leader.fire();
+    await settle();
+    failing.stop();
+
+    expect(afterPurge).toEqual(['deletes']);
   });
 });

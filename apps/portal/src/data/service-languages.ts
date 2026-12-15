@@ -1,4 +1,4 @@
-import type { ServiceSpec, SpecPatch } from './service-definition';
+import type { ServiceSpec, SpecPatch, StrategyRef } from './service-definition';
 
 export const answerLanguages = ['nb', 'nn', 'en'] as const;
 export type AnswerLanguage = (typeof answerLanguages)[number];
@@ -76,3 +76,59 @@ export const withHouseStyle = (
   const next = text === undefined ? settings : { ...settings, [houseStyleKey(l)]: text };
   return { settings: Object.keys(next).length ? next : undefined };
 };
+
+const promptPath = /^prompts\/[a-z0-9][a-z0-9._/-]*\.md$/;
+
+const joined = (...texts: (string | undefined)[]) => {
+  const given = texts.filter((text): text is string => !!text?.trim());
+  return given.find((text) => promptPath.test(text)) ?? (given.join('\n\n') || undefined);
+};
+
+export const keepOwnInstructions = (spec: ServiceSpec, next: StrategyRef): StrategyRef => {
+  const shared = sharedInstructionsOf(spec);
+  const byLanguage = instructionsByLanguageOf(spec);
+  const own = languageInstructionsOf(spec);
+  if (next.id !== 'step-flow') {
+    const instructions = spec.strategy.config.instructions;
+    const kept = {
+      ...(instructions !== undefined ? { instructions } : {}),
+      ...(Object.keys(own).length ? { languageInstructions: own } : {}),
+    };
+    return { ...next, config: { ...next.config, ...kept } };
+  }
+  const languages = languagesOf(spec);
+  const sharedFor = (l: AnswerLanguage) => (languages.includes(l) ? shared : '');
+  const sharedFile =
+    promptPath.test(shared) &&
+    next.config.serviceInstructions === undefined &&
+    answerLanguages.some((l) => sharedFor(l) && own[l]?.trim())
+      ? shared
+      : undefined;
+  const carried = spec.strategy.config.serviceInstructions;
+  const serviceInstructions = sharedFile ?? (typeof carried === 'string' ? carried : undefined);
+  const texts = Object.fromEntries(
+    answerLanguages.flatMap((l) => {
+      const text = joined(byLanguage[l] ?? (sharedFile ? '' : sharedFor(l)), own[l]);
+      return text ? [[l, text]] : [];
+    }),
+  );
+  const kept = {
+    ...(serviceInstructions && next.config.serviceInstructions === undefined
+      ? { serviceInstructions }
+      : {}),
+    ...(Object.keys(texts).length ? { languageInstructions: texts } : {}),
+  };
+  return Object.keys(kept).length ? { ...next, config: { ...next.config, ...kept } } : next;
+};
+
+const mainLanguageOf = (spec: ServiceSpec) => languagesOf(spec)[0] ?? 'nb';
+
+export const ownInstructionsOf = (spec: ServiceSpec) =>
+  spec.strategy.id === 'step-flow'
+    ? (languageInstructionsOf(spec)[mainLanguageOf(spec)] ?? '')
+    : sharedInstructionsOf(spec);
+
+export const withOwnInstructions = (spec: ServiceSpec, text: string): SpecPatch =>
+  spec.strategy.id === 'step-flow'
+    ? withLanguageInstruction(spec, mainLanguageOf(spec), text || undefined)
+    : withSharedInstructions(spec, text);

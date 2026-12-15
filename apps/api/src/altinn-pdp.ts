@@ -5,16 +5,19 @@ import {
   createMockAltinnPdp,
   httpAltinnAuthorization,
   altinnTokens,
+  isPrivateSigningJwk,
   maskinportenTokens,
   withAltinnActions,
   type AltinnAuthorization,
   type IdentityTestDataInput,
   type VerifiedIdentity,
 } from '@genai/identity';
+import { rightsFromEntraGroups } from '@genai/composition';
 import type { JWK } from 'jose';
 import { isDevMode } from './boot-guard.js';
 
 export type AltinnPdpChoice =
+  | { kind: 'none'; authorization: AltinnAuthorization }
   | {
       kind: 'mock';
       authorization: AltinnAuthorization;
@@ -42,17 +45,24 @@ const privateKeyOf = (raw: string): JWK => {
   } catch {
     key = undefined;
   }
-  if (!key?.kty || !key.d)
+  if (!key || !isPrivateSigningJwk(key as Record<string, unknown>))
     throw new Error('ALTINN_PDP_MASKINPORTEN_KEY must be a private JWK in JSON');
   return key;
 };
+
+const noAltinn: AltinnAuthorization = { decide: async () => 'NotApplicable' };
+
+export const mockRightsWanted = (env: Record<string, string | undefined>) =>
+  isDevMode(env) && env.GENAI_MOCK_RIGHTS === 'true';
 
 export const altinnPdpFrom = (
   env: Record<string, string | undefined>,
   testData: IdentityTestDataInput,
   fetchFn: typeof fetch = fetch,
 ): AltinnPdpChoice => {
-  if (!env.ALTINN_PDP_URL) {
+  if (!env.ALTINN_PDP_URL && rightsFromEntraGroups(env) && !mockRightsWanted(env))
+    return { kind: 'none', authorization: noAltinn };
+  if (!env.ALTINN_PDP_URL || mockRightsWanted(env)) {
     if (!isDevMode(env))
       throw new Error(
         'ALTINN_PDP_URL is not set; the mock Altinn rights run only with GENAI_DEV_MODE=true',
@@ -91,6 +101,10 @@ export const altinnPdpFrom = (
     ),
   };
 };
+
+/** Entra ID shows on Ansattporten's login page only when `acr_values` names it. */
+export const loginAcrValues = (entraOnly: boolean, entraGroups: boolean, byName = false) =>
+  entraOnly && !byName ? 'entraid' : entraGroups ? 'substantial entraid' : undefined;
 
 export const withPdpActions = <V extends { verify(token: string): Promise<VerifiedIdentity> }>(
   verifier: V,

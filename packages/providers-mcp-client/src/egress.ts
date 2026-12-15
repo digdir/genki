@@ -31,6 +31,7 @@ export class EgressError extends Error {
   constructor(
     readonly code: EgressErrorCode,
     message: string,
+    readonly status?: number,
   ) {
     super(message);
     this.name = 'EgressError';
@@ -54,12 +55,16 @@ export interface EgressRequest {
   body?: string;
   timeoutMs?: number;
   maxResponseBytes?: number;
+  maxRedirects?: number;
 }
 
 export interface EgressResponse {
   status: number;
   headers: IncomingHttpHeaders;
+  /** The body as UTF-8 text. */
   body: string;
+  /** The body as it came, for a file that is not text, such as a zip. */
+  bytes?: Uint8Array;
 }
 
 export type PrivateNetworkEntry = { kind: 'cidr'; cidr: Cidr } | { kind: 'host'; host: string };
@@ -207,7 +212,7 @@ export class EgressGuard {
         defaultPort(next) !== defaultPort(url)
       )
         throw new EgressError('redirect_refused', 'redirects to another host are not followed');
-      if (hop >= (this.options.maxRedirects ?? 3))
+      if (hop >= (init.maxRedirects ?? this.options.maxRedirects ?? 3))
         throw new EgressError('redirect_refused', 'too many redirects');
       url = next;
     }
@@ -257,13 +262,15 @@ export class EgressGuard {
             }
             chunks.push(chunk);
           });
-          res.on('end', () =>
+          res.on('end', () => {
+            const bytes = Buffer.concat(chunks);
             finish(undefined, {
               status: res.statusCode ?? 0,
               headers: res.headers,
-              body: Buffer.concat(chunks).toString('utf8'),
-            }),
-          );
+              body: bytes.toString('utf8'),
+              bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+            });
+          });
           res.on('error', () => finish(new EgressError('network', 'the response failed')));
         },
       );

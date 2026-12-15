@@ -223,6 +223,18 @@ describe('A2A agents as tools', () => {
     ]);
   });
 
+  it('marks the task state part as task state, so it is never cited as what the agent returned', async () => {
+    const agent = await fakeAgent();
+    const { source, tools } = await setup(agent);
+    await source.sync(TENANT, 'skatt');
+
+    const result = await tools
+      .open(toolRef('skatt.fradrag', '1', TENANT), ctx())
+      .call({ message: 'Hva er minstefradrag?' });
+
+    expect(result.parts.filter((p) => p.meta?.taskState === true)).toEqual([result.parts.at(-1)]);
+  });
+
   it('polls a task the agent left working until it completes', async () => {
     const agent = await fakeAgent({ slow: true });
     const { source, tools } = await setup(agent);

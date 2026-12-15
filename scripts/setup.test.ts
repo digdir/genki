@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,12 +7,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   ensureEnvFile,
   fillEnv,
+  knowledgeSetupCommand,
   knowledgeSetupWanted,
   localDatabaseUrl,
   localModelUrl,
   nodeProblem,
   npmCommand,
   repoRoot,
+  setVerify,
+  verifyMessage,
+  verifySetting,
 } from './setup.ts';
 
 const dirs: string[] = [];
@@ -85,7 +90,8 @@ describe('setup env file', () => {
     ]);
   });
 
-  it('writes .env.local readable by the owner only', () => {
+  // Windows has no POSIX file modes, so the mode a file is written with is not readable there.
+  it.skipIf(process.platform === 'win32')('writes .env.local readable by the owner only', () => {
     const root = tempRoot();
     ensureEnvFile(root, counter());
     expect(statSync(join(root, '.env.local')).mode & 0o077).toBe(0);
@@ -181,5 +187,49 @@ describe('setup npm command', () => {
   it('falls back to plain npm outside npm or under another package manager', () => {
     for (const cli of ['', '/usr/local/lib/node_modules/pnpm/bin/pnpm.cjs', '/x/not-npm-cli.js'])
       expect(npmCommand(['run', 'dev'], cli)).toEqual({ command: 'npm', args: ['run', 'dev'] });
+  });
+
+  it('runs the knowledge server setup through the node that runs npm, so it starts on Windows', () => {
+    const cli = 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js';
+    expect(knowledgeSetupCommand(cli)).toEqual({
+      command: process.execPath,
+      args: [cli, 'run', 'knowledge:setup', '--', '--local'],
+    });
+  });
+});
+
+describe('setup verify setting', () => {
+  const gitRepo = () => {
+    const dir = tempRoot();
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    return dir;
+  };
+  const setting = (dir: string) =>
+    spawnSync('git', ['config', '--get', 'genki.verify'], {
+      cwd: dir,
+      encoding: 'utf8',
+    }).stdout.trim();
+
+  it('setup --no-verify turns verify off for this clone', () => {
+    const dir = gitRepo();
+    expect(verifySetting(['--no-verify'])).toBe('off');
+    expect(setVerify(dir, 'off')).toBe(true);
+    expect(setting(dir)).toBe('off');
+  });
+
+  it('setup --verify turns verify back on for this clone', () => {
+    const dir = gitRepo();
+    setVerify(dir, 'off');
+    expect(verifySetting(['--verify'])).toBe('on');
+    expect(setVerify(dir, 'on')).toBe(true);
+    expect(setting(dir)).toBe('on');
+  });
+
+  it('setup leaves the verify setting alone without either flag', () => {
+    expect(verifySetting(['--skip-docker'])).toBeUndefined();
+  });
+
+  it('setup says CI still checks every pull request when verify is off', () => {
+    expect(verifyMessage('off')).toMatch(/CI still checks every pull request/);
   });
 });

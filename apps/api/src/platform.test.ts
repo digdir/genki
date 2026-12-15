@@ -1,7 +1,17 @@
-import type { Task } from '@genai/contracts';
+import type { Principal, Task } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { auth, digdir, files, klarsprak, other, plugins, principals, setup } from './testkit.js';
+import {
+  auth,
+  bootPlatform,
+  digdir,
+  files,
+  klarsprak,
+  other,
+  plugins,
+  principals,
+  setup,
+} from './testkit.js';
 
 type Json = Record<string, unknown>;
 const body = async <T = Json>(res: Response) => (await res.json()) as T;
@@ -30,6 +40,23 @@ describe('audit of administrative changes', () => {
     );
     expect(audit.map((a) => [a.action, a.target])).toEqual([
       ['platform.service.publish', 'Service:klarsprak@1'],
+    ]);
+  });
+
+  it('names the definition as the target of a publish it refuses', async () => {
+    const { send, admin } = setup();
+
+    await admin.perform(principals.kari as Principal, 'platform.service.publish', {
+      tenant: digdir,
+      definition: klarsprak({ settings: { 'finnes.ikke': 1 } }),
+      reason: 'første versjon',
+    });
+
+    const audit = await listed<{ action: string; target: string; outcome: string }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+    expect(audit.map((a) => [a.action, a.target, a.outcome])).toEqual([
+      ['platform.service.publish', 'Service:klarsprak', 'rejected'],
     ]);
   });
 
@@ -152,6 +179,34 @@ describe('audit of administrative changes', () => {
     );
   });
 
+  it('pages the audit log newest first with limit and offset, and says how many entries there are', async () => {
+    const { send } = setup();
+    for (const value of [11, 12, 13])
+      await send(`/tenants/${digdir}/settings/search.topK`, 'kari', {
+        method: 'PUT',
+        body: { value },
+        reason: `topK til ${value}`,
+      });
+
+    const page = await body<{ data: { reason: string }[]; total: number }>(
+      await send(`/tenants/${digdir}/audit?limit=2&offset=1`, 'kari'),
+    );
+    const whole = await body<{ data: { reason: string }[]; total: number }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+
+    expect(page).toMatchObject({ total: 3 });
+    expect(page.data.map((e) => e.reason)).toEqual(['topK til 12', 'topK til 11']);
+    expect(whole.data.map((e) => e.reason)).toEqual(['topK til 11', 'topK til 12', 'topK til 13']);
+  });
+
+  it('refuses an audit page size outside 1 to 500', async () => {
+    const { send } = setup();
+
+    for (const query of ['limit=0', 'limit=501', 'limit=ti', 'offset=-1'])
+      expect((await send(`/tenants/${digdir}/audit?${query}`, 'kari')).status).toBe(400);
+  });
+
   it("keeps a tenant's audit log away from other tenants", async () => {
     const { send, publish } = setup();
     const task = (await publish('kari', klarsprak())).headers.get('genai-task');
@@ -161,33 +216,11 @@ describe('audit of administrative changes', () => {
   });
 });
 
-describe('support sessions', () => {
-  const open = (
-    send: ReturnType<typeof setup>['send'],
-    who: string,
-    tenant = other,
-    minutes = 30,
-  ) =>
-    send('/support-sessions', who, { body: { tenant, reason: 'feilsøking av sak 4711', minutes } });
-
-  it('keeps operators out of a tenant until they open a session, which the tenant sees in its own log', async () => {
+describe('operators acting in an organisation', () => {
+  it('lets an operator publish to an organisation directly, which the organisation sees in its own log', async () => {
     const { send, publish } = setup();
 
-    expect((await send(`/tenants/${other}/definitions`, 'operator')).status).toBe(404);
-    const opened = await open(send, 'operator');
-    expect(opened.status).toBe(201);
-    const session = await body<{ id: string; operator: string; expiresAt: string }>(opened);
-    expect(session).toMatchObject({
-      operator: 'operator:test:drift',
-      expiresAt: '2026-10-06T10:30:00.000Z',
-    });
-
-    const res = await publish(
-      'operator',
-      klarsprak({ tenant: other, id: 'annen' }),
-      'retter feil',
-      session.id,
-    );
+    const res = await publish('operator', klarsprak({ tenant: other, id: 'annen' }), 'retter feil');
     expect(res.status).toBe(201);
     expect(await body(res)).toMatchObject({ publishedBy: 'operator:test:drift' });
 
@@ -198,48 +231,27 @@ describe('support sessions', () => {
       tenant: string;
     }>(await send(`/tenants/${other}/audit`, 'ola'));
     expect(audit.map((a) => [a.action, a.actor, a.onBehalfOf, a.tenant])).toEqual([
-      ['platform.support.open', 'operator:test:drift', other, other],
       ['platform.service.publish', 'operator:test:drift', other, other],
     ]);
   });
 
-  it('refuses an expired session, a session for another tenant and a session opened by another operator', async () => {
-    const { send, advance } = setup();
-    const session = await body<{ id: string }>(await open(send, 'operator'));
-    const list = (who: string, tenant = other) =>
-      send(`/tenants/${tenant}/definitions`, who, { session: session.id });
-
-    expect((await list('operator')).status).toBe(200);
-    expect((await list('other-operator')).status).toBe(404);
-    expect((await list('operator', '889640782')).status).toBe(404);
-    advance(31);
-    expect((await list('operator')).status).toBe(404);
-  });
-
-  it('stores the name the operator signed in with alongside the session', async () => {
-    const { app } = setup();
-    const opened = await app.request('/support-sessions', {
+  it('stores the name the operator signed in with alongside the content reason', async () => {
+    const { app, admin } = setup();
+    const given = await app.request(`/operator/tenants/${other}/content-reason`, {
       method: 'POST',
       headers: {
         authorization: 'Bearer operator',
         'content-type': 'application/json',
         'actor-name': encodeURIComponent('Ola Drift'),
       },
-      body: JSON.stringify({ tenant: other, reason: 'feilsøking av sak 4711', minutes: 30 }),
+      body: JSON.stringify({ reason: 'feilsøking av sak 4711' }),
     });
 
-    expect(opened.status).toBe(201);
-    expect(await body(opened)).toMatchObject({
+    expect(given.status).toBe(201);
+    expect(admin.contentReason(principals.operator as Principal, other)).toMatchObject({
       operator: 'operator:test:drift',
       operatorName: 'Ola Drift',
     });
-  });
-
-  it('only lets operators open sessions, and caps their length', async () => {
-    const { send } = setup({ minutes: 60 });
-
-    expect((await open(send, 'kari')).status).toBe(403);
-    expect((await open(send, 'operator', other, 600)).status).toBe(422);
   });
 });
 
@@ -547,7 +559,7 @@ describe('export and import', () => {
 });
 
 describe('task timeline and the operator tenant list', () => {
-  it("shows a task's status, numbers and steps to its own tenant, from client events only", async () => {
+  it("shows a task's status, numbers and steps to its own tenant, without its audit-only events", async () => {
     const { send, publish } = setup();
     const task = (await publish('kari', klarsprak())).headers.get('genai-task');
 
@@ -569,6 +581,28 @@ describe('task timeline and the operator tenant list', () => {
     expect((await send(`/tenants/${other}/tasks/${task}/timeline`, 'ola')).status).toBe(404);
     expect((await send(`/tenants/${digdir}/tasks/${task}/timeline`, 'ola')).status).toBe(404);
     expect((await send(`/tenants/${digdir}/tasks/finnes-ikke/timeline`, 'kari')).status).toBe(404);
+  });
+
+  it('a timeline asked for some step types keeps only those and counts the rest, in its own tenant only', async () => {
+    const { send, publish } = setup();
+    const task = (await publish('kari', klarsprak())).headers.get('genai-task');
+
+    const whole = await body<{ steps: { type: string }[] } & Json>(
+      await send(`/tenants/${digdir}/tasks/${task}/timeline`, 'kari'),
+    );
+    const results = await body<{ steps: { type: string }[] } & Json>(
+      await send(`/tenants/${digdir}/tasks/${task}/timeline?types=result,read`, 'kari'),
+    );
+
+    expect(whole).not.toHaveProperty('omittedSteps');
+    expect(results.steps.map((s) => s.type)).toEqual(['result']);
+    expect(results.omittedSteps).toBe(1);
+    expect(
+      (await send(`/tenants/${other}/tasks/${task}/timeline?types=result`, 'ola')).status,
+    ).toBe(404);
+    expect(
+      (await send(`/tenants/${digdir}/tasks/${task}/timeline?types=result`, 'ola')).status,
+    ).toBe(404);
   });
 
   it('shows tokens and cost on a timeline only with view-usage or to the person who started the task', async () => {
@@ -668,6 +702,25 @@ describe('task timeline and the operator tenant list', () => {
     ]);
   });
 
+  it("lists the tenant's services that set their own value for a setting, to its members only", async () => {
+    const { send, publish } = setup();
+    await publish('kari', klarsprak({ settings: { 'search.topK': 20 } }));
+    await publish('kari', klarsprak({ id: 'enkel' }));
+    await publish('ola', klarsprak({ tenant: other, settings: { 'search.topK': 5 } }));
+
+    const own = await body<{ data: unknown[] }>(
+      await send(`/tenants/${digdir}/settings/overrides?key=search.topK`, 'kari'),
+    );
+    const outsider = await send(`/tenants/${digdir}/settings/overrides?key=search.topK`, 'ola');
+    const unknown = await send(`/tenants/${digdir}/settings/overrides?key=finnes.ikke`, 'kari');
+    const missing = await send(`/tenants/${digdir}/settings/overrides`, 'kari');
+
+    expect(own.data).toEqual([{ service: 'klarsprak', name: 'Klarspråk', value: 20 }]);
+    expect(outsider.status).toBe(404);
+    expect(unknown.status).toBe(404);
+    expect(missing.status).toBe(400);
+  });
+
   it('lists every tenant with its service count for operators only', async () => {
     const { send, publish } = setup();
     await publish('kari', klarsprak());
@@ -699,9 +752,31 @@ describe('task timeline and the operator tenant list', () => {
     expect(tenants.find((t) => t.orgNumber === other)?.name).toBe('Testetaten');
   });
 
-  it('leaves an archived service out of the tenant service count', async () => {
-    const { send, publish } = setup({ lifecycle: async () => ({ state: 'archived' }) });
+  it('names an organisation known only by its number from Enhetsregisteret, for the person and for operators', async () => {
+    const { send, publish } = setup({
+      registeredName: async (org) => (org === digdir ? 'DIGITALISERINGSDIREKTORATET' : undefined),
+    });
     await publish('kari', klarsprak());
+
+    const me = (await (await send('/me', 'kari')).json()) as {
+      organisations: { orgNumber: string; name: string }[];
+    };
+    const tenants = await listed<{ orgNumber: string; name: string }>(
+      await send('/operator/tenants', 'operator'),
+    );
+
+    expect(me.organisations.find((o) => o.orgNumber === digdir)?.name).toBe(
+      'DIGITALISERINGSDIREKTORATET',
+    );
+    expect(tenants.find((t) => t.orgNumber === digdir)?.name).toBe('DIGITALISERINGSDIREKTORATET');
+    expect(tenants.find((t) => t.orgNumber === other)?.name).toBe('Testetaten');
+  });
+
+  it('leaves an archived service out of the tenant service count', async () => {
+    let state = 'active';
+    const { send, publish } = setup({ lifecycle: async () => ({ state }) });
+    await publish('kari', klarsprak());
+    state = 'archived';
 
     const tenants = await listed<{ orgNumber: string; services: number }>(
       await send('/operator/tenants', 'operator'),
@@ -746,7 +821,7 @@ describe('task timeline and the operator tenant list', () => {
         '/tenants/{tenant}/pins/{key}',
         '/tenants/{tenant}/export',
         '/tenants/{tenant}/import',
-        '/support-sessions',
+        '/operator/tenants/{tenant}/content-reason',
         '/tenants/{tenant}/audit',
         '/tenants/{tenant}/audit/{task}',
         '/tenants/{tenant}/tasks/{task}/timeline',
@@ -802,5 +877,242 @@ describe("a tenant's change list", () => {
       actor: 'employee:test:kristin@digdir.example',
       actorName: 'Kristin Entra',
     });
+  });
+
+  it('names an operator in the organisation log to operators, never to the organisation', async () => {
+    const { send } = setup();
+    await send('/definitions', 'operator', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+      name: 'Ola Drift',
+    });
+
+    const asOperator = await listed<{ actor: string; actorName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'operator'),
+    );
+    const asTenant = await listed<{ actor: string; actorName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+    expect(asOperator[0]).toMatchObject({ actor: 'operator:test:drift', actorName: 'Ola Drift' });
+    expect(asTenant[0]?.actor).toBe('operator:test:drift');
+    expect(asTenant[0]).not.toHaveProperty('actorName');
+  });
+
+  it('never names an operator to the organisation, on any route, and names them to operators', async () => {
+    const { send } = setup();
+    await send('/definitions', 'operator', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+      name: 'Ola Drift',
+    });
+    const paths = [
+      `/tenants/${digdir}/definitions/services/klarsprak`,
+      `/tenants/${digdir}/definitions/services/klarsprak/versions/1`,
+      `/tenants/${digdir}/audit`,
+    ];
+
+    for (const path of paths) {
+      const asTenant = await send(path, 'kari');
+      const asOperator = await send(path, 'operator');
+      expect(asTenant.status, path).toBe(200);
+      expect(await asTenant.text(), path).not.toContain('Ola Drift');
+      expect(await asOperator.text(), path).toContain('Ola Drift');
+    }
+  });
+
+  it('names an operator who acts in their own organisation like any member of it', async () => {
+    const { send } = setup();
+    await send('/definitions', 'group-operator', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+      name: 'Gro Drift',
+    });
+
+    const asTenant = await listed<{ actor: string; actorName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+    expect(asTenant[0]).toMatchObject({
+      actor: 'employee:test:gruppe-drift',
+      actorName: 'Gro Drift',
+    });
+  });
+
+  it('keeps an operator who acts in an organisation they do not belong to an operator, unnamed', async () => {
+    const { send } = setup();
+    await send('/definitions', 'operator-employed-at-other', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+      name: 'Ola Drift',
+    });
+
+    const asTenant = await listed<{ actor: string; actorName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+    expect(asTenant[0]?.actor).toBe('operator:test:drift');
+    expect(asTenant[0]).not.toHaveProperty('actorName');
+  });
+
+  it("gives each entry its target's name when the platform knows one, asked for the log's organisation", async () => {
+    const asked: [string, string[]][] = [];
+    const { send } = setup({
+      targetNames: async (tenant, targets) => {
+        asked.push([tenant, targets]);
+        return new Map([['Service:klarsprak@1', 'Klarspråk']]);
+      },
+    });
+    await send('/definitions', 'kari', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+    });
+
+    const entries = await listed<{ target: string; targetName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+    expect(entries[0]).toMatchObject({ target: 'Service:klarsprak@1', targetName: 'Klarspråk' });
+    expect(asked).toEqual([[digdir, ['Service:klarsprak@1']]]);
+  });
+
+  it("gives a reason the portal wrote in the reader's language and marks it, and a typed reason as written", async () => {
+    const { app, send } = setup();
+    await send('/definitions', 'kari', {
+      body: { definition: klarsprak(), files },
+      reason: 'Utkast lagret fra byggeren',
+    });
+    await send('/definitions', 'kari', {
+      body: { definition: klarsprak(), files },
+      reason: 'rettet en skrivefeil',
+    });
+    const read = async (language: string) =>
+      listed<{ reason: string; systemReason?: true }>(
+        await app.request(`/tenants/${digdir}/audit`, {
+          headers: { authorization: 'Bearer kari', 'accept-language': language },
+        }),
+      );
+
+    const english = await read('en');
+    const bokmal = await read('nb');
+
+    expect(english.map((e) => [e.reason, e.systemReason])).toEqual([
+      ['Draft saved from the builder', true],
+      ['rettet en skrivefeil', undefined],
+    ]);
+    expect(bokmal[0]).toMatchObject({ reason: 'Utkast lagret fra byggeren', systemReason: true });
+  });
+});
+
+describe('the signed-in person', () => {
+  it('answers /me with the token’s organisation name over the directory’s', async () => {
+    const { store, admin, settings } = setup();
+    const altinn: Principal = {
+      kind: 'employee',
+      issuer: 'test',
+      subject: 'kari',
+      authorizedFor: [{ org: digdir }],
+      orgNames: { [digdir]: 'Digdir' },
+    };
+    const app = createApp('test', {
+      platform: {
+        store,
+        plugins,
+        settings,
+        admin,
+        auth: { authenticate: async () => altinn },
+        tasks: { task: async () => undefined, events: async () => [] },
+        tenantDirectory: async () => [{ orgNumber: digdir, name: 'Digitaliseringsdirektoratet' }],
+      },
+    });
+
+    const me = await body<{ organisations: { orgNumber: string; name: string }[] }>(
+      await app.request('/me', { headers: { authorization: 'Bearer altinn' } }),
+    );
+
+    expect(me.organisations.map((o) => [o.orgNumber, o.name])).toEqual([[digdir, 'Digdir']]);
+  });
+
+  it('answers /me with the email the login carried, and without one when it carried none', async () => {
+    const { send } = await bootPlatform({
+      people: {
+        kari: {
+          kind: 'employee',
+          issuer: 'test',
+          subject: 'kari',
+          tenant: digdir,
+          email: 'kari@digdir.no',
+        },
+        ola: { kind: 'employee', issuer: 'test', subject: 'ola', tenant: digdir },
+      },
+    });
+
+    expect(await body(await send('/me', 'kari'))).toMatchObject({ email: 'kari@digdir.no' });
+    expect(await body(await send('/me', 'ola'))).not.toHaveProperty('email');
+  });
+
+  it('answers /me with where the rights come from only when Entra ID groups give them', async () => {
+    const { store, admin, settings } = setup();
+    const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir };
+    const me = async (rightsFromEntraGroups: boolean) =>
+      body<Record<string, unknown>>(
+        await createApp('test', {
+          platform: {
+            store,
+            plugins,
+            settings,
+            admin,
+            auth: { authenticate: async () => kari },
+            tasks: { task: async () => undefined, events: async () => [] },
+            rightsFromEntraGroups,
+          },
+        }).request('/me', { headers: { authorization: 'Bearer kari' } }),
+      );
+
+    expect(await me(true)).toMatchObject({ rightsFrom: 'entra-groups' });
+    expect(await me(false)).not.toHaveProperty('rightsFrom');
+  });
+
+  it('names who adds people to the Entra ID groups only when the groups give the rights', async () => {
+    const { store, admin, settings } = setup();
+    const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir };
+    const me = async (rightsFromEntraGroups: boolean) =>
+      body<Record<string, unknown>>(
+        await createApp('test', {
+          platform: {
+            store,
+            plugins,
+            settings,
+            admin,
+            auth: { authenticate: async () => kari },
+            tasks: { task: async () => undefined, events: async () => [] },
+            rightsFromEntraGroups,
+            accessContact: 'Plattformteamet, genki@example.no',
+          },
+        }).request('/me', { headers: { authorization: 'Bearer kari' } }),
+      );
+
+    expect(await me(true)).toMatchObject({ accessContact: 'Plattformteamet, genki@example.no' });
+    expect(await me(false)).not.toHaveProperty('accessContact');
+  });
+
+  it('tells a platform operator, and no one else, that they are one', async () => {
+    const { store, admin, settings } = setup();
+    const me = async (principal: Principal) =>
+      body<Record<string, unknown>>(
+        await createApp('test', {
+          platform: {
+            store,
+            plugins,
+            settings,
+            admin,
+            auth: { authenticate: async () => principal },
+            tasks: { task: async () => undefined, events: async () => [] },
+          },
+        }).request('/me', { headers: { authorization: 'Bearer x' } }),
+      );
+
+    expect(
+      await me({ kind: 'operator', issuer: 'test', subject: 'drift', tenant: digdir }),
+    ).toMatchObject({ operator: true });
+    expect(
+      await me({ kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir }),
+    ).not.toHaveProperty('operator');
   });
 });

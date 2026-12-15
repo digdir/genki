@@ -1,5 +1,8 @@
 node_modules/
 dist/
+apps/docs/public/elements/elements.css
+docs/components/changelog.html
+docs/architecture/system-atlas.html
 coverage/
 *.tsbuildinfo
 .env
@@ -10,7 +13,12 @@ coverage/
 
 apps/parity/reports/**/*-runs.jsonl
 .data/
+.venv/
+__pycache__/
 .claude/*
 !.claude/skills/
-CLAUDE.md
+!.claude/settings.json
+CLAUDE.local.md
 .scratch/
+.scratchpad
+/layout-check/

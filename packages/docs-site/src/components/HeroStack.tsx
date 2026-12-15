@@ -1,7 +1,6 @@
 import { localName, serviceTypeById } from '@genai/docs-content';
 import { useLocale } from '@genai/i18n/react';
 import { ChatIcon, CogIcon, ComponentIcon, RobotSmileIcon } from '@navikt/aksel-icons';
-import { motion } from 'motion/react';
 import type { ComponentType, KeyboardEvent, SVGProps } from 'react';
 import { useT } from '../i18n';
 import { navigate, type Route } from '../router';
@@ -127,7 +126,7 @@ export function HeroStack({ compact = false }: { compact?: boolean }) {
             const type = serviceTypeById(u.id);
             const label = type ? localName(type, locale) : u.id;
             return (
-              <motion.g
+              <g
                 key={u.id}
                 className="use"
                 data-nav={i}
@@ -136,9 +135,6 @@ export function HeroStack({ compact = false }: { compact?: boolean }) {
                 aria-label={t('docsFigure.readType', { name: label })}
                 onClick={() => navigate({ page: 'typer', id: u.id })}
                 onKeyDown={activate(() => navigate({ page: 'typer', id: u.id }))}
-                initial={false}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2 }}
               >
                 <title>{label}</title>
                 <rect x={u.x - 22} y={28} width="44" height="44" rx="10" />
@@ -146,14 +142,14 @@ export function HeroStack({ compact = false }: { compact?: boolean }) {
                 <text x={u.x} y={92} textAnchor="middle">
                   {label}
                 </text>
-              </motion.g>
+              </g>
             );
           })}
 
       {slabs.map((s, i) => {
         const label = t(`docsLabels.${s.label}`);
         return (
-          <motion.g
+          <g
             key={s.id}
             className={`slab ${s.kind}`}
             data-nav={(compact ? 0 : uses.length) + i}
@@ -162,9 +158,6 @@ export function HeroStack({ compact = false }: { compact?: boolean }) {
             aria-label={t('docsFigure.readMore', { name: label })}
             onClick={() => navigate(s.to)}
             onKeyDown={activate(() => navigate(s.to))}
-            initial={false}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
           >
             <SlabShape cy={s.cy} />
             <text
@@ -175,7 +168,7 @@ export function HeroStack({ compact = false }: { compact?: boolean }) {
             >
               {label}
             </text>
-          </motion.g>
+          </g>
         );
       })}
 

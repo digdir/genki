@@ -44,6 +44,7 @@ const refusalOf = (error: unknown): GateRefusal | undefined => {
   if (message?.includes('is not shared')) return 'not-shared';
   if (message?.includes('image, audio or file')) return 'media';
   if (message?.includes('outside its shape')) return 'shape';
+  if (message?.includes('monthly token quota')) return 'quota';
   return undefined;
 };
 
@@ -52,6 +53,20 @@ const endpoint = (protocol: string) => ({
   engine: protocol,
   baseURL: 'https://provider.example',
   auth: { kind: 'api-key', secret: 'secret://env/k' },
+});
+
+const connection = (family: string) => ({
+  baseURL: 'https://provider.example',
+  auth: { kind: 'api-key', secret: 'secret://env/k' },
+  families: { [family]: '' },
+});
+
+const fakeApi = (kind: string) => ({
+  id: `fake/${kind}@1`,
+  kind,
+  family: 'fake',
+  modelOptions: z.strictObject({}),
+  default: true,
 });
 
 const without = (value: Record<string, unknown>, key: string) => {
@@ -66,7 +81,7 @@ operation: classify
 status: review
 summary: A made-up classification API for the gate contract.
 api:
-  protocol: openai-chat
+  family: openai
   version: v1
 request:
   method: POST
@@ -103,9 +118,7 @@ stream: none
 const reviewedClassify = { ...classifyDescriptor, status: 'described' as const };
 
 const fakeChatAdapter: ModelAdapter = {
-  protocol: 'fake',
-  endpointOptions: z.object({}),
-  modelOptions: z.object({}),
+  apis: [fakeApi('chat')],
   connect: () => ({
     chat: async () => {
       throw new Error('not used');
@@ -119,7 +132,11 @@ const fakeChatAdapter: ModelAdapter = {
 
 type GateMaker = (setup: GateLaneSetup) => Gate;
 
-const realGate: GateMaker = (setup) => createGate({ admits: () => setup.admitted ?? true });
+const quotaOf = (setup: GateLaneSetup) => async () =>
+  setup.quotaExhausted ? 'the monthly token quota is used up' : undefined;
+
+const realGate: GateMaker = (setup) =>
+  createGate({ admits: () => setup.admitted ?? true, quota: quotaOf(setup) });
 
 const answering = <T extends object>(setup: GateLaneSetup, answer: T): T =>
   setup.unknownAnswerField ? { ...answer, surprise: 1 } : answer;
@@ -175,9 +192,7 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
     open: (setup): GateLaneRun => {
       const w = watched(setup);
       const adapter: ModelAdapter = {
-        protocol: 'fake',
-        endpointOptions: z.object({}),
-        modelOptions: z.object({}),
+        apis: [fakeApi('chat')],
         connect: () => ({
           chat: async (_model, request) => {
             w.upstream.push(...request.messages.map((m) => m.content));
@@ -213,7 +228,7 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
       const router = new ModelRouter({
         gate: w.gate,
         catalog: {
-          endpoints: { fake: without(endpoint('fake'), 'engine') },
+          endpoints: { fake: connection('fake') },
           models: [
             {
               id: 'fake/model',
@@ -270,9 +285,7 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
     open: (setup): GateLaneRun => {
       const w = watched(setup);
       const adapter: ModelAdapter = {
-        protocol: 'fake',
-        endpointOptions: z.object({}),
-        modelOptions: z.object({}),
+        apis: [fakeApi('chat'), fakeApi('decide')],
         connect: () => ({
           chat: async () => {
             throw new Error('not used');
@@ -297,14 +310,14 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
       const router = new ModelRouter({
         gate: w.gate,
         catalog: {
-          endpoints: { fake: without(endpoint('fake'), 'engine') },
+          endpoints: { fake: connection('fake') },
           models: [
             {
               id: 'fake/decider',
               endpoint: 'fake',
               deployment: 'd',
               residency: setup.residency ?? 'norway',
-              operations: ['chat', 'decide'],
+              apis: { chat: 'fake/chat@1', decide: 'fake/decide@1' },
               ...w.shared,
             },
           ],
@@ -357,8 +370,7 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
     open: (setup) => {
       const w = watched(setup);
       const adapter: EmbeddingAdapter = {
-        protocol: 'fake',
-        endpointOptions: z.object({}),
+        api: { id: 'fake/embeddings@1', family: 'fake' },
         modelOptions: z.object({}),
         connect: () => ({
           embed: async (_model, texts) => {
@@ -374,14 +386,15 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
       const router = new EmbeddingRouter({
         gate: w.gate,
         catalog: {
-          endpoints: { fake: without(endpoint('fake'), 'engine') },
+          endpoints: { fake: connection('fake') },
           models: [
             {
               id: 'fake/embedder',
               endpoint: 'fake',
               deployment: 'd',
               residency: setup.residency ?? 'norway',
-              dimensions: 2,
+              apis: { embed: 'fake/embeddings@1' },
+              embed: { dimensions: 2 },
               ...w.shared,
             },
           ],
@@ -496,19 +509,19 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
       const router = new ModelRouter({
         gate: { ...w.gate, egress: () => fetcher },
         catalog: {
-          endpoints: { fake: without(endpoint('openai-chat'), 'engine') },
+          endpoints: { fake: connection('openai') },
           models: [
             {
               id: 'fake/described',
               endpoint: 'fake',
               deployment: 'd',
               residency: setup.residency ?? 'norway',
-              operations: ['chat', 'classify'],
+              apis: { classify: classifyDescriptor.id },
               ...w.shared,
             },
           ],
         },
-        adapters: [{ ...fakeChatAdapter, protocol: 'openai-chat' }],
+        adapters: [fakeChatAdapter],
         secrets: envSecrets({ K: 'k' }),
         descriptors: descriptorRegistry([
           tier === 'operation' ? classifyDescriptor : reviewedClassify,
@@ -576,6 +589,7 @@ const dropped = <T extends object>(value: T, ...keys: string[]): T => {
 
 interface Mutation {
   admits?: false;
+  quota?: false;
   target?: (target: GateTarget) => GateTarget;
   ctx?: (ctx: PortContext) => PortContext;
   shape?: true;
@@ -584,9 +598,10 @@ interface Mutation {
 const mutant =
   (mutation: Mutation): GateMaker =>
   (setup) => {
-    const real = createGate(
-      mutation.admits === false ? {} : { admits: () => setup.admitted ?? true },
-    );
+    const real = createGate({
+      ...(mutation.admits === false ? {} : { admits: () => setup.admitted ?? true }),
+      ...(mutation.quota === false ? {} : { quota: quotaOf(setup) }),
+    });
     const ctxOf = (ctx: PortContext) => mutation.ctx?.(ctx) ?? ctx;
     const targetOf = (target: GateTarget) => mutation.target?.(target) ?? target;
     const payloadOf = <Res>(payload: GatePayload<Res>): GatePayload<Res> =>
@@ -597,11 +612,13 @@ const mutant =
         real.call(ctxOf(ctx), targetOf(target), payloadOf(payload), request, send),
       stream: (ctx, target, payload, request, send) =>
         real.stream(ctxOf(ctx), targetOf(target), payloadOf(payload), request, send),
+      session: (ctx, target, options) => real.session(ctxOf(ctx), targetOf(target), options),
     };
   };
 
 const mutants: [string, Mutation][] = [
   ['admission', { admits: false }],
+  ['the monthly token quota', { quota: false }],
   ['the enabled check', { target: (t) => dropped(t, 'enabled') }],
   ['tenant sharing', { target: (t) => dropped(t, 'tenants') }],
   [

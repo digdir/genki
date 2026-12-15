@@ -1,12 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { parse } from 'yaml';
 import { createServer } from 'node:net';
 import {
   devProcesses,
   localModelPort,
-  missingCallbacks,
   portInUse,
   prefixer,
   repoRoot,
@@ -15,21 +13,63 @@ import {
 } from './dev-all.ts';
 
 const portOf = (name: string) => devProcesses({}).find((p) => p.name === name)?.port;
+const apiEnv = (env: Record<string, string>) =>
+  devProcesses(env).find((p) => p.name === 'api')?.env;
 
 describe('dev:all', () => {
-  it('runs each app on the port its vite config and OIDC client expect', () => {
-    const identity = parse(
-      readFileSync(join(repoRoot, 'apps/api/config/local/identity.yaml'), 'utf8'),
-    ) as { clients: { clientId: string; redirectUris: string[] }[] };
-    for (const app of ['portal', 'console', 'workspace']) {
-      const port = portOf(app);
+  it('runs each app on the port its vite config expects, through the BFF of the API', () => {
+    for (const app of ['portal', 'console']) {
       const vite = readFileSync(join(repoRoot, `apps/${app}/vite.config.ts`), 'utf8');
-      expect(vite).toContain(`port: ${port}`);
-      expect(vite).toContain('target: `http://localhost:${process.env.GENAI_API_PORT ?? 8080}`');
-      const client = identity.clients.find((c) => c.clientId === `local-${app}`);
-      expect(client?.redirectUris).toContain(`http://localhost:${port}/callback`);
+      expect(vite).toContain(`port: ${portOf(app)}`);
+      expect(vite).toContain('`http://localhost:${process.env.GENAI_API_PORT ?? 8080}`');
+      expect(vite).toContain('process.env.GENAI_PROXY_KEY');
     }
     expect(portOf('api')).toBe(8080);
+  });
+
+  it('serves the service’s app for the portal’s preview from its own build at /preview/, through the portal', () => {
+    const preview = devProcesses({}).find((p) => p.name === 'preview');
+    expect(preview?.port).toBe(5178);
+    expect(preview?.args).toEqual(
+      expect.arrayContaining(['apps/assistant', '--port', '5178', '--base', '/preview/']),
+    );
+    const portal = readFileSync(join(repoRoot, 'apps/portal/vite.config.ts'), 'utf8');
+    const proxied =
+      /'\/preview\/': \{\s*target: `http:\/\/localhost:\$\{process\.env\.GENAI_PREVIEW_PORT \?\? 5178\}`,\s*ws: true,?\s*\}/;
+    expect(portal).toMatch(proxied);
+  });
+
+  it('signs the apps in locally through the platform login, with one proxy key for the API and the apps', () => {
+    const processes = devProcesses({});
+    const api = processes.find((p) => p.name === 'api')?.env ?? {};
+    expect(api).toMatchObject({
+      PLATFORM_LOGIN_CLIENT_ID: 'genki-platform-login-local',
+      PLATFORM_LOGIN_HOSTNAME: 'localhost',
+      PLATFORM_LOGIN_ORIGIN: 'http://localhost:5173',
+      PLATFORM_APP_ORIGINS:
+        'portal=http://portal.localhost:5173,console=http://console.localhost:5174',
+    });
+    expect(api.GENAI_PROXY_KEY).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(api.PLATFORM_LOGIN_CLIENT_SECRET).toBeTruthy();
+    for (const app of ['portal', 'console'])
+      expect(processes.find((p) => p.name === app)?.env?.GENAI_PROXY_KEY).toBe(api.GENAI_PROXY_KEY);
+  });
+
+  it('gives the apps no proxy key outside dev mode, where the API has none to check it against', () => {
+    const processes = devProcesses({ GENAI_DEV_MODE: 'false' });
+    for (const name of ['api', 'portal', 'console'])
+      expect(processes.find((p) => p.name === name)?.env).not.toHaveProperty('GENAI_PROXY_KEY');
+  });
+
+  it('keeps a TEST Ansattporten client from .env.local for the platform login', () => {
+    const api = apiEnv({
+      ANSATTPORTEN_ISSUER: 'https://test.ansattporten.no',
+      PLATFORM_LOGIN_CLIENT_ID: 'my-test-client',
+      PLATFORM_LOGIN_CLIENT_SECRET: 'from-env-local',
+    });
+    expect(api).not.toHaveProperty('PLATFORM_LOGIN_CLIENT_ID');
+    expect(api).not.toHaveProperty('PLATFORM_LOGIN_CLIENT_SECRET');
+    expect(api).toMatchObject({ PLATFORM_LOGIN_ORIGIN: 'http://localhost:5173' });
   });
 
   it('starts the local test model only when LOCAL_MODEL_URL points to this machine', () => {
@@ -41,17 +81,64 @@ describe('dev:all', () => {
     expect(localModelPort('not a url')).toBeUndefined();
   });
 
-  it('starts the API in dev mode unless GENAI_DEV_MODE is set', () => {
-    const api = (env: Record<string, string>) =>
-      devProcesses(env).find((p) => p.name === 'api')?.env;
-    expect(api({})).toEqual({ GENAI_DEV_MODE: 'true' });
-    expect(api({ GENAI_DEV_MODE: 'false' })).toEqual({});
+  it('passes LOCAL_MODEL_RESPONSES from .env.local to the local test model', () => {
+    expect(
+      devProcesses({
+        LOCAL_MODEL_URL: 'http://127.0.0.1:8095/v1',
+        LOCAL_MODEL_RESPONSES: '/tmp/answers',
+      }).find((p) => p.name === 'model')?.env,
+    ).toEqual({ LOCAL_MODEL_PORT: '8095', LOCAL_MODEL_RESPONSES: '/tmp/answers' });
   });
 
-  it('points the workspace portal link at the dev:all portal', () => {
-    expect(devProcesses({}).find((p) => p.name === 'workspace')?.env).toEqual({
-      VITE_PORTAL_URL: `http://localhost:${portOf('portal')}`,
+  it('starts the API in dev mode unless GENAI_DEV_MODE is set', () => {
+    expect(apiEnv({})).toMatchObject({ GENAI_DEV_MODE: 'true' });
+    expect(apiEnv({ GENAI_DEV_MODE: 'false' })).toEqual({});
+  });
+
+  it('serves the block origin on its own port in dev mode, and never outside it', () => {
+    const api = (env: Record<string, string>) => devProcesses(env).find((p) => p.name === 'api');
+
+    expect(api({})?.env).toMatchObject({
+      GENAI_BLOCK_ORIGIN: 'http://localhost:8090',
+      GENAI_BLOCK_PORT: '8090',
     });
+    expect(api({ GENAI_BLOCK_PORT: '8190' })?.env).toMatchObject({
+      GENAI_BLOCK_ORIGIN: 'http://localhost:8190',
+    });
+    expect(api({ GENAI_DEV_MODE: 'false' })?.env).not.toHaveProperty('GENAI_BLOCK_ORIGIN');
+  });
+
+  it('starts the worker beside the API, so runs on the knowledge database have someone to work them', () => {
+    const worker = devProcesses({}).find((p) => p.name === 'worker');
+    expect(worker).toMatchObject({
+      port: 8081,
+      args: expect.arrayContaining(['dev', '--workspace', 'apps/worker']),
+      env: { GENAI_DEV_MODE: 'true' },
+    });
+    expect(
+      devProcesses({ GENAI_API_PORT: '8100', GENAI_WORKER_PORT: '8104' }).find(
+        (p) => p.name === 'worker',
+      ),
+    ).toMatchObject({ port: 8104, env: { WORKER_HEALTH_PORT: '8104' } });
+  });
+
+  it('runs the API as the test tier in dev mode unless GENAI_ENV is set', () => {
+    expect(apiEnv({})).toMatchObject({ GENAI_ENV: 'test' });
+    expect(apiEnv({ GENAI_DEV_MODE: 'true' })).toMatchObject({ GENAI_ENV: 'test' });
+    expect(apiEnv({ GENAI_ENV: 'local' })).not.toHaveProperty('GENAI_ENV');
+  });
+
+  it('gives the mock persons their mock rights in dev mode, even when ALTINN_PDP_URL is set', () => {
+    expect(apiEnv({ ALTINN_PDP_URL: 'https://platform.tt02.altinn.no' })).toMatchObject({
+      GENAI_MOCK_RIGHTS: 'true',
+    });
+  });
+
+  it('asks the real Altinn PDP when GENAI_MOCK_RIGHTS=false or the login is real Ansattporten', () => {
+    expect(apiEnv({ GENAI_MOCK_RIGHTS: 'false' })).not.toHaveProperty('GENAI_MOCK_RIGHTS');
+    expect(apiEnv({ ANSATTPORTEN_ISSUER: 'https://test.ansattporten.no' })).not.toHaveProperty(
+      'GENAI_MOCK_RIGHTS',
+    );
   });
 
   it('moves every app to the ports given in GENAI_*_PORT and points the apps at that API', () => {
@@ -59,43 +146,29 @@ describe('dev:all', () => {
       GENAI_API_PORT: '8100',
       GENAI_PORTAL_PORT: '8101',
       GENAI_CONSOLE_PORT: '8102',
-      GENAI_WORKSPACE_PORT: '8103',
+      GENAI_PREVIEW_PORT: '8103',
     });
     const byName = Object.fromEntries(processes.map((p) => [p.name, p]));
 
     expect(processes.map((p) => [p.name, p.port])).toEqual([
       ['api', 8100],
+      ['worker', 8081],
       ['portal', 8101],
       ['console', 8102],
-      ['workspace', 8103],
+      ['preview', 8103],
     ]);
-    expect(byName.api?.env).toEqual({ GENAI_DEV_MODE: 'true', PORT: '8100' });
-    expect(byName.console?.env).toEqual({
+    expect(byName.portal?.env).toMatchObject({ GENAI_PREVIEW_PORT: '8103' });
+    expect(byName.api?.env).toMatchObject({ GENAI_DEV_MODE: 'true', PORT: '8100' });
+    expect(byName.console?.env).toMatchObject({
       GENAI_API_PORT: '8100',
       VITE_PUBLIC_API_BASE: 'http://localhost:8100',
-      VITE_ANSATTPORTEN_ISSUER: 'http://localhost:8100/mock/ansattporten',
-      VITE_OIDC_ISSUER: 'http://localhost:8100/mock/ansattporten',
     });
-    expect(byName.workspace?.env).toMatchObject({ VITE_PORTAL_URL: 'http://localhost:8101' });
+    expect(byName.api?.env).toMatchObject({
+      PLATFORM_LOGIN_ORIGIN: 'http://localhost:8101',
+      PLATFORM_APP_ORIGINS:
+        'portal=http://portal.localhost:8101,console=http://console.localhost:8102',
+    });
     expect(byName.portal?.args).toEqual(expect.arrayContaining(['--port', '8101']));
-  });
-
-  it('keeps a login issuer set in the environment when the API port moves', () => {
-    const portal = devProcesses({
-      GENAI_API_PORT: '8100',
-      VITE_ANSATTPORTEN_ISSUER: 'https://login.example.no',
-    }).find((p) => p.name === 'portal');
-
-    expect(portal?.env?.VITE_ANSATTPORTEN_ISSUER).toBeUndefined();
-  });
-
-  it('names the OIDC callbacks identity.yaml lacks for the ports in use', () => {
-    const identity = readFileSync(join(repoRoot, 'apps/api/config/local/identity.yaml'), 'utf8');
-
-    expect(missingCallbacks(identity, devProcesses({}))).toEqual([]);
-    expect(missingCallbacks(identity, devProcesses({ GENAI_CONSOLE_PORT: '8102' }))).toEqual([
-      'local-console http://localhost:8102/callback',
-    ]);
   });
 
   it('prefixes every complete line and holds a partial line until it ends', () => {

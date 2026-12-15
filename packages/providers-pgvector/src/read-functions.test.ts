@@ -6,6 +6,8 @@ import {
   tombstoneHash,
   type DatasetConfig,
   type IndexDocument,
+  partReads,
+  type ConversionUnit,
   type IndexWriter,
   type KnowledgeConnection,
 } from '@genai/port-knowledge';
@@ -16,11 +18,15 @@ import {
   fixtureVector,
   indexWriterContract,
   knowledgeAdapterContract,
+  partsCases,
+  partsDocuments,
+  partsFiles,
   seedCorpus,
 } from '@genai/port-knowledge/testing';
 import { describeContract } from '@genai/plugins/testing';
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import {
+  addChunkColumns,
   migrateKnowledgeServer,
   openKnowledgePools,
   partitionOf,
@@ -31,7 +37,7 @@ import {
   type QueryEmbedder,
 } from './index.js';
 import { knowledgeRoles } from './knowledge-setup.js';
-import { filterRows, notReadyCode } from './read-functions.js';
+import { filterRows, notReadyCode, readFunctions } from './read-functions.js';
 
 type Dataset = DatasetConfig<PgvectorDatasetOptions>;
 
@@ -93,9 +99,9 @@ const fixtureEmbedder = (dataset: DatasetConfig): QueryEmbedder => ({
 const readEngine = (
   knowledge: KnowledgePools = api.pools,
   embedder: (dataset: DatasetConfig) => QueryEmbedder = fixtureEmbedder,
-) => pgvectorEngine({ pool: primary.admin, knowledge, embedder });
+) => pgvectorEngine({ knowledge, embedder });
 
-const writerEngine = () => pgvectorEngine({ pool: primary.admin, knowledge: worker.pools });
+const writerEngine = () => pgvectorEngine({ knowledge: worker.pools });
 
 const writer = () =>
   writerEngine().writer.connect(endpoint, { signal }) as IndexWriter<PgvectorDatasetOptions>;
@@ -236,6 +242,7 @@ describe('read functions on the knowledge server', () => {
       `select * from kn_search($1, $2, 'chunks', 'text', 'lønn', null, null, '[]', 5, 50, 60)`,
       `select * from kn_fetch($1, $2, array['a#0'])`,
       `select * from kn_range($1, $2, 'a', 0, 1)`,
+      `select * from kn_parts($1, $2, 'a', 'units', 1, 1000)`,
       `select * from kn_facets($1, $2, array['type'], '[]')`,
       `select * from kn_documents($1, $2, null, '[]', 10, 0)`,
       `select * from kn_resolve_citation($1, $2, array['a'], array['hash-a'])`,
@@ -406,7 +413,6 @@ describe('read functions on the knowledge server', () => {
     );
     try {
       const elsewhereWriter = pgvectorEngine({
-        pool: elsewhere.admin,
         knowledge: elsewhereWorker.pools,
       }).writer.connect(endpoint, { signal }) as IndexWriter<PgvectorDatasetOptions>;
       const docs = [doc('v', 8, { type: ['rapport'] })];
@@ -573,6 +579,202 @@ describe('read functions on the knowledge server', () => {
     }
   });
 
+  describe("a hit's page and file", () => {
+    const paged = dataset('digdir/sider', 0);
+    const generation = 'g-20261116-sider';
+    const sha = (c: string) => c.repeat(64);
+    const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';
+    const pagedDoc = (
+      id: string,
+      files: Record<string, unknown>[],
+      chunk: Partial<IndexDocument['chunks'][number]>,
+    ): IndexDocument => ({
+      id,
+      title: `Rapport ${id}`,
+      fields: { files },
+      chunks: [0, 1, 2].map((position) => ({
+        id: `${id}#${position}`,
+        position,
+        text: `Kommunene rapporterer om tilskudd, del ${position}`,
+        metadata: {},
+        ...chunk,
+        ...(chunk.pageFrom === undefined
+          ? {}
+          : { pageFrom: chunk.pageFrom + position, pageTo: (chunk.pageTo ?? 0) + position }),
+      })),
+      phrases: [],
+    });
+    const config = routed(paged, generation);
+
+    beforeAll(async () => {
+      await fill(paged, generation, [
+        pagedDoc(
+          'pdf',
+          [
+            { url: 'https://kudos.dfo.no/dokument/d1/filer/f0.pdf', sha256: sha('0') },
+            { url: pdf, sha256: sha('a'), mimetype: 'application/pdf' },
+          ],
+          {
+            pageFrom: 12,
+            pageTo: 13,
+            file: 'rapport.pdf',
+            fileSha256: sha('a'),
+            headingPath: ['3 Funn'],
+          },
+        ),
+        pagedDoc('en-side', [{ url: 'https://example.org/en.pdf#x', sha256: sha('b') }], {
+          pageFrom: 4,
+          pageTo: 4,
+          file: 'en.pdf',
+          fileSha256: sha('b'),
+        }),
+        pagedDoc(
+          'word',
+          [
+            {
+              url: 'https://example.org/notat.docx',
+              sha256: sha('c'),
+              mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            },
+          ],
+          { pageFrom: 2, pageTo: 2, file: 'notat.docx', fileSha256: sha('c') },
+        ),
+        pagedDoc(
+          'uten-adresse',
+          [
+            { url: null, sha256: sha('d') },
+            { url: 'ftp://example.org/y.pdf', sha256: sha('e') },
+          ],
+          { pageFrom: 7, pageTo: 7, file: 'y.pdf', fileSha256: sha('e') },
+        ),
+        pagedDoc('kopi', [], { metadata: { page: 30, pageEnd: 31 } }),
+      ]);
+      // As a chunk written before the columns were: its page is in its metadata only.
+      await primary.admin.query(
+        `update kn_chunks set page_from = null, page_to = null where generation = $1 and doc_id = 'kopi'`,
+        [generation],
+      );
+    });
+
+    it("a search hit carries its chunk's page, page range, file and heading path", async () => {
+      const [result] = await connectionOf().search(
+        config,
+        [{ query: 'tilskudd', profile: 'content' }],
+        signal,
+      );
+      const hit = result?.hits.find((h) => h.id === 'pdf#0');
+      expect(hit?.fields).toMatchObject({
+        page: 12,
+        pageEnd: 13,
+        file: 'rapport.pdf',
+        headingPath: ['3 Funn'],
+      });
+      const one = result?.hits.find((h) => h.id === 'en-side#0');
+      expect(one?.fields).toMatchObject({ page: 4, file: 'en.pdf' });
+      expect(one?.fields).not.toHaveProperty('pageEnd');
+      expect(one?.fields).not.toHaveProperty('headingPath');
+    });
+
+    it('the chunks read around a hit carry their pages', async () => {
+      const connection = connectionOf();
+      const around = await connection.range?.(config, 'pdf', 0, 2, signal);
+      expect(around?.map((h) => [h.id, h.fields.page, h.fields.pageEnd])).toEqual([
+        ['pdf#0', 12, 13],
+        ['pdf#1', 13, 14],
+        ['pdf#2', 14, 15],
+      ]);
+      const [fetched] = await connection.fetch(config, ['pdf#1'], signal);
+      expect(fetched?.fields).toMatchObject({ page: 13, pageEnd: 14, file: 'rapport.pdf' });
+    });
+
+    it('a chunk with its page only in metadata still carries it', async () => {
+      const [hit] = await connectionOf().fetch(config, ['kopi#0'], signal);
+      expect(hit?.fields).toMatchObject({ page: 30, pageEnd: 31 });
+      expect(hit?.fields).not.toHaveProperty('file');
+      expect(hit?.fields).not.toHaveProperty('fileUrl');
+    });
+
+    it("a hit's file address is the one its document's record names for the chunk's file", async () => {
+      const [hit] = await connectionOf().fetch(config, ['pdf#0'], signal);
+      expect(hit?.fields.fileUrl).toBe(pdf);
+      // An address with a fragment of its own loses it, so `#page=N` can follow.
+      const [one] = await connectionOf().fetch(config, ['en-side#0'], signal);
+      expect(one?.fields.fileUrl).toBe('https://example.org/en.pdf');
+      // No http(s) address for the chunk's file in the record: no link, whatever else it lists.
+      const [none] = await connectionOf().fetch(config, ['uten-adresse#0'], signal);
+      expect(none?.fields).toMatchObject({ page: 7, file: 'y.pdf' });
+      expect(none?.fields).not.toHaveProperty('fileUrl');
+    });
+
+    it("a hit's page link is only for a PDF file, by its mimetype or a .pdf address", async () => {
+      const [word] = await connectionOf().fetch(config, ['word#0'], signal);
+      expect(word?.fields).toMatchObject({ page: 2, file: 'notat.docx' });
+      expect(word?.fields).not.toHaveProperty('fileUrl');
+    });
+
+    it('a server whose read functions return no pages gets ones that do when it migrates', async () => {
+      await owner.query(`drop function kn_fetch(text, text, text[])`);
+      await owner.query(
+        `create function kn_fetch(p_dataset text, p_generation text, p_ids text[])
+           returns table (id text, text text, doc_id text, "position" integer, metadata jsonb, title text,
+             url text, fields jsonb, score double precision, total integer, data_version bigint)
+           language sql as $$ select null::text, null, null, null::int, null::jsonb, null, null,
+             null::jsonb, null::float8, null::int, null::bigint where false $$`,
+      );
+      await migrateKnowledgeServer(owner);
+      const [hit] = await connectionOf().fetch(config, ['pdf#0'], signal);
+      expect(hit?.fields).toMatchObject({ page: 12, pageEnd: 13, fileUrl: pdf });
+    });
+
+    it("a server whose read functions return another hit shape gets this release's when it migrates", async () => {
+      // As a later release would leave them, which a rollback to this one must replace.
+      await owner.query(`drop function kn_fetch(text, text, text[])`);
+      await owner.query(
+        `create function kn_fetch(p_dataset text, p_generation text, p_ids text[])
+           returns table (id text, text text, doc_id text, "position" integer, metadata jsonb, title text,
+             url text, fields jsonb, page_from integer, page_to integer, file text, file_sha256 text,
+             heading_path text[], page_label text, score double precision, total integer, data_version bigint)
+           language plpgsql as $$ begin end $$`,
+      );
+      await migrateKnowledgeServer(owner);
+      const [hit] = await connectionOf().fetch(config, ['pdf#0'], signal);
+      expect(hit?.fields).toMatchObject({ page: 12, pageEnd: 13, fileUrl: pdf });
+      // This release's own functions are kept as they are, not dropped on every start.
+      const oids = async () =>
+        (
+          await owner.query<{ oid: string }>(
+            `select p.oid::text from pg_proc p where p.proname in ('kn_search', 'kn_fetch', 'kn_range') order by 1`,
+          )
+        ).rows.map((r) => r.oid);
+      const before = await oids();
+      await migrateKnowledgeServer(owner);
+      expect(await oids()).toEqual(before);
+    });
+
+    it('an API replica reading functions from before this change keeps the page metadata gives', async () => {
+      // A deploy starts new API replicas before the worker migrates the knowledge server.
+      try {
+        await owner.query(`drop function if exists kn_fetch(text, text, text[])`);
+        await owner.query(
+          `create function kn_fetch(p_dataset text, p_generation text, p_ids text[])
+             returns table (id text, text text, doc_id text, "position" integer, metadata jsonb, title text,
+               url text, fields jsonb, score double precision, total integer, data_version bigint)
+             language sql security definer set search_path = pg_catalog, public as $$
+               select 'kopi#0', 'Tekst', 'kopi', 0, '{"page": 30, "pageEnd": 31}'::jsonb, 'Kopi',
+                 null::text, '{}'::jsonb, null::float8, null::int, 1::bigint $$`,
+        );
+        await owner.query(
+          `grant execute on function kn_fetch(text, text, text[]) to ${knowledgeRoles.reader}`,
+        );
+        const [hit] = await connectionOf().fetch(config, ['kopi#0'], signal);
+        expect(hit?.fields).toMatchObject({ page: 30, pageEnd: 31 });
+        expect(Object.keys(hit?.fields ?? {})).not.toContain('file');
+      } finally {
+        await migrateKnowledgeServer(owner);
+      }
+    });
+  });
+
   it('a document listing past its last page still counts every document', async () => {
     const page = await connectionOf().documents?.(
       routed(kudos, kudosGeneration),
@@ -580,6 +782,111 @@ describe('read functions on the knowledge server', () => {
       signal,
     );
     expect(page).toEqual({ documents: [], found: 2 });
+  });
+
+  it('a document listing comes in the order of the ids, however the documents were stored', async () => {
+    const shuffled = dataset('digdir/stokket', 8);
+    await fill(
+      shuffled,
+      'g-20261211-stokket',
+      ['m', 'c', 'x', 'a'].map((id) => doc(id, 8)),
+    );
+
+    const page = await connectionOf().documents?.(
+      routed(shuffled, 'g-20261211-stokket'),
+      { limit: 10 },
+      signal,
+    );
+
+    expect(page?.documents.map((d) => d.id)).toEqual(['a', 'c', 'm', 'x']);
+  });
+
+  it('a dataset on the knowledge server says its document list can be searched, and searches it, as the dataset document routes ask', async () => {
+    const router = new KnowledgeRouter({
+      catalog: {
+        endpoints: { knowledge: { engine: 'pgvector', options: { connection: 'knowledge' } } },
+        datasets: [
+          {
+            id: kudos.id,
+            endpoint: 'knowledge',
+            residency: 'norway',
+            filters: kudos.filters,
+            valueTypes: kudos.valueTypes,
+            options: {},
+            generation: kudosGeneration,
+          },
+        ],
+      },
+      adapters: [readEngine().adapter],
+      secrets: envSecrets({}),
+    });
+    const port = router.open(
+      { kind: 'dataset', id: kudos.id },
+      {
+        tenant: '991825827',
+        principal: { kind: 'employee', issuer: 'test', subject: 'kari', tenant: '991825827' },
+        task: 't1',
+        signal,
+        meter: async () => undefined,
+      },
+    );
+
+    expect(port.info().documentListing).toEqual({ query: true, sort: [] });
+    expect(await port.documents?.({ query: 'rapport b', limit: 10 })).toMatchObject({
+      documents: [{ id: 'b' }],
+      found: 1,
+    });
+  });
+
+  it("a document listing's query searches only the title and the dataset's declared filter fields", async () => {
+    const typeOnly: Dataset = {
+      ...routed(kudos, kudosGeneration),
+      filters: { type: 'multiselect' },
+    };
+    const list = (query: string) =>
+      connectionOf().documents?.(typeOnly, { query, limit: 10 }, signal);
+
+    expect(await list('2024')).toEqual({ documents: [], found: 0 });
+    expect((await list('RAPPORT'))?.found).toBe(2);
+  });
+
+  it("a document listing's query never matches the document id (doc_num), even where the dataset declares it as a filter and stores it", async () => {
+    const numbered = dataset('digdir/nummerert', 8, {
+      filters: { type: 'multiselect', doc_num: 'multiselect' },
+    });
+    await fill(numbered, 'g-20261211-nummerert', [
+      { ...doc('4711', 8, { type: ['melding'], doc_num: '4711' }), title: 'Årsmelding' },
+    ]);
+    const list = (query: string) =>
+      connectionOf().documents?.(
+        routed(numbered, 'g-20261211-nummerert'),
+        { query, limit: 10 },
+        signal,
+      );
+
+    expect(await list('4711')).toEqual({ documents: [], found: 0 });
+    expect((await list('melding'))?.documents.map((d) => d.id)).toEqual(['4711']);
+  });
+
+  it('a document listing with a query keeps the documents whose title or a field value holds it, ignoring case', async () => {
+    const list = (query: string) =>
+      connectionOf().documents?.(routed(kudos, kudosGeneration), { query, limit: 10 }, signal);
+
+    const byTitle = await list('RAPPORT A');
+    const byField = await list('2024');
+    const byBoth = await list('rapport');
+
+    expect(byTitle?.documents.map((d) => d.id)).toEqual(['a']);
+    expect(byField?.documents.map((d) => d.id)).toEqual(['a']);
+    expect([byTitle?.found, byField?.found, byBoth?.found]).toEqual([1, 1, 2]);
+  });
+
+  it("a document listing's query is plain text: a quote, % or _ matches only itself", async () => {
+    const list = (query: string) =>
+      connectionOf().documents?.(routed(kudos, kudosGeneration), { query, limit: 10 }, signal);
+
+    for (const query of ["a' or 'x", '%', '_', 'rapport%'])
+      expect(await list(query)).toEqual({ documents: [], found: 0 });
   });
 
   it('a generation the catalog names but no partition holds yet reads as empty on the primary', async () => {
@@ -620,7 +927,7 @@ describe('read functions on the knowledge server', () => {
       );
       await expect(
         connection.fetch(routed(kudos, kudosGeneration), ['a#0'], signal),
-      ).rejects.toMatchObject({ code: '57014' });
+      ).rejects.toMatchObject({ code: 'timeout' });
     } finally {
       await blocker.query('rollback');
       blocker.release();
@@ -765,6 +1072,451 @@ describe('read functions on the knowledge server', () => {
   });
 });
 
+describe('text search on the knowledge server', () => {
+  const words = dataset('digdir/ord', 8, {
+    options: {
+      profiles: {
+        content: { target: 'chunks', mode: 'hybrid' },
+        mening: { target: 'chunks', mode: 'vector' },
+        ord: { target: 'chunks', mode: 'text' },
+        metadata: { target: 'docs', mode: 'text' },
+      },
+    },
+  });
+  const wordsGeneration = 'g-20261117-ord';
+  const page = (id: string, title: string, text: string): IndexDocument => ({
+    id,
+    title,
+    fields: {},
+    chunks: [{ id: `${id}-0`, position: 0, text, metadata: {}, vector: fixtureVector(text, 8) }],
+    phrases: [],
+  });
+  const at = routed(words, wordsGeneration);
+  /** The rows the read function returns for the text half of a hybrid search: the profile without its vector. */
+  const textHalf = async (query: string) =>
+    (
+      await asReader<{ doc_id: string }>(
+        `select doc_id from kn_search($1, $2, 'chunks', 'hybrid', $3, null, null, '[]', 10, 50, 60)`,
+        [words.id, wordsGeneration, query],
+        [words.id],
+      )
+    ).map((r) => r.doc_id);
+
+  beforeAll(async () => {
+    await fill(words, wordsGeneration, [
+      page(
+        'alle',
+        'Kvinners lønn i Helsedirektoratet',
+        'Kvinners lønn i Helsedirektoratet var 826 000 i 2023',
+      ),
+      page('noen', 'Lønn i Helsedirektoratet', 'Lønn for menn i Helsedirektoratet'),
+      page('rekke', 'Lønn i Statens vegvesen', 'Lønn som kvinner fikk i vegvesenet'),
+    ]);
+  });
+
+  it('a text search whose words all appear in a chunk ranks only the chunks that hold all of them', async () => {
+    expect(await textHalf('kvinners lønn Helsedirektoratet')).toEqual(['alle']);
+    expect(await textHalf('lønn Helsedirektoratet')).toEqual(
+      expect.arrayContaining(['alle', 'noen']),
+    );
+    expect(await textHalf('lønn Helsedirektoratet')).toHaveLength(2);
+  });
+
+  it('a quoted phrase in a text search matches only the words in that order', async () => {
+    expect((await textHalf('kvinners lønn')).sort()).toEqual(['alle', 'rekke']);
+    expect(await textHalf('"kvinners lønn"')).toEqual(['alle']);
+  });
+
+  it('a hybrid search with a word no chunk holds returns the vector hits and no partial word matches', async () => {
+    const query = 'kvinners lønn tjente';
+    const [hybrid, meaning] = await connectionOf().search(
+      at,
+      [
+        { query, profile: 'content' },
+        { query, profile: 'mening' },
+      ],
+      signal,
+    );
+    expect(hybrid?.warning).toBeUndefined();
+    expect(hybrid?.hits.map((h) => h.id)).toEqual(meaning?.hits.map((h) => h.id));
+    // Each hit scores from the vector list alone: 1 / (60 + its rank there).
+    expect(hybrid?.hits.map((h) => h.score)).toEqual(meaning?.hits.map((_, i) => 1 / (60 + i + 1)));
+  });
+
+  it('a text-only search that finds too few documents with all its words adds those with some of them, after', async () => {
+    const [both] = await connectionOf().search(
+      at,
+      [{ query: 'kvinners lønn Helsedirektoratet', profile: 'metadata' }],
+      signal,
+    );
+    // Documents are searched by title: `alle` holds every word, the others some.
+    expect(both?.hits.map((h) => h.document)).toEqual(['alle', 'noen', 'rekke']);
+    expect(both?.hits[0]?.score).toBeGreaterThanOrEqual(1);
+    expect(both?.hits.slice(1).every((h) => h.score < 1)).toBe(true);
+    const [missing] = await connectionOf().search(
+      at,
+      [{ query: 'lønn Helsedirektoratet tjente', profile: 'metadata' }],
+      signal,
+    );
+    expect(missing?.hits.map((h) => h.document).sort()).toEqual(['alle', 'noen', 'rekke']);
+  });
+
+  it('a text-only search that excludes a word never returns a chunk holding it', async () => {
+    const [result] = await connectionOf().search(
+      at,
+      [{ query: 'lønn -menn', profile: 'ord' }],
+      signal,
+    );
+    expect(result?.hits.map((h) => h.document).sort()).toEqual(['alle', 'rekke']);
+  });
+
+  it('a hybrid search whose query cannot be embedded searches text as a text profile does, with a warning', async () => {
+    const unembedded = readEngine(api.pools, () => ({
+      embed: async () => {
+        throw new Error('the embedding service is down');
+      },
+    }));
+    const [result] = await connectionOf(unembedded).search(
+      at,
+      [{ query: 'kvinners lønn tjente', profile: 'content' }],
+      signal,
+    );
+    expect(result?.warning).toMatch(/^vector search is unavailable/);
+    expect(result?.hits.map((h) => h.document).sort()).toEqual(['alle', 'noen', 'rekke']);
+    expect(result?.hits.every((h) => h.score < 1)).toBe(true);
+  });
+
+  describe('with more matches than the cap', () => {
+    const bulkGeneration = 'g-20261117-bulk';
+    const bulk = dataset('digdir/bulk', 8, {
+      options: {
+        profiles: {
+          content: { target: 'chunks', mode: 'hybrid' },
+          ord: { target: 'chunks', mode: 'text' },
+          mening: { target: 'chunks', mode: 'vector' },
+        },
+      },
+    });
+
+    beforeAll(async () => {
+      await fill(bulk, bulkGeneration, [
+        page('budsjett', 'Budsjett', 'Budsjett for tilskudd i 2024'),
+        page('lonn', 'Lønn', 'Lønn og tilskudd i 2024'),
+      ]);
+      const docs = partitionOf('kn_docs', bulkGeneration);
+      const chunks = partitionOf('kn_chunks', bulkGeneration);
+      await owner.query(
+        `insert into ${docs} (dataset, generation, id, title, fields, config)
+           select 'digdir/bulk', $1, 'mange-' || n, 'Budsjett ' || n, '{}', 'norwegian'
+           from generate_series(1, 6000) n`,
+        [bulkGeneration],
+      );
+      await owner.query(
+        `insert into ${chunks} (dataset, generation, id, doc_id, position, text, config)
+           select 'digdir/bulk', $1, 'mange-' || n, 'mange-' || n, 0, 'budsjett og regnskap ' || n, 'norwegian'
+           from generate_series(1, 6000) n`,
+        [bulkGeneration],
+      );
+      // Two words in half the chunks each, never in the same one.
+      await owner.query(
+        `insert into ${chunks} (dataset, generation, id, doc_id, position, text, config)
+           select 'digdir/bulk', $1, 'hver-' || n, 'mange-' || (n % 6000 + 1), n,
+             case when n % 2 = 0 then 'havneavgift ' else 'kystverket ' end || n, 'norwegian'
+           from generate_series(1, 100000) n`,
+        [bulkGeneration],
+      );
+      await owner.query(`analyze ${docs}`);
+      await owner.query(`analyze ${chunks}`);
+    }, 60_000);
+
+    const statementFor = async (target: string, mode: string, query: string) => {
+      const { rows } = await owner.query<{ sql: string }>(
+        `select kn_search_sql($1, $2, $3, $4, $5, null, null, '[]', 10, 50, 60) as sql`,
+        [bulk.id, bulkGeneration, target, mode, query],
+      );
+      return rows[0]?.sql ?? '';
+    };
+
+    it('a text search ranks at most 5,000 of the chunks it matches', async () => {
+      const rankedRows = async (target: string, mode: string, query: string) => {
+        const sql = await statementFor(target, mode, query);
+        const { rows: plan } = await owner.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(
+          `explain (analyze, format json) ${sql}`,
+        );
+        const read: number[] = [];
+        const walk = (node: PlanNode) => {
+          // The rows going into the aggregate or sort where ts_rank_cd ranks the matches.
+          if (/Aggregate|Sort/.test(node['Node Type']))
+            read.push(node.Plans?.[0]?.['Actual Rows'] ?? 0);
+          node.Plans?.forEach(walk);
+        };
+        const [explained] = plan;
+        if (explained) walk(explained['QUERY PLAN'][0].Plan);
+        return read;
+      };
+      // All words, as a hybrid search's text half runs it, the fallback to some of them, and documents.
+      for (const [target, mode, query] of [
+        ['chunks', 'hybrid', 'budsjett regnskap'],
+        ['chunks', 'text', 'budsjett tjente'],
+        ['docs', 'text', 'budsjett'],
+      ] as const) {
+        const read = await rankedRows(target, mode, query);
+        expect(read.length).toBeGreaterThan(0);
+        expect(Math.max(...read)).toBeLessThanOrEqual(5000);
+      }
+    });
+
+    it('a text search for words common apart but never together reads a small part of the partition', async () => {
+      const chunks = partitionOf('kn_chunks', bulkGeneration);
+      for (const mode of ['hybrid', 'text']) {
+        const { rows } = await owner.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(
+          `explain (analyze, format json) ${await statementFor('chunks', mode, 'havneavgift kystverket')}`,
+        );
+        let read = 0;
+        const walk = (node: PlanNode) => {
+          if (node['Relation Name'] === chunks)
+            read +=
+              (node['Actual Rows'] + (node['Rows Removed by Filter'] ?? 0)) * node['Actual Loops'];
+          node.Plans?.forEach(walk);
+        };
+        const [explained] = rows;
+        if (explained) walk(explained['QUERY PLAN'][0].Plan);
+        // The partition holds 106,002 chunks; the some-words fallback reads until it has 5,000.
+        expect(read).toBeLessThan(15_000);
+      }
+    });
+
+    it("a metadata search finds each document's best chunk among that document's chunks, never through the chunks' word index", async () => {
+      // In test the planner ANDed each document's 64 chunks with 479,201 word-index entries, for 50 documents: 5.5 s (issue 982).
+      const chunks = partitionOf('kn_chunks', bulkGeneration);
+      const sql = await statementFor('docs', 'text', 'budsjett havneavgift kystverket');
+      const client = await owner.connect();
+      try {
+        await client.query('begin');
+        // With the document index gone, the word index is the cheapest way to a chunk the query could take.
+        await client.query('drop index kn_chunks_doc');
+        await client.query('set local enable_seqscan = off');
+        const { rows } = await client.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(
+          `explain (format json) ${sql}`,
+        );
+        const indexes = new Set<string>();
+        const walk = (node: PlanNode & { 'Index Name'?: string }) => {
+          if (node['Index Name']) indexes.add(node['Index Name']);
+          node.Plans?.forEach(walk);
+        };
+        walk(rows[0]?.['QUERY PLAN'][0].Plan as PlanNode);
+        expect(indexes).not.toContain(`${chunks}_tsv`);
+      } finally {
+        await client.query('rollback');
+        client.release();
+      }
+    });
+
+    it('a hybrid search whose text half runs past its limit returns the vector hits with a warning', async () => {
+      const slow = pgvectorEngine({
+        knowledge: api.pools,
+        embedder: fixtureEmbedder,
+        textSearchMs: 1,
+      });
+      const connection = connectionOf(slow);
+      const [hybrid, meaning] = await connection.search(
+        routed(bulk, bulkGeneration),
+        [
+          { query: 'budsjett regnskap', profile: 'content' },
+          { query: 'budsjett regnskap', profile: 'mening' },
+        ],
+        signal,
+      );
+      expect(hybrid?.warning).toMatch(
+        /^text search took longer than .* s; these hits come from vector search only$/,
+      );
+      expect(hybrid?.hits.map((h) => h.id)).toEqual(meaning?.hits.map((h) => h.id));
+      expect(hybrid?.hits.length).toBeGreaterThan(0);
+    });
+  });
+
+  it('a hybrid search whose vector half fails returns the text hits with a warning', async () => {
+    const broken = readEngine(api.pools, () => ({
+      embed: async (texts) => texts.map(() => Array.from({ length: 8 }, () => Number.NaN)),
+    }));
+    const [hybrid] = await connectionOf(broken).search(
+      at,
+      [{ query: 'kvinners lønn Helsedirektoratet', profile: 'content' }],
+      signal,
+    );
+    expect(hybrid?.warning).toMatch(
+      /^vector search failed: .*; these hits come from text search only$/,
+    );
+    expect(hybrid?.hits.map((h) => h.document)).toEqual(['alle']);
+  });
+
+  it('a hybrid search ranks its hits by RRF of the text and vector ranks', async () => {
+    const query = 'lønn i Helsedirektoratet';
+    const [hybrid] = await connectionOf().search(at, [{ query, profile: 'content' }], signal);
+    // The same search as one statement, merged by the read function's SQL.
+    const sql = await asReader<{ id: string; score: number }>(
+      `select id, score from kn_search($1, $2, 'chunks', 'hybrid', $3, $4::halfvec, null, '[]', 10, 50, 60)`,
+      [words.id, wordsGeneration, query, JSON.stringify(fixtureVector(query, 8))],
+      [words.id],
+    );
+    expect(hybrid?.hits.length).toBe(3);
+    expect(hybrid?.hits.map((h) => h.id)).toEqual(sql.map((r) => r.id));
+    hybrid?.hits.forEach((h, i) => expect(h.score).toBeCloseTo(sql[i]?.score ?? Number.NaN, 12));
+  });
+});
+
+describe('a metadata hit on the knowledge server', () => {
+  const reports = dataset('digdir/arsrapporter', 0, {
+    options: { profiles: { metadata: { target: 'docs', mode: 'text' } } },
+  });
+  const earlier = 'g-20261119-meta-1';
+  const current = 'g-20261119-meta-2';
+  /** A report whose first pages hold its title, and whose body pages hold what is asked about. */
+  const report = (id: string, title: string, pages: string[]): IndexDocument => ({
+    id,
+    title,
+    fields: {},
+    chunks: pages.map((text, position) => ({
+      id: `${id}-${position}`,
+      position,
+      text,
+      metadata: {},
+    })),
+    phrases: [],
+  });
+  const reportsOf = () => [
+    report('toll', 'Årsrapport Tolletaten 2025', [
+      'Årsrapport Tolletaten 2025',
+      'Innhold: Leders beretning. Tolletaten i 2025. Regnskap',
+      'Tolletaten 2025: tall for 2025, 2025 og 2025 i Tolletaten',
+      'I 2025 ble omorganiseringen av Tolletaten fullført',
+      'Read this or that, or else, or not',
+    ]),
+    report('leer', 'Tolletaten omorganisering', []),
+    report(
+      'lang',
+      'Årsrapport Langtidsplan 2025',
+      Array.from({ length: 60 }, (_, n) => `Side ${n} om planen`),
+    ),
+  ];
+  const search = async (query: string) => {
+    const [result] = await connectionOf().search(
+      routed(reports, current),
+      [{ query, profile: 'metadata' }],
+      signal,
+    );
+    return result?.hits ?? [];
+  };
+  const hitOf = async (query: string) =>
+    (await search(query)).find((h) => h.document === 'toll')?.id;
+
+  beforeAll(async () => {
+    await fill(reports, earlier, reportsOf());
+    await fill(reports, current, reportsOf());
+  });
+
+  it("a metadata hit is the document's chunk that best matches the query", async () => {
+    expect(await hitOf('Tolletaten omorganisering')).toBe('toll-3');
+  });
+
+  it("a metadata hit falls back to the document's first chunk when no chunk matches", async () => {
+    expect(await hitOf('Tolletaten regnskapsprinsipper')).toBe('toll-0');
+  });
+
+  it("a metadata hit whose query holds only the title's words is the document's first chunk", async () => {
+    // Page 2 holds the title's words most often, but the query names only the document.
+    expect(await hitOf('"Årsrapport Tolletaten 2025"')).toBe('toll-0');
+  });
+
+  it('a document without chunks does not hide the some-words matches', async () => {
+    // `leer` holds every word in its title and has no chunk; Tolletaten 2025 holds some of them.
+    expect(await hitOf('Tolletaten omorganisering')).toBe('toll-3');
+  });
+
+  it('a metadata hit ignores a word excluded with -', async () => {
+    expect(await hitOf('Tolletaten -omorganisering')).toBe('toll-0');
+  });
+
+  it('a metadata search lists a document once', async () => {
+    // `or` is an operator to the all-words query and a word to the some-words one.
+    const hits = await search('Tolletaten or omorganisering');
+    expect(hits.filter((h) => h.document === 'toll').map((h) => h.id)).toEqual(['toll-3']);
+  });
+
+  it("a metadata hit with no word beyond the title reads only the document's first chunk", async () => {
+    const { rows } = await owner.query<{ sql: string }>(
+      `select kn_search_sql($1, $2, 'docs', 'text', $3, null, null, '[]', 10, 100, 60) as sql`,
+      [reports.id, current, 'Langtidsplan'],
+    );
+    const client = await owner.connect();
+    try {
+      await client.query('begin');
+      await client.query('set local enable_seqscan = off');
+      const { rows: plan } = await client.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(
+        `explain (analyze, format json) ${rows[0]?.sql ?? ''}`,
+      );
+      let read = 0;
+      const walk = (node: PlanNode & { 'Index Cond'?: string }) => {
+        // The chunk picked per document is looked up by its document id.
+        if (node['Index Cond']?.includes('doc_id'))
+          read +=
+            (node['Actual Rows'] + (node['Rows Removed by Filter'] ?? 0)) * node['Actual Loops'];
+        node.Plans?.forEach(walk);
+      };
+      walk(plan[0]?.['QUERY PLAN'][0].Plan as PlanNode);
+      // Only Langtidsplan matches, and its 60 chunks hold no word beyond its title: one chunk per text pass.
+      expect(read).toBeLessThanOrEqual(2);
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+  });
+
+  it("a metadata hit is chosen by the query words the document's title and fields do not hold", async () => {
+    // Page 2 holds the title's words most often; only page 3 holds the word the title lacks.
+    expect(await hitOf('"omorganisering" "Årsrapport Tolletaten 2025"')).toBe('toll-3');
+  });
+
+  it('the docs search reads one partition', async () => {
+    const { rows } = await owner.query<{ sql: string }>(
+      `select kn_search_sql($1, $2, 'docs', 'text', $3, null, null, '[]', 10, 100, 60) as sql`,
+      [reports.id, current, '"omorganisering" "Årsrapport Tolletaten 2025"'],
+    );
+    const client = await owner.connect();
+    try {
+      await client.query('begin');
+      await client.query('set local enable_seqscan = off');
+      const { rows: plan } = await client.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(
+        `explain (format json) ${rows[0]?.sql ?? ''}`,
+      );
+      const read = new Set<string>();
+      const indexes = new Set<string>();
+      const walk = (node: PlanNode & { 'Index Name'?: string }) => {
+        if (node['Relation Name']?.startsWith('kn_')) read.add(node['Relation Name']);
+        if (node['Index Name']) indexes.add(node['Index Name']);
+        node.Plans?.forEach(walk);
+      };
+      walk(plan[0]?.['QUERY PLAN'][0].Plan as PlanNode);
+      const chunks = partitionOf('kn_chunks', current);
+      expect([...read].sort()).toEqual([partitionOf('kn_docs', current), chunks].sort());
+      expect(indexes).toContain(`${chunks}_doc`);
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+  });
+});
+
+interface PlanNode {
+  'Node Type': string;
+  'Relation Name'?: string;
+  'Actual Rows': number;
+  'Actual Loops': number;
+  'Rows Removed by Filter'?: number;
+  'Index Name'?: string;
+  Plans?: PlanNode[];
+}
+
 let seeded = 0;
 const generationFor = (name: string) => {
   seeded += 1;
@@ -792,8 +1544,172 @@ const adapterTarget =
     };
   };
 
-knowledgeAdapterContract('pgvector on the knowledge server', adapterTarget(false));
-knowledgeAdapterContract('pgvector on the knowledge server with embedding', adapterTarget(true));
+/** Stores units as a convert job does, under a conversion number of their own, and returns it. */
+const storeUnits = async (units: ConversionUnit[], sha256: string) => {
+  const { rows } = await owner.query<{ id: string }>(
+    `insert into src_conversions (sha256, converter, version, settings_hash, derivation, derivation_version, pages)
+     values ($1, 'docling', '2', 'fixture', 'docling-parts', 1, '{}') returning id::text`,
+    [sha256],
+  );
+  const id = rows[0]?.id as string;
+  await owner.query(
+    `insert into src_conversion_units (conversion, unit, kind, label, width, height,
+       text_start, text_end, unit_to, seq_from, seq_to, parts)
+     select $1::bigint, u.unit, u.kind, u.label, u."width", u."height", u."textStart",
+            u."textEnd", u."unitTo", u."seqFrom", u."seqTo", u.parts
+       from jsonb_to_recordset($2::jsonb) as u(unit integer, kind text, label text,
+         "width" real, "height" real, "textStart" integer, "textEnd" integer,
+         "unitTo" integer, "seqFrom" integer, "seqTo" integer, parts jsonb)`,
+    [id, JSON.stringify(units)],
+  );
+  return id;
+};
+
+let storedFiles = 0;
+/** Seeds the contract's parts fixture in a generation of its own, its two files stored fresh. */
+const partsTarget = async ({ dataset: d }: { dataset: { id: string } }) => {
+  await addChunkColumns(owner);
+  storedFiles += 1;
+  const [report, attachment] = partsFiles;
+  const ids: [string, string] = [
+    await storeUnits(report, `rapport-${storedFiles}`),
+    await storeUnits(attachment, `vedlegg-${storedFiles}`),
+  ];
+  const generation = generationFor(d.id);
+  await seedCorpus(
+    writer(),
+    { id: d.id, filters: {}, options: {} },
+    partsDocuments(ids),
+    generation,
+  );
+  return { adapter: readEngine().adapter, endpoint, generation: () => generation };
+};
+
+knowledgeAdapterContract('pgvector on the knowledge server', adapterTarget(false), partsTarget);
+knowledgeAdapterContract(
+  'pgvector on the knowledge server with embedding',
+  adapterTarget(true),
+  partsTarget,
+);
+
+describe('reading the parts around a hit on the knowledge server', () => {
+  const havn = dataset('digdir/havn', 0, { filters: {} });
+  const generation = 'g-20261127-havn';
+  let gone: string;
+
+  beforeAll(async () => {
+    await addChunkColumns(owner);
+    const [report, attachment] = partsFiles;
+    const ids: [string, string] = [
+      await storeUnits(report, 'havn-rapport'),
+      await storeUnits(attachment, 'havn-vedlegg'),
+    ];
+    gone = await storeUnits(report, 'havn-slettet');
+    const [withParts, pages] = partsDocuments(ids);
+    const deleted = partsDocuments([gone, gone])[0] as IndexDocument;
+    await fill(havn, generation, [
+      withParts as IndexDocument,
+      pages as IndexDocument,
+      {
+        ...deleted,
+        id: 'slettet',
+        chunks: deleted.chunks.map((c) => ({ ...c, id: `slettet-${c.id}` })),
+      },
+    ]);
+  });
+
+  const call = `select * from kn_parts($1, $2, 'havn-rapport-5', 'units', 1, 20000)`;
+
+  it('kn_parts refuses a dataset outside app.datasets', async () => {
+    const args = [havn.id, generation];
+    expect(await refusal(() => asReader(call, args))).toBe('42501');
+    expect(await refusal(() => asReader(call, args, [kudos.id]))).toBe('42501');
+    expect(await refusal(() => asReader(call, [kudos.id, generation], [kudos.id]))).toBe(
+      notReadyCode,
+    );
+    const rows = await asReader<{ seq: number | null }>(call, args, [havn.id]);
+    expect(rows.map((r) => r.seq)).toEqual([...partsCases.units.seqs]);
+  });
+
+  it('kn_parts never reads a conversion by its hash', async () => {
+    expect(readFunctions).toContain('kn_parts(text, text, text, text, integer, integer)');
+    const { rows } = await owner.query<{ name: string; args: string[] }>(
+      `select p.proname as name, p.proargnames[1:pronargs] as args from pg_proc p
+        where p.pronamespace = 'public'::regnamespace and p.proname in ('kn_parts', 'kn_parts_sql')`,
+    );
+    for (const row of rows)
+      expect(row.args, row.name).toEqual([
+        'p_dataset',
+        'p_generation',
+        'p_chunk_id',
+        'p_read',
+        'p_n',
+        'p_budget',
+      ]);
+    expect(rows).toHaveLength(2);
+  });
+
+  it('kn_parts answers a deleted conversion as not found', async () => {
+    const connection = connectionOf();
+    const config = routed(havn, generation);
+    const before = await connection.parts?.(
+      config,
+      'slettet-havn-rapport-5',
+      'units',
+      1,
+      20_000,
+      signal,
+    );
+    expect(before?.parts.map((p) => p.seq)).toEqual([...partsCases.units.seqs]);
+    await owner.query(`delete from src_conversions where id = $1::bigint`, [gone]);
+    expect(
+      await connection.parts?.(config, 'slettet-havn-rapport-5', 'units', 1, 20_000, signal),
+    ).toEqual({ parts: [], units: [], cut: false });
+  });
+
+  it('kn_parts gives each unit its kind, so only a page unit names a page', async () => {
+    const read = await connectionOf().parts?.(
+      routed(havn, generation),
+      'havn-rapport-5',
+      'units',
+      1,
+      20_000,
+      signal,
+    );
+    expect(read?.units.length).toBeGreaterThan(0);
+    for (const unit of read?.units ?? []) expect(unit.kind).toBe('page');
+  });
+
+  it('kn_parts reads one partition', async () => {
+    for (const read of partReads) {
+      const { rows } = await owner.query<{ sql: string }>(
+        `select kn_parts_sql($1, $2, 'havn-rapport-5', $3, 1, 20000) as sql`,
+        [havn.id, generation, read],
+      );
+      const client = await owner.connect();
+      try {
+        await client.query('begin');
+        await client.query('set local enable_seqscan = off');
+        const { rows: plan } = await client.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(
+          `explain (format json) ${rows[0]?.sql ?? ''}`,
+        );
+        const relations = new Set<string>();
+        const walk = (node: PlanNode) => {
+          if (node['Relation Name']) relations.add(node['Relation Name']);
+          node.Plans?.forEach(walk);
+        };
+        walk(plan[0]?.['QUERY PLAN'][0].Plan as PlanNode);
+        expect(
+          [...relations].filter((r) => r.startsWith('kn_')),
+          read,
+        ).toEqual([partitionOf('kn_chunks', generation)]);
+      } finally {
+        await client.query('rollback');
+        client.release();
+      }
+    }
+  });
+});
 
 /** Generation ids are unique across datasets on the knowledge server, so each run's `g1` gets its own. */
 const catalogWriter = (inner: IndexWriter, prefix: string) => {
@@ -842,6 +1758,181 @@ const writerTarget =
     };
   };
 
+describe('searching inside one document on the knowledge server', () => {
+  const reports = dataset('digdir/rapporter', 8, {
+    filters: { doc_num: 'multiselect', title: 'text' },
+    options: {
+      profiles: {
+        content: { target: 'chunks', mode: 'hybrid' },
+        mening: { target: 'chunks', mode: 'vector' },
+        ord: { target: 'chunks', mode: 'text' },
+        setninger: { target: 'phrases', mode: 'hybrid' },
+      },
+    },
+  });
+  const reportsGeneration = 'g-20261119-rapporter';
+  const at = routed(reports, reportsGeneration);
+  const report = (id: string, title: string): IndexDocument => {
+    const texts = [`Omorganisering i ${title}`, `Overføring av ansatte i ${title}`];
+    return {
+      id,
+      title,
+      fields: {},
+      chunks: texts.map((text, position) => ({
+        id: `${id}-${position}`,
+        position,
+        text,
+        metadata: {},
+        vector: fixtureVector(text, 8),
+      })),
+      phrases: texts.map((text, i) => ({ id: `${id}-p${i}`, chunkId: `${id}-${i}`, text })),
+    };
+  };
+
+  beforeAll(async () => {
+    await fill(reports, reportsGeneration, [
+      report('kudos:toll-2025', 'Årsrapport Tolletaten 2025'),
+      report('kudos:nav-2025', 'Årsrapport NAV 2025'),
+      report('kudos:toll-2024', 'Årsrapport Tolletaten 2024'),
+    ]);
+  });
+
+  it("a doc_num filter returns only that document's chunks", async () => {
+    const profiles = ['content', 'mening', 'ord', 'setninger'];
+    const results = await connectionOf().search(
+      at,
+      profiles.map((profile) => ({
+        query: 'omorganisering',
+        profile,
+        filters: { doc_num: ['kudos:nav-2025'] },
+      })),
+      signal,
+    );
+    profiles.forEach((profile, i) => {
+      const hits = results[i]?.hits ?? [];
+      expect(hits.length, profile).toBeGreaterThan(0);
+      expect(new Set(hits.map((h) => h.document)), profile).toEqual(new Set(['kudos:nav-2025']));
+    });
+  });
+
+  it('a title filter keeps documents whose title holds every word of one option', async () => {
+    const documents = async (title: string[]) => {
+      const [result] = await connectionOf().search(
+        at,
+        [{ query: 'omorganisering', profile: 'ord', filters: { title: { contains: title } } }],
+        signal,
+      );
+      return new Set(result?.hits.map((h) => h.document));
+    };
+    expect(await documents(['Årsrapport Tolletaten 2025'])).toEqual(new Set(['kudos:toll-2025']));
+    expect(await documents(['Tolletaten 2024', 'NAV'])).toEqual(
+      new Set(['kudos:toll-2024', 'kudos:nav-2025']),
+    );
+  });
+
+  it('a text filter row from an API before options matches any of its words, as before', async () => {
+    const rows = await asReader<{ doc_id: string }>(
+      `select doc_id from kn_search($1, $2, 'chunks', 'text', 'omorganisering', null, null, $3::jsonb, 10, 50, 60)`,
+      [
+        reports.id,
+        reportsGeneration,
+        JSON.stringify([{ field: 'title', op: 'text', terms: 'Tolletaten 2024' }]),
+      ],
+      [reports.id],
+    );
+    expect(new Set(rows.map((r) => r.doc_id))).toEqual(
+      new Set(['kudos:toll-2025', 'kudos:toll-2024']),
+    );
+  });
+
+  describe('with many documents', () => {
+    const manyGeneration = 'g-20261119-mange';
+    const many = dataset('digdir/mange-rapporter', 8, {
+      filters: { doc_num: 'multiselect', title: 'text' },
+    });
+    const one = JSON.stringify([{ field: 'doc_num', op: 'in', values: ['d-17'] }]);
+
+    beforeAll(async () => {
+      await fill(many, manyGeneration, [report('kudos:toll-2025', 'Årsrapport Tolletaten 2025')]);
+      const docs = partitionOf('kn_docs', manyGeneration);
+      const chunks = partitionOf('kn_chunks', manyGeneration);
+      await owner.query(
+        `insert into ${docs} (dataset, generation, id, title, fields, config)
+           select 'digdir/mange-rapporter', $1, 'd-' || n, 'Årsrapport ' || n, '{}', 'norwegian'
+           from generate_series(1, 2000) n`,
+        [manyGeneration],
+      );
+      await owner.query(
+        `insert into ${chunks} (dataset, generation, id, doc_id, position, text, config, vec)
+           select 'digdir/mange-rapporter', $1, 'd-' || d || '-' || p, 'd-' || d, p,
+             'omorganisering av etaten ' || d || ' del ' || p, 'norwegian',
+             (select ('[' || string_agg(sin(d * 15 + p + i)::text, ',') || ']')::halfvec from generate_series(0, 7) i)
+           from generate_series(1, 2000) d, generate_series(0, 14) p`,
+        [manyGeneration],
+      );
+      await owner.query(`analyze ${docs}`);
+      await owner.query(`analyze ${chunks}`);
+    }, 120_000);
+
+    /** The indexes a read function's statement plans, as `Node Type` on `Index Name`. */
+    const indexesOf = async (sql: string) => {
+      const { rows } = await owner.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(
+        `explain (format json) ${sql}`,
+      );
+      const used: string[] = [];
+      const walk = (node: PlanNode) => {
+        if (node['Index Name']) used.push(`${node['Node Type']} on ${node['Index Name']}`);
+        node.Plans?.forEach(walk);
+      };
+      const [explained] = rows;
+      if (explained) walk(explained['QUERY PLAN'][0].Plan);
+      return used;
+    };
+    const searchSql = async (mode: string, vector: string | null) =>
+      (
+        await owner.query<{ sql: string }>(
+          `select kn_search_sql($1, $2, 'chunks', $3, 'omorganisering', $4::halfvec, null, $5::jsonb, 10, 50, 60) as sql`,
+          [many.id, manyGeneration, mode, vector, one],
+        )
+      ).rows[0]?.sql ?? '';
+
+    it("a doc_num filter reads one document's chunks through the doc_id index, and a listing through the documents' key", async () => {
+      const chunksDoc = `${partitionOf('kn_chunks', manyGeneration)}_doc`;
+      const vector = `[${fixtureVector('omorganisering', 8).join(',')}]`;
+      const meaning = await indexesOf(await searchSql('vector', vector));
+      expect(
+        meaning.some((i) => i.endsWith(` on ${chunksDoc}`)),
+        meaning.join('; '),
+      ).toBe(true);
+      expect(
+        meaning.filter((i) => /hnsw|_vec/i.test(i)),
+        meaning.join('; '),
+      ).toEqual([]);
+      const words = await indexesOf(await searchSql('hybrid', null));
+      expect(
+        words.some((i) => i.endsWith(` on ${chunksDoc}`)),
+        words.join('; '),
+      ).toBe(true);
+      const listing = await indexesOf(
+        (
+          await owner.query<{ sql: string }>(
+            `select kn_documents_sql($1, $2, null, $3::jsonb, 10, 0) as sql`,
+            [many.id, manyGeneration, one],
+          )
+        ).rows[0]?.sql ?? '',
+      );
+      expect(
+        listing.some(
+          (i) =>
+            i.startsWith('Index') &&
+            i.endsWith(` on ${partitionOf('kn_docs', manyGeneration)}_pkey`),
+        ),
+        listing.join('; '),
+      ).toBe(true);
+    });
+  });
+});
+
 indexWriterContract('pgvector on the knowledge server', writerTarget(false));
 indexWriterContract('pgvector on the knowledge server with embedding', writerTarget(true));
 
@@ -861,4 +1952,127 @@ describeContract('pgvector on the knowledge server', knowledgeContract, async ()
       generation,
     }),
   };
+});
+
+/** Rules the platform database's tests held until issue 151, on the knowledge server. */
+describe('search rules carried over from the platform database', () => {
+  it('hybrid ranks an exact phrase match above a merely similar chunk', async () => {
+    const d = dataset('pgvector/hybrid', 3, { filters: {} });
+    const generation = 'g-20261120-hybrid';
+    const one = (id: string, text: string, vec: number[]): IndexDocument => ({
+      id,
+      title: id,
+      fields: {},
+      chunks: [{ id: `${id}-0`, position: 0, text, metadata: {}, vector: vec }],
+      phrases: [],
+    });
+    await fill(d, generation, [
+      one('eksakt', 'Søknadsfristen for tilskudd er 1. mars.', [0.8, 0.6, 0]),
+      one('lignende', 'Midler kan bes om før våren.', [1, 0, 0]),
+      one('annet', 'Rapporter leveres årlig.', [0, 0, 1]),
+    ]);
+    const engine = readEngine(api.pools, () => ({
+      embed: async (texts) => texts.map(() => [1, 0, 0]),
+    }));
+    const [result] = await connectionOf(engine).search(
+      routed(d, generation),
+      [{ query: 'søknadsfristen for tilskudd', profile: 'content', limit: 3 }],
+      signal,
+    );
+    expect(result?.hits.map((h) => h.document).slice(0, 2)).toEqual(['eksakt', 'lignende']);
+  });
+
+  it('custom profiles search vectors alone and named document fields', async () => {
+    const config: Dataset = {
+      id: 'pgvector/profiler',
+      filters: fixtureFilters,
+      embedding: { model: 'fixture', dimensions: 32 },
+      options: {
+        profiles: {
+          vektor: { target: 'phrases', mode: 'vector' },
+          sammendrag: { target: 'docs', mode: 'text', fields: ['sammendrag', 'title'] },
+        },
+      },
+    };
+    const generation = 'g-20261120-profiler';
+    await seedCorpus(writer(), config, undefined, generation);
+    const connection = connectionOf();
+    expect(connection.profiles(config)).toEqual(['vektor', 'sammendrag']);
+    const [vector, fields] = await connection.search(
+      routed(config, generation),
+      [
+        { query: 'Kan tilskudd brukes til skyplattform?', profile: 'vektor', limit: 1 },
+        { query: 'innovasjon', profile: 'sammendrag', filters: { aar: { gte: 2024 } } },
+      ],
+      signal,
+    );
+    expect(vector?.hits.map((h) => h.id)).toEqual(['dok-1-2']);
+    expect(fields?.hits.map((h) => h.document)).toEqual(['dok-5']);
+  });
+
+  it('a search batch larger than the pool does not fail every request waiting for a connection', async () => {
+    const d = dataset('pgvector/small-pool', 3, { filters: {} });
+    const generation = 'g-20261123-small-pool';
+    await fill(d, generation, [
+      {
+        id: 'frist',
+        title: 'Frist',
+        fields: {},
+        chunks: [
+          {
+            id: 'frist-0',
+            position: 0,
+            text: 'Søknadsfristen for tilskudd er 1. mars.',
+            metadata: {},
+            vector: [1, 0, 0],
+          },
+        ],
+        phrases: [],
+      },
+    ]);
+    const small = new pg.Pool({
+      ...primary.source,
+      user: 'knowledge_api',
+      options: `-c role=${knowledgeRoles.reader}`,
+      max: 2,
+      connectionTimeoutMillis: 200,
+    });
+    let slow = false;
+    small.on('connect', (client) => {
+      client.on('error', () => undefined);
+      const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+      Object.assign(client, {
+        query: async (...args: unknown[]) => {
+          if (slow) await new Promise((resolve) => setTimeout(resolve, 50));
+          return query(...args);
+        },
+      });
+    });
+    try {
+      const connection = connectionOf(
+        readEngine({ reader: small }, () => ({
+          embed: async (texts) => texts.map(() => [1, 0, 0]),
+        })),
+      );
+      await connection.search(
+        routed(d, generation),
+        [{ query: 'tilskudd', profile: 'content' }],
+        signal,
+      );
+      slow = true;
+      const results = await connection.search(
+        routed(d, generation),
+        Array.from({ length: 10 }, (_, i) => ({
+          query: `tilskudd ${i}`,
+          profile: 'content',
+          limit: 3,
+        })),
+        signal,
+      );
+      expect(results.map((r) => r.warning)).toEqual(Array(10).fill(undefined));
+      expect(results.every((r) => r.hits[0]?.document === 'frist')).toBe(true);
+    } finally {
+      await small.end();
+    }
+  });
 });

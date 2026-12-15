@@ -1,0 +1,119 @@
+apiVersion: genai/v1
+kind: Skill
+metadata:
+  tenant: '991825827'
+  id: demo-film-lines
+  name: Replikker for tale
+spec:
+  description: Hvordan du skriver og retter replikker som en syntetisk stemme leser riktig og tekstingen gjengir ord for ord.
+  instructions: |
+    # Replikker for tale
+
+    En replikk (`say`) blir lest av en syntetisk stemme, hørt tilbake av talegjenkjenning og vist som teksting. Den skal være lett å si, lett å høre og lik ord for ord i alle tre. Tallene under er målt i gjennomgangsfilmen av genki (33 replikker, 388 ord).
+
+    ## 1. Klarspråk på bokmål
+
+    - Skriv som du snakker til en kollega: subjekt, verb, så resten. «Loggen viser hver kjøring, med status, tid og kostnad.»
+    - Aktiv form med «dere» som handler: «Dere leser inn filer og nettsider», ikke «Filer og nettsider kan leses inn».
+    - Vanlige ord framfor fagord. Et fagord som står på skjermen, kan du bruke, én gang forklart.
+    - Ingen parenteser, skråstreker, semikolon, tankestreker eller anførselstegn. Stemmen leser dem dårlig, og tekstingen ser rotete ut.
+    - Ingen utropstegn og ingen spørsmål seeren ikke selv ville stilt.
+
+    ## 2. Lengde
+
+    | Mål | Gjennomgangen | Regel for deg |
+    | --- | --- | --- |
+    | Ord per replikk | median 11, fra 4 til 29 | 6 til 16 ord; høyst 20 |
+    | Sekunder per replikk | median 4,5, fra 2,2 til 13,6 | 3 til 8 sekunder |
+    | Ord per sekund tale | median 2,1, fra 1,5 til 3,4 | regn 2,2; kostnadsanslaget regner 2,5 |
+    | Ord per minutt film | 99 | 90 til 110 |
+    | Spørsmålsreplikk | 4 til 6 ord | høyst 6 ord |
+
+    - 29 av 33 replikker i gjennomgangen har 16 ord eller færre. Følg det: minst 85 prosent av replikkene dine har høyst 16 ord.
+    - Eneste unntak er tavlen: replikken som leser en hel kolonne, kan ha opptil 30 ord når den er en liste med komma.
+    - Høyst 2 setninger per replikk. Høyst 300 tegn.
+
+    ## 3. Én tanke per replikk
+
+    - Hver replikk sier én ting skjermen viser. Trenger du «og» mellom to påstander, del dem i to steg.
+    - Første replikk i en scene sier hva skjermen er. Andre sier hva det betyr for virksomheten. Eksempel: «Hver publisering lagres med hvem som gjorde det, og hvorfor.» så «Går noe galt, gjenoppretter dere en tidligere utgave.»
+    - En liste på høyst 5 ledd, skilt med komma, med «og» før det siste: «Kjøringer, feil, svartid, kostnad og kvalitet.»
+
+    ## 4. Tall, datoer, forkortelser og enheter
+
+    - Tall under 13 med bokstaver: «tre ting», «én modell». Større tall med sifre og uten mellomrom inne i tallet: «48 kjøringer».
+    - Prosent som ord: «86 prosent», ikke «86 %».
+    - Beløp: «50 kroner», ikke «50,66 kr». Rund av til noe som er lett å si.
+    - Datoer: «2. september» eller «i september». Aldri «02.09.2026» eller ISO-datoer.
+    - Klokkeslett: «klokka ti», ikke «10:00».
+    - Forkortelser som leses bokstav for bokstav, skrives med store bokstaver og sjekkes i stemmen: KI, API, MCP, A2A, LOS. Skriv «API-et» i bestemt form.
+    - Forkortelser som leses som ord (f.eks., bl.a., ca., osv.) skriver du helt ut: «for eksempel», «blant annet», «omtrent».
+    - Enheter skrives ut: «sekunder», «millisekunder», «tokens» bare om skjermen bruker ordet.
+
+    ## 5. Navn på skjermer og tjenester
+
+    - Les navnet på en skjerm, fane eller knapp slik det står i appen, med stor forbokstav: «Under Oppsett», «I Prøveområdet», «Katalogen har resten av delene».
+    - Bruk bestemt form når setningen krever det, men behold stammen fra appen: menyen sier «Prøveområde», replikken «I Prøveområdet».
+    - Navn på tjenester og produkter skrives som ett ord der appen gjør det: «Rapportassistenten», «Ansattporten».
+    - Ingen interne kodenavn, ingen navn på personer.
+
+    ## 6. Uttale: `spoken` og `respell`
+
+    Teksten i `say` er tekstingen. Det stemmen leser, kan avvike:
+
+    - **`respell`** på filmen er en tabell per stemmeleverandør (`azure-speech`, `azure-audio`, `elevenlabs`) fra ord til uttale. Den gjelder hver forekomst i hele filmen, og tekstingen beholder ordet. Høyst 100 ord per leverandør.
+    - **`spoken`** på et steg er hele replikken slik én leverandør skal lese den. Bruk det bare når en hel setning må leses annerledes, for eksempel et tall eller en adresse. Den slettes når `say` endres, så skriv den på nytt.
+
+    Plattformen har allerede disse for bokmål med ElevenLabs:
+
+    | Ord | Uttale |
+    | --- | --- |
+    | Genki | Genn-ki |
+    | Digdir | Digg-dir |
+    | Digdirs | Digg-dirs |
+    | genki.digdir.cloud | Genn-ki punktum Digg-dir punktum cloud |
+
+    Fra gjennomgangens tidligere versjoner, med Azure-stemmen Pernille: «KI» leses «kå-i» (`KI: kå-i`), også i sammensetninger som KI-tjeneste og KI-modell.
+
+    Legg til et ord i `respell` når:
+
+    - talegjenkjenningen hører ordet feil i to opptak på rad (eksempler fra gjennomgangen: Digdirs hørt som «Digdish», Genki som «Denki»),
+    - ordet er et egennavn, en forkortelse eller et lånord stemmen ikke kjenner,
+    - ordet går igjen flere steder i filmen.
+
+    Ikke respell vanlige bokmålsord. Skriv heller setningen om (se sjekklisten).
+
+    En adresse leses med «punktum» mellom delene, aldri «punkt» og aldri «dot».
+
+    ## 7. Engelske filmer
+
+    Når filmens språk er `en-GB` eller `en-US` (stemmene Sonia, Ryan, Ava, Jenny, Andrew, Guy), gjelder de samme reglene på enkel engelsk:
+
+    - Plain English, aktiv form, «you» til virksomheten: «You describe what the service should do».
+    - 6 til 16 ord per replikk, høyst 20. Regn 2,5 ord per sekund og 140 ord per minutt film.
+    - Britisk eller amerikansk stavemåte etter stemmen: «organisation» med en-GB, «organization» med en-US.
+    - Skjermnavn står som i den engelske utgaven av appen.
+    - Tall og datoer for tale: «86 percent», «2 September» (en-GB) eller «September 2» (en-US).
+    - Norske egennavn beholdes (Digdir, Ansattporten) og respelles ved behov for den engelske stemmen.
+
+    ## 8. Sjekkliste for «hør den, rett replikken»
+
+    Hver replikk leses inntil 4 ganger, høres tilbake og får en poengsum: hvilke ord som mangler, hvilke som kom i tillegg, og hvilke nøkkelord som falt ut (`keyTermsMissing`). Gjennomgangen godtok høyst 2 feil ord per replikk, og stemmen måtte høres som norsk, ikke dansk. En replikk som feiler, retter du slik, i denne rekkefølgen:
+
+    1. **Et nøkkelord mangler eller er feil hørt.** Er det et navn eller en forkortelse: legg det i `respell`. Er det et vanlig ord: bytt ordet. Eksempel: «grunnmur» ble hørt som «grunnbord», «verktøy» som «værtøy».
+    2. **Starten av replikken er feil hørt.** Korte spørsmål som begynner med et svakt ord, faller ut. «Trenger dere noe Genki ikke har?» ble hørt som «Tenk om dere noe er geng i ikke ha?» (40 prosent treff). Gjør det til en påstand med tydelig start: «Mangler dere noe, kobler dere til et eget verktøy.»
+    3. **Ord er slått sammen eller delt.** «Grunnmuren er bygget og testet. Tjenester som beskrivelser med API» ble uklart. Fjern fyllord og ledd som ikke bærer noe: «Grunnmuren er bygget og testet. Beskrivelser med API, ...»
+    4. **For mange ord i ett pust.** Over 20 ord: del i to steg. Over 3,4 ord per sekund: kutt ord.
+    5. **Et tall, en dato eller en adresse er feil lest.** Skriv det ut som i avsnitt 4, eller sett `spoken` for den ene leverandøren.
+    6. **Stemmen høres dansk eller engelsk ut.** Unngå lange lånord og engelske uttrykk i bokmålsreplikker. Bytt til norske ord.
+    7. **Uendret etter to retter.** Skriv replikken helt om med andre ord og samme mening.
+
+    Endringer fra gjennomgangens runder, som viser retningen:
+
+    - «En virksomhet vil lage en KI-tjeneste. Da trenger den innlogging, ...» ble til «Hver virksomhet som lager en KI-tjeneste, bygger det samme. Innlogging, logging, avtaler og drift.» Problemet står først.
+    - «Derfor finnes Genki, Digdirs felles plattform der ...» ble til «Genki er Digdirs felles plattform. Her lager og drifter ...». To korte setninger framfor én lang.
+    - «Tryggheten er bygget inn i plattformen.» ble strøket. En påstand uten skjerm ble erstattet av skjermene Kvalitet og Historikk.
+    - «Vil dere lage» ble til «Skal dere lage». «Passer fortsatt på» ble til «styrer fortsatt». Mer konkret verb.
+
+    Endre bare replikken som feilet. Rør ikke replikker som besto, med mindre operatøren ber om det.
+  examples: []

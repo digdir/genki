@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import type { Principal } from '@genai/contracts';
+import type { Event, Principal, Task } from '@genai/contracts';
 import {
   InMemoryCandidateStore,
   InMemoryEvalRunStore,
@@ -13,6 +13,8 @@ import {
 import { KernelError, type Kernel } from '@genai/kernel';
 import { InMemoryConnections } from '@genai/providers-mcp-client';
 import type { Admin } from './admin.js';
+import { contentReasonRequiredType } from './content-reason.js';
+import { hidingInternalServicesFrom } from './internal-services.js';
 import {
   adminExtensions,
   InMemoryTenantSecrets,
@@ -37,8 +39,6 @@ const people: Record<string, Principal> = {
   nokkel: { kind: 'agency-system', issuer: 'legacy-key', subject: 'key-1', tenant: digdir },
 };
 
-const session = { id: 'support-1', operator: 'operator:test:drift', tenant: digdir };
-
 const testSet = (id: string) =>
   parseTestSet({
     apiVersion: 'genai/v1',
@@ -58,28 +58,42 @@ const tracked = [
   { task: 'c', tenant: other, status: 'queued', at: '2026-10-12T11:00:00Z' },
 ];
 
-const boot = async (options: { quotaExhausted?: boolean } = {}) => {
+const boot = async (
+  options: { quotaExhausted?: boolean; contentReason?: string; kept?: string[] } = {},
+) => {
   const testSets = new InMemoryTestSetStore();
   await testSets.put(testSet('svar-sporsmal'));
   await testSets.put(testSet('annet-sett'));
   const candidates = new InMemoryCandidateStore();
   const feedback = new InMemoryFeedbackStore();
   const app = new Hono();
+  const vault = new TenantSecretVault();
   const adminTasks: { action: string; target: string; stored: number }[] = [];
+  const contentReads: { tenant: string; reason: string }[] = [];
   const kernel = {
     task: async (principal: Principal, id: string) => {
-      if (principal.subject !== 'kari') throw new KernelError('not_found', `task ${id} not found`);
-      return { id, tenant: digdir, service: { capability: { id: `${digdir}/svar/default` } } };
+      if (principal.subject !== 'kari' && principal.kind !== 'operator')
+        throw new KernelError('not_found', `task ${id} not found`);
+      return {
+        id,
+        tenant: digdir,
+        principal: { kind: 'employee', id: JSON.stringify(['test', 'kari']) },
+        service: { capability: { id: `${digdir}/svar/default` } },
+      };
     },
     annotate: async () => undefined,
+    invoke: async () => {
+      if (options.quotaExhausted)
+        throw new KernelError('quota_exhausted', 'the monthly token quota is used up');
+      throw new KernelError('misconfigured', 'no eval runs in this test');
+    },
   } as unknown as Kernel;
   mountExtensions(app, {
     admin: {
-      supportSession: (id: string | undefined, operator: Principal, tenant: string) =>
-        id === session.id && tenant === session.tenant && operator.subject === 'drift'
-          ? session
-          : undefined,
-      supportSessions: () => [session],
+      contentReason: () => (options.contentReason ? { reason: options.contentReason } : undefined),
+      recordContentRead: async (_operator: Principal, tenant: string, reason: string) => {
+        contentReads.push({ tenant, reason });
+      },
       within: async (
         _principal: Principal,
         action: string,
@@ -94,13 +108,22 @@ const boot = async (options: { quotaExhausted?: boolean } = {}) => {
         });
         return { value: done.value, task: `oppgave-${adminTasks.length}` };
       },
+      performThen: async (
+        _principal: Principal,
+        _action: string,
+        _data: unknown,
+        then: () => Promise<void>,
+      ) => {
+        await then();
+        return { ok: true, value: {}, task: 'oppgave-1' };
+      },
       perform: async () => ({
         ok: false,
         task: 'oppgave-1',
         errors: [{ path: 'principal', message: 'mangler rett' }],
         problem: {
           type: 'about:blank',
-          title: 'Du trenger rettigheten «Registrere byggeklosser»',
+          title: 'Du trenger rettigheten «Legge til i katalogen»',
           status: 403,
           errors: [{ path: 'right', message: 'register-building-blocks' }],
         },
@@ -108,12 +131,16 @@ const boot = async (options: { quotaExhausted?: boolean } = {}) => {
     } as unknown as Admin,
     authenticate: async (request) =>
       people[request.headers.get('authorization')?.replace(/^Bearer /, '') ?? ''],
-    vault: new TenantSecretVault(),
+    vault,
     connections: new InMemoryConnections(),
     directory: new TenantDirectory(),
     tasks: async () => tracked.filter((t) => t.status === 'queued' || t.status === 'running'),
     allTasks: async () => tracked,
     catalogSkips: [],
+    hiddenService: async (_tenant, id) => id === 'intern',
+    // The runs that read a person's own kept document, hidden from this viewer (ADR 0077).
+    hiddenKept: async (_viewer, runs) =>
+      new Set(runs.map((r) => r.id).filter((id) => options.kept?.includes(id))),
     eval: {
       kernel,
       evalCapability: 'platform/eval',
@@ -121,7 +148,32 @@ const boot = async (options: { quotaExhausted?: boolean } = {}) => {
       runs: new InMemoryEvalRunStore(),
       feedback,
       candidates,
-      quotaExhausted: async () => options.quotaExhausted ?? false,
+      runOf: async (id: string) =>
+        ({
+          id,
+          tenant: id.startsWith('o') ? other : digdir,
+          principal: { kind: 'employee', id: JSON.stringify(['test', 'kari']) },
+          service: { capability: { id: `${digdir}/svar/default` } },
+        }) as Task,
+      runEvents: async function* (id: string) {
+        yield {
+          seq: 1,
+          ts: '2026-10-07T08:00:00.000Z',
+          task: id,
+          type: 'kernel.task.input',
+          audience: 'audit',
+          data: {
+            input: {
+              parts: [
+                {
+                  mime: 'text/plain',
+                  body: { kind: 'text', text: `Spørsmål fra Kari Nordmann ${id}` },
+                },
+              ],
+            },
+          },
+        } as Event;
+      },
     },
   });
   const call = async (
@@ -135,7 +187,11 @@ const boot = async (options: { quotaExhausted?: boolean } = {}) => {
       headers: { authorization: `Bearer ${who}`, 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
     });
-    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+    return {
+      status: res.status,
+      headers: res.headers,
+      body: (await res.json()) as Record<string, unknown>,
+    };
   };
   const read = async (path: string, who = 'kari', headers: Record<string, string> = {}) => {
     const res = await app.request(path, {
@@ -150,7 +206,18 @@ const boot = async (options: { quotaExhausted?: boolean } = {}) => {
       who,
       headers,
     );
-  return { app, testSets, candidates, feedback, call, read, propose, adminTasks };
+  return {
+    app,
+    vault,
+    testSets,
+    candidates,
+    feedback,
+    call,
+    read,
+    propose,
+    adminTasks,
+    contentReads,
+  };
 };
 
 describe('the tenant directory', () => {
@@ -294,56 +361,61 @@ describe('tenant access', () => {
 
     expect(refused.status).toBe(403);
     expect(refused.body).toMatchObject({
-      title: 'Du trenger rettigheten «Registrere byggeklosser»',
+      title: 'Du trenger rettigheten «Legge til i katalogen»',
       errors: [{ path: 'right', message: 'register-building-blocks' }],
     });
   });
 
-  it('an operator reaches tenant eval data only through a support session', async () => {
-    const { propose, read, call } = await boot();
+  it("lets an operator read an agency's eval data and change it on the agency's behalf directly", async () => {
+    const { propose, read, call } = await boot({ contentReason: 'Saken om feil svar i KA-12' });
     const proposed = await propose({ testSet: 'svar-sporsmal' });
-    const inSession = { 'support-session': session.id };
 
-    expect((await propose({}, 'drift')).status).toBe(404);
-    expect((await read(`/tenants/${digdir}/test-sets`, 'drift')).status).toBe(404);
-    expect((await read(`/tenants/${digdir}/feedback`, 'drift')).status).toBe(404);
-    expect((await read(`/tenants/${digdir}/tool-connections`, 'drift')).status).toBe(404);
+    expect((await read(`/tenants/${digdir}/test-sets`, 'drift')).status).toBe(200);
+    expect((await read(`/tenants/${digdir}/feedback`, 'drift')).status).toBe(200);
+    expect((await read(`/tenants/${digdir}/tool-connections`, 'drift')).status).toBe(200);
+    expect((await propose({}, 'drift')).status).toBe(201);
     expect(
       (
         await call(
           `/testcase-candidates/${String(proposed.body.id)}/review`,
           { decision: 'reject' },
           'drift',
-        )
-      ).status,
-    ).toBe(404);
-    expect((await read(`/tenants/${digdir}/test-sets`, 'drift', inSession)).status).toBe(200);
-  });
-
-  it("an operator in a support session reads tenant data and may change it on the tenant's behalf", async () => {
-    const { propose, read, call } = await boot();
-    const proposed = await propose({ testSet: 'svar-sporsmal' });
-    const inSession = { 'support-session': session.id };
-
-    expect((await read(`/tenants/${digdir}/feedback`, 'drift', inSession)).status).toBe(200);
-    expect((await read(`/tenants/${digdir}/tool-connections`, 'drift', inSession)).status).toBe(
-      200,
-    );
-    expect((await propose({}, 'drift', inSession)).status).toBe(201);
-    expect(
-      (
-        await call(
-          `/testcase-candidates/${String(proposed.body.id)}/review`,
-          { decision: 'reject' },
-          'drift',
-          inSession,
         )
       ).status,
     ).toBe(200);
   });
 
-  it('an operator without a support session cannot reach tenant secrets and gets 404', async () => {
-    const { app } = await boot();
+  it("refuses an operator's review of a test-case candidate until a reason is given for that organisation today", async () => {
+    const { propose, call } = await boot();
+    const proposed = await propose({ testSet: 'svar-sporsmal' });
+
+    const refused = await call(
+      `/testcase-candidates/${String(proposed.body.id)}/review`,
+      { decision: 'reject' },
+      'drift',
+    );
+
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ type: contentReasonRequiredType, tenant: digdir });
+  });
+
+  it("records the operator's reason as a content read once a test-case candidate is reviewed", async () => {
+    const { propose, call, contentReads } = await boot({
+      contentReason: 'Saken om feil svar i KA-12',
+    });
+    const proposed = await propose({ testSet: 'svar-sporsmal' });
+
+    await call(
+      `/testcase-candidates/${String(proposed.body.id)}/review`,
+      { decision: 'reject' },
+      'drift',
+    );
+
+    expect(contentReads).toEqual([{ tenant: digdir, reason: 'Saken om feil svar i KA-12' }]);
+  });
+
+  it("lets an operator set an agency's secret directly", async () => {
+    const { app, vault } = await boot();
 
     const res = await app.request(`/tenants/${digdir}/secrets/lovdata`, {
       method: 'PUT',
@@ -352,10 +424,11 @@ describe('tenant access', () => {
         'content-type': 'application/json',
         'change-reason': 'Ny nøkkel til Lovdata',
       },
-      body: JSON.stringify({ value: 'hemmelig' }),
+      body: JSON.stringify({ value: 'hemmelig', allowedHosts: ['api.lovdata.no'] }),
     });
 
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
+    expect(await vault.names(digdir)).toEqual(['lovdata']);
   });
 });
 
@@ -381,15 +454,66 @@ describe('feedback privacy', () => {
     const listed = await read(`/tenants/${digdir}/feedback?service=svar`);
 
     expect(saved.status).toBe(201);
-    expect(stored?.comment).toBe('Ring Ola på [phone], svaret var feil');
+    expect(stored?.comment).toBe('[name] på [phone], svaret var feil');
     expect(JSON.stringify(listed.body)).not.toContain('kari');
-    expect(listed.body).toEqual({ data: [{ rating: 'down', at: stored?.at.slice(0, 10) }] });
+    expect(listed.body).toEqual({
+      data: [
+        {
+          rating: 'down',
+          at: stored?.at.slice(0, 10),
+          question: 'Spørsmål fra [name] t1',
+          comment: stored?.comment,
+        },
+      ],
+    });
   });
 
-  it('shows comments only for ratings given at least five times', async () => {
+  it('the feedback list never gives a way back to the run or the person', async () => {
     const { read, feedback } = await boot();
-    for (const i of [1, 2, 3, 4, 5]) await feedback.save(given(i, 'up'));
-    await feedback.save(given(6, 'down', 'Per Hansen fikk feil svar'));
+    await feedback.save(given(1, 'down', 'Feil svar'));
+    await feedback.save(given(2, 'up'));
+
+    const body = (await read(`/tenants/${digdir}/feedback?service=svar`)).body as {
+      data: Record<string, unknown>[];
+    };
+    const text = JSON.stringify(body);
+
+    expect(body.data.flatMap((f) => Object.keys(f))).not.toContain('task');
+    expect(body.data.flatMap((f) => Object.keys(f))).not.toContain('by');
+    expect(text).not.toMatch(/"t[12]"/);
+    expect(text).not.toContain('ansatt');
+    expect(body.data.map((f) => f.question).sort()).toEqual([
+      'Spørsmål fra [name] t1',
+      'Spørsmål fra [name] t2',
+    ]);
+  });
+
+  it('lists feedback with the day only, never the time, so it cannot be matched to a run', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save({ ...given(1, 'up'), at: '2026-10-07T23:59:00.000Z' });
+    await feedback.save({ ...given(2, 'down'), at: '2026-10-07T00:01:00.000Z' });
+    await feedback.save({ ...given(3, 'up', 'b'), at: '2026-10-08T12:00:00.000Z' });
+    await feedback.save({ ...given(4, 'up', 'a'), at: '2026-10-08T03:00:00.000Z' });
+
+    const listed = (
+      (await read(`/tenants/${digdir}/feedback?service=svar`)).body as {
+        data: { at: string; rating: string; comment?: string }[];
+      }
+    ).data;
+
+    expect(listed.map((f) => [f.at, f.rating, f.comment])).toEqual([
+      ['2026-10-08', 'up', 'a'],
+      ['2026-10-08', 'up', 'b'],
+      ['2026-10-07', 'down', 'kommentar 2'],
+      ['2026-10-07', 'up', 'kommentar 1'],
+    ]);
+    expect(JSON.stringify(listed)).not.toMatch(/T\d{2}:\d{2}/);
+  });
+
+  it('lists every feedback whatever the count, with names removed from comments written before removal existed', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save(given(1, 'down', 'Per Hansen fikk feil svar'));
+    await feedback.save(given(2, 'down'));
 
     const listed = (
       (await read(`/tenants/${digdir}/feedback?service=svar`)).body as {
@@ -397,10 +521,95 @@ describe('feedback privacy', () => {
       }
     ).data;
 
-    expect(listed).toHaveLength(6);
-    expect(listed.filter((f) => f.rating === 'up' && f.comment)).toHaveLength(5);
-    expect(listed.find((f) => f.rating === 'down')).toEqual({ rating: 'down', at: '2026-10-07' });
+    expect(listed.map((f) => f.comment).sort()).toEqual(['[name] fikk feil svar', 'kommentar 2']);
+    expect(JSON.stringify(listed)).not.toContain('Per Hansen');
     expect(listed.some((f) => 'by' in f)).toBe(false);
+  });
+
+  it('a manager of the service sees the question on feedback for runs someone else made', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save(given(1, 'down'));
+
+    const asManager = (await read(`/tenants/${digdir}/feedback?service=svar`, 'per')).body as {
+      data: { question?: string }[];
+    };
+
+    expect(asManager.data.map((f) => f.question)).toEqual(['Spørsmål fra [name] t1']);
+  });
+
+  it('refuses a member who holds only use-services to read the feedback', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save(given(1, 'down'));
+
+    expect((await read(`/tenants/${digdir}/feedback?service=svar`, 'erik')).status).toBe(403);
+  });
+
+  it("never shows a kept turn's question in the feedback list while kept turns are hidden", async () => {
+    const { read, feedback } = await boot({ kept: ['t1'] });
+    await feedback.save(given(1, 'down'));
+    await feedback.save(given(2, 'up'));
+
+    const listed = (await read(`/tenants/${digdir}/feedback?service=svar`, 'per')).body as {
+      data: { question?: string; rating: string }[];
+    };
+
+    expect(listed.data.map((f) => [f.rating, f.question]).sort()).toEqual([
+      ['down', undefined],
+      ['up', 'Spørsmål fra [name] t2'],
+    ]);
+    expect(JSON.stringify(listed)).not.toContain('t1');
+  });
+
+  it('a manager still sees old feedback without a capability when internal services are hidden', async () => {
+    const { app, feedback } = await boot();
+    const old = given(1, 'down');
+    delete old.capability;
+    await feedback.save(old);
+    await feedback.save({ ...old, task: 'o2' });
+    const listed = async (path: string) => {
+      const res = await hidingInternalServicesFrom(
+        people.per,
+        () => app.request(path, { headers: { authorization: 'Bearer per' } }),
+        'portal',
+      );
+      return ((await res.json()) as { data: { question?: string }[] }).data;
+    };
+
+    expect((await listed(`/tenants/${digdir}/feedback`)).map((f) => f.question)).toEqual([
+      'Spørsmål fra [name] t1',
+    ]);
+    expect(
+      (await listed(`/tenants/${digdir}/feedback?service=svar`)).map((f) => f.question),
+    ).toEqual(['Spørsmål fra [name] t1']);
+  });
+
+  it('a manager of another organisation never sees the question', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save(given(1, 'down'));
+    await feedback.save({ ...given(2, 'up'), task: 'o2', tenant: digdir });
+    await feedback.save({ ...given(3, 'up'), task: 't3', tenant: other });
+
+    const elsewhere = await read(`/tenants/${digdir}/feedback`, 'ola');
+    const own = (await read(`/tenants/${other}/feedback`, 'ola')).body as {
+      data: { question?: string }[];
+    };
+    const here = (await read(`/tenants/${digdir}/feedback`, 'per')).body as {
+      data: { question?: string }[];
+    };
+
+    expect(elsewhere.status).toBe(404);
+    expect(own.data.map((f) => f.question)).toEqual([undefined]);
+    expect(here.data.map((f) => f.question).sort()).toEqual(['Spørsmål fra [name] t1', undefined]);
+  });
+
+  it("refuses an operator's feedback on an organisation's run until a reason is given for it today", async () => {
+    const refused = await (await boot()).call('/tasks/t1/feedback', { rating: 'up' }, 'drift');
+    const given = await (
+      await boot({ contentReason: 'Saken om feil svar i KA-12' })
+    ).call('/api/feedback', { task: 't1', rating: 'up' }, 'drift');
+
+    expect(refused.status).toBe(404);
+    expect(given.status).toBe(201);
   });
 
   it('tells an API key why it cannot give feedback on a run instead of answering not found', async () => {
@@ -505,25 +714,21 @@ describe('test-case candidates for review', () => {
     ).toBe(404);
   });
 
-  it('an operator in a support session can read and review candidates', async () => {
-    const { call, read } = await boot();
+  it('lets an operator with a content reason read and review candidates', async () => {
+    const { call, read } = await boot({ contentReason: 'Saken om feil svar i KA-12' });
     const saved = await call(`/tenants/${digdir}/testcase-candidates`, {
       service: 'svar',
       input: 'Hei',
       testSet: 'svar-sporsmal',
     });
-    const inSession = { 'support-session': session.id };
 
-    expect((await read(`/tenants/${digdir}/testcase-candidates`, 'drift', inSession)).status).toBe(
-      200,
-    );
+    expect((await read(`/tenants/${digdir}/testcase-candidates`, 'drift')).status).toBe(200);
     expect(
       (
         await call(
           `/tenants/${digdir}/testcase-candidates/${String(saved.body.id)}/review`,
           { decision: 'reject' },
           'drift',
-          inSession,
         )
       ).status,
     ).toBe(200);
@@ -531,13 +736,19 @@ describe('test-case candidates for review', () => {
 });
 
 describe('eval runs and the monthly token quota', () => {
-  it('refuses to start an eval run with 409 when the month is used up', async () => {
+  it('answers an eval run the kernel refuses at the monthly token quota with 429 and Retry-After', async () => {
     const { call } = await boot({ quotaExhausted: true });
 
-    const res = await call(`/tenants/${digdir}/eval-runs`, { service: 'svar' });
+    const res = await call(`/tenants/${digdir}/eval-runs`, {
+      capability: `${digdir}/svar/default`,
+      testSet: { id: 'svar-sporsmal', version: 1 },
+      evaluators: ['exact'],
+      provenance: { commit: 'abc', data: 'v1' },
+    });
 
-    expect(res.status).toBe(409);
-    expect(res.body.errors).toEqual([expect.objectContaining({ path: 'quota' })]);
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toMatch(/^\d+$/);
+    expect(res.body).toMatchObject({ type: 'urn:genai:problem:quota-exhausted', status: 429 });
   });
 });
 
@@ -598,5 +809,21 @@ describe('adding an organisation', () => {
     expect(await directory.list()).toEqual([
       { orgNumber: '312521172', name: 'Testetaten', status: 'active' },
     ]);
+  });
+});
+
+describe('deleting a platform secret without its uses', () => {
+  it('a platform secret is not deleted when its uses cannot be checked', async () => {
+    const { app, vault, adminTasks } = await boot();
+    await vault.set('platform', 'nimbrel-api-key', 'verdi-som-aldri-skal-vises');
+
+    const refused = await app.request('/operator/secrets/nimbrel-api-key', {
+      method: 'DELETE',
+      headers: { authorization: 'Bearer drift', 'change-reason': 'Rydder bort en ubrukt nøkkel' },
+    });
+
+    expect(refused.status).toBe(503);
+    expect(await vault.names('platform')).toEqual(['nimbrel-api-key']);
+    expect(adminTasks).toEqual([]);
   });
 });

@@ -1,19 +1,30 @@
 import { apiErrorFrom, ApiError } from './errors.js';
-import { dataFrames } from './sse.js';
+import { sseFrames } from './sse.js';
 import type {
   Answer,
+  AnswerFigure,
+  AnswerPlan,
+  AnswerScope,
+  AnswerMarker,
+  TextQuote,
   AskHandlers,
   AskRequest,
+  CancelledRun,
   Conversation,
   ConversationMessage,
   ConversationPage,
   Dataset,
+  DocumentList,
+  DocumentListRequest,
   FacetField,
   FacetRequest,
   FeedbackRequest,
   FilterField,
+  ListedDocument,
+  SearchedDocument,
   Service,
   Source,
+  SourceCredit,
   Step,
   StreamEvent,
   StreamOptions,
@@ -70,14 +81,46 @@ export const citedIndexes = (text: string): number[] => [
 export const sourceFor = (sources: Source[], index: number) =>
   sources.find((s) => s.index === index);
 
+const citedBy = (raw: unknown): { markers?: string[] } =>
+  Array.isArray(raw) ? { markers: raw.filter((m): m is string => typeof m === 'string') } : {};
+
+const wholePage = (value: unknown) =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+
+/** An http or https address that opens an element of its page, `#<id>` (issue 1351). */
+const elementLink = (url: string | undefined) =>
+  url !== undefined && /^https?:\/\/[^#]*#./i.test(url) ? url : undefined;
+
+/** An excerpt's pages and its http(s) PDF at its page, else its web page at its element. */
+const pageOf = (e: Record<string, unknown>) => {
+  const page = wholePage(e.page);
+  const url = str(e.url);
+  if (page === undefined) {
+    const link = elementLink(url);
+    return link === undefined ? {} : { url: link };
+  }
+  const end = wholePage(e.page_end);
+  return {
+    page,
+    ...(end !== undefined && end > page ? { pageEnd: end } : {}),
+    ...(url !== undefined && /^https?:\/\//i.test(url) ? { url } : {}),
+  };
+};
+
 const sourceOf = (raw: unknown): Source[] => {
   if (!isRecord(raw)) return [];
   const excerpts = Array.isArray(raw.excerpts)
-    ? raw.excerpts.filter(isRecord).map((e) => ({
-        chunkId: str(e.chunk_id) ?? '',
-        text: str(e.text) ?? '',
-        ...(typeof e.position === 'number' ? { position: e.position } : {}),
-      }))
+    ? raw.excerpts.filter(isRecord).map((e) => {
+        const heading = str(e.heading);
+        return {
+          chunkId: str(e.chunk_id) ?? '',
+          text: str(e.text) ?? '',
+          ...(typeof e.position === 'number' ? { position: e.position } : {}),
+          ...(heading === undefined ? {} : { heading }),
+          ...pageOf(e),
+          ...citedBy(e.markers),
+        };
+      })
     : [];
   const legacy = isRecord(raw.source) ? raw.source : {};
   const url = str(raw.url);
@@ -85,6 +128,10 @@ const sourceOf = (raw: unknown): Source[] => {
   const excerpt = str(raw.excerpt);
   const version = str(raw.version);
   const publishedAt = str(raw.published_at);
+  const publisher = str(raw.publisher);
+  const documentType = str(raw.document_type);
+  const concernedYear = wholePage(raw.concerned_year);
+  const credit = isRecord(raw.credit) ? creditOf(raw.credit) : undefined;
   return [
     {
       ...(typeof raw.index === 'number' ? { index: raw.index } : {}),
@@ -92,14 +139,60 @@ const sourceOf = (raw: unknown): Source[] => {
       ...(url === undefined ? {} : { url }),
       ...(documentId === undefined ? {} : { documentId }),
       excerpts,
+      ...citedBy(raw.markers),
       ...(excerpt === undefined ? {} : { excerpt }),
       ...(version === undefined ? {} : { version }),
       ...(publishedAt === undefined ? {} : { publishedAt }),
+      ...(publisher === undefined ? {} : { publisher }),
+      ...(documentType === undefined ? {} : { documentType }),
+      ...(concernedYear === undefined ? {} : { concernedYear }),
+      ...(raw.kind === 'lookup' ? { kind: 'lookup' as const } : {}),
+      ...(raw.kind === 'lookup' && credit ? { credit } : {}),
+      ...(raw.own === 'conversation' || raw.own === 'kept' ? { own: raw.own } : {}),
     },
   ];
 };
 
+const creditOf = (raw: Json): SourceCredit | undefined => {
+  const text = str(raw.text);
+  if (!text?.trim()) return undefined;
+  const licence = str(raw.licence);
+  const url = str(raw.url);
+  return {
+    text,
+    ...(licence === undefined ? {} : { licence }),
+    ...(url === undefined ? {} : { url }),
+  };
+};
+
 const sourcesOf = (raw: unknown): Source[] => (Array.isArray(raw) ? raw.flatMap(sourceOf) : []);
+
+const quoteOf = (raw: unknown): TextQuote | undefined => {
+  if (!isRecord(raw) || raw.type !== 'TextQuoteSelector') return undefined;
+  const exact = str(raw.exact);
+  const prefix = typeof raw.prefix === 'string' ? raw.prefix : undefined;
+  const suffix = typeof raw.suffix === 'string' ? raw.suffix : undefined;
+  return exact && prefix !== undefined && suffix !== undefined
+    ? { type: 'TextQuoteSelector', exact, prefix, suffix }
+    : undefined;
+};
+
+const markerOf = (raw: unknown): AnswerMarker[] => {
+  if (!isRecord(raw)) return [];
+  const marker = str(raw.marker);
+  const chunkId = str(raw.chunk_id);
+  const documentId = str(raw.document);
+  const quote = quoteOf(raw.quote);
+  return marker === undefined || chunkId === undefined || documentId === undefined
+    ? []
+    : [{ marker, chunkId, documentId, ...(quote ? { quote } : {}) }];
+};
+
+// A list with no marker that names its excerpt counts as none, so `[N]` falls back to `index`.
+const markersOf = (raw: unknown): AnswerMarker[] | undefined => {
+  const markers = Array.isArray(raw) ? raw.flatMap(markerOf) : [];
+  return markers.length > 0 ? markers : undefined;
+};
 
 const citationsOf = (raw: unknown): string[] =>
   Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string') : [];
@@ -126,18 +219,134 @@ const serviceOf = (raw: Json): Service => {
 
 const stepOf = (raw: Json): Step => raw as Step;
 
+const isText = (v: unknown) => isRecord(v) && typeof v.nb === 'string' && typeof v.en === 'string';
+
+/** `figures`: those with a title, a table and a cite line; the rest is left out. */
+const figuresOf = (raw: unknown): AnswerFigure[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const figures = raw.filter(
+    (f): f is AnswerFigure =>
+      isRecord(f) &&
+      isText(f.title) &&
+      isRecord(f.table) &&
+      Array.isArray(f.table.columns) &&
+      Array.isArray(f.table.rows) &&
+      isRecord(f.source) &&
+      isText(f.source.cite),
+  );
+  return figures.length ? figures : undefined;
+};
+
+const texts = (raw: unknown) =>
+  Array.isArray(raw)
+    ? raw.filter((t): t is string => typeof t === 'string' && t.trim() !== '')
+    : [];
+
+const yearOf = (v: unknown) => (Number.isInteger(v) ? (v as number) : undefined);
+
+const scopeOf = (raw: unknown, subQuestions: string[]): AnswerScope | undefined => {
+  if (!isRecord(raw) || typeof raw.brief !== 'string' || !raw.brief.trim()) return undefined;
+  const filters = isRecord(raw.filters) ? raw.filters : {};
+  const types = texts(filters.types);
+  const orgs = texts(filters.orgs);
+  const range = isRecord(filters.years) ? filters.years : {};
+  const from = yearOf(range.from);
+  const to = yearOf(range.to);
+  const estimate = isRecord(raw.estimate) ? raw.estimate : {};
+  const amount = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  const ambiguity = isRecord(raw.ambiguity) ? raw.ambiguity : {};
+  const options = texts(ambiguity.options);
+  return {
+    ...(typeof raw.question === 'string' && raw.question.trim() ? { question: raw.question } : {}),
+    brief: raw.brief,
+    ...(typeof raw.term === 'string' && raw.term.trim() ? { term: raw.term } : {}),
+    include: texts(raw.include),
+    exclude: texts(raw.exclude),
+    subQuestions,
+    filters: {
+      ...(types.length ? { types } : {}),
+      ...(from !== undefined || to !== undefined
+        ? {
+            years: {
+              ...(from === undefined ? {} : { from }),
+              ...(to === undefined ? {} : { to }),
+            },
+          }
+        : {}),
+      ...(orgs.length ? { orgs } : {}),
+    },
+    format: raw.format === 'report' || raw.format === 'answer' ? raw.format : 'answer-table',
+    estimate: { kr: amount(estimate.kr), seconds: amount(estimate.seconds) },
+    ...(typeof ambiguity.question === 'string' && options.length >= 2
+      ? { ambiguity: { question: ambiguity.question, options } }
+      : {}),
+  };
+};
+
+/** `plan`: one with at least a question; unknown fields are left out. */
+export const planOf = (raw: unknown): AnswerPlan | undefined => {
+  if (!isRecord(raw)) return undefined;
+  const questions = texts(raw.questions);
+  if (questions.length === 0) return undefined;
+  const scope = isRecord(raw.scope) ? raw.scope : {};
+  const types = texts(scope.types);
+  const bodies = texts(scope.bodies);
+  const years = Array.isArray(scope.years)
+    ? scope.years.filter((y): y is number => Number.isInteger(y))
+    : [];
+  const columns = texts(raw.columns);
+  const estimate = raw.estimateSeconds;
+  const research = scopeOf(raw.research, questions);
+  return {
+    questions,
+    scope: {
+      ...(types.length ? { types } : {}),
+      ...(bodies.length ? { bodies } : {}),
+      ...(years.length ? { years } : {}),
+    },
+    ...(columns.length ? { columns } : {}),
+    format: raw.format === 'bullets' || raw.format === 'table' ? raw.format : 'answer',
+    depth: raw.depth === 'fast' ? 'fast' : 'thorough',
+    ...(typeof estimate === 'number' && estimate > 0 ? { estimateSeconds: estimate } : {}),
+    ...(research ? { research } : {}),
+  };
+};
+
+/** `searched_documents`: each file's name and state; anything else in it is left out. */
+const searchedOf = (raw: unknown): SearchedDocument[] | undefined =>
+  Array.isArray(raw)
+    ? raw.flatMap((d): SearchedDocument[] =>
+        isRecord(d) &&
+        typeof d.name === 'string' &&
+        (d.state === 'searched' || d.state === 'reading')
+          ? [{ name: d.name, state: d.state }]
+          : [],
+      )
+    : undefined;
+
+const followUpsOf = (raw: unknown): string[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const questions = raw.filter((q): q is string => typeof q === 'string' && q.trim() !== '');
+  return questions.length ? questions : undefined;
+};
+
 class Accumulator {
   id = '';
   text = '';
   conversationId: string | undefined;
   sources: Source[] = [];
   citations: string[] = [];
+  markers: AnswerMarker[] | undefined;
   noAnswer = false;
   notice: string | undefined;
   table: unknown;
   csv: string | undefined;
+  figures: AnswerFigure[] | undefined;
+  plan: AnswerPlan | undefined;
+  searchedDocuments: SearchedDocument[] | undefined;
+  followUps: string[] | undefined;
   constructor(
-    readonly taskId: string | undefined,
+    public taskId: string | undefined,
     readonly serviceVersion: number | undefined,
   ) {}
 
@@ -150,10 +359,17 @@ class Accumulator {
       ...(this.serviceVersion === undefined ? {} : { serviceVersion: this.serviceVersion }),
       sources: this.sources,
       citations: this.citations,
+      ...(this.markers === undefined ? {} : { markers: this.markers }),
       noAnswer: this.noAnswer,
       ...(this.notice === undefined ? {} : { notice: this.notice }),
       ...(this.table === undefined ? {} : { table: this.table }),
       ...(this.csv === undefined ? {} : { csv: this.csv }),
+      ...(this.figures === undefined ? {} : { figures: this.figures }),
+      ...(this.plan === undefined ? {} : { plan: this.plan }),
+      ...(this.searchedDocuments === undefined
+        ? {}
+        : { searchedDocuments: this.searchedDocuments }),
+      ...(this.followUps === undefined ? {} : { followUps: this.followUps }),
     };
   }
 }
@@ -212,11 +428,27 @@ export const createClient = (options: ClientOptions) => {
     ...(request.conversationId ? { conversation_id: request.conversationId } : {}),
     ...(request.newConversation ? { genai_conversation: true } : {}),
     ...(request.filters ? { filters: request.filters } : {}),
+    ...(request.leftOut?.length ? { genai_left_out: request.leftOut } : {}),
     ...(request.dataset
       ? { tenant: request.dataset.tenant, dataset_config_key: request.dataset.key }
       : {}),
     ...(request.input ? { input: request.input } : {}),
     ...(request.overrides ? { overrides: request.overrides } : {}),
+    ...(request.documents?.length
+      ? {
+          genai_documents: request.documents.map((d) => ({
+            name: d.name,
+            media_type: d.mediaType,
+            data: d.data,
+          })),
+        }
+      : {}),
+    ...(request.plan ? { genai_plan: request.plan } : {}),
+    ...(request.refine ? { genai_refine: request.refine } : {}),
+    ...(request.followUps ? { genai_follow_ups: true } : {}),
+    ...(request.research ? { genai_research: true } : {}),
+    ...(request.mode ? { genai_mode: request.mode } : {}),
+    ...(request.keep?.length ? { genai_keep: request.keep } : {}),
     ...extra,
   });
 
@@ -241,10 +473,68 @@ export const createClient = (options: ClientOptions) => {
       streamOptions.signal ? { signal: streamOptions.signal } : {},
       'text/event-stream',
     );
-    if (!response.body) throw new ApiError(502, 'The response has no body.');
     const acc = new Accumulator(taskOf(response), versionOf(response));
+    if (acc.taskId !== undefined) yield { type: 'task', taskId: acc.taskId };
     let failure: ApiError | undefined;
-    for await (const frame of dataFrames(response.body)) {
+    let lastId: string | undefined;
+    const resumeDelays = streamOptions.resumeDelaysMs ?? [1_000, 2_000, 4_000];
+    let attempt = 0;
+    const pause = (ms: number, signal?: AbortSignal) =>
+      new Promise<void>((resolve, reject) => {
+        signal?.throwIfAborted();
+        const timer = setTimeout(resolve, ms);
+        signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(signal.reason as Error);
+          },
+          { once: true },
+        );
+      });
+    const resumed = async (cut: unknown): Promise<Response> => {
+      for (;;) {
+        const delay = resumeDelays[attempt];
+        attempt += 1;
+        if (acc.taskId === undefined || delay === undefined) throw cut;
+        await pause(delay, streamOptions.signal);
+        const params = query({
+          after: lastId,
+          live: String(streamOptions.live ?? true),
+          steps: String(streamOptions.steps ?? false),
+        });
+        try {
+          return await send(
+            'GET',
+            `/v1/tasks/${encodeURIComponent(acc.taskId)}/stream${params}`,
+            undefined,
+            streamOptions.signal ? { signal: streamOptions.signal } : {},
+            'text/event-stream',
+          );
+        } catch (error) {
+          if (streamOptions.signal?.aborted) throw error;
+          if (!(error instanceof TypeError)) throw cut;
+        }
+      }
+    };
+    const frames = async function* (): AsyncGenerator<string> {
+      let current: Response = response;
+      for (;;) {
+        if (!current.body) throw new ApiError(502, 'The response has no body.');
+        try {
+          for await (const frame of sseFrames(current.body)) {
+            if (frame.id !== undefined) lastId = frame.id;
+            yield frame.data;
+          }
+          return;
+        } catch (cut) {
+          streamOptions.signal?.throwIfAborted();
+          if (!(cut instanceof TypeError)) throw cut;
+          current = await resumed(cut);
+        }
+      }
+    };
+    for await (const frame of frames()) {
       if (frame === '[DONE]') break;
       let chunk: Json;
       try {
@@ -273,10 +563,33 @@ export const createClient = (options: ClientOptions) => {
       const reasoning = str(delta.reasoning_content);
       if (reasoning) yield { type: 'reasoning', text: reasoning };
       if (isRecord(chunk.genai_step)) yield { type: 'step', step: stepOf(chunk.genai_step) };
+      // A stream that read its files first sends the run's task once it starts (#1316).
+      const startedTask = str(chunk.genai_task);
+      if (startedTask && acc.taskId === undefined) {
+        acc.taskId = startedTask;
+        yield { type: 'task', taskId: startedTask };
+      }
+      if (isRecord(chunk.genai_reading) && Array.isArray(chunk.genai_reading.documents)) {
+        const documents = chunk.genai_reading.documents.filter(
+          (name): name is string => typeof name === 'string',
+        );
+        if (documents.length) yield { type: 'reading', documents };
+      }
+      const searched = searchedOf(chunk.searched_documents);
+      if (searched) {
+        acc.searchedDocuments = searched;
+        yield { type: 'searched', documents: searched };
+      }
       if (Array.isArray(chunk.sources) || Array.isArray(chunk.citations)) {
         acc.sources = sourcesOf(chunk.sources);
         acc.citations = citationsOf(chunk.citations);
-        yield { type: 'sources', sources: acc.sources, citations: acc.citations };
+        acc.markers = markersOf(chunk.markers);
+        yield {
+          type: 'sources',
+          sources: acc.sources,
+          citations: acc.citations,
+          ...(acc.markers === undefined ? {} : { markers: acc.markers }),
+        };
       }
       if (chunk.no_answer === true) {
         acc.noAnswer = true;
@@ -284,6 +597,15 @@ export const createClient = (options: ClientOptions) => {
       }
       if (chunk.table !== undefined) acc.table = chunk.table;
       if (typeof chunk.csv === 'string') acc.csv = chunk.csv;
+      const figures = figuresOf(chunk.figures);
+      if (figures) acc.figures = figures;
+      const plan = planOf(chunk.plan);
+      if (plan) acc.plan = plan;
+      const followUps = followUpsOf(chunk.follow_ups);
+      if (followUps) {
+        acc.followUps = followUps;
+        yield { type: 'follow-ups', questions: followUps };
+      }
       if (finish === 'error') {
         const error = isRecord(chunk.error) ? chunk.error : {};
         failure = new ApiError(
@@ -309,6 +631,11 @@ export const createClient = (options: ClientOptions) => {
       const serviceVersion = versionOf(response);
       const notice = str(body.notice);
       const csv = str(body.csv);
+      const markers = markersOf(body.markers);
+      const searchedDocuments = searchedOf(body.searched_documents);
+      const figures = figuresOf(body.figures);
+      const plan = planOf(body.plan);
+      const followUps = followUpsOf(body.follow_ups);
       return {
         id: str(body.id) ?? '',
         text: str(message.content) ?? '',
@@ -317,6 +644,7 @@ export const createClient = (options: ClientOptions) => {
         ...(serviceVersion === undefined ? {} : { serviceVersion }),
         sources: sourcesOf(body.sources),
         citations: citationsOf(body.citations),
+        ...(markers === undefined ? {} : { markers }),
         noAnswer: body.no_answer === true,
         ...(notice === undefined ? {} : { notice }),
         ...(usage
@@ -330,6 +658,10 @@ export const createClient = (options: ClientOptions) => {
           : {}),
         ...(body.table === undefined ? {} : { table: body.table }),
         ...(csv === undefined ? {} : { csv }),
+        ...(figures === undefined ? {} : { figures }),
+        ...(plan === undefined ? {} : { plan }),
+        ...(searchedDocuments === undefined ? {} : { searchedDocuments }),
+        ...(followUps === undefined ? {} : { followUps }),
       };
     }
     let answer: Answer | undefined;
@@ -341,7 +673,7 @@ export const createClient = (options: ClientOptions) => {
       if (event.type === 'text') handlers.onText?.(event.text);
       else if (event.type === 'retract') handlers.onRetract?.();
       else if (event.type === 'step') handlers.onStep?.(event.step);
-      else if (event.type === 'sources') handlers.onSources?.(event.sources);
+      else if (event.type === 'sources') handlers.onSources?.(event.sources, event.markers);
       else if (event.type === 'done') answer = event.answer;
     }
     if (!answer) throw new ApiError(502, 'The stream ended without an answer.');
@@ -350,6 +682,17 @@ export const createClient = (options: ClientOptions) => {
 
   const conversationOf = (raw: unknown): Conversation => raw as Conversation;
 
+  const messageOf = (raw: unknown): ConversationMessage => {
+    const { sources, markers, ...rest }: Json = isRecord(raw) ? raw : {};
+    const read = sourcesOf(sources);
+    const cited = markersOf(markers);
+    return {
+      ...(rest as unknown as ConversationMessage),
+      ...(read.length > 0 ? { sources: read } : {}),
+      ...(cited === undefined ? {} : { markers: cited }),
+    };
+  };
+
   return {
     listServices: async (call?: CallOptions): Promise<Service[]> => {
       const body = await json('GET', '/v1/models', undefined, call);
@@ -357,6 +700,10 @@ export const createClient = (options: ClientOptions) => {
     },
     ask,
     stream,
+    cancel: async (taskId: string, call?: CallOptions): Promise<CancelledRun> => {
+      const body = await json('POST', `/v1/tasks/${encodeURIComponent(taskId)}/cancel`, {}, call);
+      return { taskId: String(body.id ?? taskId), status: String(body.status) };
+    },
     conversations: {
       list: async (
         params: { pageSize?: number; pageIndex?: number; tags?: string[] } = {},
@@ -394,8 +741,8 @@ export const createClient = (options: ClientOptions) => {
         id: string,
         params: { branches?: 'all'; diagnostics?: boolean } = {},
         call?: CallOptions,
-      ): Promise<{ conversation: Conversation; messages: ConversationMessage[] }> =>
-        (await json(
+      ): Promise<{ conversation: Conversation; messages: ConversationMessage[] }> => {
+        const body = await json(
           'GET',
           `/api/conversations/${encodeURIComponent(id)}${query({
             branches: params.branches,
@@ -403,7 +750,12 @@ export const createClient = (options: ClientOptions) => {
           })}`,
           undefined,
           call,
-        )) as unknown as { conversation: Conversation; messages: ConversationMessage[] },
+        );
+        return {
+          conversation: conversationOf(body.conversation),
+          messages: Array.isArray(body.messages) ? body.messages.map(messageOf) : [],
+        };
+      },
       update: async (
         id: string,
         changes: { title?: string; tags?: string[] },
@@ -438,6 +790,27 @@ export const createClient = (options: ClientOptions) => {
         call,
       );
       return Array.isArray(body.fields) ? (body.fields as FacetField[]) : [];
+    },
+    documents: async (request: DocumentListRequest, call?: CallOptions): Promise<DocumentList> => {
+      const body = await json(
+        'GET',
+        `/api/documents${query({
+          tenant: request.tenant,
+          'dataset-config-key': request.datasetConfigKey,
+          filter: request.filter ? JSON.stringify(request.filter) : undefined,
+          q: request.query || undefined,
+          limit: request.limit,
+          offset: request.offset,
+        })}`,
+        undefined,
+        call,
+      );
+      return {
+        documents: Array.isArray(body.documents) ? (body.documents as ListedDocument[]) : [],
+        ...(typeof body.total === 'number' ? { total: body.total } : {}),
+        limit: typeof body.limit === 'number' ? body.limit : 0,
+        offset: typeof body.offset === 'number' ? body.offset : 0,
+      };
     },
     feedback: async (request: FeedbackRequest, call?: CallOptions): Promise<void> => {
       await json(

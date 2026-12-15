@@ -1,10 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
-import { parse as parseYaml } from 'yaml';
 import { npmCommand } from './setup.ts';
 
 export const repoRoot = join(import.meta.dirname, '..');
@@ -17,18 +17,24 @@ export interface DevProcess {
   env?: Record<string, string>;
 }
 
-const vite = (name: string, port: number, env: Record<string, string> = {}): DevProcess => ({
+const vite = (
+  name: string,
+  port: number,
+  env: Record<string, string> = {},
+  { app = name, args = [] }: { app?: string; args?: string[] } = {},
+): DevProcess => ({
   name,
   port,
   ...npmCommand([
     'run',
     'dev',
     '--workspace',
-    `apps/${name}`,
+    `apps/${app}`,
     '--',
     '--port',
     String(port),
     '--strictPort',
+    ...args,
   ]),
   env,
 });
@@ -44,7 +50,14 @@ export const localModelPort = (url: string | undefined): number | undefined => {
   }
 };
 
-export const defaultPorts = { api: 8080, portal: 5173, console: 5174, workspace: 5176 };
+export const defaultPorts = {
+  api: 8080,
+  worker: 8081,
+  portal: 5173,
+  console: 5174,
+  preview: 5178,
+  block: 8090,
+};
 
 export const devPorts = (env: Record<string, string | undefined>) => {
   const pick = (name: string, fallback: number) => {
@@ -53,30 +66,50 @@ export const devPorts = (env: Record<string, string | undefined>) => {
   };
   return {
     api: pick('GENAI_API_PORT', defaultPorts.api),
+    worker: pick('GENAI_WORKER_PORT', defaultPorts.worker),
     portal: pick('GENAI_PORTAL_PORT', defaultPorts.portal),
     console: pick('GENAI_CONSOLE_PORT', defaultPorts.console),
-    workspace: pick('GENAI_WORKSPACE_PORT', defaultPorts.workspace),
+    preview: pick('GENAI_PREVIEW_PORT', defaultPorts.preview),
+    block: pick('GENAI_BLOCK_PORT', defaultPorts.block),
   };
 };
 
 const unlessSet = (env: Record<string, string | undefined>, values: Record<string, string>) =>
   Object.fromEntries(Object.entries(values).filter(([name]) => !env[name]));
 
+/** The platform login in dev (ADR 0061): plain localhost on the portal's port is the login host, each app has `<app>.localhost`. */
+export const devPlatformLogin = (
+  env: Record<string, string | undefined>,
+  ports: ReturnType<typeof devPorts>,
+) =>
+  unlessSet(env, {
+    GENAI_PROXY_KEY: randomBytes(32).toString('base64url'),
+    PLATFORM_LOGIN_CLIENT_ID: 'genki-platform-login-local',
+    PLATFORM_LOGIN_CLIENT_SECRET: randomBytes(24).toString('base64url'),
+    PLATFORM_LOGIN_HOSTNAME: 'localhost',
+    PLATFORM_LOGIN_ORIGIN: `http://localhost:${ports.portal}`,
+    PLATFORM_APP_ORIGINS: (['portal', 'console'] as const)
+      .map((app) => `${app}=http://${app}.localhost:${ports[app]}`)
+      .join(','),
+  });
+
 export const devProcesses = (env: Record<string, string | undefined>): DevProcess[] => {
   const modelPort = localModelPort(env.LOCAL_MODEL_URL);
   const ports = devPorts(env);
+  const login = devPlatformLogin(env, ports);
+  const proxyKey = { GENAI_PROXY_KEY: login.GENAI_PROXY_KEY ?? env.GENAI_PROXY_KEY ?? '' };
   const api = `http://localhost:${ports.api}`;
   const custom = ports.api !== defaultPorts.api;
-  const apiEnv = custom
-    ? {
-        GENAI_API_PORT: String(ports.api),
-        ...unlessSet(env, {
-          VITE_PUBLIC_API_BASE: api,
-          VITE_ANSATTPORTEN_ISSUER: `${api}/mock/ansattporten`,
-          VITE_OIDC_ISSUER: `${api}/mock/ansattporten`,
-        }),
-      }
-    : {};
+  const devMode = !env.GENAI_DEV_MODE || env.GENAI_DEV_MODE === 'true';
+  const apiEnv = {
+    ...(devMode ? proxyKey : {}),
+    ...(custom
+      ? {
+          GENAI_API_PORT: String(ports.api),
+          ...unlessSet(env, { VITE_PUBLIC_API_BASE: api }),
+        }
+      : {}),
+  };
   return [
     ...(modelPort
       ? [
@@ -85,7 +118,12 @@ export const devProcesses = (env: Record<string, string | undefined>): DevProces
             port: modelPort,
             command: process.execPath,
             args: ['scripts/local-model.ts'],
-            env: { LOCAL_MODEL_PORT: String(modelPort) },
+            env: {
+              LOCAL_MODEL_PORT: String(modelPort),
+              ...(env.LOCAL_MODEL_RESPONSES
+                ? { LOCAL_MODEL_RESPONSES: env.LOCAL_MODEL_RESPONSES }
+                : {}),
+            },
           },
         ]
       : []),
@@ -94,30 +132,44 @@ export const devProcesses = (env: Record<string, string | undefined>): DevProces
       port: ports.api,
       ...npmCommand(['run', 'dev', '--workspace', 'apps/api']),
       env: {
-        ...unlessSet(env, { GENAI_DEV_MODE: 'true' }),
+        ...unlessSet(env, {
+          GENAI_DEV_MODE: 'true',
+          ...(devMode ? { GENAI_ENV: 'test' } : {}),
+          ...(devMode && !env.ANSATTPORTEN_ISSUER ? { GENAI_MOCK_RIGHTS: 'true' } : {}),
+          ...(devMode
+            ? {
+                GENAI_BLOCK_ORIGIN: `http://localhost:${ports.block}`,
+                GENAI_BLOCK_PORT: String(ports.block),
+                GENAI_PUBLIC_API_URL: api,
+              }
+            : {}),
+        }),
+        ...(devMode ? login : {}),
         ...(custom ? { PORT: String(ports.api) } : {}),
       },
     },
-    vite('portal', ports.portal, apiEnv),
-    vite('console', ports.console, apiEnv),
-    vite('workspace', ports.workspace, {
+    // Runs on the knowledge database are jobs, so a new dataset fills only with the worker (issue 151).
+    {
+      name: 'worker',
+      port: ports.worker,
+      ...npmCommand(['run', 'dev', '--workspace', 'apps/worker']),
+      env: {
+        ...unlessSet(env, { GENAI_DEV_MODE: 'true' }),
+        ...(ports.worker === defaultPorts.worker
+          ? {}
+          : { WORKER_HEALTH_PORT: String(ports.worker) }),
+      },
+    },
+    vite('portal', ports.portal, {
       ...apiEnv,
-      VITE_PORTAL_URL: `http://localhost:${ports.portal}`,
+      ...(ports.preview === defaultPorts.preview
+        ? {}
+        : { GENAI_PREVIEW_PORT: String(ports.preview) }),
     }),
+    vite('console', ports.console, apiEnv),
+    // The hosted app's own build for the portal's preview, which the portal serves at /preview/.
+    vite('preview', ports.preview, {}, { app: 'assistant', args: ['--base', '/preview/'] }),
   ];
-};
-
-export const missingCallbacks = (identityYaml: string, processes: DevProcess[]): string[] => {
-  const clients =
-    (parseYaml(identityYaml) as { clients?: { clientId: string; redirectUris?: string[] }[] })
-      ?.clients ?? [];
-  return processes.flatMap((p) => {
-    const client = clients.find((c) => c.clientId === `local-${p.name}`);
-    const callback = `http://localhost:${p.port}/callback`;
-    return client && !client.redirectUris?.includes(callback)
-      ? [`${client.clientId} ${callback}`]
-      : [];
-  });
 };
 
 const colours = [36, 35, 33, 32, 34, 31];
@@ -236,25 +288,18 @@ const main = async () => {
 
   const busy: string[] = [];
   for (const p of processes) if (await portInUse(p.port)) busy.push(`${p.name} :${p.port}`);
+  const blockPort = Number(processes.find((p) => p.name === 'api')?.env?.GENAI_BLOCK_PORT);
+  if (blockPort && (await portInUse(blockPort))) busy.push(`blocks :${blockPort}`);
   if (busy.length) {
     console.error(`Ports already in use: ${busy.join(', ')}. Stop what runs there and try again.`);
     process.exit(1);
   }
 
-  const identity = join(repoRoot, 'apps/api/config/local/identity.yaml');
-  const unregistered = existsSync(identity)
-    ? missingCallbacks(readFileSync(identity, 'utf8'), processes)
-    : [];
-  if (unregistered.length)
-    console.warn(
-      `Login will fail: add these callbacks to the clients in apps/api/config/local/identity.yaml: ${unregistered.join(', ')}`,
-    );
-
   const colour = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
   const run = runAll(processes, { cwd: repoRoot, colour, write: (t) => process.stdout.write(t) });
   const ports = devPorts({ ...fileEnv, ...process.env });
   console.log(
-    `API http://localhost:${ports.api}  portal http://localhost:${ports.portal}  console http://localhost:${ports.console}  workspace http://localhost:${ports.workspace}  (Ctrl-C stops all)`,
+    `API http://localhost:${ports.api}  portal http://portal.localhost:${ports.portal}  console http://console.localhost:${ports.console}  blocks http://localhost:${ports.block}  (Ctrl-C stops all)`,
   );
   process.on('SIGINT', () => run.stop(0));
   process.on('SIGTERM', () => run.stop(0));

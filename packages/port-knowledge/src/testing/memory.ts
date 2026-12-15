@@ -19,6 +19,8 @@ import {
   type SearchRequest,
   type SearchResult,
 } from '../port.js';
+import type { ConversionUnit } from '../parts.js';
+import { readPartsAround } from '../parts-read.js';
 import { clauseFits } from '../router.js';
 import type { IndexDocument, IndexWriter, IndexWriterAdapter } from '../writer.js';
 import { fixtureVector } from './corpus.js';
@@ -43,6 +45,8 @@ export interface MemoryEngineOptions {
   embed?: (text: string, dimensions: number) => number[];
   maxQueryLength?: number;
   vectors?: boolean;
+  /** Lists documents by a query in their title and field values, as the knowledge server does. */
+  documentQuery?: boolean;
 }
 
 interface Index {
@@ -51,6 +55,19 @@ interface Index {
 }
 
 const tokens = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** A document's title and its declared filter fields' values other than `doc_num`, which a listing's query searches. */
+const documentTexts = (declared: Record<string, unknown>, doc: IndexDocument) => [
+  doc.title ?? '',
+  ...Object.keys(declared)
+    .filter((f) => f !== 'doc_num')
+    .map((f) =>
+      [doc.fields[f]]
+        .flat()
+        .filter((v) => typeof v === 'string' || typeof v === 'number')
+        .join(' '),
+    ),
+];
 
 const cosine = (a: number[], b: number[]) => {
   let dot = 0;
@@ -71,14 +88,18 @@ const clauseMatches = (kind: string, value: unknown, clause: FilterClause): bool
   if (typeof clause === 'boolean') return value === clause;
   if (Array.isArray(clause)) return values.some((v) => (clause as unknown[]).includes(v));
   if (typeof clause !== 'object') {
-    if (kind === 'text')
-      return values.some((v) => tokens(String(v)).includes(String(clause).toLowerCase()));
+    if (kind === 'text') return clauseMatches(kind, value, { contains: [String(clause)] });
     return values.includes(clause);
   }
   if ('not' in clause) return !values.some((v) => (clause.not as unknown[]).includes(v));
+  // Every word of one option must match; the options are alternatives.
   if ('contains' in clause)
-    return clause.contains.some((term) =>
-      values.some((v) => tokens(String(v)).includes(term.toLowerCase())),
+    return clause.contains.some((option) =>
+      values.some((v) => {
+        const held = new Set(tokens(String(v)));
+        const wanted = tokens(String(option));
+        return wanted.length > 0 && wanted.every((t) => held.has(t));
+      }),
     );
   return values.some(
     (v) =>
@@ -96,7 +117,10 @@ const matches = (dataset: Dataset, doc: IndexDocument, filters: Record<string, F
     const kinds = kindsOf(dataset.filters[field] ?? 'select');
     return clauses.every((clause) => {
       const kind = kinds.find((k) => clauseFits(k, clause)) ?? 'select';
-      return clauseMatches(kind, doc.fields[field], clause);
+      // A document's id and title are its own, never in its fields.
+      const value =
+        field === 'doc_num' ? doc.id : field === 'title' ? doc.title : doc.fields[field];
+      return clauseMatches(kind, value, clause);
     });
   });
 
@@ -117,6 +141,9 @@ const failIfAborted = (signal: AbortSignal) => {
 
 export const memoryEngine = (options: MemoryEngineOptions = {}) => {
   const indexes = new Map<string, Index>();
+  // Stored conversions' units by conversion number, shared by every dataset as on the knowledge server.
+  const stored = new Map<string, ConversionUnit[]>();
+  let nextConversion = 1;
   const embed = options.embed ?? fixtureVector;
   const keyOf = (dataset: Dataset) => dataset.options.index ?? dataset.id;
   const indexOf = (dataset: Dataset) => {
@@ -263,6 +290,21 @@ export const memoryEngine = (options: MemoryEngineOptions = {}) => {
         .sort((a, b) => a.position - b.position)
         .map((c) => hitOf(doc, c, 0));
     },
+    parts: async (dataset, chunkId, read, n, budget, signal) => {
+      failIfAborted(signal);
+      const chunk = activeDocs(dataset)
+        .flatMap((d) => d.chunks)
+        .find((c) => c.id === chunkId);
+      if (chunk?.conversion === undefined || chunk.seqFrom === undefined)
+        return { parts: [], units: [], cut: false };
+      return readPartsAround(
+        stored.get(chunk.conversion) ?? [],
+        { seqFrom: chunk.seqFrom, seqTo: chunk.seqTo ?? chunk.seqFrom },
+        read,
+        n,
+        budget,
+      );
+    },
     facets: async (dataset, fields, filters, signal) => {
       failIfAborted(signal);
       const docs = activeDocs(dataset).filter((d) => matches(dataset, d, filters));
@@ -285,8 +327,15 @@ export const memoryEngine = (options: MemoryEngineOptions = {}) => {
     documents: async (dataset, request, signal) => {
       failIfAborted(signal);
       const ids = request.ids ? new Set(request.ids) : undefined;
+      const needle = request.query?.toLowerCase();
       const docs = activeDocs(dataset)
-        .filter((d) => (!ids || ids.has(d.id)) && matches(dataset, d, request.filters ?? {}))
+        .filter(
+          (d) =>
+            (!ids || ids.has(d.id)) &&
+            matches(dataset, d, request.filters ?? {}) &&
+            (!needle ||
+              documentTexts(dataset.filters, d).some((t) => t.toLowerCase().includes(needle))),
+        )
         .sort((a, b) => a.id.localeCompare(b.id));
       const offset = request.offset ?? 0;
       return {
@@ -299,6 +348,7 @@ export const memoryEngine = (options: MemoryEngineOptions = {}) => {
         found: docs.length,
       };
     },
+    ...(options.documentQuery ? { documentListing: () => ({ query: true, sort: [] }) } : {}),
   };
 
   const adapter: KnowledgeAdapter<
@@ -369,5 +419,15 @@ export const memoryEngine = (options: MemoryEngineOptions = {}) => {
     connect: () => writer,
   };
 
-  return { adapter, writer: indexWriter };
+  /** Stores a conversion's units, as a convert job does, and returns its number. */
+  const conversions = {
+    store: (units: ConversionUnit[]) => {
+      const id = String(nextConversion++);
+      stored.set(id, structuredClone(units));
+      return id;
+    },
+    delete: (id: string) => void stored.delete(id),
+  };
+
+  return { adapter, writer: indexWriter, conversions };
 };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
+import { capabilities } from '@genai/port-model';
 import { createAdmin, type ModelAdmin, type ModelSummary } from './admin.js';
 import { createApp } from './app.js';
 import { auth, digdir, plugins, settingDefinitions } from './testkit.js';
@@ -90,7 +91,7 @@ describe('operator model changes', () => {
       target: 'model:foundry-openai/gpt-4o-2m-tps',
       reason: 'bekreftet EU-datasone',
       scope: 'platform',
-      supportSession: 'not required: models are platform-wide, not tenant data',
+      contentReason: 'not required: models are platform-wide, not tenant data',
       before: { residency: 'global', enabled: true },
       after: { residency: 'eu', enabled: true },
     });
@@ -125,6 +126,20 @@ describe('operator model changes', () => {
       after: { models: ['foundry-openai/gpt-4o-2m-tps', 'foundry-claude/claude-sonnet-5-5'] },
       result: { discovered: 2 },
     });
+  });
+
+  it('saves every capability a model can declare, vision among them', async () => {
+    const { send } = setup();
+
+    const res = await send(gpt, 'operator', {
+      method: 'PATCH',
+      body: { capabilities: [...capabilities] },
+      reason: 'modellen leser bilder',
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ capabilities: [...capabilities] });
+    expect(capabilities).toContain('vision');
   });
 
   it('refuses a change without a reason and changes nothing', async () => {
@@ -220,6 +235,28 @@ describe('operator model changes', () => {
 
     expect(res.status).toBe(400);
     expect(models.calls).toEqual([]);
+  });
+
+  it('a classification binds one API per kind and no longer takes a list of operations', async () => {
+    const { send, models } = setup();
+
+    const bound = await send(gpt, 'operator', {
+      method: 'PATCH',
+      body: { apis: { chat: 'openai/responses@1', decide: 'openai/decide@1' } },
+      reason: 'Responses for denne modellen',
+    });
+    const listed = await send(gpt, 'operator', {
+      method: 'PATCH',
+      body: { operations: ['chat'] },
+      reason: 'Responses for denne modellen',
+    });
+
+    expect(bound.status).toBe(200);
+    expect(await bound.json()).toMatchObject({
+      apis: { chat: 'openai/responses@1', decide: 'openai/decide@1' },
+    });
+    expect(listed.status).toBe(400);
+    expect(models.calls).toEqual(['classify:foundry-openai/gpt-4o-2m-tps']);
   });
 
   it('lists runtime transport selection for operators and describes it in the OpenAPI document', async () => {

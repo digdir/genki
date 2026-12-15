@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { answerSettleMs, InMemoryConversationStore } from '@genai/conversations';
 import { InMemoryDefinitionStore, platformSettings, SettingsRegistry } from '@genai/definitions';
 import {
   apiKeyDigest,
@@ -6,17 +7,40 @@ import {
   InMemoryApiKeys,
   type StoredApiKey,
 } from '@genai/identity';
-import { envSecrets } from '@genai/kernel';
-import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
+import { envSecrets, InMemoryEventLog, InMemoryTaskStore } from '@genai/kernel';
+import { fakeHttp, type FakeReply, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
 import { createApp } from './app.js';
-import { callerFrom, createPlatform } from './composition.js';
+import {
+  callerFrom,
+  createPlatform,
+  defaultServiceLimits,
+  type PlatformInput,
+} from './composition.js';
 import { digdir, files, klarsprak } from './testkit.js';
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => s.close()));
 });
+
+const answered: FakeReply = {
+  status: 200,
+  json: {
+    id: 'c1',
+    object: 'chat.completion',
+    created: 0,
+    model: 'gpt-test',
+    choices: [
+      {
+        index: 0,
+        message: { role: 'assistant', content: 'Enklere tekst.' },
+        finish_reason: 'stop',
+      },
+    ],
+    usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+  },
+};
 
 const key = (id: string, extra: Partial<StoredApiKey> = {}): StoredApiKey => ({
   id,
@@ -29,24 +53,14 @@ const key = (id: string, extra: Partial<StoredApiKey> = {}): StoredApiKey => ({
   ...extra,
 });
 
-const boot = async () => {
-  const model = await fakeHttp(() => ({
-    status: 200,
-    json: {
-      id: 'c1',
-      object: 'chat.completion',
-      created: 0,
-      model: 'gpt-test',
-      choices: [
-        {
-          index: 0,
-          message: { role: 'assistant', content: 'Enklere tekst.' },
-          finish_reason: 'stop',
-        },
-      ],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-    },
-  }));
+const boot = async (
+  options: {
+    reply?: () => FakeReply | Promise<FakeReply>;
+    shared?: Pick<PlatformInput, 'tasks' | 'log' | 'conversations' | 'now'>;
+    publishKlarsprak?: boolean;
+  } = {},
+) => {
+  const model = await fakeHttp(options.reply ?? (() => answered));
   servers.push(model);
   const keys = new InMemoryApiKeys();
   keys.add(key('frontend', { service: 'klarsprak' }));
@@ -58,7 +72,7 @@ const boot = async () => {
       models: {
         endpoints: {
           fake: {
-            protocol: 'openai-chat',
+            families: { openai: '' },
             baseURL: model.url,
             auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
           },
@@ -77,17 +91,19 @@ const boot = async () => {
       const found = await authenticator.authenticate(request);
       return found && callerFrom(found);
     },
+    ...options.shared,
   });
   const definition = klarsprak({ id: 'klarsprak' });
-  await platform.definitions.publish(
-    {
-      ...definition,
-      spec: { ...definition.spec, model: { primary: 'fake/gpt', residency: 'norway' } },
-    },
-    'test',
-    'test',
-    files,
-  );
+  if (options.publishKlarsprak !== false)
+    await platform.definitions.publish(
+      {
+        ...definition,
+        spec: { ...definition.spec, model: { primary: 'fake/gpt', residency: 'norway' } },
+      },
+      'test',
+      'test',
+      files,
+    );
   const admin = createAdmin({
     store: platform.definitions,
     plugins: platform.plugins,
@@ -207,7 +223,166 @@ describe('frontend contract on a service key bound to a service', () => {
       role: 'assistant',
       task: asked.headers.get('genai-task'),
     });
-    expect(detail.messages.at(-2)).not.toHaveProperty('task');
+  });
+});
+
+describe('the run that answers the last question in a conversation', () => {
+  const question = {
+    model: 'klarsprak__default',
+    messages: [{ role: 'user', content: 'Skriv enklere.' }],
+    genai_conversation: true,
+    stream: true,
+  };
+
+  const heldModel = () => {
+    let called: () => void = () => undefined;
+    let release: (reply: FakeReply) => void = () => undefined;
+    const asked = new Promise<void>((resolve) => (called = resolve));
+    const answer = new Promise<FakeReply>((resolve) => (release = resolve));
+    return {
+      reply: () => {
+        called();
+        return answer;
+      },
+      asked,
+      release: (reply: FakeReply) => release(reply),
+    };
+  };
+
+  const messagesOf = async (send: Awaited<ReturnType<typeof boot>>['send'], id: string) =>
+    (
+      (await (await send(`/api/conversations/${id}`, 'ola')).json()) as {
+        messages: Record<string, unknown>[];
+      }
+    ).messages;
+
+  it("says the answer to a thread's last question is still coming while its run goes on", async () => {
+    const model = heldModel();
+    const { send } = await boot({ reply: model.reply });
+    const asked = await send('/v1/chat/completions', 'ola', question);
+    const id = asked.headers.get('genai-conversation') ?? '';
+    await model.asked;
+
+    const going = await messagesOf(send, id);
+    model.release(answered);
+    await asked.text();
+    const done = await messagesOf(send, id);
+
+    expect(going.at(-1)).toMatchObject({
+      role: 'user',
+      task: asked.headers.get('genai-task'),
+      runState: 'running',
+    });
+    expect(done.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(done.some((m) => 'runState' in m)).toBe(false);
+  });
+
+  it('stores a streamed run that failed as a failed answer with its failure code', async () => {
+    const { send } = await boot({
+      reply: () => ({ status: 400, json: { error: { message: 'refused', type: 'invalid' } } }),
+    });
+    const asked = await send('/v1/chat/completions', 'ola', question);
+    await asked.text();
+
+    const messages = await messagesOf(send, asked.headers.get('genai-conversation') ?? '');
+
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(messages.at(-1)).toMatchObject({ text: '', failure: { code: expect.any(String) } });
+    expect(messages.some((m) => 'runState' in m)).toBe(false);
+  });
+
+  it.each([
+    ['that lists its service', true],
+    ['that does not list its service', false],
+  ])(
+    'says a run another API process started is still coming until its deadline, then failed, in a process %s',
+    async (_case, publishKlarsprak) => {
+      const shared = {
+        tasks: new InMemoryTaskStore(),
+        log: new InMemoryEventLog(),
+        conversations: new InMemoryConversationStore(),
+      };
+      const model = heldModel();
+      const first = await boot({ reply: model.reply, shared });
+      const asked = await first.send('/v1/chat/completions', 'ola', question);
+      const id = asked.headers.get('genai-conversation') ?? '';
+      await model.asked;
+      const started = Date.parse(
+        (await shared.tasks.get(asked.headers.get('genai-task') ?? ''))?.task.createdAt ?? '',
+      );
+      let at = started + defaultServiceLimits.deadlineMs - 1;
+      const second = await boot({ shared: { ...shared, now: () => at }, publishKlarsprak });
+
+      const within = await messagesOf(second.send, id);
+      at = started + defaultServiceLimits.deadlineMs + 1;
+      const after = await messagesOf(second.send, id);
+      model.release(answered);
+      await asked.text();
+
+      expect(within.at(-1)).toMatchObject({ role: 'user', runState: 'running' });
+      expect(after.at(-1)).toMatchObject({ role: 'user', runState: 'failed' });
+    },
+  );
+
+  it('stores the answer of a completed run whose API process stopped before it could store it', async () => {
+    class LosesAnswers extends InMemoryConversationStore {
+      losing = true;
+      override async append(...args: Parameters<InMemoryConversationStore['append']>) {
+        return this.losing && args[2].role === 'assistant' ? undefined : super.append(...args);
+      }
+    }
+    const tasks = new InMemoryTaskStore();
+    const log = new InMemoryEventLog();
+    const conversations = new LosesAnswers();
+    const stopped = await boot({ shared: { tasks, log, conversations } });
+    const asked = await stopped.send('/v1/chat/completions', 'ola', question);
+    const id = asked.headers.get('genai-conversation') ?? '';
+    await asked.text();
+    const ended = Date.parse(
+      (await tasks.get(asked.headers.get('genai-task') ?? ''))?.task.endedAt ?? '',
+    );
+    conversations.losing = false;
+    const next = await boot({
+      shared: { tasks, log, conversations, now: () => ended + answerSettleMs },
+    });
+
+    const messages = await messagesOf(next.send, id);
+
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(messages.at(-1)).toMatchObject({
+      text: 'Enklere tekst.',
+      task: asked.headers.get('genai-task'),
+    });
+  });
+
+  it('does not store an empty answer for a completed run whose result was purged', async () => {
+    class LosesAnswers extends InMemoryConversationStore {
+      losing = true;
+      override async append(...args: Parameters<InMemoryConversationStore['append']>) {
+        return this.losing && args[2].role === 'assistant' ? undefined : super.append(...args);
+      }
+    }
+    const tasks = new InMemoryTaskStore();
+    const log = new InMemoryEventLog();
+    const conversations = new LosesAnswers();
+    const stopped = await boot({ shared: { tasks, log, conversations } });
+    const asked = await stopped.send('/v1/chat/completions', 'ola', question);
+    const id = asked.headers.get('genai-conversation') ?? '';
+    const task = asked.headers.get('genai-task') ?? '';
+    await asked.text();
+    const ended = Date.parse((await tasks.get(task))?.task.endedAt ?? '');
+    tasks.dropContent(task, 'retention');
+    conversations.losing = false;
+    const next = await boot({
+      shared: { tasks, log, conversations, now: () => ended + answerSettleMs },
+    });
+
+    const messages = await messagesOf(next.send, id);
+
+    const again = await messagesOf(next.send, id);
+
+    expect(messages.map((m) => m.role)).toEqual(['user']);
+    expect(again.map((m) => m.role)).toEqual(['user']);
   });
 });
 
@@ -404,15 +579,24 @@ describe('openapi.json for a frontend', () => {
   const frontendOperations: [string, string][] = [
     ['get', '/v1/models'],
     ['post', '/v1/chat/completions'],
+    ['post', '/v1/tasks/{task}/cancel'],
+    ['get', '/v1/tasks/{task}/stream'],
     ['get', '/v1/models/{id}/schema'],
     ['get', '/api/conversations'],
     ['post', '/api/conversations'],
     ['get', '/api/conversations/{id}'],
     ['put', '/api/conversations/{id}'],
     ['delete', '/api/conversations/{id}'],
+    ['put', '/api/conversations/{id}/project'],
+    ['get', '/api/projects'],
+    ['post', '/api/projects'],
+    ['get', '/api/projects/{id}'],
+    ['put', '/api/projects/{id}'],
+    ['delete', '/api/projects/{id}'],
     ['get', '/api/datasets'],
     ['get', '/api/datasets/{id}'],
     ['get', '/api/facets'],
+    ['get', '/api/documents'],
     ['post', '/api/feedback'],
   ];
 
@@ -431,6 +615,39 @@ describe('openapi.json for a frontend', () => {
     }
   });
 
+  it('names every error code the chat route answers, and the 500 of a failed run with its failure_code', async () => {
+    const { request } = await boot();
+    const spec = (await (
+      await request('/openapi.json', undefined, undefined, { key: '' })
+    ).json()) as {
+      paths: Record<string, Record<string, { responses: Record<string, { description: string }> }>>;
+      components: { schemas: Record<string, { properties: Record<string, unknown> }> };
+    };
+    const responses = spec.paths['/v1/chat/completions']?.post?.responses ?? {};
+    const described = Object.values(responses)
+      .map((r) => r.description)
+      .join(' ');
+
+    for (const code of [
+      'invalid_plan',
+      'invalid_refine',
+      'invalid_keep',
+      'live_only',
+      'invalid_overrides',
+      'documents_not_accepted',
+      'answer_not_found',
+      'environment_not_found',
+      'environment_not_authorized',
+      'invoke_failed',
+    ])
+      expect(described, code).toContain(code);
+    expect(Object.keys(responses)).toContain('500');
+    expect(JSON.stringify(spec.components.schemas.V1RunError)).toContain('failure_code');
+    expect(Object.keys(spec.components.schemas.ChatResponse?.properties ?? {})).toEqual(
+      expect.arrayContaining(['no_answer', 'notice', 'clarification']),
+    );
+  });
+
   it('gives the chat route a request body with model, messages and input, and a response with sources', async () => {
     const { request } = await boot();
     const text = await (await request('/openapi.json', undefined, undefined, { key: '' })).text();
@@ -447,8 +664,81 @@ describe('openapi.json for a frontend', () => {
       'sources',
     );
     expect(Object.keys(spec.components.schemas.StoredMessage?.properties ?? {})).toEqual(
-      expect.arrayContaining(['text', 'chunks', 'task', 'input']),
+      expect.arrayContaining(['text', 'chunks', 'task', 'stopped', 'failure', 'input']),
     );
+  });
+
+  it('describes the markers of a service that cites excerpts, and a source index as only the lowest of them', async () => {
+    const { request } = await boot();
+    const spec = (await (
+      await request('/openapi.json', undefined, undefined, { key: '' })
+    ).json()) as {
+      components: { schemas: Record<string, { properties: Record<string, unknown> }> };
+    };
+    const response = spec.components.schemas.ChatResponse?.properties ?? {};
+    const source = spec.components.schemas.Source?.properties ?? {};
+    const excerpt = (source.excerpts as { items?: { properties?: Record<string, unknown> } })?.items
+      ?.properties;
+
+    expect(response.markers).toMatchObject({
+      type: 'array',
+      items: { required: ['marker', 'chunk_id', 'document'] },
+    });
+    expect(source.markers).toMatchObject({ type: 'array', items: { type: 'string' } });
+    expect(excerpt?.markers).toMatchObject({ type: 'array', items: { type: 'string' } });
+    expect((source.index as { description?: string }).description).toContain('`markers`');
+  });
+
+  it('describes the markers a stored message keeps, in the same shape as the answer gave them', async () => {
+    const { request } = await boot();
+    const spec = (await (
+      await request('/openapi.json', undefined, undefined, { key: '' })
+    ).json()) as {
+      components: { schemas: Record<string, { properties: Record<string, unknown> }> };
+    };
+    const stored = spec.components.schemas.StoredMessage?.properties ?? {};
+    const response = spec.components.schemas.ChatResponse?.properties ?? {};
+
+    expect(stored.markers).toMatchObject({
+      type: 'array',
+      items: { required: ['marker', 'chunk_id', 'document'] },
+    });
+    expect((stored.markers as { items?: unknown }).items).toEqual(
+      (response.markers as { items?: unknown }).items,
+    );
+  });
+
+  it('describes the run state of a stored question as running, failed or cancelled', async () => {
+    const { request } = await boot();
+    const spec = (await (
+      await request('/openapi.json', undefined, undefined, { key: '' })
+    ).json()) as {
+      components: {
+        schemas: Record<string, { properties: Record<string, unknown>; required?: string[] }>;
+      };
+    };
+    const stored = spec.components.schemas.StoredMessage;
+
+    expect(stored?.properties.runState).toMatchObject({
+      type: 'string',
+      enum: ['running', 'failed', 'cancelled'],
+    });
+    expect(stored?.required).not.toContain('runState');
+  });
+
+  it("describes each excerpt's own heading as an optional string", async () => {
+    const { request } = await boot();
+    const spec = (await (
+      await request('/openapi.json', undefined, undefined, { key: '' })
+    ).json()) as {
+      components: { schemas: Record<string, { properties: Record<string, unknown> }> };
+    };
+    const excerpts = spec.components.schemas.Source?.properties.excerpts as {
+      items?: { properties?: Record<string, unknown>; required?: string[] };
+    };
+
+    expect(excerpts.items?.properties?.heading).toMatchObject({ type: 'string' });
+    expect(excerpts.items?.required).not.toContain('heading');
   });
 
   it('gives the rename route a body that names title, topic and tags', async () => {

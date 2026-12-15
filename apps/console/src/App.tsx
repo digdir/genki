@@ -1,68 +1,105 @@
 import { Alert, Button, Heading, Paragraph } from '@digdir/designsystemet-react';
 import { resolveLocale } from '@genai/i18n';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createApiClient } from './api';
 import { useT } from './i18n';
 import { LoginError, operatorRole, type AuthClient } from './auth';
-import { splitRoute, useHashRoute } from './hooks';
-import { Audit } from './screens/Audit';
-import { Catalog } from './screens/Catalog';
-import { BuildingBlocks } from './screens/BuildingBlocks';
-import { Diagnostics } from './screens/Diagnostics';
-import { Models } from './screens/Models';
-import { Onboarding } from './screens/Onboarding';
-import { Operations } from './screens/Operations';
-import { PlatformDefaults } from './screens/PlatformDefaults';
-import { Policies } from './screens/Policies';
-import { pendingCount, Queue } from './screens/Queue';
-import { Quality } from './screens/Quality';
-import { QualityMatrix } from './screens/QualityMatrix';
-import { Settings } from './screens/Settings';
-import { SharedServices } from './screens/SharedServices';
-import { SupportAccess } from './screens/SupportAccess';
-import { TenantServices } from './screens/TenantServices';
-import { Tenants } from './screens/Tenants';
-import { SearchEngines } from './screens/SearchEngines';
-import { Schemas } from './screens/Schemas';
-import { Tracing } from './screens/Tracing';
-import { allPages, Shell, type NavBadges } from './Shell';
-import { EmptyState, Loading } from './states';
-import { SupportProvider } from './support';
+import { Forward, navigate, splitRoute, useDelayed, useNavigation } from './hooks';
+import * as Screen from './lazy-screens';
+import { pendingCount } from './screens/queue/lanes';
+import { FlagsProvider, WhenFlag } from './flags';
+import { Shell } from './Shell';
+import { EmptyState, Loading, NavigationProgress, PageLoading, ScreenBoundary } from './states';
+import { menuItemFor } from './menu';
+import { PageTabs } from './page-tabs';
+import { prefetchCode, prefetchOnIntent, prefetchPath } from './prefetch';
+import { ContentReasonProvider } from './content-reason';
+import { definitionKindOfParam } from './definition-kinds';
+import { useSessionRenewal } from './session-renewal';
+import {
+  forgetUnsavedInput,
+  pendingInputHash,
+  restoreUnsavedInput,
+  saveUnsavedInput,
+} from './unsaved-input';
 
-const Atlas = lazy(() => import('./screens/Atlas').then((m) => ({ default: m.Atlas })));
 import type { OperatorSession } from './types';
+
+const apisTab = { tab: 'apis' };
+
+const routeOf = (hash: string) => {
+  const { path } = splitRoute(hash);
+  return path === '/' ? '/tenants' : path;
+};
+
+const ScreenLoading = ({ path }: { path: string }) => {
+  const t = useT();
+  const item = menuItemFor(path);
+  const label =
+    item?.pages?.find((page) => page.path === path && !page.tab)?.label ??
+    (item?.path === path ? item.label : undefined);
+  return (
+    <div className="screen-loading">
+      {label ? (
+        <>
+          <div className="page-header">
+            <Heading level={1} data-size="lg">
+              {t(label)}
+            </Heading>
+          </div>
+          <PageTabs />
+          <Loading label={t('common.loading')} shape="list" />
+        </>
+      ) : (
+        <PageLoading label={t('common.loading')} shape="detail" />
+      )}
+    </div>
+  );
+};
+
+const inputStore = (): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> => {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
+  }
+};
 
 interface Props {
   auth: AuthClient;
   fetch: typeof fetch;
   baseUrl?: string;
-  live?: boolean;
 }
 
-export const App = ({ auth, fetch: send, baseUrl = '/api', live = false }: Props) => {
+export const App = ({ auth, fetch: send, baseUrl = '/api' }: Props) => {
   const t = useT();
   const tRef = useRef(t);
   tRef.current = t;
   const [session, setSession] = useState<OperatorSession | undefined>(auth.current());
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
-  const [completing, setCompleting] = useState(
-    () => Boolean(auth.completeLogin) && window.location.pathname === '/callback',
+  const [restoring, setRestoring] = useState(() => Boolean(auth.restore));
+  const restored = useRef<Promise<OperatorSession | undefined> | undefined>(undefined);
+  const [notOperator] = useState(
+    () => new URLSearchParams(window.location.search).get('signin') === 'not-operator',
   );
-  const callback = useRef<Promise<OperatorSession> | undefined>(undefined);
-  const [badges, setBadges] = useState<NavBadges>({});
   const [queued, setQueued] = useState<number | undefined>();
   const [decided, setDecided] = useState(0);
+  const [quotaPending, setQuotaPending] = useState<number | undefined>();
+  const [quotaDecided, setQuotaDecided] = useState(0);
   const [expired, setExpired] = useState(false);
-  const hash = useHashRoute();
+  const [hash, navigating] = useNavigation();
+  const slowNavigation = useDelayed(navigating, 200);
+  const endSession = useCallback(() => {
+    saveUnsavedInput(inputStore());
+    auth.expire();
+    setExpired(true);
+    setSession(undefined);
+  }, [auth]);
   const api = useMemo(() => {
     const watched: typeof fetch = async (input, init) => {
       const response = await send(input, init);
-      if (response.status === 401 && auth.current()) {
-        auth.expire();
-        setExpired(true);
-        setSession(undefined);
-      }
+      if (response.status === 401 && auth.current()) endSession();
       return response;
     };
     return createApiClient({
@@ -71,45 +108,68 @@ export const App = ({ auth, fetch: send, baseUrl = '/api', live = false }: Props
       token: () => auth.current()?.token,
       actorName: () => auth.current()?.name,
       locale: () => resolveLocale(document.documentElement.lang),
-      settingsGrid: !live,
     });
-  }, [auth, send, baseUrl, live]);
+  }, [auth, send, baseUrl, endSession]);
+  const search = useMemo(
+    () => ({ tenants: api.listTenants, services: api.tenantDefinitions }),
+    [api],
+  );
   const authorized = Boolean(session?.roles.includes(operatorRole));
+  const signedIn = Boolean(session);
+  useSessionRenewal(auth, session, setSession, endSession);
+  const route = routeOf(hash);
 
   useEffect(() => {
-    if (!completing || !auth.completeLogin) return;
-    callback.current ??= auth.completeLogin(new URL(window.location.href));
+    if (!signedIn) api.forgetResponses();
+  }, [api, signedIn]);
+
+  useEffect(() => {
+    const target = splitRoute(hash).path === '/' ? route : hash;
+    if (authorized) prefetchPath(target, api);
+    else prefetchCode(target);
+  }, [api, authorized, route, hash]);
+
+  useEffect(() => {
+    if (!authorized) return;
+    return prefetchOnIntent(document, (path) => prefetchPath(path, api));
+  }, [api, authorized]);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const store = inputStore();
+    const saved = pendingInputHash(store);
+    if (saved === undefined) return;
+    if (saved && saved !== window.location.hash) navigate(saved.replace(/^#/, ''));
+    return restoreUnsavedInput(store);
+  }, [signedIn]);
+
+  useEffect(() => {
+    if (!notOperator) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('signin');
+    window.history.replaceState(null, '', url);
+  }, [notOperator]);
+
+  useEffect(() => {
+    if (!restoring || !auth.restore) return;
+    restored.current ??= auth.restore();
     let active = true;
-    callback.current.then(
+    restored.current.then(
       (next) => {
         if (!active) return;
-        window.history.replaceState(null, '', '/#/tenants');
         setSession(next);
-        setCompleting(false);
+        setRestoring(false);
       },
       (error: unknown) => {
         if (!active) return;
-        window.history.replaceState(null, '', '/');
         setFailed(error instanceof LoginError ? error.message : tRef.current('api.loginFailed'));
-        setCompleting(false);
+        setRestoring(false);
       },
     );
     return () => {
       active = false;
     };
-  }, [auth, completing]);
-
-  useEffect(() => {
-    if (!authorized) return;
-    const controller = new AbortController();
-    api.operations(controller.signal).then(
-      (operations) => {
-        if (!controller.signal.aborted) setBadges({ operations: operations.triggers.length });
-      },
-      () => undefined,
-    );
-    return () => controller.abort();
-  }, [api, authorized]);
+  }, [auth, restoring]);
 
   useEffect(() => {
     if (!authorized) return;
@@ -119,6 +179,18 @@ export const App = ({ auth, fetch: send, baseUrl = '/api', live = false }: Props
     });
     return () => controller.abort();
   }, [api, authorized, decided]);
+
+  useEffect(() => {
+    if (!authorized) return;
+    const controller = new AbortController();
+    api.quotaRequests(controller.signal, 'pending').then(
+      (rows) => {
+        if (!controller.signal.aborted) setQuotaPending(rows.length);
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [api, authorized, quotaDecided]);
 
   const login = async () => {
     if (busy) return;
@@ -135,15 +207,34 @@ export const App = ({ auth, fetch: send, baseUrl = '/api', live = false }: Props
   };
 
   const logout = () => {
+    forgetUnsavedInput(inputStore());
     void auth.logout().then(() => setSession(undefined));
   };
 
-  if (completing)
+  if (restoring)
     return (
       <main className="login" id="hovedinnhold">
-        <Loading label={t('shell.completingLogin')} />
+        <Loading label={t('shell.checkingLogin')} shape="form" rows={1} />
       </main>
     );
+
+  const refusal = (text: string) => (
+    <main className="refusal" id="hovedinnhold">
+      <img src="/emblem-felleslosning.svg" alt="" width={48} height={48} />
+      <div className="refusal-text">
+        <Heading level={1} data-size="lg">
+          {t('shell.refusedTitle')}
+        </Heading>
+        <Paragraph data-size="lg">{text}</Paragraph>
+      </div>
+      <Paragraph>{t('shell.refusedHelp')}</Paragraph>
+      <Button variant="secondary" className="align-start" onClick={logout}>
+        {t('shell.logout')}
+      </Button>
+    </main>
+  );
+
+  if (!session && notOperator) return refusal(t('shell.refusedNotOperator'));
 
   if (!session && expired)
     return (
@@ -183,96 +274,128 @@ export const App = ({ auth, fetch: send, baseUrl = '/api', live = false }: Props
       </main>
     );
 
-  if (!authorized)
-    return (
-      <main className="refusal" id="hovedinnhold">
-        <img src="/emblem-felleslosning.svg" alt="" width={48} height={48} />
-        <div className="refusal-text">
-          <Heading level={1} data-size="lg">
-            {t('shell.refusedTitle')}
-          </Heading>
-          <Paragraph data-size="lg">{t('shell.refusedText', { name: session.name })}</Paragraph>
-        </div>
-        <Paragraph>{t('shell.refusedHelp')}</Paragraph>
-        <Button variant="secondary" className="align-start" onClick={logout}>
-          {t('shell.logout')}
-        </Button>
-      </main>
-    );
+  if (!authorized) return refusal(t('shell.refusedText', { name: session.name }));
 
-  const { path, params } = splitRoute(hash);
-  const current = path === '/' ? '/tenants' : path;
+  const { params } = splitRoute(hash);
+  const current = route;
   if (current === '/atlas')
     return (
       <Suspense fallback={null}>
-        <Atlas api={api} />
+        <Screen.Atlas api={api} />
       </Suspense>
     );
-  const page = allPages.find((p) => p.path === current);
+  const notFound = (
+    <EmptyState title={t('shell.notFound')}>
+      <Paragraph>{t('shell.notFoundHelp')}</Paragraph>
+    </EmptyState>
+  );
   const screens: Record<string, () => React.ReactNode> = {
-    '/tenants': () => <Tenants api={api} />,
-    '/queue': () => (
-      <Queue
+    '/tenants': () => <Screen.Tenants api={api} />,
+    '/queue': () =>
+      params.get('tab') ? (
+        <Screen.Queue
+          api={api}
+          tab={params.get('tab') ?? undefined}
+          onDecided={() => setDecided((n) => n + 1)}
+        />
+      ) : (
+        <Screen.Inbox
+          api={api}
+          type={params.get('type') ?? undefined}
+          request={params.get('request') ?? undefined}
+          onDecided={() => {
+            setDecided((n) => n + 1);
+            setQuotaDecided((n) => n + 1);
+          }}
+        />
+      ),
+    '/quota-requests': () => (
+      <Screen.QuotaRequests
         api={api}
-        tab={params.get('tab') ?? undefined}
-        onDecided={() => setDecided((n) => n + 1)}
+        tenant={params.get('tenant') ?? undefined}
+        onDecided={() => setQuotaDecided((n) => n + 1)}
       />
     ),
     '/tenants/services': () => (
-      <TenantServices
+      <Screen.TenantServices
         api={api}
         tenant={params.get('tenant') ?? undefined}
-        kind={params.get('kind') === 'step-flow' ? 'StepFlow' : 'Service'}
+        kind={definitionKindOfParam(params.get('kind'))}
         id={params.get('id') ?? undefined}
       />
     ),
-    '/onboarding': () => <Onboarding api={api} live={live} />,
-    '/models': () => <Models api={api} />,
-    '/catalog': () => <Catalog api={api} tab={params.get('tab') ?? undefined} />,
-    '/policies': () => <Policies api={api} tab={params.get('tab') ?? undefined} />,
+    '/onboarding': () => <Screen.Onboarding api={api} />,
+    '/models': () => <Screen.Models api={api} params={params} />,
+    '/platform-secrets': () => <Screen.PlatformSecrets api={api} />,
+    '/flags': () => <Screen.Flags api={api} />,
+    '/model-operations': () => <Forward to="/models" params={apisTab} />,
+    '/catalog': () => <Screen.Catalog api={api} tab={params.get('tab') ?? undefined} />,
+    '/datasets': () => <Screen.Datasets api={api} />,
+    '/policies': () => <Screen.Policies api={api} tab={params.get('tab') ?? undefined} />,
     '/building-blocks': () => (
-      <BuildingBlocks api={api} initial={params.get('block') ?? undefined} live={live} />
+      <Screen.BuildingBlocks api={api} initial={params.get('block') ?? undefined} />
     ),
-    '/shared-services': () => <SharedServices api={api} />,
-    '/settings': () => <Settings api={api} />,
-    '/quality': () => <Quality api={api} />,
-    '/search-engines': () => <SearchEngines api={api} />,
-    '/quality-matrix': () => (
-      <QualityMatrix api={api} tab={params.get('tab') ?? 'matrix'} live={live} />
+    '/block-reviews': () => (
+      <WhenFlag flag="blockStudio" otherwise={notFound}>
+        <Screen.BlockReviews api={api} />
+      </WhenFlag>
     ),
-    '/tracing': () => <Tracing api={api} />,
-    '/operations': () => <Operations api={api} />,
-    '/diagnostics': () => (
-      <Diagnostics
+    '/shared-services': () => <Screen.SharedServices api={api} />,
+    '/demos': () => <Screen.Demos api={api} params={params} />,
+    '/settings': () => <Screen.Settings api={api} />,
+    '/quality': () => <Screen.Quality api={api} />,
+    '/search-engines': () => <Screen.SearchEngines api={api} />,
+    '/state-register': () => <Screen.StateRegister api={api} />,
+    '/quality-matrix': () => <Screen.QualityMatrix api={api} tab={params.get('tab') ?? 'matrix'} />,
+    '/tracing': () => <Screen.Tracing api={api} />,
+    '/operations': () => <Screen.Operations api={api} tab={params.get('tab') ?? undefined} />,
+    '/diagnostics': () =>
+      params.get('task') && params.get('tenant') ? (
+        <Screen.Run api={api} tenant={params.get('tenant') ?? ''} task={params.get('task') ?? ''} />
+      ) : (
+        <Screen.Diagnostics
+          api={api}
+          tenant={params.get('tenant') ?? undefined}
+          kind={params.get('kind') === 'service' ? 'service' : 'run'}
+        />
+      ),
+    '/support-access': () => (
+      <Screen.OrgPage
         api={api}
         tenant={params.get('tenant') ?? undefined}
-        kind={params.get('kind') === 'service' ? 'service' : 'run'}
+        tab={params.get('tab') ?? undefined}
+        setting={params.get('setting') ?? undefined}
       />
     ),
-    '/support-access': () => <SupportAccess api={api} tenant={params.get('tenant') ?? undefined} />,
-    '/audit': () => <Audit api={api} />,
-    '/platform-defaults': () => <PlatformDefaults />,
-    '/schemas': () => <Schemas api={api} initial={params.get('kind') ?? undefined} />,
+    '/audit': () => <Screen.Audit api={api} />,
+    '/platform-defaults': () => <Screen.PlatformDefaults />,
+    '/schemas': () => <Screen.Schemas api={api} initial={params.get('kind') ?? undefined} />,
   };
   const render = Object.hasOwn(screens, current) ? screens[current] : undefined;
   return (
-    <SupportProvider api={api}>
-      <Shell
-        session={session}
-        path={current}
-        badges={queued === undefined ? badges : { ...badges, queue: queued }}
-        onLogout={logout}
-        health={api.health}
-        readOnlyInLockdown={api.readOnlyInLockdown}
-      >
-        {render ? (
-          render()
-        ) : (
-          <EmptyState title={page ? t(page.label) : t('shell.notFound')}>
-            <Paragraph>{t('shell.notFoundHelp')}</Paragraph>
-          </EmptyState>
-        )}
-      </Shell>
-    </SupportProvider>
+    <ContentReasonProvider api={api}>
+      <FlagsProvider load={api.myFlags}>
+        <Shell
+          session={session}
+          path={current}
+          tab={params.get('tab') ?? undefined}
+          badges={{
+            ...(queued === undefined ? {} : { queue: queued }),
+            ...(quotaPending === undefined ? {} : { quotaRequests: quotaPending }),
+          }}
+          onLogout={logout}
+          search={search}
+          health={api.health}
+          readOnlyInLockdown={api.readOnlyInLockdown}
+        >
+          {slowNavigation ? <NavigationProgress label={t('common.loading')} /> : null}
+          <ScreenBoundary path={hash} onRetry={() => window.location.reload()}>
+            <Suspense fallback={<ScreenLoading path={current} />}>
+              {render ? render() : notFound}
+            </Suspense>
+          </ScreenBoundary>
+        </Shell>
+      </FlagsProvider>
+    </ContentReasonProvider>
   );
 };

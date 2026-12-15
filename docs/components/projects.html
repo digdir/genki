@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Projects · Components</title>
+    <meta
+      name="description"
+      content="Groups a reader's threads under a name and a goal. In the published service the goal is given to the model in every thread of the project, after the service's own instructions."
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <nav aria-label="Breadcrumbs">
+        <p class="crumbs">
+          <a href="index.html">Components</a> / <span aria-current="page">Projects</span>
+        </p>
+      </nav>
+
+      <article
+        class="component"
+        id="projects"
+        data-component="projects"
+        data-phase="building"
+        data-optional="true"
+        aria-labelledby="projects-title"
+      >
+        <div class="component-head">
+          <div>
+            <h1 id="projects-title">Projects</h1>
+            <div class="badges">
+              <span class="badge phase">Building</span><span class="badge">Optional</span
+              ><span class="badge">Primary sidebar</span>
+            </div>
+            <p class="summary">
+              Groups a reader's threads under a name and a goal. In the published service the goal
+              is given to the model in every thread of the project, after the service's own
+              instructions.
+            </p>
+            <dl class="facts">
+              <dt>UI name</dt>
+              <dd>«Prosjekter»</dd>
+              <dt>Sits in</dt>
+              <dd>Primary sidebar, as «Prosjekter» under «Ny tråd» and above the threads</dd>
+              <dt>Issue</dt>
+              <dd>
+                <a href="https://github.com/digdir/genki/issues/1172">genki#1172</a>,
+                <a href="https://github.com/digdir/genki/issues/1188">genki#1188</a>,
+                <a href="https://github.com/digdir/kunnskapsassistenten/issues/180"
+                  >kunnskapsassistenten#180</a
+                >
+              </dd>
+              <dt>Canvas</dt>
+              <dd>
+                00-Prosjekter (P1, P1b, P2, P3, «Prosjektene dine», F8, SP7); 00-Venstre sidepanel
+                (V4)
+              </dd>
+            </dl>
+          </div>
+          <svg class="stamp" viewBox="0 0 160 100" aria-hidden="true">
+            <rect class="s-panel" x="130" y="12" width="50" height="100" rx="10" opacity="0.55" />
+            <rect class="s-panel" x="10" y="12" width="110" height="100" rx="10" />
+            <path
+              class="s-accent"
+              d="M18 22a2 2 0 0 1 2-2h7l3 3h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2z"
+            />
+            <rect class="s-bar" x="50" y="25" width="48" height="6" rx="3" />
+            <rect class="s-soft" x="16" y="44" width="46" height="14" rx="6" />
+            <path
+              class="s-bar"
+              d="M21 47a1 1 0 0 1 1-1h4.5l3.5 3.5v6.5a1 1 0 0 1-1 1H22a1 1 0 0 1-1-1z"
+            />
+            <rect class="s-bar" x="34" y="48.5" width="22" height="5" rx="2.5" />
+            <rect class="s-soft" x="66" y="44" width="46" height="14" rx="6" />
+            <path
+              class="s-bar"
+              d="M71 47a1 1 0 0 1 1-1h4.5l3.5 3.5v6.5a1 1 0 0 1-1 1H72a1 1 0 0 1-1-1z"
+            />
+            <rect class="s-bar" x="84" y="48.5" width="22" height="5" rx="2.5" />
+            <rect class="s-bar" x="22" y="68" width="9" height="7" rx="2" />
+            <path class="s-bar" d="M24 74l0 3.5 3.5-3.5z" />
+            <rect class="s-bar" x="36" y="69.5" width="58" height="5" rx="2.5" />
+            <rect class="s-bar" x="22" y="84" width="9" height="7" rx="2" />
+            <path class="s-bar" d="M24 90l0 3.5 3.5-3.5z" />
+            <rect class="s-bar" x="36" y="85.5" width="48" height="5" rx="2.5" />
+          </svg>
+        </div>
+        <div class="component-body">
+          <div>
+            <h2>Use it when</h2>
+            <ul>
+              <li>
+                Users work on one case over several threads and would otherwise give the same
+                context every time.
+              </li>
+            </ul>
+            <h2>Variants</h2>
+            <ul>
+              <li>
+                <code>Projects</code> (P1 to P3): «Prosjekter» in the side panel under «Ny tråd»,
+                which opens the projects page, then the reader's projects, each with a folder, and
+                «Nytt prosjekt» last. The project on screen, or «Nytt prosjekt» while its form is,
+                is marked. Without the projects from the host it is one link with a folder. The
+                folded panel has only «Ny tråd»: no «Prosjekter» folder.
+              </li>
+              <li>
+                <code>ProjectList</code> («Prosjektene dine»): the projects page «Prosjekter» opens:
+                what a project is, «Nytt prosjekt», and each project as a card in two columns, with
+                a folder, its name, its goal and the lines «2 tråder» and «Sist brukt i dag». A
+                dashed card «+ Nytt prosjekt», «Eller flytt en tråd inn i et prosjekt», comes last.
+              </li>
+              <li>
+                <code>ProjectForm</code> (P1, P1b): «Hva skal du jobbe med?» with «Navn på
+                prosjektet», «Hva er målet med prosjektet?» with an example goal, and «Tråder du har
+                fra før»: the five newest threads in no project, each with when it changed, a search
+                that finds older ones, and how many are picked. «Endre» opens the same form, «Endre
+                prosjektet», with the name and the goal filled in. The goal counts its characters
+                only from 500 left, and over the limit says how many to cut: «Målet er for langt.
+                Kort det ned med 12 tegn.»
+              </li>
+              <li>
+                <code>ProjectPage</code> (P2): the goal with «Endre», «Tråder i prosjektet» with
+                each thread and when it changed («I dag», «I går» or the date), «Slett prosjektet»,
+                and a question field at the foot, «Start en tråd i prosjektet …», whose question
+                starts a new thread in the project. In the hosted assistant's next look the
+                project's name is the top bar's title; in the classic look it is the page's own
+                heading.
+              </li>
+              <li>
+                <code>MoveThread</code> (P3): «Legg i prosjekt», on the line of the thread's title
+                in the next look and over the conversation in the classic look, which lists «Flytt
+                tråden til» the other projects, «Nytt prosjekt», and «Ingen prosjekt» for a thread
+                in one.
+              </li>
+            </ul>
+            <h2>What it does</h2>
+            <ul>
+              <li>
+                A project belongs to one login in one organisation, as a thread does: another user's
+                project answers the same 404 as one that does not exist. Its name (1 to 100
+                characters) and goal (1 to 4,000) are sealed with a key of its own, erased with it.
+              </li>
+              <li>
+                On each turn the API reads the goal from the thread's project, never from the
+                request. The guard adds it, between marks of its own, to the calls marked as answer
+                calls: those of agent-loop, rag-single-shot, single-call, and step-flow's retrieval
+                step and streaming model step. It goes after the service's instructions and before
+                the house style and the answer language, so the organisation's text comes last and
+                wins. remote-agent does not get it. It adds no model call. The service's input
+                checks read the goal with the question, and its personal-data rule masks the goal as
+                it masks the question. A goal with an ID number, a phone number, an email address or
+                an account number is refused when it is saved (<code>goal_has_personal_data</code>),
+                so a service that refuses personal data cannot refuse every question in the project.
+              </li>
+              <li>
+                A thread is in at most one project, of its own owner. With «Prosjekter» on, a thread
+                in a project is listed on its project's page, not under «Tråder». It gets the goal
+                from its next question; earlier answers do not change.
+              </li>
+              <li>
+                A card's «Sist brukt» is the later of when the name or the goal last changed and
+                when the project's newest thread was started: genki's API gives a thread no later
+                time. Moving a thread in or out changes it only through that start time; the move
+                itself is not counted. A card waits for the reader's threads before it counts them.
+              </li>
+              <li>
+                Deleting a project puts its threads back in «Tråder», where they answer without the
+                goal from their next question. The dialog says how many go back.
+              </li>
+              <li>
+                The audit log the portal's «Logg» reads records a project made, changed, a thread
+                moved in or out, and the project deleted (<code>assistant.project.*</code>), with
+                the ids and who, never the name or the goal.
+              </li>
+              <li>
+                In Utforming's preview in the portal it works for the visit: the preview keeps the
+                reader's projects in memory beside the visit's threads, with the hosted API's rules
+                (trimmed name and goal, the same limits, an unknown project or thread refused with
+                the same 404), until the page is reloaded or closed. Nothing is saved. In the
+                preview, projects are per service, where hosted projects are the person's across
+                services. A preview question is a playground run, which has no thread on the server
+                for the goal to be read from, so the goal reaches no preview answer; the project's
+                page says so under the goal, «I forhåndsvisningen brukes ikke målet i svarene. I den
+                publiserte tjenesten gjør det det.»
+              </li>
+              <li>
+                The hosted assistant draws it only when the service's layout places it, «Tråder» is
+                on, and the host gives it genki's <code>/api/projects</code>. The projects page, the
+                form and a project's page load on the first click, as the settings pages do, so the
+                assistant's first load stays within its size budget.
+              </li>
+              <li>
+                «Egne dokumenter» (genki#1188): a project's own documents, «Dokumentene blir kilder
+                i alle trådene i prosjektet. Bare du ser dem.» They are added with «Velg filer» or a
+                drop on the form, uploaded once the project is made while its page opens, and with
+                «Last opp» on the project's page, where each shows «Leses», «Klar», or the intake's
+                reason it was refused. A file removed while it uploads is deleted once genki has it.
+                The note on a new project, «Legg i prosjekt» and the delete warning name the
+                documents too. PDF, Word, HTML, text and Markdown of at most 10 MB, the intake's own
+                limit.
+              </li>
+              <li>
+                Every turn in a thread of the project searches its documents beside the service's
+                datasets and cites them as «Eget dokument» at the page, never whole in the prompt
+                and never by the file name. A thread outside the project, another person's turn and
+                an API key never reach them: the server gives a turn the project only after it found
+                the thread's project owned by the caller.
+              </li>
+              <li>
+                An agent-loop service tells the model which files the project has: its service card
+                lists the project's documents as the source <code>project</code> and «Dine
+                dokumenter» as <code>own</code>, by file name, at most 30 each, beside each dataset
+                with the first sentence of its description. The model can search only some of them
+                with <code>sources</code>, such as only the project's files for «hva står i
+                fakturaen?». The model reads a project excerpt under its file name and may name the
+                file in the answer; the answer's sources, the run's steps and the audit still say
+                «Eget dokument». A turn whose card names a file is hidden from operators as if it
+                had read one (genki#1528).
+              </li>
+              <li>
+                They are kept documents with the project (ADR 0077): stored at
+                <code>projects/p-&lt;project-id&gt;/&lt;document-id&gt;/</code>, their chunks tagged
+                <code>project:&lt;project-id&gt;</code>, deleted in the kept documents' order, and
+                deleted once <code>uploads.keptIdleDays</code> (365 by default) pass unused, as
+                «Dine dokumenter» are, which never lists them. Deleting the project deletes them. A
+                card counts them, «2 tråder · 2 dokumenter».
+              </li>
+              <li>
+                «Egne dokumenter» shows only where the service has project documents on, its
+                technique searches (not single-call or remote-agent) and the environment keeps
+                documents: the service's interface then says
+                <code>projectDocuments</code> with the size limit (genki#1374). A service owner
+                turns them on with «Dokumenter i prosjekter» under «Valg for Samtale» in Utforming,
+                which writes <code>uploads.projectDocuments</code>. A definition without that field
+                follows <code>uploads.kept</code>, as before. With «Brukernes egne dokumenter» off,
+                a project's documents are still searched in its threads, and the person's own are
+                not.
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h2>Props</h2>
+            <ul>
+              <li>
+                <code>ProjectItem</code>: <code>id</code>, <code>name</code>, <code>goal</code>, and
+                <code>updatedAt</code>, when the name or the goal last changed, and
+                <code>documents</code>, how many own documents it has, for the card.
+                <code>ProjectDraft</code>, what the form gives: <code>name</code>,
+                <code>goal</code>, the <code>threads</code> picked to move in, and the
+                <code>files</code> picked under «Egne dokumenter», which the host uploads once the
+                project is made.
+              </li>
+              <li>
+                <code>Projects</code>: <code>current</code>, <code>page</code> on the projects page;
+                <code>onOpen</code>; <code>projects</code>, the reader's projects, left out for the
+                link alone; <code>currentProjectId</code> and <code>newCurrent</code>, what is
+                marked; <code>onOpenProject</code> and <code>onNewProject</code>.
+              </li>
+              <li>
+                <code>ProjectList</code>: <code>projects</code>, undefined while they load, each a
+                <code>ProjectListEntry</code> of the <code>project</code>, how many
+                <code>threads</code> are in it and when it last <code>changedAt</code>;
+                <code>failed</code> and <code>onRetry</code>; <code>onOpenProject</code>;
+                <code>onNewProject</code>; <code>now</code>, which «Sist brukt i dag» is reckoned
+                from; <code>headingLevel</code>, 1 by default.
+              </li>
+              <li>
+                <code>ProjectForm</code>: <code>project</code> to change, or none for a new one;
+                <code>threads</code> in no project and how many of the newest to offer,
+                <code>latest</code> (5); <code>documents</code> with <code>maxBytes</code>, which
+                shows «Egne dokumenter» on a new project, left out where the service's interface has
+                no <code>projectDocuments</code>; <code>onSubmit</code>, a promise whose rejection
+                keeps the form with «Klarte ikke å lagre»; <code>onCancel</code>;
+                <code>headingLevel</code>; <code>now</code>, which «I dag» and «I går» are reckoned
+                from.
+              </li>
+              <li>
+                <code>ProjectPage</code>: <code>project</code>, its <code>threads</code>,
+                <code>created</code> for the note that it was just made, <code>threadHref</code> and
+                <code>onOpenThread</code>, <code>onAsk</code> with the question from the field,
+                <code>onEdit</code>, <code>onDelete</code>, <code>documents</code> for «Egne
+                dokumenter» (<code>items</code>, <code>count</code> for the heading, the documents
+                genki keeps, <code>maxBytes</code>, <code>onUpload</code> and
+                <code>onRemove</code>), left out where the service has none,
+                <code>assistantName</code> for the line under the field, <code>showTitle</code>,
+                false when the host shows the name as the page's title, <code>headingLevel</code>,
+                <code>goalInAnswers</code>, false where the goal reaches no answer (the portal's
+                preview), which adds a line saying so under the goal, and <code>now</code>. The
+                assistant takes it as <code>projectGoalInAnswers</code>.
+                <code>DeleteProjectDialog</code>: <code>name</code>, undefined while nothing is
+                asked, <code>threads</code>, <code>documents</code>, how many are deleted with it,
+                <code>onConfirm</code> and <code>onCancel</code>.
+              </li>
+              <li>
+                <code>MoveThread</code>: <code>projects</code>, <code>currentProjectId</code>,
+                <code>onMove</code> with a project's id or <code>null</code> for «Ingen prosjekt»,
+                <code>onNewProject</code>, and <code>documents</code> where projects have documents,
+                so its note names them.
+              </li>
+            </ul>
+            <h2>Related</h2>
+            <ul>
+              <li><a href="threads.html">Threads</a>: a thread can sit in one project</li>
+              <li>
+                <a href="documents.html">Documents</a>: «Egne dokumenter» on the form and a
+                project's page is the documents' own upload box
+              </li>
+              <li><a href="settings.html">Settings</a>: «Om deg»</li>
+            </ul>
+          </div>
+          <div class="wide">
+            <h2>Branding</h2>
+            <p>
+              A brand is a Designsystemet theme. The block sits in
+              <code>@layer genai.components</code> and reads every token through its own variable,
+              with the token as the fallback. «Prosjekter» in the side panel is pinned to neutral,
+              as the threads' rows are, and tinted in the brand's colour where the reader is.
+              Designsystemet's buttons, the form's fields and «Slette prosjektet?» take the corner
+              «Ny tråd» has, <code>--ds-border-radius-xl</code> (kunnskapsassistenten#266); the
+              composer on a project's page and «Egne dokumenter» on the page and the form keep their
+              own, as «Dine dokumenter» does.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Variable</th>
+                  <th scope="col">Default</th>
+                  <th scope="col">Styles</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>--genai-projects-actions-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>gap between the buttons under the form, the page and in the delete dialog</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-ask-background</code></td>
+                  <td><code>--ds-color-neutral-background-default</code></td>
+                  <td>
+                    background of «Start en tråd i prosjektet», which stays at the foot of a
+                    project's page
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    corners of the buttons on the projects page, a project's page and its form, in
+                    the delete dialog and in «Legg i prosjekt», as «Ny tråd»; not the composer's,
+                    nor those of «Egne dokumenter»
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-card-hover-background</code></td>
+                  <td><code>--ds-color-surface-hover</code></td>
+                  <td>a card under the pointer on the projects page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-card-icon-background</code></td>
+                  <td><code>--ds-color-accent-surface-tinted</code></td>
+                  <td>tile behind the folder on a project's card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-card-icon-color</code></td>
+                  <td><code>--ds-color-accent-text-default</code></td>
+                  <td>the folder on a project's card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-card-icon-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corners of the folder's tile on a card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-card-icon-size</code></td>
+                  <td><code>2.25rem</code></td>
+                  <td>width and height of the folder's tile on a card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-cards-gap</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>gap between the cards</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-color</code></td>
+                  <td><code>--ds-color-neutral-text-default</code></td>
+                  <td>«Prosjekter» in the side panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-current-background</code></td>
+                  <td><code>--ds-color-background-tinted</code></td>
+                  <td>«Prosjekter» where the reader is</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-current-color</code></td>
+                  <td><code>--ds-color-text-default</code></td>
+                  <td>its word and folder there</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-dialog-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    corners of «Slette prosjektet?», through Designsystemet's lg, square where the
+                    dialog fills the screen
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-field-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corners of the fields in the project's form</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-focus-offset</code></td>
+                  <td><code>--ds-border-width-focus</code></td>
+                  <td>space between «Prosjekter» or a card and its focus ring</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-head-gap</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>gap between the projects page's heading and «Nytt prosjekt»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-heading-size</code></td>
+                  <td><code>--ds-font-size-1</code></td>
+                  <td>«Prosjekter» over the projects in the side panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-icon-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>the folder before «Prosjekter»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-icon-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>gap between the folder and «Prosjekter»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-icon-size</code></td>
+                  <td><code>--ds-font-size-5</code></td>
+                  <td>size of the folder</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-item-current-surface</code></td>
+                  <td><code>--ds-color-neutral-surface-active</code></td>
+                  <td>
+                    the project in the side panel that is on screen, and «Nytt prosjekt» while its
+                    form is
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-item-padding-block</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>padding above and below a project in the side panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-item-padding-inline</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>padding before and after a project in the side panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-item-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corners of a project in the side panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-lead-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>space above the projects page's lead</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-link-hover-background</code></td>
+                  <td><code>--ds-color-neutral-surface-hover</code></td>
+                  <td>«Prosjekter» under the pointer</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-link-padding-block</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>padding above and below «Prosjekter»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-link-padding-inline</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>padding before and after it</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-link-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>its corners</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-link-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>its weight</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-list-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>gap between the projects in the side panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-list-width</code></td>
+                  <td><code>60rem</code></td>
+                  <td>widest the projects page gets</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-new-card-border-color</code></td>
+                  <td><code>--ds-color-neutral-border-default</code></td>
+                  <td>dashed border of the «Nytt prosjekt» card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-new-card-border-width</code></td>
+                  <td><code>--ds-border-width-focus</code></td>
+                  <td>width of that dashed border</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-new-card-color</code></td>
+                  <td><code>--ds-color-accent-text-default</code></td>
+                  <td>«+ Nytt prosjekt» on its card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-new-card-height</code></td>
+                  <td><code>11rem</code></td>
+                  <td>least height of the «Nytt prosjekt» card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-new-card-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corners of the «Nytt prosjekt» card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-note-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>
+                    the note under «Flytt tråden til», the projects page's lead, each card's line,
+                    and the preview's line under a project's goal
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-note-padding</code></td>
+                  <td><code>--ds-size-2</code> <code>--ds-size-3</code></td>
+                  <td>padding of the note under «Flytt tråden til»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-note-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>font size of that note</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-page-gap</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>gap between the parts of the projects page, a project's page and its form</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-page-padding</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>padding of those pages and the form</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-page-width</code></td>
+                  <td><code>44rem</code></td>
+                  <td>widest a project's page and the form get</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-row-border-color</code></td>
+                  <td><code>--ds-color-neutral-border-subtle</code></td>
+                  <td>line between the threads on a project's page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-row-border-width</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>
+                    width of the line between the threads on a project's page, in the form, and
+                    above «Nytt prosjekt» in «Legg i prosjekt»
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-row-padding</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>padding above and below a thread on a project's page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-section-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>
+                    gap inside «Målet med prosjektet» and «Tråder i prosjektet», and between the
+                    projects page's failure note and «Prøv igjen»
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-threads-gap</code></td>
+                  <td><code>--ds-size-5</code></td>
+                  <td>space above «Tråder i prosjektet»</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="wide">
+            <h2>What we have learned</h2>
+            <ul>
+              <li>
+                The goal, «Hva er målet med prosjektet?», is the project's instructions: one free
+                text, which replaces «Instrukser» from the older canvases.
+              </li>
+              <li>
+                The service owner's instructions and the organisation's house style must win over a
+                user's goal. The goal comes after the service's instructions and before the house
+                style and the answer language, and the model is told to follow it only where it goes
+                against neither.
+              </li>
+              <li>
+                «Om deg» sends nothing to the model today: the hosted assistant gives that page only
+                the name and organisation from the login, and no strategy reads them.
+              </li>
+              <li>
+                A thread moved into a project gets the goal from the next question. Earlier answers
+                don't change.
+              </li>
+              <li>
+                The newest board (P1 to P3, «Prosjektene dine») lists the projects under
+                «Prosjekter» in the side panel again, and keeps the cards page, so the projects are
+                one click away and the goals are on the cards. It replaces the left panel board's
+                single link (V1, V3).
+              </li>
+              <li>
+                A chunk carries one scope, so a project's documents are kept documents of their own,
+                uploaded to the project, not links to «Dine dokumenter»: linking one needs a
+                document filter in the read functions first.
+              </li>
+            </ul>
+          </div>
+          <div class="wide open-questions">
+            <h2>Open questions</h2>
+            <ul>
+              <li>
+                rag-single-shot does not list the project's files to the model yet, and no technique
+                can search one named file: both wait for a later issue, not filed yet.
+              </li>
+              <li>Does the goal win over «Om deg» once «Om deg» reaches the model?</li>
+              <li>
+                Open in the left panel board: should «Tråder» stay the panel's heading now that it
+                also holds «Prosjekter»? It does for now.
+              </li>
+              <li>
+                Open in the left panel board: should a thread in a project also stand under
+                «Tråder»? For now it stands only on its project's page.
+              </li>
+              <li>
+                A run resumed after an interrupt, such as a person's review, answers without the
+                goal: the goal is read when a question is asked and is not kept with the run.
+              </li>
+              <li>
+                The projects page and a project's page have no address of their own yet, so a reload
+                opens the chat, and «Prosjekter» and a card are buttons that cannot be opened in a
+                new tab.
+              </li>
+              <li>
+                A step-flow model step that does not stream, and live-session, mark no answer call,
+                so they answer without the goal.
+              </li>
+              <li>
+                A project spans services, but the cards, a project's page and the delete warning
+                count only the threads of the service the reader is in, so they can show fewer
+                threads than deleting the project puts back.
+              </li>
+              <li>
+                The goal reaches no answer in the portal's preview: giving it to a playground run
+                needs server work that keeps ADR 0081's order, masking and input checks.
+              </li>
+              <li>
+                In the preview, only the project's page says the goal is not used there. The block's
+                other texts about the goal still describe the published service: the move menu's
+                «Tråden får målet i prosjektet fra neste spørsmål.», the new-project form's lead and
+                goal hint, the form's hint for moving existing threads in («…så får de samme mål»),
+                the notice after a project is made, and the delete warning («…svarer uten målet fra
+                neste spørsmål»). Should they get preview wordings too?
+              </li>
+              <li>
+                A project has no retention of its own: it stays until its owner deletes it, also
+                when retention has deleted its threads.
+              </li>
+              <li>
+                Sharing a project with colleagues (<a
+                  href="https://github.com/digdir/genki/issues/35"
+                  >genki#35</a
+                >).
+              </li>
+              <li>
+                The board's «+» in a project's question field stays «Kommer snart», and adding a
+                document from «Dine dokumenter» to a project waits for a document filter in the
+                private read functions, since a chunk has one scope. «Dine dokumenter» itself is in
+                the hosted assistant since
+                <a href="https://github.com/digdir/genki/issues/1171">genki#1171</a>.
+              </li>
+              <li>
+                An MCP thread in a project gets the goal but not the project's documents: kept
+                search runs only for chat turns through <code>/v1</code> and the hosted assistant.
+              </li>
+              <li>
+                Can a document be taken out of one thread only? Not built: every thread of the
+                project searches all its documents.
+              </li>
+              <li>
+                A run resumed after an interrupt searches no project documents, as it answers
+                without the goal: the project is read when a question is asked and is not kept with
+                the run.
+              </li>
+              <li>
+                The project is read when a question is asked, so a thread moved out of it, or a
+                project deleted, while an answer is being written still searches its documents until
+                that answer ends, as a deleted kept document does until the worker removes its
+                chunks.
+              </li>
+              <li>
+                The board heads the threads in the side panel «Siste tråder» with no line above. The
+                panel keeps its hidden heading «Tidligere tråder» and the thin line for now.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <nav class="pager" aria-label="Other components">
+        <a class="prev" href="filter.html" rel="prev"><small>Previous</small>Filter</a>
+        <a class="next" href="sources.html" rel="next"><small>Next</small>Sources</a>
+      </nav>
+    </main>
+  </body>
+</html>

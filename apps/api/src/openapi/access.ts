@@ -1,4 +1,10 @@
+import { syncFailureCodes } from '../sync-errors.js';
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
+import {
+  maxTenantSecretBytes,
+  maxTenantSecrets,
+  tenantSecretNamePattern,
+} from '@genai/composition';
 import { writtenStandards } from '@genai/guardrails';
 import { locales } from '@genai/i18n';
 import { clientChannels, clientDefinition } from '@genai/identity';
@@ -8,6 +14,9 @@ import { connectionInput } from '@genai/providers-mcp-client';
 import { blockKinds, blockStatuses, registrationTypes } from '../building-blocks.js';
 import { changeReason, Problem, problemContent } from '../http.js';
 import { rights } from '../rights.js';
+import { accessPeopleRoutes } from './access-people.js';
+import { flagRoutes } from './flags.js';
+import { withContentReasons } from './content-reason.js';
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
   description,
@@ -47,15 +56,6 @@ const optionalReason = z.object({
       description: 'Why the change is made. A default text is stored when it is left out.',
     }),
 });
-const supportSession = z.object({
-  'support-session': z
-    .string()
-    .optional()
-    .openapi({
-      param: { name: 'support-session', in: 'header' },
-      description: 'Operators act for the tenant only inside an open support session.',
-    }),
-});
 
 const unauthorized = problem('Not signed in');
 const notMember = problem('Not a member of this tenant, or no such resource');
@@ -65,12 +65,56 @@ const operatorOnly = problem('Only operators');
 
 const Right = z.enum(rights).openapi('PlatformRight');
 
+const LoginMode = z
+  .enum(['organisation', 'invited', 'anyone-with-id', 'open'])
+  .openapi('AppLoginMode');
+const GuestLimit = z
+  .object({
+    questionsPerDay: z.number().int().min(1).max(1000).default(50),
+    krPerDay: z.number().positive().max(10_000).optional(),
+  })
+  .openapi('GuestLimit');
+const GuestView = z
+  .object({
+    id: z.string(),
+    name: z.string().nullable(),
+    addedAt: z.string(),
+    endsAt: z.string().nullable(),
+    assurance: z.string().optional(),
+  })
+  .openapi('AppGuest');
+const InviteView = z
+  .object({
+    id: z.string(),
+    name: z.string().nullable().describe('Who the invite is for; dropped when it is used'),
+    reason: z.string(),
+    createdBy: z.string(),
+    createdAt: z.string(),
+    expiresAt: z.string(),
+    guestEndsAt: z.string().nullable(),
+    usedAt: z.string().nullable(),
+  })
+  .openapi('AppInvite');
+const GuestsView = z
+  .object({
+    mode: LoginMode,
+    guestLimit: GuestLimit.nullable(),
+    guests: z.array(GuestView),
+    invites: z.array(InviteView),
+  })
+  .openapi('AppGuests');
+
 const ApiKey = z
   .object({
     id: z.string(),
     name: z.string(),
     service: z.string().nullable().describe('Set when the key is bound to one service.'),
     client: z.string().nullable(),
+    environments: z
+      .array(z.string())
+      .describe(
+        'Service environments the key may use; empty means any, with prod when no GenAI-Environment is sent.',
+      ),
     lastUsedAt: z.string().nullable(),
     policy: z.string().nullable().describe('Id of the key policy attached to the key.'),
     rotatedFrom: z.string().nullable(),
@@ -82,8 +126,30 @@ const ApiKey = z
     callsPerMinute: z.number().int(),
     allowedOverrides: z.array(z.string()),
     createdAt: z.string().nullable(),
+    createdBy: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        'Who created or last rotated the key, as in the audit log. Listed only for callers with manage-services; null for keys from before it was recorded.',
+      ),
+    createdByName: z
+      .string()
+      .optional()
+      .describe('The name of that person, when the platform knows it.'),
+    modelsInLockdown: z
+      .boolean()
+      .optional()
+      .describe(
+        'Present only in a locked environment: whether the key may use models there (ADR 0033).',
+      ),
     expiresAt: z.string().nullable(),
     revokedAt: z.string().nullable(),
+    testRunner: z
+      .boolean()
+      .describe(
+        'The key has the test-runner grant (ADR 0033); it only takes effect where GENAI_TEST_RUNNER_KEYS=true.',
+      ),
   })
   .openapi('TenantApiKey');
 
@@ -151,6 +217,48 @@ const WebhookDelivery = z
     error: z.string().optional(),
   })
   .openapi('WebhookDelivery');
+
+export const HostnameClaimView = z
+  .object({
+    id: z.string().nullable(),
+    hostname: z.string(),
+    client: z.string(),
+    environment: z.string().nullable(),
+    redirectTo: z.string().nullable(),
+    apex: z.boolean(),
+    assigned: z.boolean().describe('A name genki assigned under apps. in its own zone'),
+    managed: z.boolean().describe('Opened by the platform in GENAI_HOSTED_HOSTNAMES, not claimed'),
+    state: z.enum(['pending-dns', 'binding', 'active', 'failed', 'lapsed', 'removing', 'removed']),
+    failure: z.string().nullable(),
+    records: z.array(
+      z.object({ type: z.enum(['TXT', 'CNAME', 'A']), name: z.string(), value: z.string() }),
+    ),
+    checkedAt: z.string().nullable(),
+    createdAt: z.string().nullable(),
+  })
+  .openapi('HostnameClaim');
+
+export const ServiceAddressOutcome = z
+  .object({
+    outcome: z
+      .enum(['assigned', 'skipped', 'failed'])
+      .describe(
+        'assigned: the service holds a name genki assigned; skipped: genki gives none, see reason; failed: it should have one and could not get it',
+      ),
+    hostname: z.string().optional(),
+    state: HostnameClaimView.shape.state.optional(),
+    reason: z
+      .enum([
+        'no_zone',
+        'not_published',
+        'no_interface',
+        'had_address',
+        'has_hostname',
+        'operators_only',
+      ])
+      .optional(),
+  })
+  .openapi('ServiceAddressOutcome');
 
 const Client = z
   .object({
@@ -221,7 +329,12 @@ const AllowedHosts = z
   );
 const SecretValue = z
   .object({
-    value: z.string().min(1).describe('The secret. It is stored and never shown again.'),
+    value: z
+      .string()
+      .min(1)
+      .describe(
+        `The secret, at most ${maxTenantSecretBytes} bytes in UTF-8. It is stored and never shown again.`,
+      ),
     allowedHosts: AllowedHosts.optional().describe(
       'The origins the secret may be sent to. Required for a new secret; left out, an existing secret keeps its hosts. Other hosts than the stored ones need manage-services.',
     ),
@@ -309,6 +422,10 @@ const BuildingBlock = z
     description: z.string(),
     publisher: z.object({ type: z.enum(['digdir', 'own', 'shared']), name: z.string() }),
     version: z.string(),
+    versionAt: z
+      .string()
+      .optional()
+      .describe('When the version in version was published; step flows and skills only'),
     latestVersion: z.string().optional(),
     update: z
       .object({
@@ -325,7 +442,16 @@ const BuildingBlock = z
       })
       .optional(),
     dataLocation: DataLocation.nullable(),
+    residency: DataLocation.optional().describe(
+      'Where a registered tool connection processes data, as the registrant declared it; also its dataLocation. Not verified',
+    ),
     status: z.enum(blockStatuses),
+    required: z
+      .literal(true)
+      .optional()
+      .describe(
+        'A guardrail rule the platform made mandatory: it applies to every run of every service, adopted or not',
+      ),
     policyBlock: z.object({ rule: z.string(), ownedBy: z.string(), text: z.string() }).optional(),
     approver: z.string().optional(),
     capabilities: z.array(z.string()),
@@ -352,6 +478,27 @@ const BuildingBlock = z
     pendingRequest: z
       .object({ id: z.string(), at: z.string(), by: z.string(), reason: z.string() })
       .optional(),
+    judge: z
+      .object({
+        connection: z.string(),
+        model: z.string().optional().describe('provider/model; absent on a default model'),
+        version: z.string(),
+        dataType: z.string(),
+        fields: z.array(
+          z.object({ variable: z.string(), source: z.string(), jsonPath: z.string().optional() }),
+        ),
+        refused: z
+          .object({
+            reason: z.string(),
+            field: z.string().optional(),
+            connection: z.string().optional(),
+            message: z.string(),
+          })
+          .optional()
+          .describe('Why the judge cannot be taken in use'),
+      })
+      .optional()
+      .describe("A judge from the project of one of the tenant's Langfuse connections"),
   })
   .openapi('BuildingBlock');
 
@@ -362,6 +509,9 @@ const BuildingBlockList = z
       inUse: z.number().int(),
       catalog: z.number().int(),
       byKind: z.record(z.string(), z.number().int()),
+      required: z
+        .record(z.string(), z.number().int())
+        .describe('Required blocks per kind, such as the mandatory guardrail rules'),
     }),
   })
   .openapi('BuildingBlockList');
@@ -427,11 +577,19 @@ const RegistrationInput = z
         scope: z.string().optional(),
       })
       .optional(),
-    extensionPoint: z.string().optional(),
     document: z.string().optional(),
     documentUrl: z.string().optional(),
     operations: z.array(z.string()).optional(),
     writes: z.boolean().optional(),
+    citable: z
+      .boolean()
+      .optional()
+      .describe(
+        "Lets an agent answer cite what this connection's tools return as a source; off by default",
+      ),
+    residency: DataLocation.optional().describe(
+      'Where the tool processes data, as the registrant declares it. Stored on the connection and shown as residency and dataLocation, and the residency rules match this declaration. genki does not verify it',
+    ),
     reason: z.string().optional().describe('Used when the change-reason header is absent.'),
   })
   .openapi('BlockRegistration');
@@ -481,7 +639,8 @@ const RegistrationResult = z
     version: z.string(),
     contractTests: z.array(ContractTestResult),
     synced: z.boolean(),
-    syncError: z.string().optional(),
+    syncError: z.string().optional().describe('A fixed sentence for syncErrorCode'),
+    syncErrorCode: z.enum(syncFailureCodes).optional(),
     changedBy: ChangedBy,
     writesApproval: z
       .object({
@@ -662,19 +821,6 @@ const OwnOnboardingRequest = z
 
 const OperatorOnboardingRequest = OwnOnboardingRequest.openapi('OperatorOnboardingRequest');
 
-const SupportSession = z
-  .object({
-    id: z.string(),
-    operator: z.string(),
-    operatorName: z.string().optional(),
-    tenant: z.string(),
-    reason: z.string(),
-    openedAt: z.string(),
-    expiresAt: z.string(),
-    endedAt: z.string().optional(),
-  })
-  .openapi('SupportSessionRecord');
-
 const DefinitionVersionSummary = z.object({
   version: z.number().int(),
   publishedBy: z.string(),
@@ -697,15 +843,178 @@ const blockIdParam = z.string().openapi({
 });
 
 const definitionKind = z
-  .enum(['services', 'step-flows', 'skills'])
+  .enum(['services', 'step-flows', 'skills', 'blocks'])
   .openapi({ param: { name: 'kind', in: 'path' }, example: 'services' });
 
-export const accessRoutes: RouteConfig[] = [
+const TraceConnection = z
+  .object({
+    id: z.string(),
+    host: z
+      .string()
+      .describe("The Langfuse's base URL; HTTPS, never a private or link-local address"),
+    publicKey: z.string(),
+    secretKey: z.string().describe('A secret://tenant/<tenant>/<name> reference, set for the host'),
+    services: z
+      .array(z.string())
+      .describe("The tenant's services whose eval runs it receives; one connection per service"),
+    residency: z
+      .enum(['norway', 'eu', 'global'])
+      .describe(
+        "Where the host stores data and its judges' models run. Set by an operator on Digdir's Langfuse",
+      ),
+    content: z.boolean().describe('Whether it receives the text its judges map'),
+    erasureDeclared: z
+      .boolean()
+      .describe(
+        "The tenant's declaration that its own Langfuse deletes what genki deletes and keeps raw files at most 7 days",
+      ),
+    labels: z
+      .boolean()
+      .describe(
+        "Whether people's annotations in the project come back as pending calibration labels for its judges",
+      ),
+    instance: z.boolean().describe("Whether the host is Digdir's Langfuse"),
+    removing: z
+      .boolean()
+      .optional()
+      .describe(
+        'Removal asked for: covers no service, and is gone once every trace sent through it is deleted',
+      ),
+    residencySetBy: z.enum(['operator', 'tenant']),
+  })
+  .openapi('TraceConnection');
+
+const connectionId = pathParam('id', 'etaten');
+
+const tracingRoutes: RouteConfig[] = [
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/tracing/connections',
+    summary: "The tenant's Langfuse connections, with secret references only. Any member",
+    request: { params: z.object({ tenant }) },
+    responses: {
+      200: json(
+        z.object({
+          data: z.array(
+            TraceConnection.extend({
+              datasets: z
+                .array(
+                  z.object({
+                    service: z.string(),
+                    testSet: z.string(),
+                    name: z.string(),
+                    id: z.string().describe("Langfuse's id for the dataset"),
+                  }),
+                )
+                .describe(
+                  'One Langfuse dataset per test set of the services it covers, which genki made or reused in its project. genki cannot delete them (ADR 0040)',
+                ),
+            }),
+          ),
+          instance: z
+            .object({
+              host: z.string().describe("Digdir's Langfuse, as LANGFUSE_BASE_URL names it"),
+              content: z
+                .boolean()
+                .describe(
+                  'Whether a connection to it may receive text (LANGFUSE_INSTANCE_RECEIVES_CONTENT)',
+                ),
+            })
+            .optional()
+            .describe("Digdir's Langfuse, when LANGFUSE_BASE_URL is set"),
+        }),
+        'Connections',
+      ),
+      401: problem('Not signed in'),
+      404: problem('Not a member of the tenant'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/tracing/connections/{id}',
+    summary: 'Create or change a Langfuse connection. Needs manage-services',
+    request: {
+      params: z.object({ tenant, id: connectionId }),
+      headers: reason,
+      body: body(
+        TraceConnection.omit({
+          id: true,
+          instance: true,
+          residencySetBy: true,
+          removing: true,
+        }).partial({
+          services: true,
+          residency: true,
+          content: true,
+          erasureDeclared: true,
+          labels: true,
+        }),
+      ),
+    },
+    responses: {
+      200: json(TraceConnection.omit({ instance: true, residencySetBy: true }), 'Saved'),
+      400: problem(
+        'A host that is not HTTPS or is private, a secret of another tenant or not set for the host, a service the tenant does not have or one already covered, or content where erasure is not shown',
+      ),
+      403: problem('Missing manage-services'),
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/tenants/{tenant}/tracing/connections/{id}',
+    summary:
+      'Remove a Langfuse connection: every trace sent through it is deleted first, and it is gone once each delete is confirmed. Needs manage-services',
+    request: { params: z.object({ tenant, id: connectionId }), headers: reason },
+    responses: {
+      200: json(
+        z.union([z.object({ removed: z.string() }), z.object({ removing: z.string() })]),
+        'Removed, or being removed while its traces are deleted',
+      ),
+      400: problem('No such connection'),
+      403: problem('Missing manage-services'),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/tracing/connections/{id}/check',
+    summary:
+      "Check a connection's keys against its Langfuse project, through the egress path. Any member",
+    request: { params: z.object({ tenant, id: connectionId }) },
+    responses: {
+      200: json(
+        z.object({ ok: z.literal(true), project: z.object({ id: z.string(), name: z.string() }) }),
+        'The project the keys open',
+      ),
+      404: problem('No such connection'),
+      422: problem('Langfuse refused the keys or could not be reached'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/operator/tracing/connections/{tenant}/{id}/residency',
+    summary: "Set the residency of a tenant's connection to Digdir's Langfuse. Operators only",
+    request: {
+      params: z.object({ tenant, id: connectionId }),
+      headers: reason,
+      body: body(z.object({ residency: z.enum(['norway', 'eu', 'global']) })),
+    },
+    responses: {
+      200: json(TraceConnection.omit({ instance: true, residencySetBy: true }), 'Saved'),
+      400: problem("Not a connection to Digdir's Langfuse"),
+      403: problem('Not an operator'),
+    },
+  }),
+];
+
+export const accessRoutes: RouteConfig[] = withContentReasons([
+  ...tracingRoutes,
+  ...accessPeopleRoutes,
+  ...flagRoutes,
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/access',
     summary: "The tenant's services with the Altinn requirement to call them, and its API keys",
-    request: { params: z.object({ tenant }), headers: supportSession },
+    request: { params: z.object({ tenant }) },
     responses: {
       200: json(
         z.object({
@@ -718,6 +1027,9 @@ export const accessRoutes: RouteConfig[] = [
             }),
           ),
           keys: z.array(ApiKey).describe('Newest first.'),
+          testRunnerKeys: z
+            .boolean()
+            .describe('The caller may create keys with the test-runner grant here.'),
         }),
         'Services and keys',
       ),
@@ -741,6 +1053,12 @@ export const accessRoutes: RouteConfig[] = [
           allowedOverrides: overrides,
           expiresInDays: z.number().positive().optional(),
           callsPerMinute: z.number().int().min(1).max(6000).optional(),
+          testRunner: z
+            .boolean()
+            .optional()
+            .describe(
+              'Give the key the test-runner grant (ADR 0033). Only where GENAI_TEST_RUNNER_KEYS=true, and only by an operator acting in the platform organisation (in lockdown, a trusted Entra ID login).',
+            ),
         }),
       ),
     },
@@ -748,7 +1066,9 @@ export const accessRoutes: RouteConfig[] = [
       201: json(NewApiKey, 'Created. No datasets and no agents means the key reaches everything.'),
       400: invalid,
       401: unauthorized,
-      403: problem('Missing right, or an operator (keys are made by the tenant itself)'),
+      403: problem(
+        'Missing right, an operator (keys are made by the tenant itself), or urn:genai:problem:test-runner-refused when the test-runner grant is not allowed',
+      ),
       404: notMember,
     },
   }),
@@ -772,7 +1092,7 @@ export const accessRoutes: RouteConfig[] = [
     method: 'post',
     path: '/tenants/{tenant}/api-keys/{id}/rotate',
     summary:
-      'Replace an API key with a new one carrying the same grants and revoke the old one (manage-services, audited)',
+      'Replace an API key with a new one carrying the same grants, except the test-runner grant, and revoke the old one (manage-services, audited). Answers 403 when the key or its policy grants a right the caller lacks',
     request: {
       params: z.object({ tenant, id: pathParam('id', '3f9a1c2b-7d4e-4b8a-9c11-2a6f0e5d8b77') }),
       headers: reason,
@@ -823,7 +1143,7 @@ export const accessRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/api-key-policies',
     summary: "The tenant's key policies with the keys that use each (manage-services)",
-    request: { params: z.object({ tenant }), headers: supportSession },
+    request: { params: z.object({ tenant }) },
     responses: {
       200: json(z.object({ data: z.array(KeyPolicy) }), 'Policies'),
       401: unauthorized,
@@ -885,7 +1205,6 @@ export const accessRoutes: RouteConfig[] = [
     request: {
       params: z.object({ tenant }),
       query: z.object({ service: queryParam('service', 'Only clients of this service.') }),
-      headers: supportSession,
     },
     responses: {
       200: json(
@@ -938,6 +1257,361 @@ export const accessRoutes: RouteConfig[] = [
     },
   }),
   createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/clients/{id}/hosted',
+    summary: "Mark a client hosted by genki's assistant host, or not (platform operators, audited)",
+    request: {
+      params: z.object({ tenant, id: pathParam('id', 'kunnskapsassistenten-web') }),
+      headers: reason,
+      body: body(
+        z.object({
+          hosted: z.boolean(),
+          hostnames: z
+            .array(z.object({ hostname: z.string(), environment: z.string().optional() }))
+            .optional(),
+        }),
+      ),
+    },
+    responses: {
+      200: json(Client, 'Saved'),
+      400: invalid,
+      401: unauthorized,
+      403: problem('Not a platform operator'),
+      404: problem('No such client'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/clients/{id}/guests',
+    summary: 'Who can log in to a hosted app, its guests and its unused invites (manage-services)',
+    request: { params: z.object({ tenant, id: pathParam('id', 'klarsprak-host') }) },
+    responses: {
+      200: json(GuestsView, 'Login mode, guests and invites'),
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such hosted client, or not a member of this tenant'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/clients/{id}/login',
+    summary: 'Choose who can log in to a hosted app (manage-services, audited)',
+    description:
+      'organisation (default) lets in people with rights in the owning organisation. invited also lets in guests through one-time invite links. anyone-with-id lets in anyone with BankID or MinID as a guest. open is refused with 400 `urn:genai:problem:login-mode-not-offered`. Guest modes need `guestLimit` and a hosted client on the platform login, and answer 400 `urn:genai:problem:service-not-for-guests` for a service with high risk, one that decides about people or an internal one. See ADR 0086.',
+    request: {
+      params: z.object({ tenant, id: pathParam('id', 'klarsprak-host') }),
+      headers: reason,
+      body: body(z.object({ mode: LoginMode, guestLimit: GuestLimit.optional() })),
+    },
+    responses: {
+      200: json(z.object({ mode: LoginMode, guestLimit: GuestLimit.nullable() }), 'Saved'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such hosted client, or not a member of this tenant'),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/clients/{id}/invites',
+    summary: 'Make a one-time invite link for a guest of a hosted app (manage-services, audited)',
+    description:
+      'The link is answered once and works for one login; genki keeps only a hash of its code. 409 `urn:genai:problem:app-has-no-guests` while the app is in mode organisation.',
+    request: {
+      params: z.object({ tenant, id: pathParam('id', 'klarsprak-host') }),
+      headers: reason,
+      body: body(
+        z.object({
+          name: z
+            .string()
+            .max(100)
+            .optional()
+            .describe('Who the invite is for, shown to the owner'),
+          expiresInDays: z.number().int().min(1).max(30).optional(),
+          guestEndsAt: z
+            .string()
+            .optional()
+            .describe('YYYY-MM-DD: the guest is removed after this day'),
+          hostname: z.string().optional().describe('One of the app’s hostnames for the link'),
+        }),
+        false,
+      ),
+    },
+    responses: {
+      201: json(z.object({ invite: InviteView, url: z.string() }), 'Invite made'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such hosted client, or not a member of this tenant'),
+      409: problem('The app lets no guests in'),
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/tenants/{tenant}/clients/{id}/invites/{invite}',
+    summary: 'Revoke an unused invite (manage-services, audited)',
+    request: {
+      params: z.object({
+        tenant,
+        id: pathParam('id', 'klarsprak-host'),
+        invite: pathParam('invite', 'b0c4f3a2'),
+      }),
+      headers: reason,
+    },
+    responses: {
+      200: json(z.object({ id: z.string() }), 'Revoked'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such invite'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/clients/{id}/guests/{guest}',
+    summary: "Set or clear a guest's end date (manage-services, audited)",
+    request: {
+      params: z.object({
+        tenant,
+        id: pathParam('id', 'klarsprak-host'),
+        guest: pathParam('guest', 'a1b2c3'),
+      }),
+      headers: reason,
+      body: body(z.object({ endsAt: z.string().nullable().describe('YYYY-MM-DD, or null') })),
+    },
+    responses: {
+      200: json(GuestView, 'Saved'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such guest'),
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/tenants/{tenant}/clients/{id}/guests/{guest}',
+    summary: 'Remove a guest and delete what genki keeps about them (manage-services, audited)',
+    request: {
+      params: z.object({
+        tenant,
+        id: pathParam('id', 'klarsprak-host'),
+        guest: pathParam('guest', 'a1b2c3'),
+      }),
+      headers: reason,
+    },
+    responses: {
+      200: json(z.object({ id: z.string() }), 'Removed'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such guest'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/clients/{client}/hostnames',
+    summary:
+      "A hosted client's hostnames with their state, the DNS records they need and when they were last checked",
+    request: { params: z.object({ tenant, client: pathParam('client', 'klarsprak-host') }) },
+    responses: {
+      200: json(z.object({ hostnames: z.array(HostnameClaimView) }), 'Hostnames'),
+      401: unauthorized,
+      404: problem('No such hosted client, or not a member of this tenant'),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/clients/{client}/hostnames',
+    summary:
+      'Claim a hostname for a hosted client, for an environment or as a redirect to another of its hostnames (manage-services, audited)',
+    description:
+      'Answers a token of its own and the three DNS records to create. The first claim whose records verify takes the name; every other claim on it ends `failed` with `not_verified`. Names under genki’s zones, `azurecontainerapps.io`, `GENAI_RESERVED_DOMAINS`, names the platform opens itself, IP addresses, wildcards and names over 253 characters get 400 `hostname_not_allowed`. At most 4 hostnames per client, 20 per organisation and 5 waiting for DNS (`hostname_limit`). The reason comes in `change-reason` or `reason`.',
+    request: {
+      params: z.object({ tenant, client: pathParam('client', 'klarsprak-host') }),
+      body: body(
+        z.object({
+          hostname: z.string(),
+          environment: z.string().optional(),
+          redirectTo: z.string().optional(),
+          apex: z.boolean().optional(),
+          reason: z.string().optional(),
+        }),
+      ),
+    },
+    responses: {
+      201: json(HostnameClaimView, 'Claimed, waiting for DNS'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such hosted client, or not a member of this tenant'),
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/tenants/{tenant}/clients/{client}/hostnames/{hostname}',
+    summary:
+      'Remove a claimed hostname: it stops being served at once and is unbound (manage-services, audited)',
+    request: {
+      params: z.object({
+        tenant,
+        client: pathParam('client', 'klarsprak-host'),
+        hostname: pathParam('hostname', 'ka.example.no'),
+      }),
+      headers: reason,
+    },
+    responses: {
+      200: json(HostnameClaimView, 'Removing, or removed when it was never bound'),
+      400: problem('Missing or short change-reason'),
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such hostname, or not a member of this tenant'),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/internal/hostnames/{id}/result',
+    summary:
+      "The hostname binder reports one step's result (the binder's Entra workload identity only; 404 for anyone else)",
+    request: {
+      params: z.object({ id: pathParam('id', '6f1c1c3e-0d7a-4a5e-9b8e-1c2d3e4f5a6b') }),
+      body: body(
+        z.object({
+          step: z.enum(['add', 'certificate', 'enable', 'unbind', 'done']),
+          ok: z.boolean(),
+          message: z.string().optional(),
+          certificateId: z.string().optional(),
+        }),
+      ),
+    },
+    responses: {
+      200: json(z.object({ state: z.string(), step: z.string() }), 'The claim after the result'),
+      400: invalid,
+      404: problem('Not the binder, or no claim in binding or removing'),
+      409: problem('step_mismatch: the claim is at another step'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/internal/hostnames/work',
+    summary:
+      "The claims the hostname binder applies to Azure (the binder's Entra workload identity only; 404 for anyone else)",
+    responses: {
+      200: json(
+        z.object({
+          items: z.array(
+            z.object({
+              id: z.string(),
+              hostname: z.string(),
+              apex: z.boolean(),
+              action: z.enum(['bind', 'remove']),
+              step: z.enum(['add', 'certificate', 'enable', 'unbind', 'done']),
+              zone: z.string().optional(),
+              recordName: z.string().optional(),
+            }),
+          ),
+        }),
+        'Work',
+      ),
+      404: problem('Not the binder'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/v1/hosts/{hostname}',
+    summary:
+      "What genki's assistant host draws on a hostname before anyone logs in (public, cached 60 seconds)",
+    request: { params: z.object({ hostname: pathParam('hostname', 'kunnskap.digdir.cloud') }) },
+    responses: {
+      200: json(
+        z.union([
+          z
+            .object({ hostname: z.string(), redirectTo: z.string() })
+            .describe(
+              'A redirect hostname: the host sends visitors to the same path on redirectTo',
+            ),
+          z.object({
+            hostname: z.string(),
+            tenant: z.string(),
+            service: z.string(),
+            environment: z.string(),
+            name: z.unknown(),
+            login: z.object({
+              issuer: z.string().nullable(),
+              clientId: z.string(),
+              audience: z.string(),
+              altinnResource: z.string().nullable(),
+            }),
+            languages: z
+              .array(z.enum(['nb', 'en']))
+              .describe(
+                "The service's languages the host's own words come in, in the service's order; bokmål when none do",
+              ),
+            theme: z
+              .object({
+                css: z
+                  .string()
+                  .nullable()
+                  .describe(
+                    "The effective theme's stylesheet under the API, /v1/themes/{hash}.css, loaded after Designsystemet's default",
+                  ),
+                colorScheme: z.enum(['light', 'dark', 'auto']),
+                shell: z
+                  .object({
+                    primaryWidth: z.number().int().optional(),
+                    secondaryWidth: z.number().int().optional(),
+                    mainMinWidth: z.number().int().optional(),
+                    mainMaxWidth: z.number().int().optional(),
+                  })
+                  .describe(
+                    "The assistant shell's sizes in CSS pixels a layer sets: the side panels' widths and the main column's floor and reading width, which move where the shell folds its panels",
+                  ),
+                decorations: z
+                  .object({
+                    christmas: z.boolean(),
+                    until: z.iso.date().optional(),
+                  })
+                  .optional()
+                  .describe(
+                    "Only when the service's own layer turns on seasonal decorations: christmas is shown from 1 December to 6 January, and never after until",
+                  ),
+              })
+              .nullable()
+              .describe(
+                "The organisation's and the service's theme over Digdir's default (ADR 0063), or null when neither has one",
+              ),
+            icon: z
+              .string()
+              .nullable()
+              .describe(
+                "The service's icon for the browser tab, a base64 PNG or SVG data: address",
+              ),
+            menu: z.array(z.record(z.string(), z.unknown())),
+            pages: z.array(z.object({ id: z.string(), title: z.unknown() })),
+          }),
+        ]),
+        'The hosted service',
+      ),
+      404: problem('urn:genai:problem:host-not-found: the hostname is not active'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/v1/hosts/{hostname}/pages/{id}',
+    summary: "One page of a hosted service's menu, in Markdown (public, cached 60 seconds)",
+    request: {
+      params: z.object({
+        hostname: pathParam('hostname', 'kunnskap.digdir.cloud'),
+        id: pathParam('id', 'om'),
+      }),
+    },
+    responses: {
+      200: json(z.object({ id: z.string(), title: z.unknown(), body: z.unknown() }), 'The page'),
+      404: problem(
+        'urn:genai:problem:host-not-found: the hostname is not active or has no such page',
+      ),
+    },
+  }),
+  createRoute({
     method: 'post',
     path: '/tenants/{tenant}/clients/{id}/webhook/test',
     summary:
@@ -956,6 +1630,50 @@ export const accessRoutes: RouteConfig[] = [
   }),
   createRoute({
     method: 'get',
+    path: '/tenants/{tenant}/services/{service}/hostnames',
+    summary:
+      "The addresses of a service's hosted clients: genki's assigned name, own domains and names the platform opened, with their state and records",
+    request: { params: z.object({ tenant, service: pathParam('service', 'klarsprak') }) },
+    responses: {
+      200: json(
+        z.object({
+          client: z.string().nullable().describe('The hosted client own domains are claimed for'),
+          hostnames: z.array(HostnameClaimView),
+          assigns: z.boolean().describe('Whether the platform assigns names under apps.'),
+          target: z.object({
+            fqdn: z.string().optional(),
+            verificationId: z.string().optional(),
+            staticIp: z.string().optional(),
+          }),
+        }),
+        'Addresses',
+      ),
+      401: unauthorized,
+      404: notMember,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/services/{service}/address',
+    summary:
+      "Give a published service with an assistant interface genki's name for it, <label>.apps.<zone>, and a hosted client if it has none (manage-services, audited; in lockdown a new hosted client needs an operator)",
+    request: {
+      params: z.object({ tenant, service: pathParam('service', 'klarsprak') }),
+      headers: reason,
+      body: body(z.object({}), false),
+    },
+    responses: {
+      201: json(HostnameClaimView, 'Binding'),
+      400: problem(
+        'no_zone, not_published, no_interface, has_address, hostname_limit, no free name, or a missing change-reason',
+      ),
+      401: unauthorized,
+      403: forbidden,
+      404: notMember,
+    },
+  }),
+  createRoute({
+    method: 'get',
     path: '/tenants/{tenant}/services/{service}/api-keys',
     summary: 'The API keys bound to one service, newest first',
     request: { params: z.object({ tenant, service: pathParam('service', 'klarsprak') }) },
@@ -963,6 +1681,51 @@ export const accessRoutes: RouteConfig[] = [
       200: json(z.object({ keys: z.array(ApiKey) }), 'Keys'),
       401: unauthorized,
       404: notMember,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/services/{service}/shared-with',
+    summary:
+      'Who can call one service: its frontends, the API keys that reach it and the other organisations it is shared with (any member; not audited)',
+    request: { params: z.object({ tenant, service: pathParam('service', 'klarsprak') }) },
+    responses: {
+      200: json(
+        z.object({
+          service: z.string(),
+          frontends: z
+            .array(
+              z.object({
+                id: z.string(),
+                name: z.string().optional(),
+                kind: z.enum(['server', 'browser']),
+                channels: z.array(z.string()),
+              }),
+            )
+            .describe('Registered clients of the service'),
+          apiKeys: z
+            .array(
+              z.object({
+                id: z.string(),
+                name: z.string(),
+                prefix: z.string().optional(),
+                bound: z.boolean().describe('Bound to this service alone'),
+                client: z.string().optional(),
+              }),
+            )
+            .describe(
+              'Keys that are not revoked or expired and are bound to the service, or whose grants name it or every service',
+            ),
+          tenants: z
+            .union([z.literal('*'), z.array(z.string())])
+            .describe(
+              'The other organisations the service is shared with (spec.availableTo); * is all',
+            ),
+        }),
+        'Who can call the service',
+      ),
+      401: unauthorized,
+      404: problem('No such service, or not a member of this tenant'),
     },
   }),
   createRoute({
@@ -977,6 +1740,13 @@ export const accessRoutes: RouteConfig[] = [
         z.object({
           name: z.string().min(1),
           client: z.string().optional().describe('A client of the same service.'),
+          environments: z
+            .array(z.string())
+            .max(8)
+            .optional()
+            .describe(
+              'Service environments the key may use. A call picks one with GenAI-Environment and gets prod, or the first listed without prod, when it sends none.',
+            ),
           expiresInDays: z.number().positive().optional(),
           allowedOverrides: overrides,
         }),
@@ -984,7 +1754,9 @@ export const accessRoutes: RouteConfig[] = [
     },
     responses: {
       201: json(NewApiKey, 'Created'),
-      400: problem('Missing reason, no name, or a client of another service'),
+      400: problem(
+        'Missing reason, no name, an invalid environment name, or a client of another service',
+      ),
       401: unauthorized,
       403: forbidden,
       404: problem('No such service, or not a member of this tenant'),
@@ -1049,7 +1821,7 @@ export const accessRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/me',
     summary: 'The rights the caller has in this tenant',
-    request: { params: z.object({ tenant }), headers: supportSession },
+    request: { params: z.object({ tenant }) },
     responses: {
       200: json(z.object({ rights: z.array(Right) }), 'Rights'),
       401: unauthorized,
@@ -1093,7 +1865,7 @@ export const accessRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/integrations',
     summary: "The tenant's tool connections with active and pending tools, and the trace settings",
-    request: { params: z.object({ tenant }), headers: supportSession },
+    request: { params: z.object({ tenant }) },
     responses: {
       200: json(
         z.object({
@@ -1109,8 +1881,9 @@ export const accessRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/tool-connections',
-    summary: "The tenant's tool connections and the names of their active tools",
-    request: { params: z.object({ tenant }), headers: supportSession },
+    summary:
+      "The tenant's tool connections, the names of their active tools and each tool's approval",
+    request: { params: z.object({ tenant }) },
     responses: {
       200: json(
         z.object({
@@ -1122,6 +1895,54 @@ export const accessRoutes: RouteConfig[] = [
               endpoint: z.string(),
               version: z.string(),
               tools: z.array(z.string()),
+              connectedAt: z
+                .string()
+                .optional()
+                .describe('When the connection was registered; absent for older connections'),
+              connectedByName: z
+                .string()
+                .optional()
+                .describe('The name of the person who registered it, when genki knows it'),
+              toolDetails: z
+                .array(
+                  z.object({
+                    name: z.string(),
+                    description: z.string().optional(),
+                    state: z.enum(['approved', 'pending']),
+                    since: z
+                      .string()
+                      .optional()
+                      .describe('When it was approved, or when the sync found it waiting'),
+                    approvedBy: z.string().optional(),
+                    approvedByName: z.string().optional(),
+                    changes: z
+                      .boolean()
+                      .describe('True for an OpenAPI operation that is not GET or HEAD'),
+                  }),
+                )
+                .describe(
+                  'Every tool the connection offers. A tool whose changed version waits for approval is listed once, as pending; services keep calling the approved version until then',
+                ),
+              lastSync: z
+                .object({
+                  at: z.string(),
+                  ok: z.boolean(),
+                  code: z.enum(syncFailureCodes).optional(),
+                  message: z.string().optional(),
+                  attempts: z
+                    .number()
+                    .int()
+                    .optional()
+                    .describe('Failed syncs in a row, on a failed one'),
+                  failingSince: z
+                    .string()
+                    .optional()
+                    .describe('When the first of those failed syncs ran'),
+                })
+                .optional()
+                .describe(
+                  'The last sync, kept until the next sync. A failed one has a fixed `code` and a sentence for it, never the tool server text',
+                ),
             }),
           ),
         }),
@@ -1179,10 +2000,34 @@ export const accessRoutes: RouteConfig[] = [
     },
     responses: {
       200: json(z.object({ approved: z.string() }), 'Approved'),
-      400: problem('Missing reason, or no such pending tool'),
+      400: problem('Missing reason'),
       401: unauthorized,
       403: problem('Missing right, or not a member of this tenant'),
-      404: notMember,
+      404: problem(
+        'Not a member of this tenant, or urn:genai:problem:tool-not-found: the connection has no such pending tool',
+      ),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/tool-connections/{id}/revoke',
+    summary:
+      'Withdraw the approval of a tool so services can no longer call it until it is approved again (manage-services, audited)',
+    description:
+      'New runs can no longer call the tool. A run already going keeps the tools it started with until it ends. A sync keeps the tool pending, also after the server stops listing it for a while, and an operator write grant never approves it; only approve brings it back.',
+    request: {
+      params: z.object({ tenant, id: pathParam('id', 'lovdata') }),
+      headers: reason,
+      body: body(z.object({ tool: z.string() })),
+    },
+    responses: {
+      200: json(z.object({ revoked: z.string() }), 'Revoked; the tool is pending again'),
+      400: problem('Missing reason'),
+      401: unauthorized,
+      403: problem('Missing right, or not a member of this tenant'),
+      404: problem(
+        'Not a member of this tenant, or urn:genai:problem:tool-not-found: the connection has no such approved tool',
+      ),
     },
   }),
   createRoute({
@@ -1190,17 +2035,48 @@ export const accessRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/secrets/{name}',
     summary:
       'Store a tenant secret and the hosts it is for; the value is never returned (manage-services or register-building-blocks, audited without the value)',
+    description: `A new name has lowercase letters, digits and hyphens, starts with a letter or digit and is at most 63 characters; an existing secret keeps its name. The value is at most ${maxTenantSecretBytes} bytes. An organisation has at most ${maxTenantSecrets} secrets.`,
     request: {
-      params: z.object({ tenant, name: pathParam('name', 'lovdata') }),
+      params: z.object({
+        tenant,
+        name: z
+          .string()
+          .regex(tenantSecretNamePattern)
+          .openapi({ param: { name: 'name', in: 'path' }, example: 'lovdata' }),
+      }),
       headers: reason,
       body: body(SecretValue),
     },
     responses: {
       200: json(SecretRef, 'The reference to use in connections'),
-      400: problem('Missing value, hosts or reason, or an invalid name or host'),
+      400: problem(
+        `Missing value, hosts or reason, an invalid name or host, or a value over ${maxTenantSecretBytes} bytes`,
+      ),
       401: unauthorized,
       403: problem('Missing right, or other hosts without manage-services'),
       404: notMember,
+      409: problem(`The organisation already has ${maxTenantSecrets} secrets`),
+      413: problem('The request is too large'),
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/tenants/{tenant}/secrets/{name}',
+    summary:
+      'Delete a tenant secret that nothing uses (manage-services or register-building-blocks, audited)',
+    description:
+      'A secret that does not exist answers 204 as well. A secret still named by a hook, tool connection, catalog entry, connector, configuration entry or service definition answers 409 with each use in `usedBy`.',
+    request: {
+      params: z.object({ tenant, name: pathParam('name', 'lovdata') }),
+      headers: reason,
+    },
+    responses: {
+      204: { description: 'Removed, or there was no such secret' },
+      400: problem('Missing reason'),
+      401: unauthorized,
+      403: problem('Missing right'),
+      404: notMember,
+      409: problem('The secret is still in use; `usedBy` lists each use'),
     },
   }),
   createRoute({
@@ -1235,7 +2111,59 @@ export const accessRoutes: RouteConfig[] = [
         z.object({ ref: z.string().openapi({ example: 'secret://platform/enhetsregisteret' }) }),
         'The reference',
       ),
-      400: problem('Missing value or reason, or an invalid name'),
+      400: problem(
+        `Missing value or one over ${maxTenantSecretBytes} bytes, missing reason, or an invalid name`,
+      ),
+      401: unauthorized,
+      403: operatorOnly,
+      413: problem('The request is too large'),
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/operator/secrets/{name}',
+    summary: 'Delete a platform secret that nothing uses (operators, audited without the value)',
+    description:
+      'A secret still named by a catalog entry, a configuration entry such as an operator hook, or the latest version of a definition in any organisation, internal services included, answers 409 with `urn:genai:problem:platform-secret-in-use` and each use in `usedBy`.',
+    request: {
+      params: z.object({ name: pathParam('name', 'enhetsregisteret') }),
+      headers: reason,
+    },
+    responses: {
+      204: { description: 'Removed' },
+      400: problem('Missing reason'),
+      401: unauthorized,
+      403: operatorOnly,
+      404: problem('No such platform secret is stored'),
+      409: problem('The secret is still in use; `usedBy` lists each use'),
+      503: problem('The platform cannot check what uses the secret, so nothing is deleted'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/secrets',
+    summary:
+      'Platform secret names, whether each is stored, when it last changed and which catalog entries use it; never a value (operators)',
+    responses: {
+      200: json(
+        z.object({
+          data: z.array(
+            z.object({
+              name: z.string().openapi({ example: 'enhetsregisteret' }),
+              ref: z.string().openapi({ example: 'secret://platform/enhetsregisteret' }),
+              set: z.boolean(),
+              changedAt: z.string().optional(),
+              usedBy: z.array(
+                z.object({
+                  kind: z.string().openapi({ example: 'model-endpoint' }),
+                  id: z.string().openapi({ example: 'foundry' }),
+                }),
+              ),
+            }),
+          ),
+        }),
+        'Platform secrets',
+      ),
       401: unauthorized,
       403: operatorOnly,
     },
@@ -1245,7 +2173,7 @@ export const accessRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/connectors',
     summary:
       "The tenant's database connectors with status and last sync, newest first (use-services)",
-    request: { params: z.object({ tenant }), headers: supportSession },
+    request: { params: z.object({ tenant }) },
     responses: {
       200: json(z.object({ data: z.array(Connector) }), 'Connectors'),
       401: unauthorized,
@@ -1355,6 +2283,28 @@ export const accessRoutes: RouteConfig[] = [
     },
   }),
   createRoute({
+    method: 'get',
+    path: '/operator/tenants/{tenant}/hostnames',
+    summary:
+      "Every address of a tenant's hosted clients in one list, with the service each serves and its state (operators)",
+    request: { params: z.object({ tenant }) },
+    responses: {
+      200: json(
+        z.object({
+          data: z.array(
+            HostnameClaimView.extend({
+              service: z.string().nullable().describe('The service the hosted client serves'),
+            }),
+          ),
+        }),
+        'Addresses',
+      ),
+      401: unauthorized,
+      403: operatorOnly,
+      404: problem('Not an organisation number'),
+    },
+  }),
+  createRoute({
     method: 'put',
     path: '/operator/tenants/{tenant}/private-networks',
     summary:
@@ -1382,7 +2332,6 @@ export const accessRoutes: RouteConfig[] = [
         status: queryParam('status', `One of ${blockStatuses.join(', ')}.`),
         publisher: queryParam('publisher', 'digdir, own or shared.'),
       }),
-      headers: supportSession,
     },
     responses: {
       200: json(BuildingBlockList, 'Building blocks'),
@@ -1408,7 +2357,6 @@ export const accessRoutes: RouteConfig[] = [
       404: problem('The tenant is not reachable for the caller'),
       403: problem('Missing right'),
       422: blockProblem('The contract tests failed; `contractTests` has every result'),
-      501: blockProblem('This registration type is not supported yet'),
     },
   }),
   createRoute({
@@ -1444,7 +2392,6 @@ export const accessRoutes: RouteConfig[] = [
         endpoint: queryParam('endpoint', 'Address of the service.'),
         auth: queryParam('auth', 'Auth kind.'),
         secret: queryParam('secret', 'Secret name for the auth.'),
-        extensionPoint: queryParam('extensionPoint', 'For extension points.'),
       }),
     },
     responses: {
@@ -1480,7 +2427,6 @@ export const accessRoutes: RouteConfig[] = [
       401: unauthorized,
       404: problem('The tenant is not reachable for the caller'),
       403: problem('Missing right'),
-      501: blockProblem('This registration type is not supported yet'),
     },
   }),
   createRoute({
@@ -1511,7 +2457,61 @@ export const accessRoutes: RouteConfig[] = [
       params: z.object({ tenant, kind: blockKindParam, id: blockIdParam }),
     },
     responses: {
-      200: json(BuildingBlock, 'Building block'),
+      200: json(
+        BuildingBlock.extend({
+          adoptedAt: z
+            .string()
+            .optional()
+            .describe('When the tenant took the block into use; only while it is in use'),
+          adoptedByName: z
+            .string()
+            .optional()
+            .describe('The name of the person who took it into use, when genki knows it'),
+          connection: z
+            .string()
+            .optional()
+            .describe('A model only: the id of the model connection it is reached through'),
+          maker: z
+            .string()
+            .optional()
+            .describe('A model only: who made it, such as OpenAI, when the model list says'),
+          operations: z
+            .array(
+              z.object({
+                operation: z.string().describe('The call type, such as chat, embed or transcribe'),
+                api: z.string().describe('The API the model is called through for it'),
+                builtIn: z
+                  .literal(true)
+                  .optional()
+                  .describe(
+                    "A built-in kind (chat, decide, embed, rerank): genki's own typed calls of it are always production",
+                  ),
+                maturity: z
+                  .enum(['test', 'production'])
+                  .optional()
+                  .describe(
+                    'The maturity of the kind in this environment, which governs calls through a call-operation step; absent when the platform has no operation governance',
+                  ),
+              }),
+            )
+            .optional()
+            .describe('A model only: each call type the model list binds an API for'),
+          processor: z
+            .union([
+              z.object({
+                recorded: z.literal(true),
+                subProcessors: z.array(z.object({ name: z.string(), location: z.string() })),
+                retentionDays: z.number().int(),
+              }),
+              z.object({ recorded: z.literal(false) }),
+            ])
+            .optional()
+            .describe(
+              "A model only: whether an operator recorded a processor record for the model's connection, with its sub-processors and retention; absent when the platform has no operation governance",
+            ),
+        }),
+        'Building block',
+      ),
       401: unauthorized,
       403: problem('Tenant not registered'),
       404: problem('No such building block, or the tenant is not reachable for the caller'),
@@ -1529,6 +2529,34 @@ export const accessRoutes: RouteConfig[] = [
       401: unauthorized,
       403: problem('Tenant not registered'),
       404: problem('No such building block, or the tenant is not reachable for the caller'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/building-blocks/step_flow/{id}/definition',
+    summary:
+      "The latest published version of a step flow the tenant sees in its catalogue, its own or the platform's, for its diagram and YAML (any member)",
+    request: {
+      params: z.object({ tenant, id: pathParam('id', 'basic-rag') }),
+    },
+    responses: {
+      200: json(
+        z.object({
+          id: z.string(),
+          owner: z.string().describe('The organisation that publishes the flow'),
+          version: z.number().int(),
+          publishedAt: z.string(),
+          yaml: z.string().describe('The definition as YAML'),
+          definition: z
+            .record(z.string(), z.unknown())
+            .describe('The StepFlow definition, as the own-flow definition routes return it'),
+        }),
+        'The step flow',
+      ),
+      401: unauthorized,
+      404: problem(
+        "No such step flow in the tenant's catalogue (another organisation's flow, a step block or an unknown id), or the tenant is not reachable for the caller",
+      ),
     },
   }),
   createRoute({
@@ -1934,7 +2962,7 @@ export const accessRoutes: RouteConfig[] = [
     responses: {
       200: json(
         z.object({
-          kind: z.enum(['Service', 'StepFlow', 'Skill']),
+          kind: z.enum(['Service', 'StepFlow', 'Skill', 'Block']),
           tenant: z.string(),
           id: z.string(),
           latest: DefinitionVersion,
@@ -1986,58 +3014,7 @@ export const accessRoutes: RouteConfig[] = [
       404: problem('Not found'),
     },
   }),
-  createRoute({
-    method: 'get',
-    path: '/operator/support-sessions',
-    summary: 'Every support session, newest first (operators)',
-    responses: {
-      200: json(
-        z.object({
-          data: z.array(SupportSession.extend({ status: z.enum(['active', 'expired', 'ended']) })),
-        }),
-        'Sessions',
-      ),
-      401: unauthorized,
-      403: operatorOnly,
-    },
-  }),
-  createRoute({
-    method: 'post',
-    path: '/operator/support-sessions/{id}/end',
-    summary: 'End a support session (operators, audited)',
-    request: {
-      params: z.object({ id: pathParam('id', 'id-1') }),
-      headers: reason,
-    },
-    responses: {
-      200: json(SupportSession, 'Ended'),
-      400: problem('Missing reason'),
-      401: unauthorized,
-      403: operatorOnly,
-      404: problem('No active session with that id'),
-    },
-  }),
-  createRoute({
-    method: 'post',
-    path: '/operator/support-sessions/{id}/extend',
-    summary: 'Extend your own active support session by 1 to 60 minutes (operators, audited)',
-    request: {
-      params: z.object({ id: pathParam('id', 'id-1') }),
-      headers: reason,
-      body: body(
-        z.object({ minutes: z.number().int().min(1).max(60).optional().describe('Default 15.') }),
-        false,
-      ),
-    },
-    responses: {
-      200: json(SupportSession, 'Extended'),
-      400: problem('Missing reason, or minutes out of range'),
-      401: unauthorized,
-      403: operatorOnly,
-      404: problem('No active session of yours with that id'),
-    },
-  }),
-];
+]);
 
 const OAuthError = z
   .object({ error: z.string(), error_description: z.string().optional() })

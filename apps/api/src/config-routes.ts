@@ -1,8 +1,14 @@
 import { sourceLinkRules, type Principal } from '@genai/contracts';
+import { tenantSecretNamePattern } from '@genai/composition';
+import type { ActorNames } from './actor-names.js';
 import { testCase, testSet, type TestSet, type TestSetStore } from '@genai/eval';
 import { guardrailSchemas, ruleKinds } from '@genai/guardrails';
+import type { DatabaseConnection } from '@genai/ingest';
+import { fieldFills } from '@genai/jobs';
 import {
   filterValueTypes,
+  KnowledgeError,
+  type ConversionState,
   type DatasetDraft,
   type FieldFilter,
   type IndexWriterRouter,
@@ -20,9 +26,12 @@ import {
 } from './admin.js';
 import {
   catalogKinds,
+  datasetSearchScopes,
   type CatalogItem,
   type CatalogKind,
   type CatalogRegistry,
+  type DatasetSearchScope,
+  unknownDatasetFields,
 } from './catalog-registry.js';
 import { platformScope } from './config-store.js';
 import { keyReachesDataset } from './tenant-gate.js';
@@ -37,9 +46,23 @@ import type { EngineDescription } from './knowledge-engines.js';
 import { rightRefused, seesUsage, type Right } from './rights.js';
 import type { GateRegistry, GuardrailRuleRegistry, ScopedResult } from './scoped-registry.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
+import { negotiate } from '@genai/i18n';
+import { t, translateMessage } from './i18n/index.js';
+import type { DatasetReader } from './dataset-readers.js';
+import { sendDatasetDrop } from './dataset-delete.js';
 import { datasetStatus } from './dataset-status.js';
+import {
+  endpointNotAllowedType,
+  endpointRefusal,
+  endpointSource,
+  endpointSourceConnection,
+  endpointSourceId,
+  endpointSourceSecret,
+  type EndpointSourceDeps,
+} from './endpoint-source.js';
 import { candidateRelease, tenantModelRefusal } from './model-access.js';
 import { effectiveResidency, locationOf } from './residency.js';
+import { datasetEffective } from './catalog-health.js';
 
 export interface ConfigDeps {
   catalog: CatalogRegistry;
@@ -47,6 +70,7 @@ export interface ConfigDeps {
   rules: GuardrailRuleRegistry;
   ingestion: IngestionService;
   testSets: TestSetStore;
+  testSetTaken?: (tenant: string, id: string) => Promise<boolean>;
   engines: () => EngineDescription[];
   adapters: KnowledgeAdapter[];
   writers?: IndexWriterRouter;
@@ -56,11 +80,24 @@ export interface ConfigDeps {
     tenant: string;
     principal: Principal;
   }) => Promise<number | undefined>;
-  connectorSecret?: (
+  /** A dataset's conversion counts on the knowledge server; undefined where its engine keeps none (issue 921). */
+  conversionState?: (input: {
+    dataset: string;
+    tenant: string;
+    principal: Principal;
+    /** A platform dataset, read as the first tenant it is shared with when it lists them. */
+    platform?: boolean;
+  }) => Promise<ConversionState | undefined>;
+  connectorConnection?: (
     tenant: string,
     dataset: string,
     pipeline: string,
-  ) => Promise<string | undefined>;
+  ) => Promise<DatabaseConnection | undefined>;
+  gateProblem?: (gate: string, metric: string) => string | undefined;
+  usedBy?: (dataset: string) => Promise<DatasetReader[]>;
+  usedByCounts?: (tenant: string) => Promise<Map<string, number>>;
+  endpointSources?: EndpointSourceDeps;
+  names?: Pick<ActorNames, 'namesOf'>;
 }
 
 export const ingestionTarget = (item: CatalogItem): IngestionTarget => ({
@@ -165,7 +202,7 @@ const nextSet = (
     ...(current?.spec ?? {}),
     ...(op === 'create' || op === 'update'
       ? Object.fromEntries(
-          ['service', 'corpus', 'provenance']
+          ['service', 'corpus', 'provenance', 'evaluators']
             .filter((k) => body[k] !== undefined)
             .map((k) => [k, body[k]]),
         )
@@ -220,8 +257,15 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
       ...(input.engineSwitch === true && isEngineSwitchPublisher(principal)
         ? { movedBySwitch: true }
         : {}),
+      ...(Array.isArray(input.fields) ? { fields: input.fields.map(String) } : {}),
     });
-    if (!result.ok) return { ok: false, errors: result.errors, target };
+    if (!result.ok)
+      return {
+        ok: false,
+        errors: result.errors,
+        target,
+        ...(result.conflict ? { conflict: true } : {}),
+      };
     return {
       ok: true,
       value: result.item,
@@ -241,22 +285,62 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
     const target = `catalog:${kind}/${deps.catalog.qualify(scope, String(input.id))}`;
     if (!mayWrite(principal, scope))
       return refused(target, 'not allowed to remove this catalog entry');
-    const result = await deps.catalog.remove({
-      kind,
-      scope,
-      id: String(input.id),
-      by: actor(principal),
-      reason: input.reason,
-      ...ifVersionOf(input),
-    });
-    if (!result.ok) return { ok: false, errors: result.errors, target };
-    return { ok: true, value: { deleted: result.item.id }, target, audit: { scope, kind } };
+    const id = deps.catalog.qualify(scope, String(input.id));
+    const onKnowledgeServer = kind === 'dataset' && deps.catalog.datasetOnKnowledgeServer(id);
+    const remove = async () => {
+      const result = await deps.catalog.remove({
+        kind,
+        scope,
+        id: String(input.id),
+        by: actor(principal),
+        reason: input.reason,
+        ...ifVersionOf(input),
+      });
+      if (!result.ok) return { ok: false as const, errors: result.errors, target };
+      if (onKnowledgeServer) await sendDatasetDrop(deps, scope, result.item.id);
+      return {
+        ok: true as const,
+        value: { deleted: result.item.id },
+        target,
+        audit: { scope, kind },
+      };
+    };
+    if (!onKnowledgeServer) return remove();
+    // Its drop removes the dataset's data from the knowledge database, so it waits, as a dataset
+    // delete does, until no run of the dataset is open, and holds new runs off meanwhile.
+    const release = await deps.ingestion.hold(id, actor(principal), String(input.reason ?? ''));
+    if (!release)
+      return {
+        ok: false,
+        conflict: true,
+        errors: [{ path: 'id', message: t('problems.datasetDeleting') }],
+        target,
+      };
+    try {
+      const running = await deps.ingestion.openRuns(scope, id);
+      if (running.length > 0)
+        return {
+          ok: false,
+          conflict: true,
+          errors: running.map((run) => ({
+            path: 'executions',
+            message: t('problems.datasetRunOpen', { run }),
+          })),
+          target,
+        };
+      return await remove();
+    } finally {
+      await release();
+    }
   },
   'platform.gate.save': async (input, principal) => {
     const scope = scopeOf(input);
     const id = String(input.id);
     const target = `gate:${scope}/${id}`;
     if (!mayWrite(principal, scope)) return refused(target, 'not allowed to change this gate');
+    const metric = (input.spec as { metric?: unknown } | undefined)?.metric;
+    const problem = typeof metric === 'string' ? deps.gateProblem?.(id, metric) : undefined;
+    if (problem) return { ok: false, errors: [{ path: 'metric', message: problem }], target };
     const result = await deps.gates.save({
       scope,
       id,
@@ -409,6 +493,34 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
         }
       : { ok: false, errors: cancelled.errors, target, conflict: true as const };
   },
+  'platform.knowledge.fields': async (input, principal) => {
+    const dataset = String(input.dataset);
+    const fill = String(input.fill ?? '');
+    const target = `dataset:${dataset}`;
+    if (principal.kind !== 'operator') return refused(target, 'only an operator refreshes fields');
+    if (!(fieldFills as readonly string[]).includes(fill))
+      return {
+        ok: false,
+        errors: [{ path: 'fill', message: `fill must be one of ${fieldFills.join(', ')}` }],
+        target,
+      };
+    if ((await deps.ingestion.openRuns(scopeOf(input), dataset)).length > 0)
+      return {
+        ok: false,
+        conflict: true,
+        errors: [
+          { path: 'dataset', message: 'a run of the dataset is open; refresh after it ends' },
+        ],
+        target,
+      };
+    await deps.ingestion.refreshFields({ tenant: platformScope, dataset, fill });
+    return {
+      ok: true,
+      value: { dataset, fill, status: 'sent' },
+      target,
+      audit: { scope: scopeOf(input), fill },
+    };
+  },
   'platform.jobs.redrive': async (input, principal) => {
     const scope = scopeOf(input);
     const dataset = String(input.dataset);
@@ -431,6 +543,22 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
           ...(sent.conflict ? { conflict: true as const } : {}),
         };
   },
+  'platform.jobs.readmit': async (input, principal) => {
+    const scope = scopeOf(input);
+    const dataset = String(input.dataset);
+    const target = `pipeline:${dataset}/${String(input.id)}`;
+    if (!mayWrite(principal, scope)) return refused(target, 'not allowed to admit this run again');
+    const admitted = await deps.ingestion.readmit({
+      dataset,
+      pipeline: String(input.id),
+      execution: String(input.execution),
+      by: actor(principal),
+      principal,
+    });
+    return admitted.ok
+      ? { ok: true, value: admitted.value, target, audit: { scope, execution: admitted.value.id } }
+      : { ok: false, errors: admitted.errors, target, conflict: true as const };
+  },
   'platform.testset.save': async (input, principal) => {
     const tenant = input.tenant;
     const id = String(input.id ?? '');
@@ -440,6 +568,12 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
     if (!/^[a-z0-9][a-z0-9.-]*$/.test(id))
       return { ok: false, errors: [{ path: 'id', message: 'not a valid id' }], target };
     const current = await deps.testSets.get(tenant, id);
+    if (input.op === 'create' && !current && (await deps.testSetTaken?.(tenant, id)))
+      return {
+        ok: false,
+        errors: [{ path: 'id', message: `test set ${id} already exists` }],
+        target,
+      };
     const next = nextSet(current, input, tenant);
     if (!next.ok) return { ok: false, errors: next.errors, target };
     await deps.testSets.put(next.set);
@@ -465,7 +599,7 @@ const indexBody = z.strictObject({
 export const datasetFields = z.strictObject({
   id: z.string().optional(),
   name: z.string().min(1),
-  description: z.string().min(1).optional(),
+  description: z.string().min(1).nullable().optional().describe('null clears it'),
   aliases: z.array(z.string().min(1)).default([]),
   residency: z.enum(residencies),
   index: indexBody.optional(),
@@ -484,6 +618,7 @@ export const datasetFields = z.strictObject({
   valueTypes: z.record(z.string(), z.enum(filterValueTypes)).optional(),
   maxFacetValues: z.number().int().positive().max(1000).optional(),
   links: z.enum(sourceLinkRules).optional(),
+  searchScope: z.enum(datasetSearchScopes).optional(),
 });
 
 const datasetBody = datasetFields.transform(({ collection, index, endpoint, ...rest }, ctx) => {
@@ -526,7 +661,27 @@ export const datasetView = (item: CatalogItem) => {
     ...(spec.valueTypes ? { valueTypes: spec.valueTypes } : {}),
     ...(maxFacetValues !== undefined ? { maxFacetValues } : {}),
     ...(spec.links ? { links: spec.links } : {}),
+    ...(item.scope === platformScope
+      ? {}
+      : { searchScope: (spec.searchScope as DatasetSearchScope | undefined) ?? 'tenant' }),
   };
+};
+
+const specFieldsOf: Record<string, string[]> = {
+  name: ['name'],
+  description: ['description'],
+  aliases: ['aliases'],
+  residency: ['residency'],
+  index: ['endpoint', 'options'],
+  collection: ['endpoint', 'options'],
+  endpoint: ['endpoint'],
+  embedding: ['embedding'],
+  facets: ['facets', 'filters'],
+  filters: ['filters'],
+  valueTypes: ['valueTypes'],
+  maxFacetValues: ['options'],
+  links: ['links'],
+  searchScope: ['searchScope'],
 };
 
 const datasetSpec = (body: DatasetBody, adapter: KnowledgeAdapter | undefined) => {
@@ -554,13 +709,14 @@ const datasetSpec = (body: DatasetBody, adapter: KnowledgeAdapter | undefined) =
     ...(body.facets ? { facets: body.facets } : {}),
     ...(body.embedding ? { embedding: body.embedding } : {}),
     ...(body.links ? { links: body.links } : {}),
+    ...(body.searchScope ? { searchScope: body.searchScope } : {}),
     options,
   };
 };
 
 const problem = (
   c: Context,
-  status: 400 | 401 | 403 | 404 | 409 | 422,
+  status: 400 | 401 | 403 | 404 | 409 | 422 | 502 | 503 | 504,
   title: string,
   errors: unknown[] = [],
 ) =>
@@ -628,7 +784,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     if (principal.kind !== 'operator') return { response: problem(c, 403, 'Forbidden') };
     return { principal };
   };
-  const access = tenantAccess(deps.admin);
+  const access = tenantAccess;
   const member = async (c: Context, right?: Right) => {
     const principal = await who(c);
     if (!principal) return { response: problem(c, 401, 'Unauthorized') };
@@ -755,6 +911,129 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       if (!deps.catalog.get('dataset', deps.catalog.qualify(scope, candidate))) return candidate;
     }
   };
+  const connectEndpointSource = async (
+    c: Context,
+    principal: Principal,
+    scope: string,
+    datasetId: string,
+    rawSource: unknown,
+    options: { create: boolean; given: Record<string, unknown> },
+  ): Promise<
+    | { response: Response; endpoint?: never; undo?: never }
+    | { response?: never; endpoint: string; undo: () => Promise<void> }
+  > => {
+    const sources = deps.endpointSources;
+    const issues = (errors: Problem[]) => ({
+      response: problem(c, 400, 'Invalid request', errors),
+    });
+    if (!options.create || scope === platformScope || !sources)
+      return issues([
+        {
+          path: 'endpointSource',
+          message: "an endpoint source is given when an organisation's dataset is created",
+        },
+      ]);
+    if (['index', 'collection', 'endpoint'].some((k) => options.given[k] !== undefined))
+      return issues([
+        { path: 'endpointSource', message: 'give an endpoint source or an index, not both' },
+      ]);
+    const datasetProblems = datasetBody.safeParse({ ...options.given, endpoint: 'endpoint' });
+    if (!datasetProblems.success)
+      return issues(
+        datasetProblems.error.issues.map((i) => ({
+          path: i.path.map(String).join('.'),
+          message: i.message,
+        })),
+      );
+    const parsed = endpointSource.safeParse(rawSource);
+    if (!parsed.success)
+      return issues(
+        parsed.error.issues.map((i) => ({
+          path: ['endpointSource', ...i.path.map(String)].join('.'),
+          message: i.message,
+        })),
+      );
+    const source = parsed.data;
+    const refusal = await endpointRefusal(source.url, sources.network);
+    if (refusal)
+      return {
+        response: c.json(
+          {
+            type: endpointNotAllowedType,
+            title: t('problems.endpointNotAllowed'),
+            status: 422,
+            errors: [{ path: 'endpointSource.url', message: refusal }],
+          },
+          422,
+          { 'content-type': 'application/problem+json' },
+        ),
+      };
+    const reason = reasonOf(c);
+    if (!isReasonLongEnough(reason))
+      return issues([{ path: 'change-reason', message: reasonTooShort }]);
+    const endpoint = endpointSourceId(datasetId);
+    if (deps.catalog.get('knowledge-endpoint', deps.catalog.qualify(scope, endpoint)))
+      return {
+        response: problem(c, 409, 'Conflict', [
+          { path: 'endpointSource', message: `the connection ${endpoint} exists` },
+        ]),
+      };
+    const secretName = endpointSourceSecret(datasetId);
+    if (source.auth.kind === 'api-key' && !tenantSecretNamePattern.test(secretName))
+      return issues([{ path: 'id', message: t('blocks.secretNameInvalid') }]);
+    if (source.auth.kind === 'api-key' && (await sources.secretNames(scope)).includes(secretName))
+      return {
+        response: problem(c, 409, 'Conflict', [
+          { path: 'endpointSource', message: `the secret ${secretName} exists` },
+        ]),
+      };
+    const removeKey = async () => {
+      if (source.auth.kind !== 'api-key') return;
+      await deps.admin.performThen(
+        principal,
+        'platform.secrets.delete',
+        { tenant: scope, name: secretName, reason },
+        () => sources.deleteSecret(scope, secretName),
+      );
+    };
+    if (source.auth.kind === 'api-key') {
+      const apiKey = source.auth.apiKey;
+      const host = new URL(source.url).origin;
+      const stored = await deps.admin.performThen(
+        principal,
+        'platform.secrets.set',
+        { tenant: scope, name: secretName, allowedHosts: [host], reason },
+        async () => {
+          await sources.setSecret(scope, secretName, apiKey, [host]);
+        },
+      );
+      c.header('genai-task', stored.task);
+      if (!stored.ok)
+        return stored.problem
+          ? { response: rightRefused(c, stored.problem) }
+          : { response: problem(c, 403, 'Forbidden', stored.errors) };
+    }
+    const connected = await perform(c, principal, 'platform.catalog.publish', scope, {
+      kind: 'knowledge-endpoint',
+      id: endpoint,
+      spec: endpointSourceConnection(scope, datasetId, source),
+    });
+    if (connected.status !== 200) {
+      await removeKey();
+      return { response: connected };
+    }
+    return {
+      endpoint,
+      undo: async () => {
+        await perform(c, principal, 'platform.catalog.delete', scope, {
+          kind: 'knowledge-endpoint',
+          id: endpoint,
+        });
+        await removeKey();
+      },
+    };
+  };
+
   const saveDataset = async (
     c: Context,
     principal: Principal,
@@ -762,13 +1041,23 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     id: string | undefined,
     create: boolean,
   ) => {
-    const raw = await body(c);
+    const { endpointSource: rawSource, ...raw } = await body(c);
     const existing = id ? deps.catalog.get('dataset', deps.catalog.qualify(scope, id)) : undefined;
     if (!create && (!existing || existing.scope !== scope)) return problem(c, 404, 'Not found');
     const datasetId =
       id ?? (raw.id === undefined ? freeSlug(scope, String(raw.name ?? '')) : String(raw.id));
     if (create && deps.catalog.get('dataset', deps.catalog.qualify(scope, datasetId)))
       return problem(c, 409, 'Conflict', [{ path: 'id', message: `dataset ${datasetId} exists` }]);
+    let undoSource: (() => Promise<void>) | undefined;
+    if (rawSource !== undefined) {
+      const connected = await connectEndpointSource(c, principal, scope, datasetId, rawSource, {
+        create,
+        given: raw,
+      });
+      if (connected.response) return connected.response;
+      raw.index = { endpoint: connected.endpoint };
+      undoSource = connected.undo;
+    }
     const merged = existing
       ? (() => {
           const view = datasetView(existing);
@@ -790,7 +1079,10 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
             ...(view.embedding ? { embedding: view.embedding } : {}),
             facets: view.facets,
             filters: view.filters,
+            ...(view.valueTypes ? { valueTypes: view.valueTypes } : {}),
+            ...(view.links ? { links: view.links } : {}),
             ...(view.maxFacetValues !== undefined ? { maxFacetValues: view.maxFacetValues } : {}),
+            ...('searchScope' in view ? { searchScope: view.searchScope } : {}),
             ...Object.fromEntries(
               Object.entries(raw).filter(
                 ([k]) => !['collection', 'index', 'id', 'endpoint'].includes(k),
@@ -800,7 +1092,8 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
         })()
       : raw;
     const parsed = datasetBody.safeParse(merged);
-    if (!parsed.success)
+    if (!parsed.success) {
+      await undoSource?.();
       return problem(
         c,
         400,
@@ -810,12 +1103,23 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
           message: i.message,
         })),
       );
+    }
+    const keptTenants = scope === platformScope ? existing?.spec.tenants : undefined;
     const response = await perform(c, principal, 'platform.catalog.publish', scope, {
       kind: 'dataset',
       id: datasetId,
-      spec: datasetSpec(parsed.data, adapterOf(scope, parsed.data.index.endpoint)),
+      spec: {
+        // Fields a later version stored stay, so a save here never drops them during a deploy.
+        ...(existing ? unknownDatasetFields(existing.spec) : {}),
+        ...datasetSpec(parsed.data, adapterOf(scope, parsed.data.index.endpoint)),
+        ...(keptTenants ? { tenants: keptTenants } : {}),
+      },
+      fields: [...new Set(Object.keys(raw).flatMap((k) => specFieldsOf[k] ?? []))],
     });
-    if (response.status !== 200) return response;
+    if (response.status !== 200) {
+      await undoSource?.();
+      return response;
+    }
     const item = deps.catalog.get('dataset', deps.catalog.qualify(scope, datasetId));
     return c.json(item ? datasetView(item) : {}, create ? 201 : 200);
   };
@@ -841,7 +1145,19 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
   app.get('/operator/datasets', async (c) => {
     const guard = await operator(c);
     if (guard.response) return guard.response;
-    return c.json({ data: deps.catalog.list({ kind: 'dataset' }).map(datasetView) });
+    const tenantNames = await ownerNames();
+    // Platform datasets carry their status and the operator owns them; the rest add their engine.
+    return c.json({
+      data: await Promise.all(
+        deps.catalog
+          .list({ kind: 'dataset' })
+          .map((i) =>
+            i.scope === platformScope
+              ? withStatus(i, deps.platformTenant, guard.principal, false, tenantNames, true)
+              : { ...datasetView(i), ...endpointEngine(i.scope, String(i.spec.endpoint)) },
+          ),
+      ),
+    });
   });
   app.post('/operator/datasets', async (c) => {
     const guard = await operator(c);
@@ -860,23 +1176,31 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     return saveDataset(c, guard.principal, platformScope, param(c, 'id'), false);
   });
 
+  const endpointEngine = (scope: string, endpoint: string) => {
+    const found =
+      deps.catalog.get('knowledge-endpoint', deps.catalog.qualify(scope, endpoint)) ??
+      deps.catalog.get('knowledge-endpoint', endpoint);
+    const engine = typeof found?.spec.engine === 'string' ? found.spec.engine : undefined;
+    const title = engine ? deps.engines().find((e) => e.engine === engine)?.title : undefined;
+    return { ...(engine ? { engine } : {}), ...(title ? { engineTitle: title } : {}) };
+  };
   const statusDeps = {
     ingestion: deps.ingestion,
     ...(deps.writers ? { writers: deps.writers } : {}),
     countable: (engine: string) => deps.engines().some((e) => e.engine === engine && e.builtin),
-    engineOf: (item: CatalogItem) => {
-      const endpoint = String(item.spec.endpoint);
-      const found =
-        deps.catalog.get('knowledge-endpoint', deps.catalog.qualify(item.scope, endpoint)) ??
-        deps.catalog.get('knowledge-endpoint', endpoint);
-      return typeof found?.spec.engine === 'string' ? found.spec.engine : undefined;
-    },
+    engineOf: (item: CatalogItem) => endpointEngine(item.scope, String(item.spec.endpoint)).engine,
   };
+  const ownerNames = () => deps.admin.tenantNames().catch(() => new Map<string, string>());
+  const namesOf = async (actors: string[]) =>
+    (await deps.names?.namesOf(actors)) ?? new Map<string, string>();
   const withStatus = async (
     item: CatalogItem,
     tenant: string,
     principal: Principal,
     detail: boolean,
+    tenantNames: Map<string, string>,
+    /** The caller owns the dataset though it is not the tenant's: an operator on a platform dataset. */
+    owner = false,
   ) => {
     const { skipped, ...status } = await datasetStatus(
       {
@@ -894,25 +1218,61 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       },
       item,
     );
+    const owned = item.scope === tenant || item.scope === platformScope;
+    const own = owner || item.scope === tenant;
+    const starter = own ? status.lastExecution?.startedBy : undefined;
+    const starterName = starter ? (await namesOf([starter])).get(starter) : undefined;
+    const lastExecution =
+      status.lastExecution && !own
+        ? (({ startedBy: _hidden, ...rest }) => rest)(status.lastExecution)
+        : undefined;
+    const ownerTenant = item.scope === platformScope ? deps.platformTenant : item.scope;
     return {
       ...datasetView(item),
+      ...endpointEngine(item.scope, String(item.spec.endpoint)),
+      owner: { tenant: ownerTenant, name: tenantNames.get(ownerTenant) ?? null },
       effectiveResidency: effectiveResidency(location),
       ...(location.embedding ? { embeddingResidency: location.embedding.residency ?? null } : {}),
-      editable: item.scope === tenant,
+      editable: own,
       ...status,
-      ...(detail ? { skipped } : {}),
+      ...(lastExecution ? { lastExecution } : {}),
+      ...(owned
+        ? {}
+        : { source: 'none' as const, lastExecution: null, nextRunAt: null, updatedAt: null }),
+      ...(starterName && status.lastExecution
+        ? { lastExecution: { ...status.lastExecution, startedByName: starterName } }
+        : {}),
+      ...(detail && tenant === ownerTenant
+        ? {
+            effective: await datasetEffective(
+              { catalog: deps.catalog, engineOf: endpointEngine },
+              item,
+            ),
+          }
+        : {}),
+      ...(detail
+        ? {
+            skipped: owned ? skipped : [],
+            usedBy: ((await deps.usedBy?.(item.id)) ?? []).filter((r) => r.tenant === tenant),
+          }
+        : {}),
     };
   };
 
   app.get('/tenants/:tenant/datasets', async (c) => {
     const guard = await member(c);
     if (guard.response) return guard.response;
+    const counts = await deps.usedByCounts?.(guard.tenant);
+    const tenantNames = await ownerNames();
     return c.json({
       data: await Promise.all(
         deps.catalog
           .visibleTo(guard.tenant)
           .filter((i) => i.kind === 'dataset')
-          .map((i) => withStatus(i, guard.tenant, guard.principal, false)),
+          .map(async (i) => ({
+            ...(await withStatus(i, guard.tenant, guard.principal, false, tenantNames)),
+            ...(counts ? { usedByCount: counts.get(i.id) ?? 0 } : {}),
+          })),
       ),
     });
   });
@@ -932,7 +1292,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
           i.kind === 'dataset' && (i.id === id || i.id === deps.catalog.qualify(guard.tenant, id)),
       );
     return item
-      ? c.json(await withStatus(item, guard.tenant, guard.principal, true))
+      ? c.json(await withStatus(item, guard.tenant, guard.principal, true, await ownerNames()))
       : problem(c, 404, 'Not found');
   });
   app.put('/tenants/:tenant/datasets/:id', async (c) => {
@@ -962,16 +1322,57 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       keyReachesDataset(principal, [item.id, param(c, 'dataset')])
         ? undefined
         : problem(c, 403, 'Forbidden');
+    // Counts only, of a dataset this organisation owns, so no content reason (issue 921).
+    app.get(`${base}/datasets/:dataset/conversions`, async (c) => {
+      const guard = await access(c);
+      if ('response' in guard) return guard.response;
+      const item = itemFor(c, guard.scope);
+      if (!item || !deps.conversionState) return problem(c, 404, 'Not found');
+      const refused = keyRefused(c, guard.principal, item);
+      if (refused) return refused;
+      try {
+        const state = await deps.conversionState({
+          dataset: item.id,
+          tenant: guard.scope === platformScope ? deps.platformTenant : guard.scope,
+          principal: guard.principal,
+          ...(guard.scope === platformScope ? { platform: true } : {}),
+        });
+        return state ? c.json(state) : problem(c, 404, 'Not found');
+      } catch (error) {
+        if (!(error instanceof KnowledgeError)) throw error;
+        if (error.code === 'timeout' || error.code === 'cancelled')
+          return problem(c, 504, 'Counting conversions took too long');
+        if (error.code === 'unsupported')
+          return problem(c, 503, 'The knowledge server cannot count conversions yet');
+        if (error.code === 'unavailable')
+          return problem(c, 502, 'The knowledge server did not answer');
+        if (['bad_request', 'forbidden', 'residency'].includes(error.code))
+          return problem(c, 404, 'Not found');
+        throw error;
+      }
+    });
     app.get(`${base}/datasets/:dataset/pipelines`, async (c) => {
       const guard = await access(c);
       if ('response' in guard) return guard.response;
       const item = itemFor(c, guard.scope);
       if (!item) return problem(c, 404, 'Not found');
+      const pipelines = await deps.ingestion.list(guard.scope, item.id);
+      // Reasons in the language the request names, as an error's would be.
+      const locale = negotiate(c.req.header('accept-language'));
+      const say = (text: string) => (locale ? translateMessage(text, locale) : text);
+      const chunking = await deps.ingestion.chunking(guard.scope, item.id);
       return c.json({
-        data: await Promise.all(
-          (await deps.ingestion.list(guard.scope, item.id)).map((p) => withNextRun(guard.scope, p)),
-        ),
+        data: await Promise.all(pipelines.map((p) => withNextRun(guard.scope, p))),
         backend: deps.ingestion.availability(ingestionTarget(item)),
+        chunking: {
+          ...chunking,
+          parts: chunking.parts.reason
+            ? { ...chunking.parts, reason: say(chunking.parts.reason) }
+            : chunking.parts,
+          locked: Object.fromEntries(
+            Object.entries(chunking.locked).map(([id, reason]) => [id, say(reason)]),
+          ),
+        },
       });
     });
     const save = async (c: Context, id: string | undefined) => {
@@ -992,12 +1393,12 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
         ]);
       if (id && !(await deps.ingestion.get(guard.scope, dataset, pipelineId)))
         return problem(c, 404, 'Not found');
-      const connectorSecret = await deps.connectorSecret?.(guard.scope, dataset, pipelineId);
+      const connector = await deps.connectorConnection?.(guard.scope, dataset, pipelineId);
       const response = await perform(c, guard.principal, 'platform.pipeline.save', guard.scope, {
         dataset,
         id: pipelineId,
         spec,
-        ...(connectorSecret ? { connectorSecret } : {}),
+        ...(connector ? { connector } : {}),
       });
       return !id && response.status === 200 ? c.json(await response.json(), 201) : response;
     };
@@ -1072,6 +1473,8 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       if ('response' in guard) return guard.response;
       const item = itemFor(c, guard.scope);
       if (!item) return problem(c, 404, 'Not found');
+      const refusedKey = keyRefused(c, guard.principal, item);
+      if (refusedKey) return refusedKey;
       return perform(c, guard.principal, 'platform.pipeline.cancel', guard.scope, {
         dataset: item.id,
         id: param(c, 'id'),
@@ -1083,12 +1486,27 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       if ('response' in guard) return guard.response;
       const item = itemFor(c, guard.scope);
       if (!item) return problem(c, 404, 'Not found');
+      const refusedKey = keyRefused(c, guard.principal, item);
+      if (refusedKey) return refusedKey;
       const response = await perform(c, guard.principal, 'platform.jobs.redrive', guard.scope, {
         dataset: item.id,
         id: param(c, 'id'),
         execution: param(c, 'execution'),
       });
       return response.status === 200 ? c.json(await response.json(), 202) : response;
+    });
+    app.post(`${base}/datasets/:dataset/pipelines/:id/executions/:execution/readmit`, async (c) => {
+      const guard = await access(c, 'manage-datasets');
+      if ('response' in guard) return guard.response;
+      const item = itemFor(c, guard.scope);
+      if (!item) return problem(c, 404, 'Not found');
+      const refusedKey = keyRefused(c, guard.principal, item);
+      if (refusedKey) return refusedKey;
+      return perform(c, guard.principal, 'platform.jobs.readmit', guard.scope, {
+        dataset: item.id,
+        id: param(c, 'id'),
+        execution: param(c, 'execution'),
+      });
     });
     app.get(`${base}/datasets/:dataset/pipelines/:id/executions`, async (c) => {
       const guard = await access(c);
@@ -1098,7 +1516,13 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       const refusedKey = keyRefused(c, guard.principal, item);
       if (refusedKey) return refusedKey;
       const pipeline = await deps.ingestion.get(guard.scope, item.id, param(c, 'id'));
-      const executions = await deps.ingestion.executions(item.id, param(c, 'id'));
+      const runs = (await deps.ingestion.executions(item.id, param(c, 'id'))).map((run) =>
+        deps.ingestion.admission(run),
+      );
+      const names = await namesOf(runs.map((run) => run.startedBy));
+      const executions = runs.map((run) =>
+        names.has(run.startedBy) ? { ...run, startedByName: names.get(run.startedBy) } : run,
+      );
       return c.json({
         data: seesUsage(guard.principal, guard.scope)
           ? executions
@@ -1118,6 +1542,21 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     return guard.response
       ? { response: guard.response }
       : { principal: guard.principal, scope: platformScope };
+  });
+  // Only operators write fields on stored documents, for platform datasets (ADR 0042).
+  app.post('/operator/datasets/:dataset/fields', async (c) => {
+    const guard = await operator(c);
+    if (guard.response) return guard.response;
+    const item = deps.catalog.get(
+      'dataset',
+      deps.catalog.qualify(platformScope, param(c, 'dataset')),
+    );
+    if (!item || item.scope !== platformScope) return problem(c, 404, 'Not found');
+    const response = await perform(c, guard.principal, 'platform.knowledge.fields', platformScope, {
+      dataset: item.id,
+      fill: (await body(c)).fill,
+    });
+    return response.status === 200 ? c.json(await response.json(), 202) : response;
   });
   pipelineRoutes('/tenants/:tenant', async (c, right) => {
     const guard = await member(c, right);
@@ -1194,7 +1633,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     deps.gates,
     { save: 'platform.gate.save', remove: 'platform.gate.delete' },
     () => ({
-      kinds: ['threshold', 'no-regression'],
+      kinds: ['threshold', 'no-regression', 'no-decrease'],
     }),
   );
   scopedRoutes(
@@ -1221,7 +1660,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     return c.json({ id: created.metadata?.id, ...created }, 201);
   });
   app.get('/tenants/:tenant/test-sets/:id', async (c) => {
-    const guard = await member(c);
+    const guard = await member(c, 'manage-services');
     if (guard.response) return guard.response;
     const version = c.req.query('version');
     const found = await deps.testSets.get(

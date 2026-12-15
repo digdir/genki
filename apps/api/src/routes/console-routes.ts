@@ -1,25 +1,55 @@
 import type { Principal } from '@genai/contracts';
 import { defaultPlatformTenant } from '@genai/composition';
-import type { DefinitionStore, PluginSchemas, ValidationError } from '@genai/definitions';
-import { judgeAgreement, type EvalRunStore, type JudgeLabel, type LabelStore } from '@genai/eval';
+import {
+  isInternalService,
+  type DefinitionStore,
+  type PluginSchemas,
+  type ValidationError,
+} from '@genai/definitions';
+import {
+  evaluatorOfJudge,
+  judgeAgreement,
+  runState,
+  type EvalRunStore,
+  type JudgeLabel,
+  type LabelStore,
+} from '@genai/eval';
 import type { Residency } from '@genai/port-model';
 import type { Context, Env, Hono, Schema } from 'hono';
 import { z } from 'zod';
 import type { ActorNames } from '../actor-names.js';
-import { actorOf, type Admin, type AdminHandler, type SupportSession } from '../admin.js';
+import { withFlagDetails } from '../flag-audit.js';
+import { actorOf, type Admin, type AdminHandler } from '../admin.js';
 import { blockUsage } from '../block-usage.js';
 import { orgNumberValid } from '../extensions.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from '../http.js';
 import type { OperationsOverview } from '../operations.js';
 import type { Organization } from '../organizations.js';
+import { SinkLabelsRefused, type SinkLabels } from '../sink-labels.js';
+import { isOperator } from '../rights.js';
+import { actsAsOperator } from '../content-reason.js';
+import { AuditFilter, auditMatches } from '../audit-filter.js';
+import { shownReason } from '../system-reasons.js';
+import type { MemberNames } from '../member-names.js';
+
+const OperatorAuditQuery = AuditFilter.extend({
+  tenant: z
+    .string()
+    .regex(/^\d{9}$/)
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+});
 
 export const consoleActions = [
   'platform.service.share',
   'platform.judge.label',
-  'platform.support.end',
-  'platform.support.extend',
+  'platform.judge.label.accept',
+  'platform.judge.label.reject',
   'platform.task.cancel',
   'platform.audit.export',
+  'platform.member-name.add',
+  'platform.member-name.remove',
 ] as const;
 
 export interface TraceStatus {
@@ -28,18 +58,6 @@ export interface TraceStatus {
   residency?: Residency;
   sampleRate?: number;
   stats?: { exported: number; dropped: number; failed: number; sampledOut: number };
-}
-
-export interface SupportDirectory {
-  list(): (SupportSession & { endedAt?: string })[];
-  end(
-    id: string,
-    at: Date,
-  ):
-    | Promise<(SupportSession & { endedAt?: string }) | undefined>
-    | (SupportSession & { endedAt?: string })
-    | undefined;
-  extend?(id: string, minutes: number, at: Date): Promise<SupportSession | undefined>;
 }
 
 export interface RunningTask {
@@ -63,8 +81,9 @@ export interface ConsoleDeps {
   tenants(): Promise<string[]> | string[];
   runs: EvalRunStore;
   labels: LabelStore;
+  /** Labels brought back from tenants' trace sinks, which an operator accepts or rejects. */
+  sinkLabels?: SinkLabels;
   traces(): TraceStatus | undefined;
-  support: SupportDirectory;
   tasks(): RunningTask[] | Promise<RunningTask[]>;
   taskDetails(task: string): Promise<TaskDetails | undefined>;
   cancel(task: string): Promise<void>;
@@ -72,16 +91,16 @@ export interface ConsoleDeps {
   operations?(): Promise<OperationsOverview>;
   organization?(orgNumber: string): Promise<Organization | undefined>;
   names?: Pick<ActorNames, 'namesOf'>;
+  memberNames?: MemberNames;
   now?: () => Date;
 }
 
 export interface ConsoleRouteDeps extends ConsoleDeps {
-  admin: Pick<Admin, 'perform'> & Partial<Pick<Admin, 'audit'>>;
+  admin: Pick<Admin, 'perform'> &
+    Partial<Pick<Admin, 'audit' | 'events' | 'contentReason' | 'recordContentRead'>>;
   authenticate(request: Request): Promise<Principal | undefined>;
   platformTenant?: string;
 }
-
-const maxExtensionMinutes = 60;
 
 const refused = (target: string, message: string) => ({
   ok: false as const,
@@ -106,13 +125,44 @@ const humanLabel = z.strictObject({
   humanLabel: z.enum(['good', 'bad']),
 });
 
+/** The labels an operator was shown in a batch, by the sink's id and revision. */
+const shownOf = (labels: unknown) =>
+  Array.isArray(labels)
+    ? labels.flatMap((l: unknown) =>
+        l && typeof l === 'object' && 'id' in l && 'revision' in l
+          ? [{ id: String(l.id), revision: String(l.revision) }]
+          : [],
+      )
+    : undefined;
+
 export const consoleAdminExtensions = (deps: ConsoleDeps): Record<string, AdminHandler> => {
-  const now = deps.now ?? (() => new Date());
+  /** A batch of a sink's labels (one connection, one judge) accepted or rejected, with its reason. */
+  const decided =
+    (decision: 'accept' | 'reject'): AdminHandler =>
+    async (input, principal) => {
+      const target = `judge:${String(input.judge)}`;
+      if (principal.kind !== 'operator' && !principal.actor)
+        return refused(target, 'only operators decide which labels count');
+      const agency = String(input.agency);
+      const result = await deps.sinkLabels?.decide(
+        agency,
+        String(input.connection),
+        String(input.judge),
+        decision,
+        actorOf(principal),
+        String(input.reason),
+        shownOf(input.labels),
+      );
+      if (!result || (result.accepted ?? result.rejected ?? 0) === 0)
+        return invalid(target, [{ path: 'judge', message: 'no such batch of pending labels' }]);
+      return { ok: true, value: result, target, audit: { scope: 'platform', tenant: agency } };
+    };
   return {
+    'platform.judge.label.accept': decided('accept'),
+    'platform.judge.label.reject': decided('reject'),
     'platform.service.share': async (input, principal) => {
       const target = `service:${String(input.serviceTenant)}/${String(input.service)}`;
-      if (principal.kind !== 'operator' && !principal.actor)
-        return refused(target, 'only operators change what is shared');
+      if (!isOperator(principal)) return refused(target, 'only operators change what is shared');
       const parsed = availableTo.safeParse(input.availableTo);
       if (!parsed.success)
         return invalid(target, [
@@ -148,8 +198,7 @@ export const consoleAdminExtensions = (deps: ConsoleDeps): Record<string, AdminH
     },
     'platform.judge.label': async (input, principal) => {
       const target = `judge:${String(input.judge)}`;
-      if (principal.kind !== 'operator' && !principal.actor)
-        return refused(target, 'only operators label judge results');
+      if (!isOperator(principal)) return refused(target, 'only operators label judge results');
       const parsed = humanLabel.safeParse({
         item: input.item,
         judge: input.judge,
@@ -165,53 +214,49 @@ export const consoleAdminExtensions = (deps: ConsoleDeps): Record<string, AdminH
       await deps.labels.add([label]);
       return { ok: true, value: label, target, audit: { scope: 'platform' } };
     },
-    'platform.support.end': async (input, principal) => {
-      const target = `support:${String(input.session)}`;
-      if (principal.kind !== 'operator' && !principal.actor)
-        return refused(target, 'only operators end support sessions');
-      const ended = await deps.support.end(String(input.session), now());
-      if (!ended)
-        return invalid(target, [{ path: 'session', message: 'no active session with that id' }]);
-      return { ok: true, value: ended, target, audit: { scope: 'platform', tenant: ended.tenant } };
-    },
-    'platform.support.extend': async (input, principal) => {
-      const target = `support:${String(input.session)}`;
-      if (principal.kind !== 'operator' && !principal.actor)
-        return refused(target, 'only operators extend support sessions');
-      const own = deps.support
-        .list()
-        .find((s) => s.id === String(input.session) && s.operator === actorOf(principal));
-      const minutes = Number(input.minutes);
-      if (!Number.isInteger(minutes) || minutes < 1 || minutes > maxExtensionMinutes)
-        return invalid(target, [
-          { path: 'minutes', message: `must be 1 to ${maxExtensionMinutes} minutes` },
-        ]);
-      const extended = own ? await deps.support.extend?.(own.id, minutes, now()) : undefined;
-      if (!extended)
-        return invalid(target, [
-          { path: 'session', message: 'no active session of yours with that id' },
-        ]);
-      return {
-        ok: true,
-        value: extended,
-        target,
-        audit: { scope: 'platform', tenant: extended.tenant },
-      };
-    },
     'platform.task.cancel': async (input, principal) => {
       const target = `task:${String(input.task)}`;
-      if (principal.kind !== 'operator' && !principal.actor)
-        return refused(target, 'only operators cancel tasks');
+      if (!isOperator(principal)) return refused(target, 'only operators cancel tasks');
       const task = String(input.task);
       if (!(await deps.tasks()).some((t) => t.task === task))
         return invalid(target, [{ path: 'task', message: 'no running task with that id' }]);
       await deps.cancel(task);
       return { ok: true, value: { task, cancelled: true }, target, audit: { scope: 'platform' } };
     },
+    'platform.member-name.add': async (input, principal) => {
+      const target = 'member-names';
+      if (!isOperator(principal)) return refused(target, 'only operators change the name list');
+      if (!deps.memberNames) return invalid(target, [{ path: 'name', message: 'no name list' }]);
+      const added = await deps.memberNames.add(
+        typeof input.name === 'string' ? input.name : '',
+        actorOf(principal),
+        String(input.reason),
+      );
+      if (added === 'not-a-full-name')
+        return invalid(target, [{ path: 'name', message: 'a full name, at least two words' }]);
+      if (added === 'already-listed')
+        return invalid(target, [{ path: 'name', message: 'the name is already on the list' }]);
+      return {
+        ok: true,
+        value: added,
+        target: `member-name:${added.id}`,
+        audit: { scope: 'platform' },
+      };
+    },
+    'platform.member-name.remove': async (input, principal) => {
+      const target = `member-name:${String(input.id)}`;
+      if (!isOperator(principal)) return refused(target, 'only operators change the name list');
+      const removed = await deps.memberNames?.remove(
+        String(input.id),
+        actorOf(principal),
+        String(input.reason),
+      );
+      if (!removed) return invalid(target, [{ path: 'id', message: 'no such name on the list' }]);
+      return { ok: true, value: removed, target, audit: { scope: 'platform' } };
+    },
     'platform.audit.export': async (input, principal) => {
       const target = 'audit:export';
-      if (principal.kind !== 'operator' && !principal.actor)
-        return refused(target, 'only operators export the audit log');
+      if (!isOperator(principal)) return refused(target, 'only operators export the audit log');
       const count = Number(input.count);
       return {
         ok: true,
@@ -233,16 +278,13 @@ const jsonSchemaOf = (schema: unknown) => {
 
 const problem = (
   c: Context,
-  status: 400 | 401 | 403 | 404,
+  status: 400 | 401 | 403 | 404 | 409 | 502,
   title: string,
   errors: unknown[] = [],
 ) =>
   c.json({ type: 'about:blank', title, status, errors }, status, {
     'content-type': 'application/problem+json',
   });
-
-const sessionStatus = (s: SupportSession & { endedAt?: string }, at: Date) =>
-  s.endedAt ? 'ended' : new Date(s.expiresAt).getTime() > at.getTime() ? 'active' : 'expired';
 
 const judgeVerdict = (value: number | null) =>
   value === null ? undefined : value >= 0.5 ? 'good' : 'bad';
@@ -251,7 +293,6 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
   app: Hono<E, S, B>,
   deps: ConsoleRouteDeps,
 ) => {
-  const now = deps.now ?? (() => new Date());
   const platformTenant = deps.platformTenant ?? defaultPlatformTenant;
 
   const operatorOf = async (c: Context) => {
@@ -373,7 +414,7 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
     for (const tenant of await deps.tenants()) {
       const runs = await deps.runs.list({ tenant });
       const groups = new Map<string, typeof runs>();
-      for (const stored of runs) {
+      for (const stored of runs.filter((s) => runState(s.run) === 'completed')) {
         const key = `${stored.service ?? stored.run.capability}|${stored.run.testSet.id}`;
         groups.set(key, [...(groups.get(key) ?? []), stored]);
       }
@@ -416,8 +457,12 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
     const labelled = new Set((await deps.labels.list()).map((l) => `${l.judge}|${l.item}`));
     const items = [];
     for (const tenant of await deps.tenants()) {
+      const given = actsAsOperator(who.principal, tenant)
+        ? deps.admin.contentReason?.(who.principal, tenant)
+        : { reason: '' };
+      let shown = false;
       for (const stored of await deps.runs.list({ tenant })) {
-        const judges = new Set(stored.run.provenance.judges);
+        const judges = new Set(stored.run.provenance.judges.map(evaluatorOfJudge));
         for (const result of stored.run.results) {
           for (const s of result.scores) {
             if (!judges.has(s.evaluator) || !s.applicable) continue;
@@ -431,11 +476,19 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
               tenant,
               service: stored.service ?? stored.run.capability,
               case: result.case,
-              reason: s.reason,
+              ...(given ? { reason: s.reason } : {}),
             });
+            shown ||= Boolean(given?.reason && s.reason);
           }
         }
       }
+      if (shown && given)
+        await deps.admin.recordContentRead?.(
+          who.principal,
+          tenant,
+          given.reason,
+          'GET /operator/quality/label-queue',
+        );
     }
     return c.json({ data: items.slice(0, 200), total: items.length });
   });
@@ -447,6 +500,69 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
     if (!body) return problem(c, 400, 'Invalid request', [{ path: 'body', message: 'required' }]);
     return applied(c, who.principal, 'platform.judge.label', body);
   });
+
+  app.get('/operator/quality/sink-labels', async (c) => {
+    const who = await operatorOf(c);
+    if (who.response) return who.response;
+    const connections = [];
+    const batches = [];
+    for (const tenant of await deps.tenants()) {
+      if (!deps.sinkLabels) break;
+      connections.push(
+        ...(await deps.sinkLabels.connections(tenant)).map((x) => ({ tenant, ...x })),
+      );
+      batches.push(...(await deps.sinkLabels.batches(tenant)));
+    }
+    return c.json({ connections, batches });
+  });
+
+  app.post('/operator/quality/sink-labels/fetch', async (c) => {
+    const who = await operatorOf(c);
+    if (who.response) return who.response;
+    const body = (await c.req.json().catch(() => undefined)) as Record<string, unknown> | undefined;
+    const tenant = typeof body?.tenant === 'string' ? body.tenant : '';
+    const connection = typeof body?.connection === 'string' ? body.connection : '';
+    if (!tenant || !connection)
+      return problem(c, 400, 'Invalid request', [
+        { path: 'body', message: 'tenant and connection are required' },
+      ]);
+    if (!deps.sinkLabels || !(await deps.tenants()).includes(tenant))
+      return problem(c, 404, 'Not found');
+    try {
+      return c.json(await deps.sinkLabels.fetch(tenant, connection));
+    } catch (error) {
+      if (error instanceof SinkLabelsRefused)
+        return problem(c, error.missing ? 404 : 409, error.missing ? 'Not found' : 'Conflict', [
+          { path: 'connection', message: error.message },
+        ]);
+      // Langfuse refused or failed: nothing was changed, and the operator sees what it answered.
+      return problem(c, 502, 'Bad gateway', [
+        { path: 'connection', message: error instanceof Error ? error.message : String(error) },
+      ]);
+    }
+  });
+
+  for (const decision of ['accept', 'reject'] as const)
+    app.post(`/operator/quality/sink-labels/${decision}`, async (c) => {
+      const who = await operatorOf(c);
+      if (who.response) return who.response;
+      const body = (await c.req.json().catch(() => undefined)) as
+        Record<string, unknown> | undefined;
+      if (!body) return problem(c, 400, 'Invalid request', [{ path: 'body', message: 'required' }]);
+      if (body.labels !== undefined && !Array.isArray(body.labels))
+        return problem(c, 400, 'Invalid request', [
+          {
+            path: 'labels',
+            message: 'labels must be a list of the labels shown, by id and revision',
+          },
+        ]);
+      return applied(c, who.principal, `platform.judge.label.${decision}`, {
+        agency: body.tenant,
+        connection: body.connection,
+        judge: body.judge,
+        ...(body.labels === undefined ? {} : { labels: body.labels }),
+      });
+    });
 
   app.get('/operator/tracing', async (c) => {
     const who = await operatorOf(c);
@@ -466,33 +582,6 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
     });
   });
 
-  app.get('/operator/support-sessions', async (c) => {
-    const who = await operatorOf(c);
-    if (who.response) return who.response;
-    const at = now();
-    const data = deps.support
-      .list()
-      .map((s) => ({ ...s, status: sessionStatus(s, at) }))
-      .sort((a, b) => b.openedAt.localeCompare(a.openedAt));
-    return c.json({ data });
-  });
-
-  app.post('/operator/support-sessions/:id/end', async (c) => {
-    const who = await operatorOf(c);
-    if (who.response) return who.response;
-    return applied(c, who.principal, 'platform.support.end', { session: c.req.param('id') });
-  });
-
-  app.post('/operator/support-sessions/:id/extend', async (c) => {
-    const who = await operatorOf(c);
-    if (who.response) return who.response;
-    const body = (await c.req.json().catch(() => ({}))) as { minutes?: unknown };
-    return applied(c, who.principal, 'platform.support.extend', {
-      session: c.req.param('id'),
-      minutes: body.minutes ?? 15,
-    });
-  });
-
   app.get('/operator/running-tasks', async (c) => {
     const who = await operatorOf(c);
     if (who.response) return who.response;
@@ -508,13 +597,39 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
     return c.json({ data: data.sort((a, b) => b.at.localeCompare(a.at)) });
   });
 
+  app.get('/operator/member-names', async (c) => {
+    const who = await operatorOf(c);
+    if (who.response) return who.response;
+    return c.json({ data: (await deps.memberNames?.list()) ?? [] });
+  });
+
+  app.post('/operator/member-names', async (c) => {
+    const who = await operatorOf(c);
+    if (who.response) return who.response;
+    const body = (await c.req.json().catch(() => undefined)) as { name?: unknown } | undefined;
+    if (typeof body?.name !== 'string')
+      return problem(c, 400, 'Invalid request', [{ path: 'name', message: 'required' }]);
+    return applied(c, who.principal, 'platform.member-name.add', { name: body.name });
+  });
+
+  app.delete('/operator/member-names/:id', async (c) => {
+    const who = await operatorOf(c);
+    if (who.response) return who.response;
+    return applied(c, who.principal, 'platform.member-name.remove', { id: c.req.param('id') });
+  });
+
   app.post('/operator/tasks/:task/cancel', async (c) => {
     const who = await operatorOf(c);
     if (who.response) return who.response;
     return applied(c, who.principal, 'platform.task.cancel', { task: c.req.param('task') });
   });
 
-  const kinds = { services: 'Service', 'step-flows': 'StepFlow', skills: 'Skill' } as const;
+  const kinds = {
+    services: 'Service',
+    'step-flows': 'StepFlow',
+    skills: 'Skill',
+    blocks: 'Block',
+  } as const;
   const kindOf = (segment: string) =>
     segment in kinds ? kinds[segment as keyof typeof kinds] : undefined;
   const summary = (v: {
@@ -547,6 +662,7 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
           latestVersion: latest?.version ?? 0,
           publishedAt: latest?.publishedAt ?? null,
           publishedBy: latest?.publishedBy ?? null,
+          ...(isInternalService(latest?.definition) ? { internal: true } : {}),
         };
       }),
     );
@@ -606,13 +722,31 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
     if (who.response) return who.response;
     const read = deps.admin.audit;
     if (!read) return problem(c, 404, 'Not found');
-    const entries = (await read()).sort((a, b) => b.at.localeCompare(a.at));
+    const query = OperatorAuditQuery.safeParse(c.req.query());
+    if (!query.success)
+      return problem(
+        c,
+        400,
+        'Invalid request',
+        query.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      );
+    const { tenant, limit, offset, ...filter } = query.data;
+    const kept = (await read(tenant))
+      .filter(auditMatches(filter))
+      .sort((a, b) => b.at.localeCompare(a.at));
+    const entries = await withFlagDetails(
+      limit === undefined && offset === undefined
+        ? kept
+        : kept.slice(offset ?? 0, (offset ?? 0) + (limit ?? kept.length)),
+      { events: deps.admin.events, names: deps.names },
+    );
     const names = (await deps.names?.namesOf(entries.map((e) => e.actor))) ?? new Map();
     const data = entries.map((e) => {
       const actorName = names.get(e.actor);
-      return actorName ? { ...e, actorName } : e;
+      const shown = { ...e, ...shownReason(e.reason) };
+      return actorName ? { ...shown, actorName } : shown;
     });
-    return c.json({ data });
+    return c.json({ data, total: kept.length });
   });
 
   app.get('/operator/operations', async (c) => {

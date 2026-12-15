@@ -70,16 +70,21 @@ const boot = async (
   const enrichment = memoryEnrichmentWriter();
   const settings = new SettingsRegistry(platformSettings);
   if (options.monthlyTokens)
-    settings.setTenant(digdir, 'usage.monthlyTokens', options.monthlyTokens);
+    settings.setTenant(digdir, 'usage.monthlyTokens', options.monthlyTokens, 'operator');
   if (options.tenantCallsPerMinute)
-    settings.setTenant(digdir, 'usage.tenantCallsPerMinute', options.tenantCallsPerMinute);
+    settings.setTenant(
+      digdir,
+      'usage.tenantCallsPerMinute',
+      options.tenantCallsPerMinute,
+      'operator',
+    );
   const platform = await createPlatform({
     settings,
     catalogs: {
       models: {
         endpoints: {
           fake: {
-            protocol: 'openai-chat',
+            families: { openai: '' },
             baseURL: 'https://modell.example.no/v1',
             auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
           },
@@ -134,7 +139,7 @@ const boot = async (
       'change-reason': 'Testendring',
     },
     body: JSON.stringify({
-      engine: 'typesense',
+      engine: 'http-search',
       baseURL: 'https://sok.testetaten.example.no',
       auth: { kind: 'bearer', secret: `secret://tenant/${digdir}/search-token` },
     }),
@@ -143,7 +148,7 @@ const boot = async (
     id: 'kudos',
     name: 'Kudos',
     residency: 'norway',
-    index: { endpoint: 'sok', collections: { docs: 'k_docs', chunks: 'k_chunks' } },
+    index: { endpoint: 'sok' },
   });
   expect(created.status).toBe(201);
   return { call, admin, enrichment, platform };

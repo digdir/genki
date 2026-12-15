@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   answerOf,
   fieldInput,
@@ -12,6 +12,7 @@ import {
   type InputField,
   type Part,
   type Principal,
+  type QuestionReading,
   type Usage,
 } from '@genai/contracts';
 import {
@@ -21,15 +22,24 @@ import {
   type CompiledCapability,
   type PluginSchemas,
 } from '@genai/definitions';
+import type { UsageSummary } from '@genai/eval';
 import { assistantCapabilityPrefix } from '@genai/jobs';
-import type { Capability as KernelCapability, CapabilityRegistry, Kernel } from '@genai/kernel';
+import {
+  KernelError,
+  quotaExhaustedProblem,
+  type Capability as KernelCapability,
+  type CapabilityRegistry,
+  type Kernel,
+} from '@genai/kernel';
 import { blobPart, type BlobStore } from '@genai/port-blob';
 import { residencies, type Residency } from '@genai/port-model';
 import { parse as parseYaml } from 'yaml';
 import { completeService } from './definition-completion.js';
 import { failureFromError } from './failures.js';
+import type { QuotaProblem } from './rate-limit.js';
 import { strategyCatalogue } from './strategy-catalogue.js';
 import { withFieldOptions, type FacetCount, type FacetSource } from './input-options.js';
+import { draftServices } from './access-draft-services.js';
 
 export interface ModelPrice {
   inputPerThousand: number;
@@ -47,20 +57,44 @@ export const priced = (usage: Usage, price: ModelPrice | undefined) =>
     : 0);
 
 export const serviceOrigin = 'service';
-export const draftOrigins = ['builder', 'playground', 'skill-test', 'assistant'] as const;
+export const draftOrigins = [
+  'builder',
+  'playground',
+  'skill-test',
+  'assistant',
+  'trial',
+  'memory',
+] as const;
+
+/** Runs a person starts to try a draft out, as opposed to test cases and the assistant's own calls. */
+export const trialOrigins: readonly RunOrigin[] = ['playground', 'trial'];
 export type DraftOrigin = (typeof draftOrigins)[number];
 export type RunOrigin = DraftOrigin | typeof serviceOrigin;
 
-const draftPrefix = 'platform/draft/';
+export const draftCapabilityPrefix = 'platform/draft/';
+
+/** The platform's eval run: its task runs a test, so it counts as testing, as its cases do. */
+export const evalCapabilityId = 'platform/eval';
 
 export const originOf = (capabilityId: string): RunOrigin => {
   if (capabilityId.startsWith(assistantCapabilityPrefix)) return 'assistant';
-  if (!capabilityId.startsWith(draftPrefix)) return serviceOrigin;
-  const segment = capabilityId.slice(draftPrefix.length).split('/')[0];
+  if (capabilityId === evalCapabilityId) return 'builder';
+  if (!capabilityId.startsWith(draftCapabilityPrefix)) return serviceOrigin;
+  const segment = capabilityId.slice(draftCapabilityPrefix.length).split('/')[0];
   return draftOrigins.find((o) => o === segment) ?? 'builder';
 };
 
-export type DraftInputPart = { kind: 'text'; text: string } | { kind: 'file'; blob: string };
+export const draftServiceOf = (capabilityId: string): string | undefined => {
+  if (!capabilityId.startsWith(draftCapabilityPrefix)) return undefined;
+  const parts = capabilityId.slice(draftCapabilityPrefix.length).split('/');
+  return parts.length === 3 ? parts[1] : undefined;
+};
+
+export type DraftInputPart =
+  | { kind: 'text'; text: string }
+  | { kind: 'file'; blob: string }
+  /** A file sent with the question, already read by the intake as a real question's is (#1170). */
+  | { kind: 'read'; part: Part };
 
 export interface DraftRunInput {
   principal: Principal;
@@ -77,6 +111,8 @@ export interface DraftRunInput {
   version?: number;
   variant?: string;
   onEvent?: (event: Event) => void | Promise<void>;
+  /** The files the question waited on the worker for: the run's reading step (#1316). */
+  reading?: QuestionReading;
 }
 
 export interface DraftModelUsage {
@@ -114,6 +150,23 @@ export const usageByModel = (
   return [...byModel.values()];
 };
 
+/** What the models of one task used, with no cost when a model has no price. */
+export const usageSummaryOf = (
+  events: Event[],
+  prices: Record<string, ModelPrice | undefined>,
+): UsageSummary => {
+  const byModel = usageByModel(events, prices);
+  return {
+    inputTokens: byModel.reduce((n, m) => n + m.inputTokens, 0),
+    outputTokens: byModel.reduce((n, m) => n + m.outputTokens, 0),
+    costMicroNok: byModel.some(
+      (m) => !prices[m.model] && m.costMicroNok === 0 && m.inputTokens + m.outputTokens > 0,
+    )
+      ? null
+      : byModel.reduce((n, m) => n + m.costMicroNok, 0),
+  };
+};
+
 export interface DraftRunSuccess {
   ok: true;
   task: string;
@@ -132,11 +185,12 @@ export interface DraftRunSuccess {
 
 export interface DraftRunFailure {
   ok: false;
-  status: 400 | 403 | 422 | 502;
+  status: 400 | 403 | 422 | 429 | 502;
   errors: { path: string; message: string }[];
   task?: string;
   code?: string;
   step?: string;
+  quota?: QuotaProblem;
 }
 
 export type DraftRunOutcome = DraftRunSuccess | DraftRunFailure;
@@ -165,8 +219,23 @@ export type CapabilityDecorator = (
   context: DraftDecoration,
 ) => Promise<KernelCapability>;
 
+export type DraftTarget = Pick<
+  DraftRunInput,
+  'principal' | 'tenant' | 'definition' | 'files' | 'origin' | 'chargeTo' | 'version' | 'variant'
+>;
+
+/** A draft or version registered as a capability until released, for a run of many tasks. */
+export interface PreparedDraft {
+  ok: true;
+  capability: string;
+  /** The definition as it runs, completed: a residency left out is filled from the model. */
+  definition: Record<string, unknown>;
+  release(): void;
+}
+
 export interface DraftRunner {
   run(input: DraftRunInput): Promise<DraftRunOutcome>;
+  prepare(input: DraftTarget): Promise<PreparedDraft | DraftRunFailure>;
   invoke(input: ServiceInvocation): Promise<ServiceRunOutcome>;
   inputFields(principal: Principal, tenant: string, definition: unknown): Promise<InputField[]>;
 }
@@ -265,6 +334,10 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
         out.push(textPart(part.text));
         continue;
       }
+      if (part.kind === 'read') {
+        out.push(part.part);
+        continue;
+      }
       const info = await deps.blobs.head({ tenant, path: part.blob });
       if (!info) return failure(422, `parts[${i}].blob`, `no file ${part.blob}`);
       out.push(blobPart(info));
@@ -298,6 +371,7 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
     maxOutputTokens?: number,
     onEvent?: (event: Event) => void | Promise<void>,
     budget?: Usage,
+    reading?: QuestionReading,
   ): Promise<ServiceRunOutcome> => {
     let task: string | undefined;
     let tail: Promise<void> | undefined;
@@ -308,11 +382,14 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
         { ...principal, tenant },
         capability,
         { data, parts },
-        maxOutputTokens === undefined
-          ? budget
-            ? { budget }
-            : {}
-          : { maxOutputTokens, budget: { outputTokens: maxOutputTokens * 2 } },
+        {
+          ...(maxOutputTokens === undefined
+            ? budget
+              ? { budget }
+              : {}
+            : { maxOutputTokens, budget: { outputTokens: maxOutputTokens * 2 } }),
+          ...(reading ? { reading } : {}),
+        },
       );
       task = invoked.task;
       const id = task;
@@ -365,6 +442,18 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
       settled = true;
       if (task) deps.wake?.(task);
       await tail;
+      const spent = quotaExhaustedProblem(error);
+      if (spent)
+        return {
+          ...failure(429, 'quota', spent.detail),
+          code:
+            spent.type === 'urn:genai:problem:service-cost-cap-reached'
+              ? 'service_cost_cap_reached'
+              : 'quota_exhausted',
+          quota: spent,
+        };
+      if (!task && error instanceof KernelError && error.code === 'forbidden')
+        return failure(403, 'service', error.message);
       const failed = failureFromError(error);
       return {
         ...failure(502, '', failed.message),
@@ -382,15 +471,15 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
           .definition
       : definition;
 
-  const run = async (input: DraftRunInput): Promise<DraftRunOutcome> => {
-    const { tenant } = input;
+  const compile = (input: DraftTarget) => {
     const source = typeof input.definition === 'string' ? yamlOf(input.definition) : input;
     const validated = source
       ? validateDefinition(completed(source.definition), deps.plugins)
       : validateYaml(String(input.definition), deps.plugins);
-    if (!validated.ok) return { ok: false, status: 422, errors: validated.errors };
+    if (!validated.ok)
+      return { ok: false as const, status: 422 as const, errors: validated.errors };
     const definition = validated.definition;
-    if (definition.metadata.tenant !== tenant)
+    if (definition.metadata.tenant !== input.tenant)
       return failure(403, 'metadata.tenant', 'the definition belongs to another tenant');
     if (definition.kind !== 'Service') return failure(422, 'kind', 'only services can be test run');
     const variants = toCapabilities(definition, input.version ?? 1, input.files ?? {});
@@ -402,6 +491,66 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
         input.variant === undefined ? 'spec.variants' : 'variant',
         input.variant === undefined ? 'no variant' : `no variant ${input.variant}`,
       );
+    return { ok: true as const, definition, compiled };
+  };
+
+  const register = async (
+    input: DraftTarget,
+    definition: unknown,
+    compiled: CompiledCapability,
+  ): Promise<Omit<PreparedDraft, 'definition'> | DraftRunFailure> => {
+    const serviceId = (definition as { metadata?: { id?: unknown } }).metadata?.id;
+    const segment =
+      typeof serviceId === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(serviceId)
+        ? `${serviceId}/`
+        : '';
+    const id = `${draftCapabilityPrefix}${input.origin}/${segment}${hasher('content')
+      .update(
+        `${input.tenant}/${(definition as { metadata: { id: string } }).metadata.id}/${Date.now()}/${Math.random()}`,
+      )
+      .digest('hex')
+      .slice(0, 16)}`;
+    const descriptor = { ...compiled.capability.descriptor, id };
+    delete descriptor.availableTo;
+    if (input.chargeTo) descriptor.availableTo = [input.chargeTo];
+    let capability: KernelCapability = { ...compiled.capability, descriptor };
+    try {
+      if (deps.decorate)
+        capability = await deps.decorate(capability, {
+          compiled,
+          definition,
+          origin: input.origin,
+        });
+      deps.registry.replace(() => false, [capability]);
+    } catch (error) {
+      return failure(422, 'spec.strategy', messageOf(error));
+    }
+    const service = (definition as { metadata?: { id?: unknown } }).metadata?.id;
+    if (typeof service === 'string') draftServices.remember(id, { tenant: input.tenant, service });
+    return {
+      ok: true,
+      capability: id,
+      release: () => {
+        draftServices.forget(id);
+        deps.registry.replace((c) => c.descriptor.id === id, []);
+      },
+    };
+  };
+
+  const prepare = async (input: DraftTarget): Promise<PreparedDraft | DraftRunFailure> => {
+    const compiled = compile(input);
+    if (!compiled.ok) return compiled;
+    const registered = await register(input, compiled.definition, compiled.compiled);
+    return registered.ok
+      ? { ...registered, definition: compiled.definition as unknown as Record<string, unknown> }
+      : registered;
+  };
+
+  const run = async (input: DraftRunInput): Promise<DraftRunOutcome> => {
+    const { tenant } = input;
+    const compiledDraft = compile(input);
+    if (!compiledDraft.ok) return compiledDraft;
+    const { definition, compiled } = compiledDraft;
     const question = input.parts.flatMap((p) => (p.kind === 'text' ? [p.text] : [])).join('\n');
     const declared = compiled.capability.descriptor.inputFields;
     const fields = declared && (await resolved(input.principal, tenant, declared));
@@ -425,29 +574,15 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
         : [{ kind: 'text', text: query }, ...input.parts.filter((p) => p.kind !== 'text')],
     );
     if (!Array.isArray(parts)) return parts;
-    const id = `${draftPrefix}${input.origin}/${createHash('sha256').update(`${tenant}/${definition.metadata.id}/${Date.now()}/${Math.random()}`).digest('hex').slice(0, 16)}`;
-    const descriptor = { ...compiled.capability.descriptor, id };
-    delete descriptor.availableTo;
-    if (input.chargeTo) descriptor.availableTo = [input.chargeTo];
-    let capability: KernelCapability = { ...compiled.capability, descriptor };
-    try {
-      if (deps.decorate)
-        capability = await deps.decorate(capability, {
-          compiled,
-          definition,
-          origin: input.origin,
-        });
-      deps.registry.replace(() => false, [capability]);
-    } catch (error) {
-      return failure(422, 'spec.strategy', messageOf(error));
-    }
+    const registered = await register(input, definition, compiled);
+    if (!registered.ok) return registered;
     try {
       const primary = (compiled.capability.config as { model?: { primary?: string } }).model
         ?.primary;
       const outcome = await invokeCapability(
         input.principal,
         input.chargeTo ?? tenant,
-        id,
+        registered.capability,
         { ...values, query, history: input.history ?? [], ...input.data },
         query === question
           ? parts
@@ -456,10 +591,11 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
         undefined,
         input.onEvent,
         input.budget,
+        input.reading,
       );
       return outcome.ok ? { ...outcome, origin: input.origin } : outcome;
     } finally {
-      deps.registry.replace((c) => c.descriptor.id === id, []);
+      registered.release();
     }
   };
 
@@ -480,5 +616,5 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
   const inputFields = (principal: Principal, tenant: string, definition: unknown) =>
     resolved(principal, tenant, declaredFields(definition));
 
-  return { run, invoke, inputFields };
+  return { run, prepare, invoke, inputFields };
 };

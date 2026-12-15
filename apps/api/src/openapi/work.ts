@@ -5,16 +5,37 @@ import {
   caseSplits,
   caseTypes,
   evalRun,
+  evalRunStates,
   gate,
   judgeLabel,
   metricSummary,
+  scoreStates,
   splits,
   testCase,
+  testSetEvaluator,
 } from '@genai/eval';
 import { customRuleSpec, ruleKinds } from '@genai/guardrails';
 import { hookPoints, hookSpec } from '@genai/hooks';
 import { Problem, problemContent, RunErasure } from '../http.js';
 import type { PlatformModuleFactory } from '../platform-modules.js';
+import { incidentResolvedType } from '../platform-status.js';
+import { quotaRequestDecidedType, quotaRequestPendingType } from '../quota-requests.js';
+import { auditFilterQuery } from '../audit-filter.js';
+import { inboxTypes } from '../operator-inbox.js';
+import {
+  approvalAnsweredType,
+  approvalAssignedType,
+  approvalExpiredType,
+  approvalPeopleOnlyType,
+  notAnApprovalType,
+  runNotWaitingType,
+} from '../tenant-run-approval.js';
+import { runFinishedType, runNotCancellableType } from '../tenant-run-cancel.js';
+import { sinkJudgeFields, staleJudgesField } from './services.js';
+import { withContentReasons } from './content-reason.js';
+
+/** A run as readers get it: its lease (owner, heartbeatAt) is never shown. */
+const shownEvalRun = evalRun.omit({ owner: true, heartbeatAt: true });
 
 const pathParam = (name: string, example: string) =>
   z.string().openapi({ param: { name, in: 'path' }, example });
@@ -23,10 +44,6 @@ const tenant = pathParam('tenant', '991825827');
 const project = pathParam('project', 'arsrapporter-2026');
 const task = pathParam('task', '0b6f6c3e-3c55-4f0e-9a51-6c2f1f0f7a10');
 
-const supportSession = z
-  .string()
-  .optional()
-  .describe('An operator working in a tenant sends the id of an open support session');
 const reason = z
   .string()
   .describe('Why the change is made, at least 10 characters; URI-encode text outside ASCII');
@@ -36,13 +53,9 @@ const ifMatch = z
   .optional()
   .describe('The version the change is based on; a newer stored version gives 409');
 
-const readHeaders = z.object({ 'support-session': supportSession });
-const writeHeaders = z.object({ 'change-reason': reason, 'support-session': supportSession });
+const writeHeaders = z.object({ 'change-reason': reason });
 const namedWriteHeaders = writeHeaders.extend({ 'actor-name': actorName });
-const optionalReasonHeaders = z.object({
-  'change-reason': reason.optional(),
-  'support-session': supportSession,
-});
+const optionalReasonHeaders = z.object({ 'change-reason': reason.optional() });
 const operatorWriteHeaders = z.object({ 'change-reason': reason });
 
 const json = (schema: z.ZodType, description: string) => ({
@@ -73,8 +86,20 @@ const operatorOnly = {
   403: problem('Not an operator'),
 };
 
-const member = 'Any member of the tenant; an operator needs a support session';
+const member = 'Any member of the tenant, or an operator';
+const runLogReader = 'manage-services or view-usage';
+const runLogRefused = problem('Missing right: the run log needs manage-services or view-usage');
 const operator = 'Operators only';
+
+const MemberName = z.object({
+  id: z.string(),
+  name: z.string(),
+  addedBy: z.string(),
+  addedAt: z.string(),
+  reason: z.string(),
+  bound: z.boolean(),
+  boundAt: z.string().optional(),
+});
 const audited = 'Audited.';
 const notAudited = 'Not in the audit log.';
 const described = (right: string, audit: string, more = '') =>
@@ -86,15 +111,34 @@ const Usage = z
     outputTokens: z.number().int(),
     requests: z.number().int(),
     costMicroNok: z.number().nullable().describe('Null when no token in the period has a price'),
-    priced: z.boolean(),
+    priced: z.boolean().describe('False when any token or open unit in the period has no price'),
     unpricedTokens: z.number().int(),
+    units: z
+      .record(z.string(), z.number())
+      .optional()
+      .describe('Units besides tokens and requests, built in or open, by name'),
+    unpricedUnits: z
+      .record(z.string(), z.number())
+      .optional()
+      .describe('The part of units that has no price and is shown as not priced'),
   })
   .openapi('UsageTotals');
 const BySource = z
   .array(z.object({ source: z.enum(['genki', 'gateway']), usage: Usage }))
   .optional()
   .describe('The sum split per source; only when an AI gateway is configured');
-const UsageWithRuns = Usage.extend({ runs: z.number().int(), bySource: BySource });
+const UsageWithRuns = Usage.extend({
+  runs: z.number().int(),
+  failedRequests: z.number().int().describe('The runs among runs that failed'),
+  bySource: BySource,
+});
+const PeriodTotals = UsageWithRuns.extend({
+  unpricedModels: z
+    .array(z.string())
+    .describe(
+      'Models with use in the period and no price in the model list; costMicroNok then counts only the priced part',
+    ),
+});
 
 const OperationKind = z
   .object({
@@ -111,21 +155,27 @@ const OperationKind = z
     by: z.string().optional().describe('The operator who last set the maturity'),
     at: z.string().optional(),
     descriptors: z.array(
-      z.object({ id: z.string(), status: z.enum(['review', 'described', 'typed']) }),
+      z.object({
+        id: z.string(),
+        status: z.enum(['review', 'described', 'typed']),
+        family: z
+          .string()
+          .describe('The API family the descriptor speaks, offered by a connection'),
+      }),
     ),
   })
   .openapi('OperationKind');
 
 const OperationDescriptorView = z
   .object({
-    id: z.string().describe('<provider>/<kind>@<version>'),
+    id: z.string().describe('<provider>/<api>@<version>'),
     operation: z.string(),
     status: z.enum(['review', 'described', 'typed']),
     source: z
       .enum(['bundled', 'uploaded'])
       .describe('Bundled with Genki in packages/operations, or uploaded by an operator'),
     summary: z.string(),
-    protocol: z.string().nullable(),
+    family: z.string().nullable().describe('The API family, such as openai or anthropic'),
     fixtures: z.number().int().describe('How many recorded fixtures prove it'),
     contract: z
       .object({
@@ -152,6 +202,11 @@ const OperationFixture = z
     name: z.string().describe('Lower case letters, digits and dashes; unique in the upload'),
     source: z.string().optional().describe('Where the recording comes from'),
     deployment: z.string(),
+    at: z.string().optional().describe('The time a module signs with, when the descriptor has one'),
+    settings: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe('The connection settings the call read as $connection.<name>'),
     input: z.unknown().describe("The descriptor's typed input"),
     request: z.object({
       method: z.string(),
@@ -171,6 +226,31 @@ const OperationFixture = z
   })
   .openapi('OperationFixture');
 
+const WireExchange = z
+  .object({
+    deployment: z.string(),
+    settings: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe('The connection settings the call read as $connection.<name>'),
+    input: z.unknown().describe('The typed input as it was sent, masked'),
+    request: z.object({
+      method: z.string(),
+      path: z.string(),
+      query: z.record(z.string(), z.string()).optional(),
+      body: z.unknown().describe('The wire request, built from the masked input'),
+    }),
+    response: z.object({ status: z.number().int(), body: z.unknown() }),
+    result: z.unknown().describe('The typed result mapped from the answer, media still encoded'),
+    usage: z.record(z.string(), z.number()),
+    dropped: z.number().int(),
+  })
+  .openapi('WireExchange');
+
+const ServiceUse = z
+  .object({ tenant: z.string(), service: z.string(), version: z.number().int() })
+  .openapi('ServiceUse');
+
 const taskStatus = z.enum(['queued', 'running', 'interrupted', 'completed', 'failed', 'cancelled']);
 
 const TaskBase = z.object({
@@ -179,12 +259,33 @@ const TaskBase = z.object({
   service: z.string(),
   capability: z.string(),
   version: z.number().int().nullable(),
+  environment: z
+    .string()
+    .nullable()
+    .describe(
+      'The service environment that ran the version; prod for runs before environments, null for a pinned version no environment ran',
+    ),
   createdAt: z.string(),
   endedAt: z.string().nullable(),
 });
 
+const RunFailure = z
+  .object({
+    code: z.string().describe('The run error code, such as deadline_exceeded'),
+    reason: z.string().describe('A fixed sentence for the code; never provider or model text'),
+    step: z.string().optional().describe('The step that failed, in a step flow'),
+    detail: z
+      .string()
+      .optional()
+      .describe(
+        "Set only when every search in the run failed and that explains the failure: on strategy_error, or on deadline_exceeded when the searches timed out, such as 'Every search timed out.'. A fixed translated sentence, never engine or model text",
+      ),
+  })
+  .openapi('RunFailure');
+
 const TaskRow = TaskBase.extend({
   usage: Usage.optional().describe('Only for callers with view-usage'),
+  failure: RunFailure.optional().describe('Only on a failed run'),
   serviceName: z.string(),
   excerpt: z
     .string()
@@ -192,16 +293,44 @@ const TaskRow = TaskBase.extend({
     .describe('The start of the input; only for callers with manage-services'),
   erasure: RunErasure.optional(),
   actor: z.object({
-    kind: z.enum(['api-key', 'person', 'system']),
+    kind: z
+      .enum(['api-key', 'person', 'guest', 'system'])
+      .describe('guest: a person outside the organisation let in to a hosted app (ADR 0086)'),
+    id: z
+      .string()
+      .optional()
+      .describe(
+        "employee:<issuer>:<subject> for a person or api-key:<key id> for a key of the caller's own tenant, as the actor filter takes it; absent for a caller from another tenant",
+      ),
     name: z.string().optional(),
   }),
+  channel: z
+    .enum(['api-key', 'interface', 'api', 'playground', 'batch'])
+    .nullable()
+    .describe(
+      "How the run came in: api-key (a key not bound to a frontend), interface (a key bound to a frontend, or a login through a registered browser frontend), api (another token on /v1, REST, MCP or A2A: a person's, or a registered Maskinporten client's), playground (a trial run), batch (an item of a batch run's latest attempt); null when the run records none of these, such as a trigger",
+    ),
+  frontend: z
+    .string()
+    .optional()
+    .describe(
+      "The registered frontend the run came in through, from the verified login or key; for runs of the caller's own tenant only",
+    ),
+  cancellable: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether POST /tenants/{tenant}/tasks/{task}/cancel can stop the run: it came in through an API entry point, is not a child task and has not ended',
+    ),
+  interrupt: z
+    .object({ id: z.string(), reason: z.string(), expiresAt: z.string().optional() })
+    .optional()
+    .describe("The approval a waiting run needs; for runs of the caller's own tenant only"),
 }).openapi('TaskRow');
 
 const MyTask = TaskBase.extend({
   serviceName: z.string().optional(),
-  failure: z
-    .object({ code: z.string(), reason: z.string(), step: z.string().optional() })
-    .optional(),
+  failure: RunFailure.optional(),
 }).openapi('MyTask');
 
 const TrackedTask = z
@@ -438,7 +567,7 @@ const projectRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/projects/sources',
     summary: 'Datasets a project can select from, with the filter values people can pick',
     description: described(member, notAudited),
-    request: { params: z.object({ tenant }), headers: readHeaders },
+    request: { params: z.object({ tenant }) },
     responses: {
       200: json(
         z.object({
@@ -465,7 +594,7 @@ const projectRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/projects',
     summary: "The tenant's projects with counts of subscriptions, new documents and runs",
     description: described(member, notAudited),
-    request: { params: z.object({ tenant }), headers: readHeaders },
+    request: { params: z.object({ tenant }) },
     responses: {
       200: json(
         z.object({
@@ -500,7 +629,7 @@ const projectRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/projects/{project}',
     summary: 'One project with its subscriptions',
     description: described(member, notAudited),
-    request: { params: projectParams, headers: readHeaders },
+    request: { params: projectParams },
     responses: {
       200: json(Project.extend({ subscriptions: z.array(ProjectSubscription) }), 'Project'),
       ...memberRead,
@@ -530,7 +659,7 @@ const projectRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/projects/{project}/history',
     summary: 'Every saved version of the project, newest first',
     description: described(member, notAudited),
-    request: { params: projectParams, headers: readHeaders },
+    request: { params: projectParams },
     responses: { 200: json(z.object({ data: z.array(Project) }), 'Versions'), ...memberRead },
   }),
   createRoute({
@@ -539,7 +668,7 @@ const projectRoutes: RouteConfig[] = [
     summary:
       'Change log of the project: versions, subscriptions, runs, reviews and points, newest first',
     description: described(member, notAudited),
-    request: { params: projectParams, headers: readHeaders },
+    request: { params: projectParams },
     responses: { 200: json(z.object({ data: z.array(LogEntry) }), 'Log'), ...memberRead },
   }),
   createRoute({
@@ -547,7 +676,7 @@ const projectRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/projects/{project}/points',
     summary: 'Assessment points written on the project, oldest first',
     description: described(member, notAudited),
-    request: { params: projectParams, headers: readHeaders },
+    request: { params: projectParams },
     responses: { 200: json(z.object({ data: z.array(Point) }), 'Points'), ...memberRead },
   }),
   createRoute({
@@ -569,7 +698,6 @@ const projectRoutes: RouteConfig[] = [
     description: described(member, notAudited),
     request: {
       params: projectParams,
-      headers: readHeaders,
       query: z.object({
         selection: z.string().describe('The selection id'),
         limit: z.string().optional().describe('1 to 100, default 20'),
@@ -678,7 +806,7 @@ const projectRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/projects/{project}/runs',
     summary: 'Runs of the project, those waiting for approval first',
     description: described(member, notAudited),
-    request: { params: projectParams, headers: readHeaders },
+    request: { params: projectParams },
     responses: { 200: json(z.object({ data: z.array(ProjectRunListed) }), 'Runs'), ...memberRead },
   }),
   createRoute({
@@ -702,7 +830,7 @@ const projectRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/projects/{project}/subscriptions',
     summary: 'Subscriptions of the project, one per followed selection',
     description: described(member, notAudited),
-    request: { params: projectParams, headers: readHeaders },
+    request: { params: projectParams },
     responses: {
       200: json(z.object({ data: z.array(ProjectSubscription) }), 'Subscriptions'),
       ...memberRead,
@@ -765,7 +893,7 @@ const projectRoutes: RouteConfig[] = [
       audited,
       'No change reason needed.',
     ),
-    request: { params: subscriptionParams, headers: readHeaders },
+    request: { params: subscriptionParams },
     responses: {
       200: json(
         z.object({
@@ -838,26 +966,103 @@ const taskRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/tasks',
-    summary: "The tenant's service runs, or its playground runs, newest first",
-    description: described(member, notAudited),
+    summary:
+      "The tenant's service runs, or its playground runs, newest first, with the failure reason of failed runs",
+    description: described(
+      runLogReader,
+      notAudited,
+      'Without either right, a member lists only their own runs, with actor=me.',
+    ),
     request: {
       params: z.object({ tenant }),
-      headers: readHeaders,
       query: z.object({
         origin: z
           .enum(['playground'])
           .optional()
-          .describe('playground lists playground runs instead of service runs'),
+          .describe(
+            'playground lists trial runs instead of service runs: playground runs and the trial runs of a draft in the builder (POST /tenants/{tenant}/definitions/test-run)',
+          ),
         status: taskStatus.optional(),
         service: z.string().optional(),
+        environment: z.string().optional().describe('Only runs in this service environment'),
+        actor: z
+          .string()
+          .optional()
+          .describe(
+            "me for the caller's own runs, or an actor.id from a run row: only runs that actor of the caller's tenant started",
+          ),
+        frontend: z
+          .string()
+          .optional()
+          .describe(
+            "The id of a registered frontend: only runs of the caller's tenant that came in through it",
+          ),
         from: z.string().optional().describe('ISO time, inclusive'),
         to: z.string().optional().describe('ISO time, inclusive'),
         limit: z.string().optional().describe('1 to 500, default 100'),
+        offset: z.string().optional().describe('Runs to skip, 0 to 100000, default 0'),
+        q: z
+          .string()
+          .optional()
+          .describe(
+            'Text in the run id, or in the question for callers with manage-services, at most 200 characters; searches the newest 2000 runs that match the other filters, and never the question of an erased run',
+          ),
       }),
     },
     responses: {
-      200: json(z.object({ data: z.array(TaskRow), total: z.number().int() }), 'Runs'),
+      200: json(
+        z.object({
+          data: z.array(TaskRow),
+          total: z.number().int().describe('Runs that match, before offset and limit'),
+          offset: z.number().int(),
+          limit: z.number().int(),
+          q: z.string().optional().describe('The search as applied, in lower case'),
+          searched: z
+            .number()
+            .int()
+            .optional()
+            .describe('With q: how many of the newest runs were searched'),
+        }),
+        'Runs',
+      ),
       ...memberRead,
+      400: problem('An actor that is not me or an actor id'),
+      403: runLogRefused,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/service-failures',
+    summary:
+      "Each service's failed runs since a time, grouped by failure code, the most common first",
+    description: described(runLogReader, notAudited),
+    request: {
+      params: z.object({ tenant }),
+      query: z.object({
+        from: z
+          .string()
+          .optional()
+          .describe('ISO time, inclusive; default the start of today in Norway (Europe/Oslo)'),
+      }),
+    },
+    responses: {
+      200: json(
+        z.object({
+          from: z.string(),
+          data: z.array(
+            z.object({
+              service: z.string(),
+              failed: z.number().int(),
+              causes: z
+                .array(z.object({ code: z.string(), reason: z.string(), count: z.number().int() }))
+                .describe('By count, the most common cause first; unknown when a run left no code'),
+            }),
+          ),
+        }),
+        'Failure causes per service',
+      ),
+      ...memberRead,
+      403: runLogRefused,
     },
   }),
   createRoute({
@@ -867,7 +1072,6 @@ const taskRoutes: RouteConfig[] = [
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant }),
-      headers: readHeaders,
       query: z.object({
         status: taskStatus.optional(),
         limit: z.string().optional().describe('1 to 200, default 50'),
@@ -879,9 +1083,13 @@ const taskRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/tasks/{task}',
     summary: 'One service run or playground run',
-    description: described(member, notAudited),
-    request: { params: z.object({ tenant, task }), headers: readHeaders },
-    responses: { 200: json(TaskRow, 'Run'), ...memberRead },
+    description: described(
+      runLogReader,
+      notAudited,
+      'Without either right, a member reads only a run they started.',
+    ),
+    request: { params: z.object({ tenant, task }) },
+    responses: { 200: json(TaskRow, 'Run'), ...memberRead, 403: runLogRefused },
   }),
   createRoute({
     method: 'post',
@@ -907,7 +1115,7 @@ const taskRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/tasks/{task}/review',
     summary: 'The table a run produced, with edits and approval',
     description: described('Who started the run, or manage-services', notAudited),
-    request: { params: z.object({ tenant, task }), headers: readHeaders },
+    request: { params: z.object({ tenant, task }) },
     responses: {
       200: json(ReviewView, 'Review'),
       403: problem('Missing right'),
@@ -945,6 +1153,64 @@ const taskRoutes: RouteConfig[] = [
     ),
     request: { params: z.object({ tenant, task }), headers: namedWriteHeaders },
     responses: { 200: json(ReviewView, 'Approved'), ...reviewProblems },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/tasks/{task}/cancel',
+    summary: 'Stop a run started through an API entry point; waits up to 2 seconds for it to end',
+    description: described(
+      'use-services for who started the run, otherwise manage-services',
+      'Audited. A cancelled run answers 200 again without a new entry.',
+    ),
+    request: { params: z.object({ tenant, task }), headers: namedWriteHeaders },
+    responses: {
+      200: json(z.object({ task: z.string(), status: z.literal('cancelled') }), 'Cancelled'),
+      202: json(z.object({ task: z.string(), status: taskStatus }), 'Stop asked, not landed yet'),
+      409: problem(
+        `${runFinishedType}: the run has finished; ${runNotCancellableType}: it was not started through an API entry point`,
+      ),
+      ...memberWrite,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/tasks/{task}/resume',
+    summary: 'Approve or reject a run that waits for approval; the run goes on with the answer',
+    description: described(
+      'use-services for who started the run or the assignee, otherwise manage-services; an approval with an assignee only that person or who started the run; only a person of the organisation signed in as themselves, never a system, workload, citizen or operator outside it',
+      'Audited as platform.run.approve or platform.run.reject with the change reason. The same answer again answers 200 without a new entry.',
+    ),
+    request: {
+      params: z.object({ tenant, task }),
+      headers: namedWriteHeaders,
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              decision: z.enum(['approve', 'reject']),
+              interrupt: z.string().describe('interrupt.id from the run row'),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: json(
+        z.object({
+          task: z.string(),
+          status: taskStatus,
+          decision: z.enum(['approve', 'reject']),
+        }),
+        'Answered',
+      ),
+      409: problem(
+        `${runNotWaitingType}: the run is not waiting on this approval; ${approvalAnsweredType}: it was answered the other way; ${approvalExpiredType}: the approval has expired; ${notAnApprovalType}: the run waits for an answer other than an approval, such as a purpose review`,
+      ),
+      ...memberWrite,
+      403: problem(
+        `A missing right; ${approvalAssignedType}: the approval is assigned to someone else; ${approvalPeopleOnlyType}: not a person of the organisation signed in as themselves (a system, workload, citizen, or an operator outside it or acting for someone)`,
+      ),
+    },
   }),
   createRoute({
     method: 'get',
@@ -1004,6 +1270,45 @@ const taskRoutes: RouteConfig[] = [
       ...operatorOnly,
     },
   }),
+  createRoute({
+    method: 'get',
+    path: '/operator/member-names',
+    summary:
+      'The full names whose BankID or MinID login gets member rights in the test tier, with who added each and why',
+    description: described(operator, notAudited),
+    responses: {
+      200: json(z.object({ data: z.array(MemberName) }), 'Names'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/member-names',
+    summary: 'Put a full name on the list; the first login with it binds the entry to that person',
+    description: described(operator, audited),
+    request: {
+      headers: operatorWriteHeaders,
+      body: body(z.object({ name: z.string().min(1).max(200) })),
+    },
+    responses: {
+      200: json(MemberName, 'Added'),
+      400: problem('Missing change reason, not a full name, or already on the list'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/operator/member-names/{id}',
+    summary: 'Take a name off the list; its next login gets no rights by name',
+    description: described(operator, audited),
+    request: { params: z.object({ id: z.string() }), headers: operatorWriteHeaders },
+    responses: {
+      200: json(MemberName, 'Removed'),
+      400: problem('Missing change reason'),
+      404: problem('No such name on the list'),
+      ...operatorOnly,
+    },
+  }),
 ];
 
 const TestSetShape = {
@@ -1019,6 +1324,7 @@ const TestSetShape = {
     service: z.string().optional(),
     corpus: z.string().optional(),
     provenance: z.record(z.string(), z.unknown()).optional(),
+    evaluators: z.array(testSetEvaluator).optional(),
     cases: z.array(testCase),
   }),
 };
@@ -1031,6 +1337,12 @@ const TestSetInput = z
     service: z.string().optional(),
     corpus: z.string().optional(),
     provenance: z.record(z.string(), z.unknown()).optional(),
+    evaluators: z
+      .array(testSetEvaluator)
+      .optional()
+      .describe(
+        'Evaluators the test set turns on beside the default ones, each with its judge model',
+      ),
     cases: z
       .array(z.record(z.string(), z.unknown()))
       .optional()
@@ -1091,6 +1403,12 @@ const Candidate = z
 const RunStatus = z
   .union([
     z.object({ state: z.literal('running'), task: z.string() }),
+    z.object({
+      state: z.literal('waiting-for-scores'),
+      task: z.string(),
+      pending: z.number().int(),
+      until: z.string(),
+    }),
     z.object({ state: z.literal('completed'), task: z.string(), run: z.string() }),
     z.object({ state: z.literal('failed'), task: z.string(), error: z.string() }),
   ])
@@ -1099,22 +1417,93 @@ const RunStatus = z
 const ServiceEvalRun = z
   .object({
     id: z.string(),
-    service: z.string(),
-    status: z.enum(['queued', 'running', 'succeeded', 'failed']),
+    status: z.enum(evalRunStates),
     testSet: z.string(),
     testSetVersion: z.number().int(),
     version: z.union([z.literal('draft'), z.number().int()]),
+    draftRevision: z
+      .number()
+      .int()
+      .optional()
+      .describe(
+        'The revision of the saved draft the run tested; left out when it ran a published version or an unsaved definition',
+      ),
+    variant: z.string().optional(),
+    environment: z
+      .string()
+      .optional()
+      .describe('The service environment the version was taken from, when no version was named'),
     split: z.enum(caseSplits).optional(),
+    model: z
+      .string()
+      .optional()
+      .describe("The model the run answers with: the variant's own model, else the primary model"),
+    selected: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'The cases the run was limited to; such a run does not stand for the whole test set',
+      ),
     startedAt: z.string(),
     endedAt: z.string().nullable(),
-    score: z.number().nullable(),
+    score: z
+      .number()
+      .nullable()
+      .describe(
+        'Share of cases that pass on their type: the criteria judge, the exact text or the refusal',
+      ),
     passed: z.number().int(),
     total: z.number().int(),
-    cost: z.number().nullable().optional().describe('Micro-NOK; only with view-usage'),
+    finished: z
+      .number()
+      .int()
+      .optional()
+      .describe('The cases done so far, while the run is not completed; passed counts only these'),
+    queuePlace: z
+      .number()
+      .int()
+      .optional()
+      .describe('Set while the run waits for a free case slot on its instance; 1 is next in line'),
+    current: z
+      .array(z.object({ case: z.string(), startedAt: z.string() }))
+      .optional()
+      .describe('The cases running now, each with when it started'),
+    secondsPerCase: z
+      .number()
+      .int()
+      .optional()
+      .describe('How long a case has taken on average, from its start to its result'),
+    endsAt: z
+      .string()
+      .optional()
+      .describe('When a running run should be done, at the pace it has kept'),
+    resumed: z
+      .number()
+      .int()
+      .optional()
+      .describe('How many times the run was taken up again after its instance stopped'),
+    progress: z.object({ done: z.number().int(), total: z.number().int() }).optional(),
+    metrics: z.record(z.string(), metricSummary),
+    incomplete: z.array(
+      z.object({
+        evaluator: z.string(),
+        missing: z.number().int(),
+        failed: z.number().int(),
+        of: z.number().int(),
+        reason: z.string(),
+      }),
+    ),
+    judges: z.array(z.string()).describe('Each judge as <id>@<version>+<model>'),
+    staleJudges: staleJudgesField,
+    cost: z
+      .number()
+      .nullable()
+      .optional()
+      .describe('Micro-NOK for the answers and the judges; only with view-usage'),
     tokens: z.object({ input: z.number(), output: z.number() }).optional(),
     error: z.string().optional(),
-    owner: z.string().optional(),
-    heartbeatAt: z.string().optional(),
+    ...sinkJudgeFields,
+    byTag: z.record(z.string(), z.record(z.string(), metricSummary)),
     cases: z.array(
       z.object({
         caseId: z.string(),
@@ -1125,6 +1514,23 @@ const ServiceEvalRun = z
         output: z.string(),
         pass: z.boolean(),
         reason: z.string().optional(),
+        task: z.string().optional().describe("The case's task, whose timeline shows the run"),
+        judges: z
+          .array(
+            z.object({
+              judge: z.string(),
+              state: z.enum(scoreStates),
+              value: z.number().nullable(),
+              dataType: z.string().optional(),
+              asItCame: z.unknown().optional(),
+              reason: z
+                .string()
+                .optional()
+                .describe("The judge's reason, while the case's task keeps it"),
+            }),
+          )
+          .optional()
+          .describe("Each Langfuse judge's verdict on the case"),
       }),
     ),
   })
@@ -1132,10 +1538,15 @@ const ServiceEvalRun = z
 
 const FeedbackView = z.object({
   rating: z.enum(['up', 'down']),
-  at: z.string().describe('Only the date while fewer than five share the rating'),
-  task: z.string().optional(),
-  comment: z.string().optional(),
-  reasons: z.array(z.string()).optional(),
+  at: z.string().describe('The day, YYYY-MM-DD, never the time'),
+  question: z
+    .string()
+    .optional()
+    .describe(
+      'What was asked, with names removed and cut at 300 characters; only for callers with manage-services, for runs made in the tenant, never for an erased run',
+    ),
+  comment: z.string().optional().describe('With personal data and names removed'),
+  reasons: z.array(z.string()).optional().describe('With personal data and names removed'),
 });
 
 const evalProblems = {
@@ -1158,11 +1569,10 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/test-sets',
-    summary: "The latest version of each of the tenant's test sets",
+    summary: "The latest version of each of the tenant's test sets. Needs manage-services",
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant }),
-      headers: readHeaders,
       query: z.object({ service: z.string().optional() }),
     },
     responses: { 200: json(z.object({ data: z.array(TestSet) }), 'Test sets'), ...memberRead },
@@ -1181,11 +1591,10 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/test-sets/{id}',
-    summary: 'A test set, the latest version or the one asked for',
+    summary: 'A test set, the latest version or the one asked for. Needs manage-services',
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant, id: pathParam('id', 'kudos-spm') }),
-      headers: readHeaders,
       query: z.object({ version: z.string().optional() }),
     },
     responses: { 200: json(TestSet, 'Test set'), ...configRead },
@@ -1240,11 +1649,10 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/test-sets/{setId}/cases',
-    summary: 'The cases of a test set in the simple form the builder shows',
+    summary: 'The cases of a test set in the simple form the builder shows. Needs manage-services',
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant, setId: pathParam('setId', 'kudos-spm') }),
-      headers: readHeaders,
     },
     responses: { 200: json(z.object({ data: z.array(CaseView) }), 'Cases'), ...memberRead },
   }),
@@ -1264,7 +1672,18 @@ const evalRoutes: RouteConfig[] = [
         z.object({
           id: z.string().optional().describe('Lowercase letters, digits and dashes'),
           input: z.string(),
-          expected: z.string().optional().describe('Required unless type is must_reject'),
+          expected: z
+            .union([
+              z.string(),
+              z.object({
+                referenceAnswer: z.string().optional(),
+                criteria: z.record(z.string().regex(/^[a-z][a-z0-9_]*$/), z.string()).optional(),
+              }),
+            ])
+            .optional()
+            .describe(
+              'Required unless type is must_reject: a text, read as the criteria of a criteria case and the reference answer otherwise, or a reference answer and named criteria such as criteria and supporting_quotes',
+            ),
           type: z.enum(caseTypes).optional(),
           split: z.enum(caseSplits).optional(),
           reason: z.string().optional(),
@@ -1282,14 +1701,14 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/eval-runs',
-    summary: 'Evaluation runs made through the eval capability, newest first',
+    summary:
+      'Evaluation runs made through the eval capability, newest first. Needs manage-services',
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant }),
-      headers: readHeaders,
       query: z.object({ service: z.string().optional() }),
     },
-    responses: { 200: json(z.object({ data: z.array(evalRun) }), 'Runs'), ...memberRead },
+    responses: { 200: json(z.object({ data: z.array(shownEvalRun) }), 'Runs'), ...memberRead },
   }),
   createRoute({
     method: 'post',
@@ -1298,7 +1717,6 @@ const evalRoutes: RouteConfig[] = [
     description: described('manage-services', notAudited, 'The run is a task of its own.'),
     request: {
       params: z.object({ tenant }),
-      headers: readHeaders,
       body: body(
         z.object({
           capability: z.string(),
@@ -1316,14 +1734,18 @@ const evalRoutes: RouteConfig[] = [
       202: json(RunStatus, 'Started'),
       400: problem('Invalid request or no such test set'),
       403: problem('Missing right'),
-      409: problem('The monthly quota is used up'),
+      429: problem('The monthly token quota is used up'),
       ...memberRead,
+      404: problem(
+        'No access to the tenant, or capability names no service the organisation may use, at that version',
+      ),
     },
   }),
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/eval-runs/{runId}',
-    summary: 'An evaluation run of either kind: a service evaluation run or an eval capability run',
+    summary:
+      'An evaluation run of either kind: a service evaluation run or an eval capability run. Needs manage-services',
     description: described(
       member,
       notAudited,
@@ -1331,7 +1753,6 @@ const evalRoutes: RouteConfig[] = [
     ),
     request: {
       params: z.object({ tenant, runId: pathParam('runId', '6c1d0b9e') }),
-      headers: readHeaders,
     },
     responses: {
       200: json(
@@ -1339,7 +1760,7 @@ const evalRoutes: RouteConfig[] = [
           ServiceEvalRun.extend({ kind: z.literal('service') }),
           z.object({
             kind: z.literal('kernel'),
-            run: evalRun,
+            run: shownEvalRun,
             provenance: evalRun.shape.provenance,
             metrics: z.record(z.string(), metricSummary),
             byTag: z.record(z.string(), z.record(z.string(), metricSummary)),
@@ -1355,35 +1776,49 @@ const evalRoutes: RouteConfig[] = [
     path: '/eval-tasks/{task}',
     summary: 'Status of an evaluation started with POST /tenants/{tenant}/eval-runs',
     description: described(
-      'The tenant that started it; an operator needs a support session',
+      'The tenant that started it',
       notAudited,
-      'Read from the task and the stored run, so every instance answers the same.',
+      'Read from the task and the stored run, so every instance answers the same, except waiting-for-scores: only the instance running the eval knows its judges have not delivered, and the others answer running.',
     ),
-    request: { params: z.object({ task }), headers: readHeaders },
+    request: { params: z.object({ task }) },
     responses: { 200: json(RunStatus, 'Status'), ...evalProblems },
   }),
   createRoute({
     method: 'get',
     path: '/eval-runs/compare',
-    summary: 'Paired bootstrap comparison of two evaluation runs on one metric',
-    description: described(
-      'Access to the tenant of both runs; an operator needs a support session',
-      notAudited,
-    ),
+    summary:
+      'Paired bootstrap comparison of two evaluation runs, one per metric. Needs manage-services',
+    description: described('Access to the tenant of both runs', notAudited),
     request: {
-      headers: readHeaders,
-      query: z.object({ baseline: z.string(), candidate: z.string(), metric: z.string() }),
+      query: z.object({
+        baseline: z.string(),
+        candidate: z.string(),
+        metric: z.string().openapi({
+          description: 'One metric or a comma list, such as `recall@10,mrr@10,ndcg@10`',
+        }),
+        allowDifferent: z.string().optional().openapi({
+          description:
+            'A comma list of what the runs may differ in: `data`, `services`, `servedModels`. A commit or judges never may',
+        }),
+      }),
     },
     responses: {
       200: json(
         z.object({
-          n: z.number().int(),
-          meanBaseline: z.number(),
-          meanCandidate: z.number(),
-          difference: z.number(),
-          ci: z.tuple([z.number(), z.number()]),
+          allowedDifferent: z.array(z.enum(['data', 'services', 'servedModels'])),
+          comparisons: z.array(
+            z.object({
+              metric: z.string(),
+              n: z.number().int(),
+              meanBaseline: z.number(),
+              meanCandidate: z.number(),
+              difference: z.number(),
+              ci: z.tuple([z.number(), z.number()]),
+            }),
+          ),
+          staleJudges: staleJudgesField,
         }),
-        'Comparison',
+        'One paired comparison per metric, in the order asked',
       ),
       ...evalProblems,
       400: problem('The runs cannot be compared'),
@@ -1392,16 +1827,13 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/eval-runs/{id}',
-    summary: 'One evaluation run with provenance and metrics',
-    description: described(
-      'Access to the tenant of the run; an operator needs a support session',
-      notAudited,
-    ),
-    request: { params: z.object({ id: pathParam('id', 'run-2026-10-12') }), headers: readHeaders },
+    summary: 'One evaluation run with provenance and metrics. Needs manage-services',
+    description: described('Access to the tenant of the run', notAudited),
+    request: { params: z.object({ id: pathParam('id', 'run-2026-10-12') }) },
     responses: {
       200: json(
         z.object({
-          run: evalRun,
+          run: shownEvalRun,
           provenance: evalRun.shape.provenance,
           metrics: z.record(z.string(), metricSummary),
           byTag: z.record(z.string(), z.record(z.string(), metricSummary)),
@@ -1414,14 +1846,18 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/feedback',
-    summary: 'Feedback on runs; a rating given fewer than five times shows only rating and date',
-    description: described(member, notAudited),
+    summary:
+      'Feedback on runs, the latest per run and credential, never who gave it and with names removed from the text',
+    description: described('manage-services', notAudited),
     request: {
       params: z.object({ tenant }),
-      headers: readHeaders,
       query: z.object({ service: z.string().optional() }),
     },
-    responses: { 200: json(z.object({ data: z.array(FeedbackView) }), 'Feedback'), ...memberRead },
+    responses: {
+      200: json(z.object({ data: z.array(FeedbackView) }), 'Feedback'),
+      ...memberRead,
+      403: problem('Missing right: manage-services'),
+    },
   }),
   createRoute({
     method: 'post',
@@ -1457,7 +1893,6 @@ const evalRoutes: RouteConfig[] = [
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant }),
-      headers: readHeaders,
       query: z.object({ service: z.string().optional() }),
     },
     responses: {
@@ -1584,12 +2019,16 @@ const GateDefinition = z.object({ ...definitionStamp, spec: gate }).openapi('Gat
 const GateInput = z
   .object({
     metric: z.string(),
-    kind: z.enum(['threshold', 'no-regression']),
+    kind: z.enum(['threshold', 'no-regression', 'no-decrease']),
     threshold: z.number().min(0).max(1).optional().describe('Required for a threshold gate'),
     maxRegression: z.number().min(0).max(1).optional(),
     perTag: z.boolean().optional(),
     languages: z.array(z.enum(['nb', 'nn', 'en'])).optional(),
     split: z.enum(splits).optional(),
+    mode: z
+      .enum(['block', 'report'])
+      .optional()
+      .describe('report: the gate is shown, never blocks'),
     mandatory: z.boolean().optional().describe('Only the platform makes a gate mandatory'),
   })
   .openapi('GateInput');
@@ -1674,7 +2113,7 @@ const scopedRoutes = (
       path: `/tenants/{tenant}/${segment}`,
       summary: `Platform ${noun}s and the tenant's own`,
       description: described(member, notAudited),
-      request: { params: z.object({ tenant }), headers: readHeaders },
+      request: { params: z.object({ tenant }) },
       responses: { 200: json(list(true), `${noun}s`), ...configRead },
     }),
     createRoute({
@@ -1706,7 +2145,7 @@ const scopedRoutes = (
       path: `/tenants/{tenant}/${segment}/{id}/versions`,
       summary: `Every stored version of one of the tenant's ${noun}s`,
       description: described(member, notAudited),
-      request: { params: z.object({ tenant, id }), headers: readHeaders },
+      request: { params: z.object({ tenant, id }) },
       responses: { 200: versions, ...configRead },
     }),
   ];
@@ -1714,7 +2153,7 @@ const scopedRoutes = (
 
 const configRoutes: RouteConfig[] = [
   ...scopedRoutes('gates', 'gate', GateDefinition, GateInput, gate, {
-    kinds: z.array(z.enum(['threshold', 'no-regression'])),
+    kinds: z.array(z.enum(['threshold', 'no-regression', 'no-decrease'])),
   }),
   ...scopedRoutes('guardrail-rules', 'guardrail rule', RuleDefinition, RuleInput, customRuleSpec, {
     kinds: z.array(z.enum(ruleKinds)),
@@ -1731,7 +2170,7 @@ const Hit = z.object({
 const diagnosticsProblems = {
   400: problem('Invalid request or settings'),
   401: problem('Not signed in'),
-  404: problem('Not an operator, no support session, or not found'),
+  404: problem('Not an operator, or not found'),
 };
 
 const diagnosticsRoutes: RouteConfig[] = [
@@ -1740,10 +2179,9 @@ const diagnosticsRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/diagnostics/retrieve',
     summary:
       'Run retrieval for a service or a dataset with optional overrides and show chunks and trace',
-    description: described('Operators in a support session', notAudited),
+    description: described('Operators', notAudited),
     request: {
       params: z.object({ tenant }),
-      headers: readHeaders,
       body: body(
         z.object({
           service: z.string().optional().describe('Exactly one of service and dataset'),
@@ -1794,10 +2232,9 @@ const diagnosticsRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/diagnostics/services/{service}/resolution',
     summary: 'How a service resolves: version, strategy, model, knowledge and changed settings',
-    description: described('Operators in a support session', notAudited),
+    description: described('Operators', notAudited),
     request: {
       params: z.object({ tenant, service: pathParam('service', 'kudos') }),
-      headers: readHeaders,
     },
     responses: {
       200: json(
@@ -1830,10 +2267,9 @@ const diagnosticsRoutes: RouteConfig[] = [
     method: 'post',
     path: '/tenants/{tenant}/diagnostics/plan',
     summary: "Show the search queries the service's planner makes for a question",
-    description: described('Operators in a support session', notAudited, 'Calls the model.'),
+    description: described('Operators', notAudited, 'Calls the model.'),
     request: {
       params: z.object({ tenant }),
-      headers: readHeaders,
       body: body(z.object({ service: z.string(), query: z.string() })),
     },
     responses: {
@@ -1853,15 +2289,21 @@ const diagnosticsRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/diagnostics/tasks/{task}/attribution',
-    summary: 'Which chunks a run found, showed and read, per search',
-    description: described('Operators in a support session', notAudited),
-    request: { params: z.object({ tenant, task }), headers: readHeaders },
+    summary: 'Which chunks a run found, showed, read and cited, per search',
+    description: described(
+      'manage-services in the organisation that owns the run, or an operator',
+      notAudited,
+    ),
+    request: { params: z.object({ tenant, task }) },
     responses: {
       200: json(
         z.object({
           task: z.string(),
           service: z.string(),
-          displayLimit: z.number().int(),
+          displayLimit: z.number().int().openapi({
+            description:
+              'Documents per page of a search (search.displayLimit); displayed holds up to three hits of each document on the first page',
+          }),
           searches: z.array(
             z.object({ queries: z.array(z.string()), hits: z.array(Hit), displayed: z.array(Hit) }),
           ),
@@ -1869,10 +2311,16 @@ const diagnosticsRoutes: RouteConfig[] = [
           pool: z.array(Hit),
           displayed: z.array(Hit),
           read: z.array(Hit),
+          cited: z
+            .array(Hit)
+            .optional()
+            .describe('The chunks the answer cites, in the order it first cites them'),
         }),
         'Attribution',
       ),
       ...diagnosticsProblems,
+      403: problem('Lacks manage-services in the organisation'),
+      404: problem('Not found, or the run belongs to another organisation'),
     },
   }),
 ];
@@ -1889,6 +2337,9 @@ const MatrixRunView = z.object({
   costNok: z.number().nullable(),
   testSets: z.number().int(),
   done: z.number().int(),
+  casesDone: z.number().int(),
+  casesTotal: z.number().int(),
+  resumed: z.number().int().optional(),
   error: z.string().optional(),
 });
 
@@ -1923,6 +2374,10 @@ const matrixTable = z.object({
       testSet: z.string(),
       kind: z.string(),
       scores: z.array(z.number().int().nullable()),
+      cases: z
+        .array(z.object({ passed: z.number().int(), total: z.number().int() }).nullable())
+        .optional()
+        .describe('Cases passed of the cases run, per column'),
     }),
   ),
 });
@@ -2032,6 +2487,121 @@ const qualityRoutes: RouteConfig[] = [
     },
   }),
   createRoute({
+    method: 'get',
+    path: '/operator/quality/sink-labels',
+    summary:
+      "Every tenant's trace connections and the labels brought back from them that wait for a decision",
+    description: described(operator, notAudited),
+    responses: {
+      200: json(
+        z.object({
+          connections: z.array(
+            z.object({ tenant: z.string(), connection: z.string(), labels: z.boolean() }),
+          ),
+          batches: z.array(
+            z
+              .object({
+                tenant: z.string(),
+                connection: z.string(),
+                judge: z
+                  .string()
+                  .describe(
+                    'The judge the labels calibrate, such as langfuse:<tenant>/<connection>/<rule>',
+                  ),
+                name: z.string(),
+                labels: z.array(
+                  z.object({
+                    id: z.string(),
+                    revision: z.string(),
+                    run: z.string(),
+                    case: z.string(),
+                    repeat: z.number().int(),
+                    humanLabel: z.string(),
+                    judgeLabel: z
+                      .string()
+                      .optional()
+                      .describe("The judge's own verdict; absent when it did not score the case"),
+                    labeller: z.string().describe('A pseudonym, per agency'),
+                  }),
+                ),
+                paired: z.number().int(),
+                alike: z.number().int(),
+                unpaired: z.number().int(),
+                labellers: z.number().int(),
+              })
+              .describe('The pending labels of one connection and judge'),
+          ),
+        }),
+        'Sink labels',
+      ),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/quality/sink-labels/fetch',
+    summary:
+      "Read what people labelled in a tenant's trace connection: new labels and edits on cases genki sent wait as pending, deleted ones stop counting",
+    description: described(operator, notAudited),
+    request: { body: body(z.object({ tenant: z.string(), connection: z.string() })) },
+    responses: {
+      200: json(
+        z.object({
+          pending: z.number().int(),
+          shared: z
+            .array(z.object({ name: z.string(), rules: z.array(z.string()) }))
+            .describe(
+              'Scores that two or more rules write under one name, so their labels cannot be told apart and none is made',
+            ),
+        }),
+        'Fetched',
+      ),
+      400: problem('Tenant or connection missing'),
+      404: problem('No such tenant or connection'),
+      409: problem('The connection does not bring labels back'),
+      502: problem(
+        'Langfuse refused or failed; nothing changed, and the error says what it answered',
+      ),
+      ...operatorOnly,
+    },
+  }),
+  ...(['accept', 'reject'] as const).map((decision) =>
+    createRoute({
+      method: 'post',
+      path: `/operator/quality/sink-labels/${decision}`,
+      summary:
+        decision === 'accept'
+          ? "Accept a connection's pending labels for one judge, so they count in its agreement"
+          : "Reject a connection's pending labels for one judge; they come back only if edited",
+      description: described(operator, audited),
+      request: {
+        headers: operatorWriteHeaders,
+        body: body(
+          z.object({
+            tenant: z.string(),
+            connection: z.string(),
+            judge: z.string(),
+            labels: z
+              .array(z.object({ id: z.string(), revision: z.string() }))
+              .optional()
+              .describe('The labels the operator was shown; without it, every pending one'),
+          }),
+        ),
+      },
+      responses: {
+        200: json(
+          decision === 'accept'
+            ? z.object({ accepted: z.number().int() })
+            : z.object({ rejected: z.number().int() }),
+          decision === 'accept' ? 'Accepted' : 'Rejected',
+        ),
+        400: problem('Missing change reason, or labels that are not a list'),
+        404: problem('No pending labels for that connection and judge'),
+        ...operatorOnly,
+      },
+    }),
+  ),
+  createRoute({
     method: 'post',
     path: '/operator/quality/matrix/estimate',
     summary: 'Estimate the cost of running every affected test set on a new model',
@@ -2100,6 +2670,9 @@ const qualityRoutes: RouteConfig[] = [
           descriptor: z.string(),
           model: z.string(),
           result: z.unknown(),
+          exchange: WireExchange.optional().describe(
+            'What was sent and answered, masked; record it as a fixture of an upload in review',
+          ),
         }),
         'The typed result',
       ),
@@ -2156,6 +2729,29 @@ const qualityRoutes: RouteConfig[] = [
     },
   }),
   createRoute({
+    method: 'delete',
+    path: '/operator/operation-kinds/{kind}',
+    summary: 'Delete an operation kind that is not built in and that no descriptor describes',
+    description: described(
+      operator,
+      audited,
+      'The kind stops being listed in this environment and starts again in test if a descriptor describes it later. Models bind a kind only through a descriptor, so a kind without one has no users.',
+    ),
+    request: {
+      params: z.object({ kind: pathParam('kind', 'compose') }),
+      headers: operatorWriteHeaders,
+    },
+    responses: {
+      204: { description: 'Deleted' },
+      400: problem('Missing change reason'),
+      ...operatorOnly,
+      404: problem('The kind is not listed'),
+      409: problem(
+        'urn:genai:problem:operation-kind-built-in: the kind is built in. urn:genai:problem:operation-kind-in-use: descriptors still describe it; `usedBy` lists them',
+      ),
+    },
+  }),
+  createRoute({
     method: 'get',
     path: '/operator/operation-descriptors',
     summary: 'The bundled and uploaded operation descriptors, with operation@1 on their fixtures',
@@ -2178,6 +2774,13 @@ const qualityRoutes: RouteConfig[] = [
     responses: {
       200: json(
         OperationDescriptorView.extend({
+          input: z
+            .record(z.string(), z.unknown())
+            .optional()
+            .describe("The descriptor's typed input shape, to build a form from"),
+          usedBy: z
+            .array(ServiceUse)
+            .describe('Published services whose step flows call the descriptor'),
           document: z.record(z.string(), z.unknown()).optional(),
           fixtureCases: z.array(OperationFixture).optional(),
         }),
@@ -2194,7 +2797,7 @@ const qualityRoutes: RouteConfig[] = [
     description: described(
       operator,
       audited,
-      'The loader rules and operation@1, with the masking probe, run on the fixtures before anything is stored. An upload starts in review: an operator tries it in the raw tier (test only). It cannot replace a bundled descriptor, nor a described upload; upload a new version instead. At most 20 fixtures and 512 KiB.',
+      'The loader rules, and operation@1 with the masking probe on any fixtures, run before anything is stored. An upload starts in review: an operator tries it in the raw tier (test only) and records fixtures from the tries. It cannot replace a bundled descriptor, nor a described upload; upload a new version instead. At most 20 fixtures and 512 KiB.',
     ),
     request: {
       params: z.object({ id: pathParam('id', 'example/classify@1') }),
@@ -2204,7 +2807,7 @@ const qualityRoutes: RouteConfig[] = [
           descriptor: z
             .union([z.string(), z.record(z.string(), z.unknown())])
             .describe('The descriptor as YAML or JSON text, or as a JSON object'),
-          fixtures: z.array(OperationFixture).min(1).max(20),
+          fixtures: z.array(OperationFixture).max(20).optional(),
         }),
       ),
     },
@@ -2248,7 +2851,44 @@ const qualityRoutes: RouteConfig[] = [
       ...operatorOnly,
       404: problem('No such upload'),
       409: problem('A bundled descriptor changes through a pull request'),
-      422: problem('The stored upload no longer passes the loader rules'),
+      422: problem(
+        'The stored upload no longer passes the loader rules, or to described without fixtures that pass operation@1',
+      ),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/operation-descriptors/{id}/fixtures',
+    summary: 'Record a synthetic try as a fixture of an upload in review (test only)',
+    description: described(
+      operator,
+      audited,
+      'The exchange must be the one the try answered: the try kept its digest. The fixture holds the masked input. operation@1 runs on every fixture before anything is stored.',
+    ),
+    request: {
+      params: z.object({ id: pathParam('id', 'example/classify@1') }),
+      headers: operatorWriteHeaders,
+      body: body(
+        z.object({
+          task: z.string().describe('The task of the try, from its answer'),
+          name: z.string().describe('Lower case letters, digits and dashes'),
+          exchange: WireExchange,
+        }),
+      ),
+    },
+    responses: {
+      201: json(
+        OperationDescriptorView.extend({ step: z.literal('fixture-recorded') }),
+        'The descriptor with the new fixture',
+      ),
+      400: problem('Invalid body or missing change reason'),
+      401: problem('Not signed in'),
+      403: problem('Not an operator, or not a test environment'),
+      404: problem('No such upload'),
+      409: problem('A bundled descriptor, or a described upload'),
+      422: problem(
+        'Not a finished try of this descriptor, an exchange it did not answer, a name in use, or operation@1 fails',
+      ),
     },
   }),
   createRoute({
@@ -2303,11 +2943,11 @@ const qualityRoutes: RouteConfig[] = [
   createRoute({
     method: 'post',
     path: '/operator/quality/matrix/release',
-    summary: 'Release a candidate model; refused when a test set is more than 3 points worse',
+    summary: 'Release a candidate model; the matrix result is information, not a gate',
     description: described(
       operator,
       audited,
-      'Without a matrix run the reason must have at least 20 characters.',
+      'The reason needs at least 10 characters, with or without a matrix run. A release check can be plugged into the module to refuse on the result; none is on by default.',
     ),
     request: {
       headers: operatorWriteHeaders,
@@ -2327,7 +2967,7 @@ const qualityRoutes: RouteConfig[] = [
       400: problem('Invalid request or too short reason'),
       404: problem('No such candidate model'),
       409: {
-        description: 'Already released, matrix not run, or a test set got worse',
+        description: 'Already released, or refused by a plugged release check',
         content: {
           'application/problem+json': { schema: Problem.extend({ run: z.string().optional() }) },
         },
@@ -2337,22 +2977,53 @@ const qualityRoutes: RouteConfig[] = [
   }),
 ];
 
+const Latency = z.object({
+  p50Ms: z.number().int(),
+  p95Ms: z.number().int(),
+  runs: z.number().int().describe('Ended runs the percentiles are taken over'),
+});
+
 const Day = z.object({
   date: z.string(),
   usage: Usage.extend({ bySource: BySource }),
-  byService: z.record(z.string(), UsageWithRuns),
+  byService: z.record(
+    z.string(),
+    UsageWithRuns.extend({
+      latency: Latency.nullable().describe(
+        "Milliseconds from start to end of the service's runs started this day that have ended, by nearest rank; null when none has",
+      ),
+    }),
+  ),
   byModel: z.record(z.string(), Usage),
+  testing: Usage.describe('Test-set and playground runs on this day'),
+  ingestion: Usage.describe('Ingestion on this day'),
+  internal: UsageWithRuns.describe(
+    'Runs of internal services on this day, counted without naming them',
+  ),
 });
 
 const TenantUsage = z
   .object({
     from: z.string(),
     to: z.string(),
-    priced: z.boolean(),
-    totals: UsageWithRuns.describe('The sum of genki and the AI gateway, when one is configured'),
+    priced: z.boolean().describe('The same as totals.priced'),
+    totals: PeriodTotals.describe('The sum of genki and the AI gateway, when one is configured'),
     daily: z.array(Day),
     byService: z.array(
-      z.object({ service: z.string(), usage: UsageWithRuns, title: z.string().optional() }),
+      z.object({
+        service: z.string(),
+        usage: UsageWithRuns,
+        latency: Latency.nullable().describe(
+          "Milliseconds from a run's start to its end in the period, by nearest rank; null when no run ended",
+        ),
+        people: z
+          .number()
+          .int()
+          .nullable()
+          .optional()
+          .describe('Different people who ran the service in the period; null when fewer than 5'),
+        title: z.string().optional(),
+      }),
     ),
     byModel: z.array(
       z.object({
@@ -2376,7 +3047,11 @@ const TenantUsage = z
       .optional()
       .describe("The AI gateway's rows per owner, in the currency it charged"),
     byProject: z.array(z.object({ project: z.string(), usage: UsageWithRuns, name: z.string() })),
+    byEnvironment: z
+      .array(z.object({ environment: z.string(), usage: UsageWithRuns }))
+      .describe('Service runs per service environment'),
     project: z.string().optional(),
+    environment: z.string().optional(),
     ingestion: z.object({
       usage: Usage,
       byDataset: z.array(z.object({ dataset: z.string(), usage: Usage })),
@@ -2385,6 +3060,21 @@ const TenantUsage = z
       usage: Usage,
       byOrigin: z.array(z.object({ origin: z.string(), usage: Usage })),
     }),
+    internal: z
+      .object({ usage: UsageWithRuns })
+      .describe('Runs of internal services, which count towards the quota but are not named'),
+    quota: z
+      .object({
+        usedTokens: z.number().int(),
+        monthlyTokens: z.number().int(),
+        usedPercent: z.number(),
+        alertPercent: z.number(),
+        alert: z.boolean().describe('True once this month has used alertPercent of the quota'),
+      })
+      .optional()
+      .describe(
+        'The monthly token quota for the calendar month (UTC), whatever days asks for. It counts every run but the builder assistant, internal services included, and not ingestion or the AI gateway',
+      ),
   })
   .openapi('TenantUsage');
 
@@ -2396,25 +3086,157 @@ const AuditRecord = z
     actor: z.string(),
     actorName: z.string().optional(),
     onBehalfOf: z.string().optional(),
+    via: z
+      .enum(['design-connector'])
+      .optional()
+      .describe('Set when the person acted through a connector, such as Claude in Utforming'),
     at: z.string(),
     outcome: z.enum(['applied', 'rejected']),
     target: z.string(),
     reason: z.string(),
+    systemReason: z
+      .literal(true)
+      .optional()
+      .describe(
+        "The reason matches one the platform or the portal writes itself, shown in the caller's language",
+      ),
+    flag: z
+      .object({
+        key: z.string(),
+        on: z.boolean().nullable().optional().describe('Null when the personal choice was removed'),
+        person: z
+          .object({ self: z.boolean(), name: z.string().optional() })
+          .optional()
+          .describe('Set when the change concerned one person'),
+      })
+      .optional()
+      .describe('What a feature flag change did, for platform.flag.* entries'),
   })
   .openapi('AuditRecord');
+
+const InboxItem = z
+  .object({
+    type: z.enum(inboxTypes),
+    id: z.string().describe('The id of the waiting item in its own list'),
+    tenant: z.string().nullable().describe('The tenant it concerns; null for several or all'),
+    tenantName: z.string().optional(),
+    tenants: z
+      .array(z.string())
+      .optional()
+      .describe('For an incident: the tenants it concerns, empty for all'),
+    what: z
+      .string()
+      .describe(
+        'What it concerns: the setting, organisation, block, work instruction, suggestion, incident or flag',
+      ),
+    from: z.string().nullable().describe('Who asked or set it, by name when known'),
+    waitingSince: z.string(),
+    due: z.string().optional().describe('For a flag override that expires: when it does'),
+    blocks: z.boolean().describe('Whether the tenant cannot go on until an operator acts'),
+    action: z
+      .object({ method: z.enum(['GET', 'POST', 'PUT', 'DELETE']), path: z.string() })
+      .describe('The route that acts on it'),
+    detail: z.record(z.string(), z.unknown()).optional(),
+  })
+  .openapi('InboxItem');
+
+const OperationsOverview = z
+  .object({
+    incidents: z.array(z.object({ title: z.string(), text: z.string() })),
+    pastIncidents: z
+      .array(z.object({ date: z.string(), title: z.string(), text: z.string() }))
+      .optional()
+      .describe(
+        'Resolved incidents that concerned the tenant in the last 90 days, newest first; date is when it started',
+      ),
+    components: z.array(
+      z.object({
+        name: z.string(),
+        status: z.enum(['normal', 'degraded', 'down']),
+        errorRate: z.string().optional(),
+        p95: z.string().optional(),
+        note: z.string().optional(),
+      }),
+    ),
+    queueStats: z.array(z.object({ label: z.string(), value: z.string() })),
+    queue: z.array(
+      z.object({
+        type: z.string(),
+        what: z.string(),
+        status: z.enum(['running', 'waiting', 'failed']),
+        age: z.string(),
+        at: z.string(),
+      }),
+    ),
+    triggers: z.array(
+      z.object({
+        tenant: z.string(),
+        what: z.string(),
+        error: z.string(),
+        failedAt: z.string(),
+        lastSuccess: z.string().optional(),
+      }),
+    ),
+  })
+  .openapi('OperationsOverview');
+
+const QuotaRequest = z
+  .object({
+    id: z.string(),
+    monthlyTokens: z.number().int().describe('The monthly token quota asked for'),
+    reason: z.string(),
+    requestedBy: z.string(),
+    requestedByName: z.string().optional(),
+    requestedAt: z.string(),
+    state: z.enum(['pending', 'approved', 'rejected']),
+    decision: z
+      .object({
+        by: z.string(),
+        byName: z.string().optional(),
+        at: z.string(),
+        reason: z.string(),
+        monthlyTokens: z.number().int().optional().describe('The quota set on approval'),
+      })
+      .optional(),
+    postponed: z
+      .object({
+        until: z.string(),
+        by: z.string(),
+        byName: z.string().optional(),
+        at: z.string(),
+        note: z.string().optional(),
+      })
+      .optional()
+      .describe('Operators only: the request is out of the inbox until this date'),
+  })
+  .openapi('QuotaRequest');
+
+const Incident = z
+  .object({
+    id: z.string(),
+    title: z.string(),
+    text: z.string(),
+    tenants: z.array(z.string()).describe('The tenants it concerns; empty means all'),
+    startedAt: z.string(),
+    resolvedAt: z.string().optional(),
+  })
+  .openapi('Incident');
 
 const operationsRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/usage',
-    summary: 'Tokens, requests and cost per day, service, model and project',
+    summary: 'Tokens, requests and cost per day, service, model, project and environment',
     description: described('view-usage', notAudited),
     request: {
       params: z.object({ tenant }),
-      headers: readHeaders,
       query: z.object({
         days: z.string().optional().describe('1 to 366, default 30'),
         project: z.string().optional().describe('Only runs in this project; leaves out ingestion'),
+        environment: z
+          .string()
+          .optional()
+          .describe('Only service runs in this environment; leaves out ingestion and testing'),
       }),
     },
     responses: { 200: json(TenantUsage, 'Usage'), 403: problem('Missing right'), ...memberRead },
@@ -2437,7 +3259,7 @@ const operationsRoutes: RouteConfig[] = [
         z.object({
           from: z.string(),
           to: z.string(),
-          data: z.array(z.object({ orgNumber: z.string(), usage: UsageWithRuns })),
+          data: z.array(z.object({ orgNumber: z.string(), usage: PeriodTotals })),
         }),
         'Usage',
       ),
@@ -2461,9 +3283,40 @@ const operationsRoutes: RouteConfig[] = [
     method: 'get',
     path: '/operator/audit',
     summary: 'The whole audit log, newest first',
-    description: described(operator, notAudited),
+    description: described(
+      operator,
+      notAudited,
+      'from, to, actor, action, by and tenant narrow the entries before limit and offset page them; total counts what they keep.',
+    ),
+    request: {
+      query: z.object({
+        ...auditFilterQuery,
+        tenant: z
+          .string()
+          .regex(/^\d{9}$/)
+          .optional()
+          .openapi({
+            param: { name: 'tenant', in: 'query' },
+            description: 'Only the entries in this tenant',
+          }),
+        limit: z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(500)
+          .optional()
+          .openapi({ param: { name: 'limit', in: 'query' } }),
+        offset: z.coerce
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .openapi({ param: { name: 'offset', in: 'query' } }),
+      }),
+    },
     responses: {
-      200: json(z.object({ data: z.array(AuditRecord) }), 'Audit log'),
+      200: json(z.object({ data: z.array(AuditRecord), total: z.number().int() }), 'Audit log'),
+      400: problem('An invalid filter'),
       404: problem('No audit log is kept'),
       ...operatorOnly,
     },
@@ -2485,44 +3338,286 @@ const operationsRoutes: RouteConfig[] = [
   }),
   createRoute({
     method: 'get',
+    path: '/tenants/{tenant}/quota-requests',
+    summary: "The tenant's requests for a larger monthly token quota, newest first",
+    description: described('view-usage', notAudited),
+    request: { params: z.object({ tenant }) },
+    responses: {
+      200: json(z.object({ data: z.array(QuotaRequest) }), 'Requests'),
+      403: problem('Missing right'),
+      ...memberRead,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/quota-requests',
+    summary:
+      'Ask Digdir for a larger monthly token quota; the change reason is the reason for the request',
+    description: described(
+      'manage-services',
+      audited,
+      'An operator decides it; an approval does not change the quota by itself.',
+    ),
+    request: {
+      params: z.object({ tenant }),
+      headers: namedWriteHeaders,
+      body: body(z.object({ monthlyTokens: z.number().int().min(1) })),
+    },
+    responses: {
+      201: json(QuotaRequest, 'Requested'),
+      409: problem(`${quotaRequestPendingType}: a request is already waiting for a decision`),
+      ...memberWrite,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/status',
+    summary:
+      "Platform health as the tenant sees it: shared components, the tenant's own runs, ingestion and failing schedules, and open incidents that concern it",
+    description: described(member, notAudited),
+    request: { params: z.object({ tenant }) },
+    responses: { 200: json(OperationsOverview, 'Status'), ...memberRead },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/quota-requests',
+    summary: 'Quota requests from every tenant, newest first',
+    description: described(operator, notAudited),
+    request: {
+      query: z.object({ state: z.enum(['pending', 'approved', 'rejected']).optional() }),
+    },
+    responses: {
+      200: json(
+        z.object({
+          data: z.array(
+            QuotaRequest.extend({
+              tenant: z.string(),
+              tenantName: z.string(),
+              quota: z
+                .object({ usedTokens: z.number().int(), monthlyTokens: z.number().int() })
+                .optional()
+                .describe("The tenant's use this calendar month and its current monthly quota"),
+            }),
+          ),
+        }),
+        'Requests',
+      ),
+      400: problem('Unknown state'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/quota-requests/{tenant}/{id}/decision',
+    summary:
+      "Approve, reject or postpone a quota request; approving sets the tenant's usage.monthlyTokens to monthlyTokens or the amount asked for, audited in the tenant's log",
+    description: described(
+      operator,
+      audited,
+      "Postponing keeps the request waiting and out of GET /operator/inbox until the date; it is audited as platform.quota.postpone in the platform's log only, and the tenant does not see it or its note.",
+    ),
+    request: {
+      params: z.object({ tenant, id: pathParam('id', '7d4c1b3e-1f0a-4e2b-9c8d-5a6b7c8d9e0f') }),
+      headers: operatorWriteHeaders,
+      body: body(
+        z.union([
+          z.object({
+            decision: z.literal('approved'),
+            monthlyTokens: z
+              .number()
+              .int()
+              .min(1)
+              .max(10_000_000_000)
+              .optional()
+              .describe('The new quota; the amount asked for when left out'),
+          }),
+          z.object({ decision: z.literal('rejected') }),
+          z.object({
+            decision: z.literal('postponed'),
+            until: z.iso
+              .date()
+              .openapi({ example: '2026-12-01' })
+              .describe('A date after today in Oslo'),
+            note: z.string().trim().min(1).max(1000).optional().describe('For operators only'),
+          }),
+        ]),
+      ),
+    },
+    responses: {
+      200: json(QuotaRequest, 'Decided'),
+      400: problem(
+        'Invalid decision, missing change reason, a quota the setting refuses, or a postpone date that is not after today',
+      ),
+      404: problem('No such request'),
+      409: problem(`${quotaRequestDecidedType}: the request is already decided`),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/inbox',
+    summary:
+      'Everything waiting on an operator in one list, oldest first, with flag overrides that expire within seven days last',
+    description: described(
+      operator,
+      notAudited,
+      'Quota requests (not postponed ones), access requests, block share and building block approval requests, work instruction shares, suggestions for Digdir, open incidents and expiring flag overrides. Block share requests are listed only while blockStudio is on for the caller.',
+    ),
+    request: {
+      query: z.object({
+        type: z.enum(inboxTypes).optional(),
+        tenant: z.string().optional().describe('Only the items for this tenant'),
+      }),
+    },
+    responses: {
+      200: json(z.object({ data: z.array(InboxItem) }), 'Waiting items'),
+      400: problem('Unknown type'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/tenants/{tenant}',
+    summary:
+      'One tenant at a glance: name, status, what needs an operator, tokens against the quota with a month-end forecast, cost, services, failed runs and the latest audit entries',
+    description: described(
+      operator,
+      notAudited,
+      'The forecast spreads the tokens used so far this month evenly over the whole month.',
+    ),
+    request: { params: z.object({ tenant }) },
+    responses: {
+      200: json(
+        z
+          .object({
+            orgNumber: z.string(),
+            name: z.string(),
+            status: z.enum(['active', 'onboarding', 'paused']),
+            needsAction: z
+              .array(InboxItem)
+              .describe(
+                "The tenant's inbox items with actor ids, not names, and a quota item when it has used 90 % or more without a waiting request",
+              ),
+            tokens: z
+              .object({
+                usedTokens: z.number().int(),
+                monthlyTokens: z.number().int(),
+                usedPercent: z.number(),
+                forecastTokens: z.number().int(),
+              })
+              .nullable(),
+            cost: z.object({
+              from: z.string(),
+              costMicroNok: z.number().int().nullable(),
+              priced: z.boolean(),
+            }),
+            services: z.object({
+              total: z.number().int().describe('Services that are not archived'),
+              inUse: z.number().int().describe('Of those, the ones not paused'),
+            }),
+            failedRunsLast7Days: z.number().int(),
+            latestAudit: z.array(AuditRecord).describe('The five newest entries'),
+          })
+          .openapi('OperatorTenantOverview'),
+        'Overview',
+      ),
+      404: problem('No such tenant'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/failed-runs',
+    summary:
+      'Failed runs in every tenant since the start of today in Oslo, newest first, with the cause',
+    description: described(operator, notAudited, 'Ids, times and causes only, no run content.'),
+    request: {
+      query: z.object({
+        from: z
+          .union([z.iso.date(), z.iso.datetime({ offset: true })])
+          .optional()
+          .describe(
+            'A date (from the start of that Oslo day) or an ISO time, at most 31 days back; today by default',
+          ),
+      }),
+    },
+    responses: {
+      200: json(
+        z.object({
+          from: z.string(),
+          data: z.array(
+            z.object({
+              task: z.string(),
+              tenant: z.string(),
+              tenantName: z.string(),
+              service: z.string().nullable(),
+              serviceName: z.string().nullable(),
+              at: z.string(),
+              failure: z
+                .object({ code: z.string(), reason: z.string(), step: z.string().optional() })
+                .nullable(),
+            }),
+          ),
+        }),
+        'Failed runs',
+      ),
+      400: problem('An invalid from, or one more than 31 days back'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/incidents',
+    summary: 'Every incident operators have written, open and resolved, newest first',
+    description: described(operator, notAudited),
+    responses: { 200: json(z.object({ data: z.array(Incident) }), 'Incidents'), ...operatorOnly },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/incidents',
+    summary:
+      'Write an incident that tenants see in their status; without tenants it concerns all of them',
+    description: described(operator, audited),
+    request: {
+      headers: operatorWriteHeaders,
+      body: body(
+        z.object({
+          title: z.string().max(200),
+          text: z.string().max(4000),
+          tenants: z.array(z.string()).optional(),
+        }),
+      ),
+    },
+    responses: {
+      201: json(Incident, 'Written'),
+      400: problem('Invalid incident or missing change reason'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/incidents/{id}/resolve',
+    summary: 'Mark an incident resolved; tenants stop seeing it',
+    description: described(operator, audited),
+    request: {
+      params: z.object({ id: pathParam('id', '7d4c1b3e-1f0a-4e2b-9c8d-5a6b7c8d9e0f') }),
+      headers: operatorWriteHeaders,
+    },
+    responses: {
+      200: json(Incident, 'Resolved'),
+      400: problem('Missing change reason'),
+      404: problem('No such incident'),
+      409: problem(`${incidentResolvedType}: the incident is already resolved`),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'get',
     path: '/operator/operations',
     summary: 'Incidents, component health, queue and failing triggers',
     description: described(operator, notAudited),
     responses: {
-      200: json(
-        z.object({
-          incidents: z.array(z.object({ title: z.string(), text: z.string() })),
-          components: z.array(
-            z.object({
-              name: z.string(),
-              status: z.enum(['normal', 'degraded', 'down']),
-              errorRate: z.string().optional(),
-              p95: z.string().optional(),
-              note: z.string().optional(),
-            }),
-          ),
-          queueStats: z.array(z.object({ label: z.string(), value: z.string() })),
-          queue: z.array(
-            z.object({
-              type: z.string(),
-              what: z.string(),
-              status: z.enum(['running', 'waiting', 'failed']),
-              age: z.string(),
-              at: z.string(),
-            }),
-          ),
-          triggers: z.array(
-            z.object({
-              tenant: z.string(),
-              what: z.string(),
-              error: z.string(),
-              failedAt: z.string(),
-              lastSuccess: z.string().optional(),
-            }),
-          ),
-        }),
-        'Operations',
-      ),
+      200: json(OperationsOverview, 'Operations'),
       ...operatorOnly,
     },
   }),
@@ -2557,8 +3652,12 @@ const operationsRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/overview',
     summary: 'Start page: services, recent runs, usage this month and what needs attention',
-    description: described(member, notAudited),
-    request: { params: z.object({ tenant }), headers: readHeaders },
+    description: described(
+      member,
+      notAudited,
+      'recentTasks is empty for a member without manage-services or view-usage.',
+    ),
+    request: { params: z.object({ tenant }) },
     responses: {
       200: json(
         z.object({
@@ -2574,7 +3673,7 @@ const operationsRoutes: RouteConfig[] = [
             }),
           ),
           recentTasks: z.array(TaskBase.extend({ usage: Usage.optional() })),
-          usageThisMonth: UsageWithRuns.optional(),
+          usageThisMonth: PeriodTotals.optional(),
           qualityWarnings: z.array(z.object({ service: z.string(), message: z.string() })),
           review: z.object({
             pendingToolChanges: z.number().int(),
@@ -2800,6 +3899,13 @@ const versionHeader = z
   .optional()
   .describe('Pin a published version of the service; a positive whole number');
 
+const environmentHeader = z
+  .string()
+  .optional()
+  .describe(
+    'Run the version this service environment points to, such as test. Without it, prod, or the first environment the key or frontend may use. A key or frontend bound to environments may pin with GenAI-Version only a version one of them runs',
+  );
+
 const ToolResult = z
   .object({
     answer: z.string(),
@@ -2817,6 +3923,8 @@ const ToolResult = z
           excerpt: z.string().optional(),
           version: z.string().optional(),
           published_at: z.string().optional(),
+          publisher: z.string().optional(),
+          document_type: z.string().optional(),
         }),
       )
       .optional(),
@@ -2938,6 +4046,7 @@ const protocolRoutes: RouteConfig[] = [
       headers: apiKeyHeaders.extend({
         'mcp-protocol-version': z.string().optional(),
         'genai-version': versionHeader,
+        'genai-environment': environmentHeader,
       }),
       body: body(JsonRpcRequest),
     },
@@ -2982,7 +4091,10 @@ const protocolRoutes: RouteConfig[] = [
     description: described('An API key or token allowed to use the service', notAudited),
     request: {
       params: z.object({ tool: pathParam('tool', '991825827__kudos') }),
-      headers: apiKeyHeaders.extend({ 'genai-version': versionHeader }),
+      headers: apiKeyHeaders.extend({
+        'genai-version': versionHeader,
+        'genai-environment': environmentHeader,
+      }),
       body: body(
         z
           .object({
@@ -3027,7 +4139,7 @@ const protocolRoutes: RouteConfig[] = [
   }),
 ];
 
-export const workRoutes: RouteConfig[] = [
+export const workRoutes: RouteConfig[] = withContentReasons([
   ...projectRoutes,
   ...taskRoutes,
   ...evalRoutes,
@@ -3037,7 +4149,7 @@ export const workRoutes: RouteConfig[] = [
   ...operationsRoutes,
   ...hookRoutes,
   ...protocolRoutes,
-];
+]);
 
 export const registerWorkRoutes = (app: unknown) => {
   const registry = (app as { openAPIRegistry?: { registerPath(route: RouteConfig): void } })

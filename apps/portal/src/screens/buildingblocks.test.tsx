@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
+import { createApiClient } from '../api';
+import { parseRoute } from '../hooks';
+import { BuildingBlocks } from './BuildingBlocks';
 import { mockAnsattporten } from '../auth';
+import type {} from '../api/blocks';
 import type { CatalogItem, CatalogProposal } from '../api/building-blocks';
-import { exampleProposal } from '../data/building-blocks';
+import { exampleBlocks } from '../data/building-blocks';
 import { mockFetch } from '../mock';
 import type { BuildingBlocksMockOptions } from '../mock/building-blocks';
 import { translator } from '../i18n';
@@ -52,16 +56,23 @@ const connectorProposal: CatalogProposal = {
   ],
   permissions: [{ type: 'network', value: 'db.fagsystem.testetaten.example.no, port 5432' }],
   tests: [{ name: 'Testlesing: 50 søknader lest uten feil.', passed: true }],
+  item: {
+    ...(exampleBlocks.find((b) => b.kind === 'dataset') as CatalogItem),
+    id: 'fagsystem',
+    name: 'Kobling for Søknadsuttrekk',
+    status: 'available',
+    usedBy: [],
+  },
 };
 
-const groupHeadings = () =>
-  within(screen.getByRole('main'))
-    .getAllByRole('heading', { level: 2 })
-    .map((h) => h.textContent)
-    .filter((t) => t !== 'Kunne ikke hente dataene');
-
-const settingFor = (label: string) =>
-  screen.getByLabelText(label, { exact: false }).closest('.bb-setting') as HTMLElement;
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 
 beforeEach(() => {
   window.location.hash = '';
@@ -70,190 +81,93 @@ afterEach(() => cleanup());
 
 const nbT = translator('nb');
 
-describe('Byggeklosser: liste', () => {
-  it('shows the blocks in use grouped by type with tabs, filters and a live count', async () => {
-    await open('#/building-blocks');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Byggeklosser' })).toBeTruthy();
-    expect(await screen.findByRole('tab', { name: 'I bruk hos oss (18)' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Katalog (27)' })).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe(
-      'Viser 18 byggeklosser som Testetaten bruker',
+describe('Katalog: én type', () => {
+  it('Ta i bruk in the catalogue asks why, takes the block into use and links to it under I bruk', async () => {
+    await open('#/building-blocks/search_engine?show=catalogue', { proposals: [] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ta i bruk Grafsøk' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Ta i bruk Grafsøk?' })).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText('Hvorfor tar dere den i bruk?'), {
+      target: { value: 'Trengs for søk i relasjoner' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ta i bruk' }));
+    expect(await screen.findByText(/Grafsøk er tatt i bruk\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Se den under I bruk' }).getAttribute('href')).toBe(
+      '#/building-blocks/search_engine',
     );
-    const borealis = screen
-      .getByRole('link', { name: 'Borealis-27B' })
-      .closest('li') as HTMLElement;
-    expect(within(borealis).getByText('I bruk')).toBeTruthy();
-    expect(within(borealis).getByText('Data i Norge')).toBeTruthy();
-    expect(within(borealis).getByText('Oppdatering tilgjengelig')).toBeTruthy();
-    expect(
-      within(borealis).getByText('Versjon 2.2 · poeng 84 → 87 for Rapportassistenten'),
-    ).toBeTruthy();
-    expect(within(borealis).getByText('Digdir · versjon 2.1 · Brukes av 5 tjenester')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Legg til egen byggekloss' })).toBeTruthy();
-    expectAccessible();
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Grafsøk' })).toBeNull());
   });
 
-  it('type chips show counts and filter groups', async () => {
-    await open('#/building-blocks', { proposals: [] });
-    await screen.findByRole('heading', { level: 1, name: 'Byggeklosser' });
-    expect(screen.getByRole('radio', { name: 'Modeller 1' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Alle 18' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Katalog (27)' }));
-    expect(await screen.findByRole('radio', { name: 'Modeller 4' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Søkemotorer 3' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: 'Modeller 4' }));
-    expect(groupHeadings()).toEqual(['Modeller']);
-    expect(screen.getByRole('status').textContent).toBe('Viser 4 byggeklosser i katalogen');
-    fireEvent.change(screen.getByLabelText('Utgiver'), { target: { value: 'shared' } });
-    expect(screen.getByRole('radio', { name: 'Modeller 0' })).toBeTruthy();
-    expect(screen.getByText('Ingen byggeklosser passer søket og filtrene.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Nullstill filtrene' }));
-    fireEvent.change(screen.getByLabelText('Søk etter navn'), { target: { value: 'nynorsk' } });
-    expect(groupHeadings()).toEqual(['Fellestjenester']);
+  it('closing the adopt dialog with a typed reason asks before discarding it', async () => {
+    await open('#/building-blocks/search_engine?show=catalogue', { proposals: [] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ta i bruk Grafsøk' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Hvorfor tar dere den i bruk?'), {
+      target: { value: 'Noe jeg skrev' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Avbryt' }));
+    expect(within(dialog).getByText('Forkaste det du har skrevet?')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fortsett å skrive' }));
+    expect(
+      (within(dialog).getByLabelText('Hvorfor tar dere den i bruk?') as HTMLTextAreaElement).value,
+    ).toBe('Noe jeg skrev');
   });
 
-  it('shows the empty state with three suggestions when nothing is in use', async () => {
-    await open('#/building-blocks', { empty: true });
-    expect(
-      await screen.findByRole('heading', {
-        name: 'Dere har ikke tatt i bruk noen byggeklosser ennå',
+  it('keeps the typed search when a render of an older address arrives after typing', async () => {
+    const props = {
+      api: createApiClient({
+        baseUrl: '/api',
+        fetch: blocksFetch({ proposals: [] }),
+        token: () => 'test',
       }),
-    ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Se og ta i bruk Borealis-27B' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Se og ta i bruk Hybridsøk' })).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Se og ta i bruk Filtrering av personopplysninger' }),
-    ).toBeTruthy();
-    expectAccessible();
-    fireEvent.click(screen.getByRole('button', { name: 'Se hele katalogen' }));
-    expect(await screen.findByRole('link', { name: 'Qwen3.8-27B' })).toBeTruthy();
-  });
-
-  it('read-only users see no change buttons and the rights alert', async () => {
-    await openAsViewer('#/building-blocks');
-    await screen.findByRole('heading', { level: 1, name: 'Byggeklosser' });
-    expect(screen.getByText(/Du kan se byggeklossene, men ikke endre dem/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Legg til egen byggekloss' })).toBeNull();
-    expectAccessible();
-    cleanup();
-    await openAsViewer('#/building-blocks/model/qwen');
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
-    expect(screen.getByText(/Du kan se byggeklossen, men ikke endre den/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Ta i bruk hos oss' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Legg til i en tjeneste' })).toBeNull();
-    expect((screen.getByLabelText('Tidsavbrudd (sekunder)') as HTMLInputElement).disabled).toBe(
-      true,
+      tenant: '999888777',
+      tenantName: 'Testetaten',
+      live: true,
+    };
+    window.location.hash = '#/building-blocks/tool';
+    const { rerender } = render(
+      <BuildingBlocks {...props} route={parseRoute('#/building-blocks/tool')} />,
     );
-    expectAccessible();
+    await screen.findByRole('link', { name: 'Lovdata' });
+    fireEvent.change(screen.getByLabelText('Søk i verktøy'), { target: { value: 'lov' } });
+    rerender(<BuildingBlocks {...props} route={parseRoute('#/building-blocks/tool?q=l')} />);
+    expect((screen.getByLabelText('Søk i verktøy') as HTMLInputElement).value).toBe('lov');
+    expect(screen.queryByRole('link', { name: 'Saksarkivet' })).toBeNull();
   });
 });
 
-describe('Byggeklosser: forslag fra byggeassistenten', () => {
-  it('approving a level-3 proposal asks for a reason and needs the register right', async () => {
-    await open('#/building-blocks', { proposals: [exampleProposal] });
-    const section = (
-      await screen.findByRole('heading', { name: 'Oppslag i Enhetsregisteret' })
-    ).closest('section') as HTMLElement;
-    expect(within(section).getByText('Ikke aktiv før noen godkjenner')).toBeTruthy();
-    expect(within(section).getByText('data.brreg.no')).toBeTruthy();
-    expect(
-      within(section).getByText('9 av 10. Ett nedlagt foretak ble vist som aktivt.'),
-    ).toBeTruthy();
-    expectAccessible();
-    fireEvent.click(within(section).getByRole('button', { name: 'Godkjenn og ta i bruk' }));
-    const reason = within(section).getByLabelText('Begrunnelse');
-    fireEvent.change(reason, { target: { value: 'for kort' } });
-    fireEvent.click(within(section).getByRole('button', { name: 'Bekreft og ta i bruk' }));
-    expect(within(section).getByText('Skriv en begrunnelse på minst 10 tegn.')).toBeTruthy();
-    expect(reason.getAttribute('aria-invalid')).toBe('true');
-    fireEvent.change(reason, { target: { value: 'Postsortering trenger oppslaget' } });
-    fireEvent.click(within(section).getByRole('button', { name: 'Bekreft og ta i bruk' }));
-    expect(
-      await screen.findByText(
-        /Oppslag i Enhetsregisteret er godkjent og kan brukes i Postsortering/,
-      ),
-    ).toBeTruthy();
-    expect(screen.getByText(/«Postsortering trenger oppslaget»\. Logget\./)).toBeTruthy();
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Oppslag i Enhetsregisteret' })).toBeNull(),
-    );
-    expect(await screen.findByRole('link', { name: 'Oppslag i Enhetsregisteret' })).toBeTruthy();
+describe('Katalog: gamle adresser', () => {
+  const lands = async (from: string, to: string) => {
+    await open(from, { proposals: [] });
+    await waitFor(() => expect(window.location.hash).toBe(to));
     cleanup();
-    await openAs('#/building-blocks', ['Bruke tjenester', 'Administrere tjenester'], {
-      proposals: [exampleProposal],
-    });
-    const other = await proposalSection();
-    expect(within(other).queryByRole('button', { name: 'Godkjenn og ta i bruk' })).toBeNull();
-    expect(within(other).queryByRole('button', { name: 'Avvis' })).toBeNull();
-    expect(
-      within(other).getByText(/Du har ikke rettigheten til å registrere byggeklosser/),
-    ).toBeTruthy();
-  });
+  };
 
-  it('a user without the right can send a proposal for approval', async () => {
-    await openAs('#/building-blocks', ['Bruke tjenester', 'Administrere tjenester'], {
-      proposals: [exampleProposal],
-    });
-    const section = await proposalSection();
-    fireEvent.click(within(section).getByRole('button', { name: 'Send til godkjenning' }));
-    fireEvent.click(within(section).getByRole('button', { name: 'Send' }));
-    expect(within(section).getByText('Skriv en begrunnelse på minst 10 tegn.')).toBeTruthy();
-    fireEvent.change(within(section).getByLabelText('Begrunnelse'), {
-      target: { value: 'Postsortering trenger oppslaget' },
-    });
-    expectAccessible();
-    fireEvent.click(within(section).getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText(/Forslaget er sendt til godkjenning/)).toBeTruthy();
-    const waiting = await waitFor(async () => {
-      const s = await proposalSection();
-      expect(within(s).getByText('Sendt til godkjenning')).toBeTruthy();
-      return s;
-    });
-    expect(within(waiting).getByText('Ikke aktiv før noen godkjenner')).toBeTruthy();
-    expect(within(waiting).queryByRole('button', { name: 'Send til godkjenning' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Oppslag i Enhetsregisteret' })).toBeNull();
-  });
-
-  it('rejecting leaves nothing active', async () => {
-    await open('#/building-blocks', { proposals: [exampleProposal] });
-    const section = await proposalSection();
-    fireEvent.click(within(section).getByRole('button', { name: 'Avvis' }));
-    expect(
-      await screen.findByText(
-        'Forslaget er avvist. Byggeassistenten får beskjed, og ingenting er tatt i bruk.',
-      ),
-    ).toBeTruthy();
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Oppslag i Enhetsregisteret' })).toBeNull(),
+  it('sends the old I bruk and Alle tabs to the overview or to the type they filtered', async () => {
+    await lands('#/building-blocks/in-use', '#/building-blocks');
+    await lands('#/building-blocks/catalogue?q=qwen', '#/building-blocks?q=qwen');
+    await lands('#/building-blocks/in-use?type=tool', '#/building-blocks/tool');
+    await lands(
+      '#/building-blocks/catalogue?type=guardrail&q=pii',
+      '#/building-blocks/guardrail?show=catalogue&q=pii',
     );
-    fireEvent.click(screen.getByRole('tab', { name: /Katalog/ }));
-    expect(await screen.findByRole('link', { name: 'Qwen3.8-27B' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Oppslag i Enhetsregisteret' })).toBeNull();
+    await lands('#/building-blocks/in-use?type=model', '#/building-blocks/models/in-use');
+    await lands('#/building-blocks/catalogue?type=model', '#/building-blocks/models');
   });
+});
 
-  it('a level-2 connector is approved on the Koblinger page, linked from the list', async () => {
-    await openAs('#/building-blocks', ['Bruke tjenester', 'Administrere tjenester'], {
-      proposals: [connectorProposal],
-    });
-    const summary = (
-      await screen.findByRole('heading', { name: 'Koblinger til egne databaser' })
-    ).closest('section') as HTMLElement;
-    expect(within(summary).getByText('1 ny kobling venter på godkjenning.')).toBeTruthy();
-    expect(
-      within(summary).getByRole('link', { name: 'Se og godkjenn koblingene' }).getAttribute('href'),
-    ).toBe('#/building-blocks/connectors');
-    expect(screen.queryByRole('heading', { name: 'Kobling for Søknadsuttrekk' })).toBeNull();
-  });
-
+describe('Katalog: forslag fra byggeassistenten', () => {
   it('without the right, the connector proposal shows what the tables become and can be sent for approval', async () => {
     await openAsViewer('#/building-blocks/connectors');
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Koblinger til egne databaser' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Koblinger' })).toBeTruthy();
     cleanup();
-    await openAs('#/building-blocks/connectors', ['Bruke tjenester', 'Administrere datasett'], {
-      proposals: [connectorProposal],
-    });
+    await openAs(
+      '#/building-blocks/connectors',
+      ['Bruke tjenester', 'Administrere dokumentsamlinger'],
+      {
+        proposals: [connectorProposal],
+      },
+    );
     const section = await proposalSection('Kobling for Søknadsuttrekk');
     const table = within(section).getByRole('region', { name: 'Hva tabellene blir' });
     expect(within(table).getByRole('row', { name: /soknad Dokument/ })).toBeTruthy();
@@ -304,18 +218,17 @@ const approveConnector = async () => {
 
 const waitForSync = { timeout: 4000 };
 
-describe('Byggeklosser: koblinger', () => {
+describe('Katalog: koblinger', () => {
   it('approving a connector asks where the database is and how to log in, then shows its sync status', async () => {
     await open('#/building-blocks/connectors', { proposals: [withSource] });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Koblinger' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Brødsmuler' })).toBeNull();
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Koblinger til egne databaser' }),
-    ).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: 'Brødsmuler' }).textContent).toContain(
-      'Byggeklosser',
-    );
+      within(screen.getByRole('main')).getByRole('link', { name: 'Katalog' }).getAttribute('href'),
+    ).toBe('#/building-blocks');
     const section = await approvalForm();
     expect(within(section).getByText('Det plattformen skal lese').parentElement?.textContent).toBe(
-      'Det plattformen skal leseTabellen saker: tittel fra tittel, tekst fra sammendrag, bare der status er avsluttet. Fyller datasettet «Kobling for Søknadsuttrekk».',
+      'Det plattformen skal leseTabellen saker: tittel fra tittel, tekst fra sammendrag, bare der status er avsluttet. Fyller dokumentsamlingen «Kobling for Søknadsuttrekk».',
     );
     expect((within(section).getByLabelText('Vert') as HTMLInputElement).value).toBe(
       'db.fagsystem.testetaten.example.no',
@@ -466,184 +379,42 @@ describe('Byggeklosser: koblinger', () => {
   });
 });
 
-describe('Byggeklosser: detalj', () => {
-  it('the read-only alert names only the right this block needs', async () => {
-    await openAsViewer('#/building-blocks/model/qwen');
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
-    expect(screen.getByText(/trenger du rettigheten «Administrere tjenester»\./)).toBeTruthy();
-    expect(screen.queryByText(/Administrere datasett/)).toBeNull();
-    cleanup();
-
-    await openAsViewer('#/building-blocks/dataset/ds-kudos');
-    await screen.findByRole('heading', { level: 1, name: 'Kudos-rapporter' });
-    expect(screen.getByText(/trenger du rettigheten «Administrere datasett»\./)).toBeTruthy();
-  });
-
-  it('links each test score to the quality page of its service', async () => {
-    await open('#/building-blocks/model/borealis');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
-    expect(
-      screen
-        .getByRole('link', { name: 'Se testsettene for Rapportassistenten' })
-        .getAttribute('href'),
-    ).toBe('#/services/rapportassistenten/quality');
-    expect(screen.queryByRole('link', { name: 'Se testsettene' })).toBeNull();
-  });
-
-  it('shows dataset versions as versjon N, or ikke versjonert for version 0', () => {
+describe('Katalog: detalj', () => {
+  it('shows dataset versions as utgave N, or uten utgaver for version 0', () => {
     const dataset = (version: string) => ({ kind: 'dataset', version }) as CatalogItem;
-    expect(versionText(nbT, dataset('0'))).toBe('ikke versjonert');
-    expect(versionText(nbT, dataset('3'))).toBe('versjon 3');
+    expect(versionText(nbT, dataset('0'))).toBe('uten utgaver');
+    expect(versionText(nbT, dataset('3'))).toBe('utgave 3');
     expect(versionText(nbT, dataset('Lest inn 5. okt'))).toBe('lest inn 5. okt');
   });
 
-  it('a not-allowed block shows the policy text and who can change it', async () => {
-    await open('#/building-blocks/model/gpt5');
-    await screen.findByRole('heading', { level: 1, name: 'GPT-5 (OpenAI)' });
-    const alert = screen
-      .getByText(
-        'Ikke tillatt: data behandles utenfor EU/EØS. Digdir kan endre dette i plattforminnstillingene.',
-      )
-      .closest('.ds-alert') as HTMLElement;
-    expect(alert.getAttribute('data-color')).toBe('danger');
-    expect(screen.getByText('Ikke tillatt hos oss')).toBeTruthy();
-    expect(screen.getAllByText('Data utenfor EU/EØS').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: 'Ta i bruk hos oss' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Be om godkjenning' })).toBeNull();
-    expectAccessible();
-  });
-
-  it('shows the update table, capabilities, access and versions for a block with an update', async () => {
-    await open('#/building-blocks/model/borealis');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
-    expect(
-      screen.getByRole('heading', { name: 'Versjon 2.2, tilgjengelig fra 6. okt' }),
-    ).toBeTruthy();
-    const table = screen.getByRole('region', { name: 'Poeng før og etter per tjeneste' });
-    expect(within(table).getByText('+3')).toBeTruthy();
-    expect(within(table).getByText('−1')).toBeTruthy();
-    expect(within(table).getByText('Ingen endring')).toBeTruthy();
-    expect(
-      within(table).getByRole('link', { name: 'Prøv i utkastet til Rapportassistenten' }),
-    ).toBeTruthy();
-    expect(screen.getByText('Lagres ikke av modellen')).toBeTruthy();
-    expect(await screen.findByText('Versjon 2.0')).toBeTruthy();
-    expect(screen.getByText('84 av 100')).toBeTruthy();
-    expectAccessible();
-  });
-
-  it('the settings form shows inherited, overridden and changed tags', async () => {
-    await open('#/building-blocks/model/borealis');
-    await screen.findByRole('heading', { name: 'Innstillinger for Testetaten' });
-    const temperature = settingFor('Temperatur');
-    expect(within(temperature).getByText('Overstyrt for Testetaten')).toBeTruthy();
-    expect(within(temperature).getByText('Plattformstandard: 0,2')).toBeTruthy();
-    expect(within(settingFor('Lengste svar')).getByText('Arvet fra plattformen')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Lengste svar (tokens)'), {
-      target: { value: '5000' },
+  it('hides the access table of a block that gets access to nothing', async () => {
+    const empty: CatalogItem = {
+      ...(exampleBlocks.find((b) => b.id === 'sf-hoering') as CatalogItem),
+      permissions: [],
+    };
+    await open('#/building-blocks/step_flow/sf-hoering', {
+      items: [...exampleBlocks.filter((b) => b.id !== 'sf-hoering'), empty],
     });
-    expect(within(settingFor('Lengste svar')).getByText('Endret, ikke lagret')).toBeTruthy();
-    expect(screen.getByText(/Lengste svar: 4\s000 tokens → 5\s000 tokens/)).toBeTruthy();
-    expect(screen.getByText(/Berører 5 tjenester som ikke har egen verdi/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Temperatur'), { target: { value: '3' } });
-    expect(screen.getByText('Skriv et tall mellom 0 og 1.')).toBeTruthy();
-    expectAccessible();
-    fireEvent.change(screen.getByLabelText('Temperatur'), { target: { value: '0,1' } });
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Lengre svar for rapporter' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Lagre innstillingene' }));
-    expect(
-      await screen.findByText(/Innstillingene for Borealis-27B er lagret for Testetaten/),
-    ).toBeTruthy();
-    await waitFor(() =>
-      expect(within(settingFor('Lengste svar')).getByText('Overstyrt for Testetaten')).toBeTruthy(),
-    );
-  });
-
-  it('Ta i bruk hos oss shows the access list and logs the reason', async () => {
-    await open('#/building-blocks/model/qwen');
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
-    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk hos oss' }));
-    expect(
-      screen.getByRole('heading', { name: 'Ta i bruk Qwen3.8-27B hos Testetaten' }),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
-    expect(screen.getByText('Skriv en begrunnelse på minst 10 tegn.')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Raskere uttrekk i Postsortering' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
-    expect(await screen.findByText(/Qwen3.8-27B er tatt i bruk hos Testetaten/)).toBeTruthy();
-    expect(await screen.findByText('I bruk')).toBeTruthy();
-  });
-
-  it('previews the reason in the body of the adopt call', async () => {
-    await open('#/building-blocks/model/qwen');
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
-    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk hos oss' }));
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Raskere uttrekk i Postsortering' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Vis API-kall' }));
-    expect(document.body.textContent).toContain('"reason":"Raskere uttrekk i Postsortering"');
-  });
-
-  it('previews the reason in the body of the settings call', async () => {
-    await open('#/building-blocks/model/borealis');
-    await screen.findByRole('heading', { name: 'Innstillinger for Testetaten' });
-    fireEvent.change(screen.getByLabelText('Lengste svar (tokens)'), {
-      target: { value: '5000' },
-    });
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Lengre svar for rapporter' },
-    });
-    const form = screen.getByRole('button', { name: 'Lagre innstillingene' }).parentElement;
-    fireEvent.click(within(form as HTMLElement).getByRole('button', { name: 'Vis API-kall' }));
-    expect(document.body.textContent).toContain('"reason":"Lengre svar for rapporter"');
-  });
-
-  it('says so when taking a block into use fails, and keeps the dialog open', async () => {
-    const inner = blocksFetch();
-    const failing: typeof fetch = async (input, init) =>
-      String(input).endsWith('/adopt')
-        ? new Response(JSON.stringify({ title: 'Internal error', status: 500 }), {
-            status: 500,
-            headers: { 'content-type': 'application/problem+json' },
-          })
-        : inner(input, init);
-    await renderAt('#/building-blocks/model/qwen', failing);
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
-    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk hos oss' }));
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Raskere uttrekk i Postsortering' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Vi fikk ikke lagret endringen. Prøv igjen om litt.',
-    );
-    expect(screen.getByRole('button', { name: 'Ta i bruk' })).toBeTruthy();
-  });
-
-  it('a block that needs approval explains who approves and sends the request', async () => {
-    await open('#/building-blocks/model/gpt41');
-    await screen.findByRole('heading', { level: 1, name: 'GPT-4.1 (Azure OpenAI)' });
-    expect(screen.getByText(/Digdir må godkjenne at Testetaten tar modellen i bruk/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Be om godkjenning' }));
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Trenger lange dokumenter' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Send forespørselen' }));
-    expect(await screen.findByText(/Forespørselen er sendt til Digdir\. Endret av/)).toBeTruthy();
-    expect(await screen.findByText('Venter på godkjenning')).toBeTruthy();
+    await screen.findByRole('heading', { level: 1, name: 'Høringsoppsummering' });
+    expect(screen.queryByRole('heading', { name: 'Hva den får tilgang til' })).toBeNull();
   });
 });
 
-describe('Byggeklosser: legg til egen', () => {
-  it('Registrer byggeklossen stays disabled until the contract test passes and clears on edit', async () => {
+describe('Katalog: versjoner og overlevering', () => {
+  it('links a block to services without a hand-off the builder does not read', async () => {
+    await open('#/building-blocks/model/aivar%2Fborealis-27b');
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
+    expect(screen.queryByRole('button', { name: 'Legg til i en tjeneste' })).toBeNull();
+    const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href') ?? '');
+    expect(hrefs.filter((h) => h.includes('byggekloss='))).toEqual([]);
+  });
+});
+
+describe('Katalog: legg til egen', () => {
+  it('Registrer delen stays disabled until the contract test passes and clears on edit', async () => {
     await open('#/building-blocks/new');
-    await screen.findByRole('heading', { level: 1, name: 'Legg til egen byggekloss' });
-    const register = () => screen.getByRole('button', { name: 'Registrer byggeklossen' });
+    await screen.findByRole('heading', { level: 1, name: 'Legg til i katalogen' });
+    const register = () => screen.getByRole('button', { name: 'Registrer delen' });
     expect(register().getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Kjør kontrakttest' }));
     expect(screen.getByText('Skriv et navn.')).toBeTruthy();
@@ -653,12 +424,7 @@ describe('Byggeklosser: legg til egen', () => {
     fireEvent.change(screen.getByLabelText('Adresse til MCP-serveren'), {
       target: { value: 'https://mcp.saksarkiv.testetaten.example.no' },
     });
-    await waitFor(() =>
-      expect(screen.getByLabelText('Manifest', { selector: 'pre' }).textContent).toContain(
-        'endpoint: https://mcp.saksarkiv.testetaten.example.no',
-      ),
-    );
-    expect(screen.getByText('mcp.saksarkiv.testetaten.example.no')).toBeTruthy();
+    expect(await screen.findByText('mcp.saksarkiv.testetaten.example.no')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Kjør kontrakttest' }));
     expect(await screen.findByText('Kontrakttest ikke bestått: 2 av 5 feilet')).toBeTruthy();
     expect(
@@ -687,13 +453,7 @@ describe('Byggeklosser: legg til egen', () => {
       target: { value: 'Nytt arkiv for vedtak' },
     });
     fireEvent.click(register());
-    expect(
-      await screen.findByText(
-        /Saksarkivet er registrert og kan brukes i tjenestene til Testetaten/,
-      ),
-    ).toBeTruthy();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Saksarkivet' })).toBeTruthy();
-    expect(window.location.hash).toBe('#/building-blocks/tool/saksarkivet');
+    await waitFor(() => expect(window.location.hash).toBe('#/building-blocks/tool/saksarkivet'));
   });
 
   it('shows the failed contract tests when registering is refused with 422', async () => {
@@ -716,7 +476,7 @@ describe('Byggeklosser: legg til egen', () => {
           )
         : base(input, init);
     await renderAt('#/building-blocks/new', fetch);
-    await screen.findByRole('heading', { level: 1, name: 'Legg til egen byggekloss' });
+    await screen.findByRole('heading', { level: 1, name: 'Legg til i katalogen' });
     fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Saksarkivet' } });
     fireEvent.change(screen.getByLabelText('Adresse til MCP-serveren'), {
       target: { value: 'https://mcp.arkiv.testetaten.example.no' },
@@ -726,14 +486,14 @@ describe('Byggeklosser: legg til egen', () => {
     fireEvent.change(screen.getByLabelText('Begrunnelse', { exact: false }), {
       target: { value: 'Nytt arkiv for vedtak' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Registrer byggeklossen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Registrer delen' }));
 
     expect((await screen.findByRole('alert')).textContent).toMatch(
-      /^Kontrakttesten feilet da byggeklossen skulle registreres/,
+      /^Kontrakttesten feilet da delen skulle registreres/,
     );
     expect(screen.getByText('sok mangler')).toBeTruthy();
     expect(
-      screen.getByRole('button', { name: 'Registrer byggeklossen' }).getAttribute('aria-disabled'),
+      screen.getByRole('button', { name: 'Registrer delen' }).getAttribute('aria-disabled'),
     ).toBe('true');
   });
 
@@ -745,7 +505,7 @@ describe('Byggeklosser: legg til egen', () => {
             new Response(
               JSON.stringify({
                 type: 'about:blank',
-                title: 'Du trenger rettigheten «Registrere byggeklosser»',
+                title: 'Du trenger rettigheten «Legge til i katalogen»',
                 status: 403,
               }),
               { status: 403, headers: { 'content-type': 'application/problem+json' } },
@@ -753,7 +513,7 @@ describe('Byggeklosser: legg til egen', () => {
           )
         : base(input, init);
     await renderAt('#/building-blocks/new', fetch);
-    await screen.findByRole('heading', { level: 1, name: 'Legg til egen byggekloss' });
+    await screen.findByRole('heading', { level: 1, name: 'Legg til i katalogen' });
     fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Saksarkivet' } });
     fireEvent.change(screen.getByLabelText('Adresse til MCP-serveren'), {
       target: { value: 'https://mcp.arkiv.testetaten.example.no' },
@@ -763,45 +523,65 @@ describe('Byggeklosser: legg til egen', () => {
     fireEvent.change(screen.getByLabelText('Begrunnelse', { exact: false }), {
       target: { value: 'Nytt arkiv for vedtak' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Registrer byggeklossen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Registrer delen' }));
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Du trenger rettigheten «Registrere byggeklosser»',
+      'Du trenger rettigheten «Legge til i katalogen»',
     );
   });
 
-  it('shows the run point for extension points and marks undecided types', async () => {
+  it('offers only the three types the API can register, with no internal tags', async () => {
     await open('#/building-blocks/new');
-    await screen.findByRole('heading', { level: 1, name: 'Legg til egen byggekloss' });
-    expect(screen.getAllByText('API ikke bestemt')).toHaveLength(2);
-    expect(
-      within(
-        screen.getByRole('radio', { name: /Utvidelsespunkt/ }).closest('label') as HTMLElement,
-      ).getByText('API ikke bestemt'),
-    ).toBeTruthy();
-    expect(
-      within(
-        screen.getByRole('radio', { name: /A2A-agent/ }).closest('label') as HTMLElement,
-      ).queryByText('API ikke bestemt'),
-    ).toBeNull();
-    fireEvent.click(screen.getByRole('radio', { name: /Utvidelsespunkt/ }));
-    expect(screen.getByLabelText('Når skal den kjøres?')).toBeTruthy();
-    expect(screen.getByLabelText('Adresse til endepunktet')).toBeTruthy();
-    await waitFor(() =>
-      expect(screen.getByLabelText('Manifest', { selector: 'pre' }).textContent).toContain(
-        'extensionPoint: before_model',
-      ),
-    );
-    expect(screen.getByText('Det punktet gir tilgang til: før modellkall')).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: /Ferdighetspakke/ }));
-    expect(screen.queryByLabelText('Innlogging')).toBeNull();
-    expect(screen.getByLabelText('Ferdighetspakke (zip med SKILL.md)')).toBeTruthy();
+    await screen.findByRole('heading', { level: 1, name: 'Legg til i katalogen' });
+    expect(screen.getAllByRole('radio').map((r) => r.closest('label')?.textContent)).toEqual([
+      expect.stringContaining('MCP'),
+      expect.stringContaining('OpenAPI'),
+      expect.stringContaining('A2A'),
+    ]);
+    expect(screen.queryByText('API ikke bestemt')).toBeNull();
+    expect(screen.queryByRole('radio', { name: /Utvidelsespunkt/ })).toBeNull();
     expectAccessible();
+  });
+
+  it('asks where the data is processed without an extra list request, and sends it with the registration', async () => {
+    const calls: { path: string; body: string }[] = [];
+    const fetch = blocksFetch();
+    await renderAt('#/building-blocks/new', (input, init) => {
+      const url = String(input);
+      if (/\/building-blocks(\?|$)/.test(url)) calls.push({ path: url, body: '' });
+      if (init?.body && url.includes('manifest-preview'))
+        calls.push({ path: url, body: String(init.body) });
+      return fetch(input, init);
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Legg til i katalogen' });
+    const where = (await screen.findByLabelText('Hvor behandles dataene?')) as HTMLSelectElement;
+    expect(where.value).toBe('norway');
+    fireEvent.change(where, { target: { value: 'eu' } });
+    await waitFor(() => expect(calls.at(-1)?.body).toContain('"residency":"eu"'));
+    expect(calls.filter((c) => !c.body)).toEqual([]);
+  });
+
+  it('shows how the block will look in Katalog, built from the form', async () => {
+    await open('#/building-blocks/new');
+    await screen.findByRole('heading', { level: 1, name: 'Legg til i katalogen' });
+    fireEvent.change(screen.getByLabelText('Navn'), {
+      target: { value: 'Saksbehandlingssystemet' },
+    });
+    const card = within(
+      screen
+        .getByRole('heading', { name: 'Slik blir den seende ut' })
+        .closest('section') as HTMLElement,
+    );
+    expect(screen.getByRole('heading', { level: 2, name: 'Slik blir den seende ut' })).toBeTruthy();
+    expect(card.getByText('Saksbehandlingssystemet')).toBeTruthy();
+    expect(card.getByText('Data i Norge')).toBeTruthy();
+    expect(card.getByText('Verktøy · koblet til av Testetaten med MCP')).toBeTruthy();
+    expect(screen.queryByLabelText('Manifest')).toBeNull();
   });
 
   it('MCP defaults to Ingen, marks Maskinporten unavailable and picks a stored secret', async () => {
     await open('#/building-blocks/new', { secrets: ['saks-api', 'arkiv-nokkel'] });
-    await screen.findByRole('heading', { level: 1, name: 'Legg til egen byggekloss' });
+    await screen.findByRole('heading', { level: 1, name: 'Legg til i katalogen' });
     const auth = screen.getByLabelText('Innlogging') as HTMLSelectElement;
     expect(auth.value).toBe('none');
     expect([...auth.options].map((o) => [o.value, o.textContent, o.disabled])).toEqual([
@@ -833,11 +613,6 @@ describe('Byggeklosser: legg til egen', () => {
     fireEvent.change(screen.getByLabelText('Navn på header (valgfritt)'), {
       target: { value: 'x-arkiv-key' },
     });
-    await waitFor(() =>
-      expect(screen.getByLabelText('Manifest', { selector: 'pre' }).textContent).toContain(
-        'secret: secret://tenant/999888777/saks-api',
-      ),
-    );
     fireEvent.click(screen.getByRole('button', { name: 'Kjør kontrakttest' }));
     expect(await screen.findByText('Kontrakttest bestått')).toBeTruthy();
     expectAccessible();
@@ -845,8 +620,6 @@ describe('Byggeklosser: legg til egen', () => {
     fireEvent.click(screen.getByRole('radio', { name: /A2A-agent/ }));
     expect((screen.getByLabelText('Innlogging') as HTMLSelectElement).value).toBe('api-key');
     expect(screen.getByLabelText('Adressen til agenten')).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: /Utvidelsespunkt/ }));
-    expect(screen.queryByText(note)).toBeNull();
   });
 
   it('the mock refuses Maskinporten and secrets of other tenants for MCP like the API', async () => {
@@ -884,7 +657,7 @@ describe('Byggeklosser: legg til egen', () => {
 
   it('imports an OpenAPI file with read operations picked and writes off until turned on', async () => {
     await open('#/building-blocks/new', { secrets: ['saks-api'] });
-    await screen.findByRole('heading', { level: 1, name: 'Legg til egen byggekloss' });
+    await screen.findByRole('heading', { level: 1, name: 'Legg til i katalogen' });
     fireEvent.click(screen.getByRole('radio', { name: /REST-verktøy fra OpenAPI-fil/ }));
     fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Saks-API' } });
     fireEvent.change(screen.getByLabelText('Adresse til API-et'), {
@@ -919,32 +692,29 @@ describe('Byggeklosser: legg til egen', () => {
     fireEvent.change(screen.getByLabelText('Begrunnelse', { exact: false }), {
       target: { value: 'REST-verktøy for saker' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Registrer byggeklossen' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Saks-API' })).toBeTruthy();
-    expect(
-      screen.getByText(/operasjonene som endrer data er sendt til Digdir for godkjenning/),
-    ).toBeTruthy();
-    expect(screen.getByText(/saks-api\.hentsak/)).toBeTruthy();
-    expect(screen.queryByText(/saks-api\.opprettsak/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Registrer delen' }));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/building-blocks\/tool\//));
   });
 
   it('registers an A2A agent from its agent card', async () => {
     await open('#/building-blocks/new');
-    await screen.findByRole('heading', { level: 1, name: 'Legg til egen byggekloss' });
+    await screen.findByRole('heading', { level: 1, name: 'Legg til i katalogen' });
     fireEvent.click(screen.getByRole('radio', { name: /A2A-agent/ }));
     fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Skatteveilederen' } });
     fireEvent.change(screen.getByLabelText('Adressen til agenten'), {
       target: { value: 'https://agent.skatt.example.no' },
     });
-    await waitFor(() =>
-      expect(screen.getByLabelText('Manifest', { selector: 'pre' }).textContent).toContain(
-        'endpoint: https://agent.skatt.example.no/.well-known/agent-card.json',
-      ),
-    );
+    expect(
+      within(
+        screen
+          .getByRole('heading', { name: 'Slik blir den seende ut' })
+          .closest('section') as HTMLElement,
+      ).getByText('Verktøy · koblet til av Testetaten med A2A'),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Hent agentkortet' }));
     expect(await screen.findByText('Kontrakttest bestått')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: 'Skatteveilederen' })).toBeTruthy();
-    expect(screen.getByText('Versjon 0.3')).toBeTruthy();
+    expect(screen.getByText('Utgave 0.3')).toBeTruthy();
     expect(
       screen.getByText(/Skatt på tilskudd: svarer på om et tilskudd er skattepliktig/),
     ).toBeTruthy();
@@ -952,13 +722,13 @@ describe('Byggeklosser: legg til egen', () => {
     fireEvent.change(screen.getByLabelText('Begrunnelse', { exact: false }), {
       target: { value: 'Ny agent for skatt' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Registrer byggeklossen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Registrer delen' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Skatteveilederen' })).toBeTruthy();
   });
 
   it('asks for the token address and client id with an OAuth client', async () => {
     await open('#/building-blocks/new', { secrets: ['saks-api'] });
-    await screen.findByRole('heading', { level: 1, name: 'Legg til egen byggekloss' });
+    await screen.findByRole('heading', { level: 1, name: 'Legg til i katalogen' });
     fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Arkiv' } });
     fireEvent.change(screen.getByLabelText('Adresse til MCP-serveren'), {
       target: { value: 'https://mcp.arkiv.testetaten.example.no' },
@@ -976,113 +746,71 @@ describe('Byggeklosser: legg til egen', () => {
 
   it('users without the register right cannot open the form', async () => {
     await openAsViewer('#/building-blocks/new');
-    expect(
-      await screen.findByText(/trenger du rettigheten «Registrere byggeklosser»/),
-    ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Registrer byggeklossen' })).toBeNull();
+    expect(await screen.findByText(/trenger du rettigheten «Legge til i katalogen»/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Registrer delen' })).toBeNull();
     expectAccessible();
   });
 });
 
-describe('Byggeklosser: API-format', () => {
-  const llama: CatalogItem = {
-    id: 'local/llama-3',
-    kind: 'model',
-    name: 'Llama 3 (lokal)',
-    description: 'llama',
-    publisher: { type: 'digdir', name: 'Digdir' },
-    version: '1',
-    dataLocation: 'norway',
-    status: 'available',
-    capabilities: ['chat', 'tools'],
-    permissions: [{ type: 'model', value: 'local/llama-3', note: 'norway' }],
-    usedBy: [],
-    scores: [],
-    settingsSchema: {
-      type: 'object',
-      properties: {
-        enabled: {
-          type: 'boolean',
-          title: 'Kan brukes i tjenestene',
-          description: 'Slå av for å stoppe bruken uten å fjerne byggeklossen.',
-          default: true,
-        },
-      },
-      additionalProperties: false,
-    },
-    tenantOverrides: {},
-    settingsVersion: 0,
-    right: 'manage-services',
-  };
-  const rules: CatalogItem = {
-    ...llama,
-    id: 'custom-rules/fnr',
-    kind: 'guardrail',
-    name: 'fnr',
-    description: 'Fødselsnummer stoppes.',
-    dataLocation: null,
-    status: 'in_use',
-    capabilities: ['regex'],
-    permissions: [],
-    usedBy: [{ id: 'klarsprak', name: 'Klarspråk', version: 2 }],
+describe('skills in Katalog', () => {
+  it('opens a Digdir skill from a link without its owner', async () => {
+    await open('#/building-blocks/skill/klarsprak-i-brev');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Klarspråk i brev' })).toBeTruthy();
+  });
+});
+
+describe('a step flow in Katalog', () => {
+  const flow = exampleBlocks.find((b) => b.id === 'postruting') as CatalogItem;
+  const stepType: CatalogItem = { ...flow, id: 'call-operation@1', name: 'Kall en operasjon' };
+
+  const lands = async (from: string, to: string) => {
+    await open(from);
+    await waitFor(() => expect(window.location.hash).toBe(to));
+    cleanup();
   };
 
-  it('settings are read-only until the block is in use', async () => {
-    await open('#/building-blocks/model/local%2Fllama-3', { items: [llama], versions: {} });
-    await screen.findByRole('heading', { level: 1, name: 'Llama 3 (lokal)' });
-    const note = 'Ta byggeklossen i bruk for å endre innstillingene for Testetaten.';
-    expect(screen.getByText(note)).toBeTruthy();
-    expect(
-      (screen.getByRole('switch', { name: 'Kan brukes i tjenestene' }) as HTMLInputElement)
-        .disabled,
-    ).toBe(true);
-    expectAccessible();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk hos oss' }));
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Lokal modell for interne notater' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
-    await screen.findByText(/Llama 3 \(lokal\) er tatt i bruk hos Testetaten/);
-    await waitFor(() => expect(screen.queryByText(note)).toBeNull());
-    expect(
-      (screen.getByRole('switch', { name: 'Kan brukes i tjenestene' }) as HTMLInputElement)
-        .disabled,
-    ).toBe(false);
+  it('sends every old step flow address to the flow under Utviklerverktøy, keeping the query', async () => {
+    await lands('#/building-blocks/step_flow/postruting', '#/developer/step-flows/postruting');
+    await lands(
+      '#/building-blocks/step_flow/postruting/edit?flyt=sak',
+      '#/developer/step-flows/postruting?flyt=sak',
+    );
+    await lands('#/building-blocks/step_flow/postruting/yaml', '#/developer/step-flows/postruting');
+    await lands('#/building-blocks/step-flow/postruting', '#/developer/step-flows/postruting');
+    await lands('#/step-flows/postruting?flyt=sak', '#/developer/step-flows/postruting?flyt=sak');
+    await lands('#/step-flows', '#/developer/step-flows');
   });
 
-  it('runs list, detail and adopt with ids that contain a slash', async () => {
-    const calls: string[] = [];
-    const fetch = blocksFetch({ items: [llama, rules], versions: {} });
-    const recording: typeof fetch = (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      calls.push(`${init?.method ?? 'GET'} ${new URL(url, 'http://mock').pathname}`);
-      return fetch(input, init);
-    };
-    await renderAt('#/building-blocks', recording);
-    expect(await screen.findByRole('tab', { name: 'I bruk hos oss (1)' })).toBeTruthy();
-    const guard = screen.getByRole('link', { name: 'fnr' }).closest('li') as HTMLElement;
-    expect(within(guard).getByText('Digdir · versjon 1 · Brukes av 1 tjeneste')).toBeTruthy();
-    expect(within(guard).queryByText(/^Data /)).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Katalog (2)' }));
-    const link = await screen.findByRole('link', { name: 'Llama 3 (lokal)' });
-    expect(link.getAttribute('href')).toBe('#/building-blocks/model/local%2Fllama-3');
-    expect(within(link.closest('li') as HTMLElement).getByText('Data i Norge')).toBeTruthy();
-
-    window.location.hash = link.getAttribute('href') ?? '';
-    await screen.findByRole('heading', { level: 1, name: 'Llama 3 (lokal)' });
-    expect(calls).toContain('GET /api/tenants/999888777/building-blocks/model/local%2Fllama-3');
-    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk hos oss' }));
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Lokal modell for interne notater' },
+  it('opens a step type as a building block under Stegtyper, with no link to the step-flow editor', async () => {
+    await open(`#/building-blocks/step_flow/${encodeURIComponent(stepType.id)}`, {
+      items: [...exampleBlocks, stepType],
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
-    expect(await screen.findByText(/Llama 3 \(lokal\) er tatt i bruk hos Testetaten/)).toBeTruthy();
-    expect(screen.getByText(/«Lokal modell for interne notater»\. Logget\./)).toBeTruthy();
-    expect(calls).toContain(
-      'POST /api/tenants/999888777/building-blocks/model/local%2Fllama-3/adopt',
+    await screen.findByRole('heading', { level: 1, name: 'Kall en operasjon' });
+    const crumbs = screen.getByRole('navigation', { name: 'Brødsmuler' });
+    expect(within(crumbs).getByRole('link', { name: 'Stegtyper' }).getAttribute('href')).toBe(
+      '#/building-blocks/step-types',
     );
-    expect(await screen.findByText('Tatt i bruk')).toBeTruthy();
-    expect(screen.getByText('I bruk')).toBeTruthy();
+    expect(window.location.hash).toBe('#/building-blocks/step_flow/call-operation%401');
+    expect(screen.queryByRole('link', { name: /stegflyteditoren/ })).toBeNull();
+  });
+});
+
+describe('Katalog: modell, verktøy og fart', () => {
+  it('leaves out who made and runs a model while the API does not say', async () => {
+    await open('#/building-blocks/model/aivar%2Fborealis-27b');
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
+    expect(screen.queryByText('Laget av')).toBeNull();
+    expect(screen.queryByText('Drives av')).toBeNull();
+  });
+
+  it('shows the block without waiting for the slow overview', async () => {
+    const fetch = blocksFetch();
+    await renderAt('#/building-blocks/model/aivar%2Fborealis-27b', (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return url.includes('/overview')
+        ? new Promise<Response>(() => undefined)
+        : fetch(input, init);
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' })).toBeTruthy();
   });
 });

@@ -8,6 +8,8 @@
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"],
   "references": [
+    { "path": "../../packages/crypto-policy" },
+
     {
       "path": "../../packages/composition"
     },
@@ -22,6 +24,9 @@
     },
     {
       "path": "../../packages/port-blob"
+    },
+    {
+      "path": "../../packages/providers-azure-blob"
     },
     {
       "path": "../../packages/definitions"
@@ -55,6 +60,9 @@
     },
     {
       "path": "../../packages/providers-mcp-client"
+    },
+    {
+      "path": "../../packages/providers-parquet"
     }
   ]
 }

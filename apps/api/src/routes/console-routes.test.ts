@@ -3,8 +3,17 @@ import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { InMemoryEvalRunStore, InMemoryLabelStore, type EvalRun } from '@genai/eval';
-import { createAdmin, type SupportSession } from '../admin.js';
-import { auth, digdir, files, klarsprak, other, plugins, settingDefinitions } from '../testkit.js';
+import { createAdmin } from '../admin.js';
+import {
+  auth,
+  digdir,
+  files,
+  klarsprak,
+  other,
+  plugins,
+  principals,
+  settingDefinitions,
+} from '../testkit.js';
 import {
   consoleAdminExtensions,
   registerConsoleRoutes,
@@ -42,6 +51,7 @@ const run = (id: string, endedAt: string, mean: number, ci: [number, number]): E
           metric: 'judge',
           value: mean,
           applicable: true,
+          state: 'scored',
           reason: 'ok',
         },
       ],
@@ -49,6 +59,7 @@ const run = (id: string, endedAt: string, mean: number, ci: [number, number]): E
   ],
   metrics: { judge: { mean, ci, n: 10 } },
   byTag: {},
+  incomplete: [],
 });
 
 const setup = async (extra: Pick<ConsoleDeps, 'lifecycle' | 'pluginUsage'> = {}) => {
@@ -68,24 +79,6 @@ const setup = async (extra: Pick<ConsoleDeps, 'lifecycle' | 'pluginUsage'> = {})
     service: 'klarsprak',
   });
   const labels = new InMemoryLabelStore();
-  const sessions: (SupportSession & { endedAt?: string })[] = [
-    {
-      id: 's1',
-      operator: 'operator:test:drift',
-      tenant: other,
-      reason: 'feilsøking',
-      openedAt: '2026-10-07T09:50:00Z',
-      expiresAt: '2026-10-07T10:20:00Z',
-    },
-    {
-      id: 's0',
-      operator: 'operator:test:drift',
-      tenant: digdir,
-      reason: 'eldre',
-      openedAt: '2026-10-06T09:00:00Z',
-      expiresAt: '2026-10-06T09:30:00Z',
-    },
-  ];
   const running = [
     { task: 'task-1', tenant: digdir, status: 'running', at: '2026-10-07T09:59:00Z' },
   ];
@@ -103,20 +96,6 @@ const setup = async (extra: Pick<ConsoleDeps, 'lifecycle' | 'pluginUsage'> = {})
       content: false,
       stats: { exported: 5, dropped: 1, failed: 0, sampledOut: 0 },
     }),
-    support: {
-      list: () => sessions,
-      end: (id, when) => {
-        const s = sessions.find((x) => x.id === id && !x.endedAt && new Date(x.expiresAt) > when);
-        if (s) s.endedAt = when.toISOString();
-        return s;
-      },
-      extend: async (id, minutes, when) => {
-        const s = sessions.find((x) => x.id === id && !x.endedAt && new Date(x.expiresAt) > when);
-        if (s)
-          s.expiresAt = new Date(new Date(s.expiresAt).getTime() + minutes * 60_000).toISOString();
-        return s;
-      },
-    },
     tasks: () => running.filter((t) => !cancelled.includes(t.task)),
     taskDetails: async (task) =>
       task === 'task-1'
@@ -167,7 +146,7 @@ const setup = async (extra: Pick<ConsoleDeps, 'lifecycle' | 'pluginUsage'> = {})
     (await admin.events(task)).find(
       (e) => e.type === 'x.platform.change' || e.type === 'x.platform.rejected',
     );
-  return { send, store, labels, cancelled, auditFor, admin };
+  return { send, store, labels, cancelled, auditFor, admin, runs };
 };
 
 const readJson = async <T>(res: Response) => (await res.json()) as T;
@@ -201,7 +180,6 @@ describe('console routes', () => {
       '/operator/quality',
       '/operator/quality/label-queue',
       '/operator/tracing',
-      '/operator/support-sessions',
       '/operator/running-tasks',
       `/operator/tenants/${digdir}/definitions`,
       `/operator/tenants/${digdir}/definitions/services/klarsprak`,
@@ -247,6 +225,33 @@ describe('console routes', () => {
     expect(listed.data.find((s) => s.id === 'klarsprak')?.availableTo).toBe('*');
   });
 
+  it('refuses operator-only console actions for a principal whose actor is not an operator', async () => {
+    const { admin, store } = await setup();
+    const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir };
+    const acting: Principal = { ...kari, actor: kari };
+    const actions = [
+      'platform.service.share',
+      'platform.judge.label',
+      'platform.task.cancel',
+      'platform.audit.export',
+    ];
+
+    for (const action of actions) {
+      const result = await admin.perform(acting, action, {
+        tenant: digdir,
+        reason: 'prøver å endre noe',
+        serviceTenant: digdir,
+        service: 'klarsprak',
+        availableTo: '*',
+      });
+      expect(result.ok, action).toBe(false);
+      if (!result.ok) expect(result.errors[0]?.path, action).toBe('principal');
+    }
+    expect((await store.get('Service', digdir, 'klarsprak'))?.definition.spec).not.toHaveProperty(
+      'availableTo',
+    );
+  });
+
   it('marks an archived service in the tenant list and leaves it out of the shared services', async () => {
     const { send } = await setup({ lifecycle: async () => ({ state: 'archived' }) });
 
@@ -263,14 +268,14 @@ describe('console routes', () => {
 
   it('lists the services that run on a model protocol or search engine plugin as its users', async () => {
     const { send } = await setup({
-      pluginUsage: async () => new Map([['knowledge.typesense', [`${digdir}/klarsprak`]]]),
+      pluginUsage: async () => new Map([['knowledge.pgvector', [`${digdir}/klarsprak`]]]),
     });
 
     const body = await readJson<{ blocks: { ref: string; usedBy: string[] }[] }>(
       await send('/operator/building-blocks', 'operator'),
     );
 
-    expect(body.blocks.find((b) => b.ref === 'knowledge.typesense')?.usedBy).toEqual([
+    expect(body.blocks.find((b) => b.ref === 'knowledge.pgvector')?.usedBy).toEqual([
       `${digdir}/klarsprak`,
     ]);
   });
@@ -287,8 +292,14 @@ describe('console routes', () => {
     expect(body.blocks.map((b) => b.ref)).toEqual(['retrieve@1']);
   });
 
-  it('shows the latest run per service with regressions, and judges with calibration marked advisory', async () => {
-    const { send, labels } = await setup();
+  it('shows the latest completed run per service with regressions, and judges with calibration marked advisory', async () => {
+    const { send, labels, runs } = await setup();
+    await runs.save({
+      run: { ...run('r9', '2026-10-09T00:00:00Z', 0, [0, 0]), status: 'failed' },
+      tenant: digdir,
+      task: 'e9',
+      service: 'klarsprak',
+    });
     await labels.add([
       { item: 'a', judge: 'rubric-v1', judgeLabel: 'good', humanLabel: 'bad', labeller: 'x' },
       { item: 'b', judge: 'rubric-v1', judgeLabel: 'good', humanLabel: 'good', labeller: 'x' },
@@ -299,6 +310,52 @@ describe('console routes', () => {
     }>(await send('/operator/quality', 'operator'));
     expect(body.services).toEqual([expect.objectContaining({ run: 'r2', regressions: ['judge'] })]);
     expect(body.judges).toEqual([expect.objectContaining({ judge: 'rubric-v1', advisory: true })]);
+  });
+
+  it('queues the verdicts of a judge that names its version and model under its evaluator', async () => {
+    const { send, runs } = await setup();
+    const criteria = run('r3', '2026-10-06T00:00:00Z', 1, [1, 1]);
+    criteria.provenance.judges = ['judge:criteria@1+foundry/claude-sonnet'];
+    criteria.results = criteria.results.map((r) => ({
+      ...r,
+      scores: r.scores.map((s) => ({
+        ...s,
+        evaluator: 'judge:criteria',
+        metric: 'judge.criteria',
+      })),
+    }));
+    await runs.save({ run: criteria, tenant: digdir, task: 'e3', service: 'klarsprak' });
+
+    const queue = await readJson<{ data: { item: string; judge: string }[] }>(
+      await send('/operator/quality/label-queue', 'operator'),
+    );
+
+    expect(queue.data).toContainEqual(
+      expect.objectContaining({ item: 'r3:q1:0', judge: 'judge:criteria' }),
+    );
+  });
+
+  it("hides a judge's reasons in the label queue until a reason is given for that organisation today", async () => {
+    const { send, admin } = await setup();
+    const reasons = async () =>
+      (
+        await readJson<{ data: { reason?: string }[] }>(
+          await send('/operator/quality/label-queue', 'operator'),
+        )
+      ).data.map((i) => i.reason);
+
+    const before = await reasons();
+    await admin.giveContentReason(
+      principals.operator as Principal,
+      digdir,
+      'Kalibrering av dommer',
+    );
+    const after = await reasons();
+
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.every((r) => r === undefined)).toBe(true);
+    expect(after.every((r) => r === 'ok')).toBe(true);
+    expect((await admin.audit?.(digdir))?.map((e) => e.action)).toContain('platform.content.read');
   });
 
   it('queues judge verdicts for labelling and records a human label as an audited change', async () => {
@@ -337,65 +394,6 @@ describe('console routes', () => {
       stats: { dropped: 1 },
     });
     expect(body).not.toHaveProperty('tenants');
-  });
-
-  it('lists support sessions with status and ends an active one early as an audited change', async () => {
-    const { send, auditFor } = await setup();
-    const listed = await readJson<{ data: { id: string; status: string }[] }>(
-      await send('/operator/support-sessions', 'operator'),
-    );
-    expect(listed.data.map((s) => [s.id, s.status])).toEqual([
-      ['s1', 'active'],
-      ['s0', 'expired'],
-    ]);
-
-    const ended = await send('/operator/support-sessions/s1/end', 'operator', {
-      method: 'POST',
-      reason: 'Ferdig med saken',
-    });
-    const expired = await send('/operator/support-sessions/s0/end', 'operator', {
-      method: 'POST',
-      reason: 'Ferdig med saken',
-    });
-
-    expect(ended.status).toBe(200);
-    expect(expired.status).toBe(404);
-    expect((await auditFor(ended.headers.get('genai-task') ?? ''))?.data).toMatchObject({
-      reason: 'Ferdig med saken',
-    });
-  });
-
-  it('extends an active support session with a reason, but not an expired one', async () => {
-    const { send } = await setup();
-
-    const extended = await send('/operator/support-sessions/s1/extend', 'operator', {
-      method: 'POST',
-      body: { minutes: 15 },
-      reason: 'Trenger mer tid til feilsøkingen',
-    });
-    const tooLong = await send('/operator/support-sessions/s1/extend', 'operator', {
-      method: 'POST',
-      body: { minutes: 240 },
-      reason: 'Trenger mer tid til feilsøkingen',
-    });
-    const expired = await send('/operator/support-sessions/s0/extend', 'operator', {
-      method: 'POST',
-      body: { minutes: 15 },
-      reason: 'Trenger mer tid til feilsøkingen',
-    });
-    const unreasoned = await send('/operator/support-sessions/s1/extend', 'operator', {
-      method: 'POST',
-      body: { minutes: 15 },
-    });
-
-    expect(extended.status).toBe(200);
-    expect(await readJson(extended)).toMatchObject({
-      id: 's1',
-      expiresAt: '2026-10-07T10:35:00.000Z',
-    });
-    expect(tooLong.status).toBe(400);
-    expect(expired.status).toBe(404);
-    expect(unreasoned.status).toBe(400);
   });
 
   it('filters running tasks by tenant and service and cancels one as an audited change', async () => {
@@ -439,7 +437,6 @@ describe('console routes', () => {
   it('refuses audited console actions for a non-operator even when called directly', async () => {
     const deps = {
       tasks: () => [],
-      support: { list: () => [], end: () => undefined },
     } as unknown as ConsoleDeps;
     const handlers = consoleAdminExtensions(deps);
     const employee: Principal = {
@@ -451,7 +448,6 @@ describe('console routes', () => {
     for (const action of [
       'platform.service.share',
       'platform.judge.label',
-      'platform.support.end',
       'platform.task.cancel',
     ]) {
       const outcome = await handlers[action]?.({ reason: 'x', tenant: digdir }, employee);
@@ -459,7 +455,7 @@ describe('console routes', () => {
     }
   });
 
-  it("shows operators a tenant's service definitions and their version history without a support session", async () => {
+  it("shows operators a tenant's service definitions and their version history", async () => {
     const { send, store } = await setup();
     const current = await store.get('Service', digdir, 'klarsprak');
     await store.publish(
@@ -497,9 +493,10 @@ describe('console routes', () => {
 
   it('lists the audit log across tenants and logs an export with a reason', async () => {
     const { send } = await setup();
-    await send('/operator/support-sessions/s1/end', 'operator', {
-      method: 'POST',
-      reason: 'Ferdig med saken',
+    await send(`/operator/shared-services/${digdir}/klarsprak`, 'operator', {
+      method: 'PUT',
+      body: { availableTo: '*' },
+      reason: 'Fellestjeneste for alle',
     });
 
     const exported = await send('/operator/audit/exports', 'operator', {
@@ -519,7 +516,7 @@ describe('console routes', () => {
     expect(refused.status).toBe(400);
     expect(audit.data.map((e) => e.action).sort()).toEqual([
       'platform.audit.export',
-      'platform.support.end',
+      'platform.service.share',
     ]);
   });
 

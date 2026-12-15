@@ -61,6 +61,9 @@ const dataset = z.strictObject({
   options: z.record(z.string(), z.unknown()).default({}),
 });
 
+/** The dataset fields this version knows; a stored dataset may carry others a later version added. */
+export const catalogDatasetFields: readonly string[] = Object.keys(dataset.shape);
+
 export const knowledgeCatalog = z.strictObject({
   endpoints: z.record(id, endpoint),
   datasets: z.array(dataset),
@@ -101,7 +104,7 @@ export const parseKnowledgeCatalog = (
     if (adapter.requiresBaseURL !== false) {
       if (!e.baseURL)
         errors.push({ path: `endpoints.${name}.baseURL`, message: `${e.engine} needs a baseURL` });
-      if (!e.auth)
+      if (!e.auth && adapter.requiresAuth !== false)
         errors.push({ path: `endpoints.${name}.auth`, message: `${e.engine} needs auth` });
     }
     const options = adapter.endpointOptions.safeParse(e.options);

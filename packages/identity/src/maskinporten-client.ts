@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { importJWK, SignJWT, type JWK } from 'jose';
+import { isSigningAlgorithm } from './signing-algorithms.js';
 
 export interface MaskinportenClientOptions {
   issuer: string;
@@ -7,6 +8,7 @@ export interface MaskinportenClientOptions {
   clientId: string;
   scope: string;
   privateKey: JWK;
+  authorizationDetails?: readonly Record<string, unknown>[];
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -31,11 +33,19 @@ export const maskinportenTokens = (options: MaskinportenClientOptions) => {
   let cached: { token: string; until: number } | undefined;
 
   const grant = async () => {
-    const key = await importJWK(options.privateKey, options.privateKey.alg ?? 'RS256');
+    const alg = options.privateKey.alg ?? 'RS256';
+    if (!isSigningAlgorithm(alg))
+      throw new Error(`the Maskinporten key's algorithm ${alg} is not an asymmetric JWS algorithm`);
+    const key = await importJWK(options.privateKey, alg);
     const issuedAt = Math.floor(Date.now() / 1000);
-    return new SignJWT({ scope: options.scope })
+    return new SignJWT({
+      scope: options.scope,
+      ...(options.authorizationDetails
+        ? { authorization_details: options.authorizationDetails }
+        : {}),
+    })
       .setProtectedHeader({
-        alg: options.privateKey.alg ?? 'RS256',
+        alg,
         ...(options.privateKey.kid ? { kid: options.privateKey.kid } : {}),
       })
       .setIssuer(options.clientId)

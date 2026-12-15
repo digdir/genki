@@ -8,6 +8,14 @@ import {
   type KnowledgePort,
   type SearchRequest,
 } from '@genai/port-knowledge';
+import {
+  memoryEngine,
+  openTarget,
+  partsCases,
+  partsDocuments,
+  partsFiles,
+  seedCorpus,
+} from '@genai/port-knowledge/testing';
 import { RerankRouter, type RerankAdapter, type RerankRequest } from '@genai/port-rerank';
 import { createAgentRetrieval, createRagRetrieval, listDocuments } from './factories.js';
 import { FacetCache } from './pipeline.js';
@@ -43,7 +51,11 @@ const dated: Record<string, Record<string, unknown>> = {
   c3: { docs: { total_chunks: 1, publish_date: 1735689600 }, document_version: 'v2' },
 };
 
-const stub = (blank: string[] = [], extraFields: Record<string, Record<string, unknown>> = {}) => {
+const stub = (
+  blank: string[] = [],
+  extraFields: Record<string, Record<string, unknown>> = {},
+  contentWarning?: string,
+) => {
   const searches: SearchRequest[] = [];
   const calls: string[] = [];
   const toHit = (id: string, score: number): Hit => {
@@ -71,9 +83,11 @@ const stub = (blank: string[] = [], extraFields: Record<string, Record<string, u
       profiles: () => ['phrase', 'metadata', 'content'],
       search: async (_d, requests) => {
         searches.push(...requests);
-        return requests.map((r) => ({
-          hits: r.profile === 'content' ? [toHit('c1', 2), toHit('c3', 1)] : [],
-        }));
+        return requests.map((r) =>
+          r.profile === 'content' && contentWarning
+            ? { hits: [], warning: contentWarning }
+            : { hits: r.profile === 'content' ? [toHit('c1', 2), toHit('c3', 1)] : [] },
+        );
       },
       fetch: async (_d, ids) => {
         calls.push(`fetch:${ids.join(',')}`);
@@ -137,11 +151,11 @@ const reranker = (rank: (r: RerankRequest) => { index: number; score: number; ra
           auth: { kind: 'api-key', secret: 'secret://env/k' },
         },
       },
-      rerankers: [{ id: 'colbert', endpoint: 'r', residency: 'norway' }],
+      rerankers: [{ id: 'omrangering', endpoint: 'r', residency: 'norway' }],
     },
     adapters: [adapter],
     secrets: envSecrets({ K: 'k' }),
-  }).open({ kind: 'reranker', id: 'colbert' }, ctx);
+  }).open({ kind: 'reranker', id: 'omrangering' }, ctx);
   return { port, requests };
 };
 
@@ -183,6 +197,57 @@ describe('agent retrieval factory', () => {
     expect(outcome.attribution).toEqual({ phrase: 0, metadata: 0, content: 2 });
   });
 
+  it('gives the agent each hit with its search types, hit count and a snippet of its text', async () => {
+    const s = stub();
+    const agent = createAgentRetrieval({
+      knowledge: s.knowledge,
+      config: { autoFilter: { enabled: false } },
+    });
+
+    const outcome = await agent.search(['årsverk'], {}, signal);
+
+    expect(outcome.chunks[0]).toMatchObject({
+      chunkId: 'c1',
+      searchTypes: ['content'],
+      hitCount: 1,
+      snippet: 'Digdir hadde 326 årsverk i 2022.',
+    });
+  });
+
+  it("tells the agent which strategy's search failed, in the attribution", async () => {
+    const s = stub([], {}, 'canceling statement due to statement timeout');
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const outcome = await agent.search(['årsverk'], {}, signal);
+
+    expect(outcome.attribution?.warnings).toEqual([
+      'content search: canceling statement due to statement timeout',
+    ]);
+  });
+
+  it('a search with sources searches the narrowed knowledge, and refuses sources it cannot narrow to', async () => {
+    const all = stub();
+    const some = stub();
+    const asked: (readonly string[])[] = [];
+    const agent = createAgentRetrieval({
+      knowledge: all.knowledge,
+      config: metadataOnly,
+      narrow: (ids) => {
+        asked.push(ids);
+        return ids.includes('eu') ? undefined : some.knowledge;
+      },
+    });
+
+    await agent.search(['årsverk'], { sources: ['project'] }, signal);
+    await expect(agent.search(['årsverk'], { sources: ['eu'] }, signal)).rejects.toThrow(
+      'no such source: eu',
+    );
+
+    expect(asked).toEqual([['project'], ['eu']]);
+    expect(some.searches.length).toBeGreaterThan(0);
+    expect(all.searches).toEqual([]);
+  });
+
   it('reads chunks and ranges with their content', async () => {
     const s = stub();
     const agent = createAgentRetrieval({ knowledge: s.knowledge });
@@ -198,17 +263,228 @@ describe('agent retrieval factory', () => {
     expect(s.calls).toEqual(['fetch:c3,c1', 'range:d1:0-1']);
   });
 
-  it('carries the Kudos publish date, an ingestion date and the document version into the chunks', async () => {
-    const s = stub([], { ...dated, c2: { ingested_at: '2026-10-01T08:00:00.000Z' } });
+  it('reads the parts around a hit through the knowledge port', async () => {
+    const engine = memoryEngine();
+    const writer = engine.writer.connect({ options: {}, timeoutMs: 1000 }, { signal });
+    const [report, attachment] = partsFiles;
+    const ids: [string, string] = [
+      engine.conversions.store(report),
+      engine.conversions.store(attachment),
+    ];
+    const dataset = { id: 'digdir/havn', filters: {} };
+    await seedCorpus(writer, { ...dataset, options: {} }, partsDocuments(ids));
+    const agent = createAgentRetrieval({
+      knowledge: openTarget({ adapter: engine.adapter }, dataset),
+    });
+
+    const read = await agent.readParts?.('havn-rapport-5', 'units', 1, 20_000, signal);
+
+    expect(read?.parts.map((p) => p.seq)).toEqual([...partsCases.units.seqs]);
+    expect(read?.units.map((u) => u.label)).toEqual([...partsCases.units.labels]);
+  });
+
+  it('gives the agent no read around a hit where the dataset cannot read parts', async () => {
+    const engine = memoryEngine({ capabilities: ['search.text', 'fetch', 'range'] });
+    const limited = openTarget({ adapter: engine.adapter }, { id: 'digdir/havn', filters: {} });
+    expect(createAgentRetrieval({ knowledge: limited }).readParts).toBeUndefined();
+    expect(createAgentRetrieval({ knowledge: stub().knowledge }).readParts).toBeUndefined();
+  });
+
+  it('carries the Kudos publish date and the document version into the chunks', async () => {
+    const s = stub([], dated);
     const agent = createAgentRetrieval({ knowledge: s.knowledge });
 
     const read = await agent.read(['c1', 'c2', 'c3'], signal);
 
     expect(read.map((c) => [c.chunkId, c.publishedAt, c.version])).toEqual([
       ['c1', '2023-01-15', undefined],
-      ['c2', '2026-10-01T08:00:00.000Z', undefined],
+      ['c2', undefined, undefined],
       ['c3', '2025-01-01T00:00:00.000Z', 'v2'],
     ]);
+  });
+
+  it('a retrieved chunk carries the year its document is about, the latest of several, from concerned_years', async () => {
+    const s = stub([], {
+      c1: { concerned_years: [2023, 2024] },
+      c2: { concerned_years: ['2022'] },
+      c3: { concerned_years: [] },
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+
+    expect(read.map((c) => [c.chunkId, c.concernedYear])).toEqual([
+      ['c1', 2024],
+      ['c2', 2022],
+      ['c3', undefined],
+    ]);
+  });
+
+  it("a retrieved chunk carries its document's type from document_type, never from a loader's type", async () => {
+    const s = stub([], {
+      c1: { document_type: 'Tildelingsbrev', type: 'Årsrapport' },
+      c2: { type: 'website' },
+      c3: { docs: { document_type: ' Årsrapport ' } },
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['årsverk'], {}, signal);
+
+    expect(read.map((c) => [c.chunkId, c.documentType])).toEqual([
+      ['c1', 'Tildelingsbrev'],
+      ['c2', undefined],
+      ['c3', 'Årsrapport'],
+    ]);
+    expect(read[1]).not.toHaveProperty('documentType');
+    expect(found.chunks.find((c) => c.chunkId === 'c1')?.documentType).toBe('Tildelingsbrev');
+  });
+
+  it("a retrieved chunk takes its document's type from the field the retrieval config names when document_type is missing", async () => {
+    const s = stub([], {
+      c1: { document_type: 'Tildelingsbrev', type: 'Årsrapport' },
+      c2: { type: ['Evaluering'] },
+      c3: { type: 'Statusrapport' },
+    });
+    const agent = createAgentRetrieval({
+      knowledge: s.knowledge,
+      config: { documentTypeField: 'type' },
+    });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['årsverk'], {}, signal);
+
+    expect(read.map((c) => [c.chunkId, c.documentType])).toEqual([
+      ['c1', 'Tildelingsbrev'],
+      ['c2', 'Evaluering'],
+      ['c3', 'Statusrapport'],
+    ]);
+    expect(found.chunks.find((c) => c.chunkId === 'c3')?.documentType).toBe('Statusrapport');
+  });
+
+  it("a retrieved chunk carries its document's publisher, several joined with a comma", async () => {
+    const s = stub([], {
+      c1: {
+        publisher_names: [
+          'Arbeids- og inkluderingsdepartementet',
+          'Justis- og beredskapsdepartementet',
+        ],
+      },
+      c3: { docs: { publisher_names: ['Digitaliseringsdirektoratet'] } },
+    });
+    const fallback = stub([], {
+      c1: { publisher_names: [], publisher: 'Skatteetaten' },
+      c2: { publisher_names: ['  ', 'Statistisk sentralbyrå'] },
+      c3: { publisher: 'Brønnøysundregistrene' },
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['årsverk'], {}, signal);
+    const named = await createAgentRetrieval({ knowledge: fallback.knowledge }).read(
+      ['c1', 'c2', 'c3'],
+      signal,
+    );
+
+    expect(read.map((c) => [c.chunkId, c.publisher])).toEqual([
+      ['c1', 'Arbeids- og inkluderingsdepartementet, Justis- og beredskapsdepartementet'],
+      ['c2', undefined],
+      ['c3', 'Digitaliseringsdirektoratet'],
+    ]);
+    expect(named.map((c) => c.publisher)).toEqual([
+      'Skatteetaten',
+      'Statistisk sentralbyrå',
+      'Brønnøysundregistrene',
+    ]);
+    expect(read[1]).not.toHaveProperty('publisher');
+    expect(found.chunks.find((c) => c.chunkId === 'c1')?.publisher).toBe(
+      'Arbeids- og inkluderingsdepartementet, Justis- og beredskapsdepartementet',
+    );
+  });
+
+  it("a source of a conversation file or a kept document says it is the person's own (#1377)", async () => {
+    const s = stub([], { c1: { own: 'conversation' }, c2: { own: 'kept' }, c3: { own: 'other' } });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+
+    expect(read.map((c) => [c.chunkId, c.own])).toEqual([
+      ['c1', 'conversation'],
+      ['c2', 'kept'],
+      ['c3', undefined],
+    ]);
+  });
+
+  it("carries a chunk's page, page range, PDF address and heading path into the chunks", async () => {
+    const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';
+    const s = stub([], {
+      c1: { page: 12, pageEnd: 13, fileUrl: pdf, headingPath: ['3 Funn', '3.1 Kommunene'] },
+      c3: { page: 4, docs: { page: 99, fileUrl: 'https://example.org/annen.pdf' } },
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['årsverk'], {}, signal);
+
+    expect(read.map((c) => [c.chunkId, c.page, c.pageEnd, c.fileUrl, c.headers])).toEqual([
+      ['c1', 12, 13, pdf, ['3 Funn', '3.1 Kommunene']],
+      // Without a heading path the headers still come from the metadata string.
+      ['c2', undefined, undefined, undefined, ['Ansatte', 'Årsverk']],
+      // Only the chunk's own fields count, never a page a nested document field holds.
+      ['c3', 4, undefined, undefined, ['Ansatte', 'Årsverk']],
+    ]);
+    expect(found.chunks.find((c) => c.chunkId === 'c1')).toMatchObject({
+      page: 12,
+      pageEnd: 13,
+      fileUrl: pdf,
+      headers: ['3 Funn', '3.1 Kommunene'],
+    });
+  });
+
+  it("a hit's element id reaches the source record from the chunk's metadata", async () => {
+    const s = stub([], { c1: { element_id: 'art_26' }, c3: { element_id: 42 } });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['plikter'], {}, signal);
+
+    expect(read.map((c) => [c.chunkId, c.elementId])).toEqual([
+      ['c1', 'art_26'],
+      ['c2', undefined],
+      // Only a non-empty string is an id.
+      ['c3', undefined],
+    ]);
+    expect(found.chunks.find((c) => c.chunkId === 'c1')?.elementId).toBe('art_26');
+  });
+
+  it('a search result names the records of one report it left out for a hit', async () => {
+    const report = (own: boolean) => ({
+      key: 'årsrapport|983544622|2023|årsrapport',
+      own,
+      pages: 10,
+    });
+    const s = stub(['c1', 'c3'], {
+      c1: { page: 3, docs: { report: report(false), publish_date: '2024-01-01' } },
+      c3: { page: 3, docs: { report: report(true), publish_date: '2024-04-15' } },
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const found = await agent.search(['årsverk'], {}, signal);
+
+    expect(found.chunks.map((c) => [c.chunkId, c.copies])).toEqual([
+      ['c3', [{ chunkId: 'c1', document: 'd1' }]],
+    ]);
+  });
+
+  it('never gives the ingestion date as the publish date of an undated chunk', async () => {
+    const s = stub([], { c1: { ingested_at: '2026-10-01T08:00:00.000Z' } });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const [read] = await agent.read(['c1'], signal);
+    const found = await agent.search(['årsverk'], {}, signal);
+
+    expect(read).not.toHaveProperty('publishedAt');
+    expect(found.chunks.find((c) => c.chunkId === 'c1')).not.toHaveProperty('publishedAt');
   });
 
   it('lists filter fields with headless type names, and caps facet values', async () => {
@@ -232,6 +508,82 @@ describe('agent retrieval factory', () => {
     expect(await agent.facets(['secret'], 2, signal)).toEqual({});
   });
 
+  it('gives a step flow the values of a declared filter field and nothing for an undeclared one', async () => {
+    const rag = createRagRetrieval({ knowledge: stub().knowledge });
+
+    const values = await rag.facets(['orgs_short', 'secret'], signal);
+
+    expect(Object.keys(values)).toEqual(['orgs_short']);
+    expect(await rag.facets(['secret'], signal)).toEqual({});
+  });
+
+  const counted = () => {
+    const rows = [
+      { orgs_short: 'Digdir', concerned_years: '2022' },
+      { orgs_short: 'Digdir', concerned_years: '2023' },
+      { orgs_short: 'NAV', concerned_years: '2022' },
+      { orgs_short: 'NAV', concerned_years: '2024' },
+      { orgs_short: 'NAV', concerned_years: '2024' },
+    ];
+    const port: KnowledgePort = {
+      info: () => ({
+        id: 'kudos',
+        residency: 'norway',
+        filters: { orgs_short: 'multiselect', concerned_years: 'multiselect' },
+        profiles: ['content'],
+      }),
+      search: async () => ({ hits: [] }),
+      searchMany: async (requests) => requests.map(() => ({ hits: [] })),
+      fetch: async () => [],
+      range: async () => [],
+      facets: async (fields, filters = {}) => {
+        const kept = rows.filter((row) =>
+          Object.entries(filters).every(
+            ([f, v]) => Array.isArray(v) && v.map(String).includes(row[f as keyof typeof row]),
+          ),
+        );
+        return Object.fromEntries(
+          fields.map((f) => {
+            const counts = new Map<string, number>();
+            for (const row of kept) {
+              const value = row[f as keyof typeof row];
+              counts.set(value, (counts.get(value) ?? 0) + 1);
+            }
+            return [f, [...counts].map(([value, count]) => ({ value, count }))];
+          }),
+        );
+      },
+    };
+    return port;
+  };
+
+  it('inspect_filters never counts or names values outside the service fixed filter', async () => {
+    const agent = createAgentRetrieval({
+      knowledge: counted(),
+      filters: { orgs_short: ['Digdir'] },
+    });
+
+    expect(await agent.facets(['orgs_short', 'concerned_years'], 10, signal)).toEqual({
+      orgs_short: [{ value: 'Digdir', count: 2 }],
+      concerned_years: [
+        { value: '2022', count: 1 },
+        { value: '2023', count: 1 },
+      ],
+    });
+  });
+
+  it('inspect_filters counts within every field of the service filter', async () => {
+    const agent = createAgentRetrieval({
+      knowledge: counted(),
+      filters: { orgs_short: ['NAV'], concerned_years: ['2024'] },
+    });
+
+    expect(await agent.facets(['orgs_short', 'concerned_years'], 10, signal)).toEqual({
+      orgs_short: [{ value: 'NAV', count: 2 }],
+      concerned_years: [{ value: '2024', count: 2 }],
+    });
+  });
+
   it('reranks read chunks in the reranker order with headers it saw earlier, and leaves them alone without a reranker', async () => {
     const s = stub();
     const r = reranker(() => [
@@ -253,6 +605,45 @@ describe('agent retrieval factory', () => {
     expect(await createAgentRetrieval({ knowledge: s.knowledge }).rerank('x', chunks, signal)).toBe(
       chunks,
     );
+  });
+
+  it('a reranker that fails keeps the order of the chunks it was given and says it failed', async () => {
+    const s = stub();
+    const r = reranker(() => {
+      throw new Error('HTTP 500');
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, rerank: r.port });
+    const chunks = await agent.read(['c1', 'c3'], signal);
+    const failures: string[] = [];
+
+    const kept = await agent.rerank('årsverk', chunks, signal, (message) => failures.push(message));
+
+    expect(kept.map((c) => c.chunkId)).toEqual(['c1', 'c3']);
+    expect(failures).toHaveLength(1);
+  });
+
+  it('the text sent to the reranker is the whole chunk with its title when windowing is off and maxChunkLength covers it', async () => {
+    const saved = corpus.c1 as (typeof corpus)[string];
+    const words = Array.from({ length: 600 }, (_, i) => `ord${i}`).join(' ');
+    corpus.c1 = { ...saved, text: words };
+    try {
+      const r = reranker((request) =>
+        request.documents.map((_, i) => ({ index: i, score: i, rank: i + 1 })),
+      );
+      await createAgentRetrieval({
+        knowledge: stub().knowledge,
+        rerank: r.port,
+        config: { ...metadataOnly, rerank: { windowing: false, maxChunkLength: 6000 } },
+        facetCache: new FacetCache(),
+      }).search(['årsverk'], {}, signal);
+
+      const sent = r.requests[0]?.documents.find((d) => d.includes('ord0 '));
+      expect(words.length).toBeGreaterThan(2000);
+      expect(sent?.startsWith('Title: Årsrapport 2022\n\n')).toBe(true);
+      expect(sent?.endsWith(words)).toBe(true);
+    } finally {
+      corpus.c1 = saved;
+    }
   });
 
   it('agent search reranks with the service reranker unless rerank is explicitly disabled', async () => {
@@ -301,6 +692,15 @@ describe('agent retrieval factory', () => {
 });
 
 describe('rag retrieval factory', () => {
+  it('gives an undated chunk no publish date, even when it has an ingestion date', async () => {
+    const s = stub([], { c1: { ingested_at: '2026-10-01T08:00:00.000Z' } });
+    const rag = createRagRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const result = await rag.retrieve(['årsverk'], {}, signal);
+
+    expect(result.chunks.find((c) => c.chunkId === 'c1')).not.toHaveProperty('publishedAt');
+  });
+
   it('retrieves full chunks, fetching content the metadata-only pipeline left out', async () => {
     const s = stub();
     const rag = createRagRetrieval({ knowledge: s.knowledge, config: metadataOnly });
@@ -506,6 +906,24 @@ describe('documents for step flows', () => {
       { limit: 250, offset: 0 },
       { limit: 150, offset: 250 },
     ]);
+  });
+
+  it('lists an undated document without a publish date, even when it has an ingestion date', async () => {
+    const undated = { ingested_at: '2026-10-01T08:00:00.000Z' };
+    const searched = port({
+      search: async () => ({
+        hits: [{ id: 'u-0', score: 0, text: '', document: 'u', fields: undated }],
+      }),
+    });
+    const listing = port({
+      documents: async () => ({ documents: [{ id: 'u', fields: undated }] }),
+    });
+
+    const fromSearch = await listDocuments(searched.knowledge, { limit: 5 }, undefined, signal);
+    const fromListing = await listDocuments(listing.knowledge, { limit: 5 }, undefined, signal);
+
+    expect(fromSearch[0]).not.toHaveProperty('publishedAt');
+    expect(fromListing[0]).not.toHaveProperty('publishedAt');
   });
 
   it('reads a whole document in windows the port accepts', async () => {

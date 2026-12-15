@@ -49,6 +49,17 @@ const documentRetrieval = (read: Record<string, FlowChunk[]> = chunksOf) => {
   return { ...base, listed, reads, factory: () => backend };
 };
 
+const degradedRerank = (retrieval: ReturnType<typeof documentRetrieval>) => {
+  const backend: FlowRetrieval = {
+    ...(retrieval.factory() as FlowRetrieval),
+    rerank: async (_query, chunks, _signal, onDegraded) => {
+      onDegraded?.('HTTP 500');
+      return chunks;
+    },
+  };
+  return { ...retrieval, factory: () => backend };
+};
+
 const cited = (request: ChatRequest) => {
   const prompt = request.messages.at(-1)?.content ?? '';
   return prompt.includes('DFØ')
@@ -240,6 +251,24 @@ describe('step flows over a set of documents', () => {
     expect(retrieval.listed).toEqual([{ ids: ['d-dfo'], limit: 10 }]);
   });
 
+  it("read-document's retrieval notice carries each hit's pages", async () => {
+    const paged = chunk('dfo-0', { document: 'd-dfo', page: 4, pageEnd: 5 });
+    const flow = steps('sider', [
+      { id: 'les', block: 'read-document@1', input: { document: 'd-dfo' } },
+    ]);
+
+    const out = await run({
+      flows: [flow],
+      entry: 'sider@1',
+      retrieval: documentRetrieval({ 'd-dfo': [paged] }),
+    });
+
+    const notice = notices(out.events).find((n) => n.kind === 'retrieval');
+    expect(notice?.hits).toEqual([
+      { id: 'dfo-0', document: 'd-dfo', position: 0, page: 4, pageEnd: 5 },
+    ]);
+  });
+
   it('reranks a document by the question and keeps the best chunks when asked', async () => {
     const retrieval = documentRetrieval();
     const flow = steps('beste', [
@@ -255,6 +284,94 @@ describe('step flows over a set of documents', () => {
 
     expect(out.task.status).toBe('completed');
     expect(retrieval.calls).toEqual([{ method: 'rerank', args: ['resultat', ['dfo-0', 'dfo-1']] }]);
+  });
+
+  it('a successful rerank in a step flow sends no failed-rerank notice', async () => {
+    const flow = steps('rangert', [
+      {
+        id: 'hent',
+        block: 'retrieve@1',
+        input: { query: 'resultat' },
+        params: { plan: false },
+      },
+      {
+        id: 'ranger',
+        block: 'rerank@1',
+        input: { query: 'resultat', chunks: '{{hent.chunks}}' },
+      },
+    ]);
+    const retrieval = documentRetrieval();
+
+    const out = await run({ flows: [flow], entry: 'rangert@1', retrieval });
+
+    expect(out.task.status).toBe('completed');
+    expect(retrieval.calls.some((c) => c.method === 'rerank')).toBe(true);
+    expect(notices(out.events).filter((n) => n.stage === 'rerank-failed')).toEqual([]);
+  });
+
+  it('a successful rerank of a read document sends no failed-rerank notice', async () => {
+    const flow = steps('beste', [
+      {
+        id: 'les',
+        block: 'read-document@1',
+        input: { document: 'd-dfo', query: 'resultat' },
+        params: { topK: 1 },
+      },
+    ]);
+    const retrieval = documentRetrieval();
+
+    const out = await run({ flows: [flow], entry: 'beste@1', retrieval });
+
+    expect(out.task.status).toBe('completed');
+    expect(retrieval.calls.some((c) => c.method === 'rerank')).toBe(true);
+    expect(notices(out.events).filter((n) => n.stage === 'rerank-failed')).toEqual([]);
+  });
+
+  it("a degraded rerank in a step flow shows as a failed rerank on the run's timeline", async () => {
+    const flow = steps('rangert', [
+      {
+        id: 'hent',
+        block: 'retrieve@1',
+        input: { query: 'resultat' },
+        params: { plan: false },
+      },
+      {
+        id: 'ranger',
+        block: 'rerank@1',
+        input: { query: 'resultat', chunks: '{{hent.chunks}}' },
+      },
+    ]);
+    const retrieval = degradedRerank(documentRetrieval());
+
+    const out = await run({ flows: [flow], entry: 'rangert@1', retrieval });
+
+    expect(out.task.status).toBe('completed');
+    expect(notices(out.events)).toContainEqual({
+      kind: 'step',
+      step: 'ranger',
+      stage: 'rerank-failed',
+    });
+  });
+
+  it("a degraded rerank of a read document shows as a failed rerank on the run's timeline", async () => {
+    const flow = steps('beste', [
+      {
+        id: 'les',
+        block: 'read-document@1',
+        input: { document: 'd-dfo', query: 'resultat' },
+        params: { topK: 1 },
+      },
+    ]);
+    const retrieval = degradedRerank(documentRetrieval());
+
+    const out = await run({ flows: [flow], entry: 'beste@1', retrieval });
+
+    expect(out.task.status).toBe('completed');
+    expect(notices(out.events)).toContainEqual({
+      kind: 'step',
+      step: 'les',
+      stage: 'rerank-failed',
+    });
   });
 
   it('refuses to list documents when the datasets cannot be read document by document', async () => {

@@ -104,7 +104,7 @@ export const catalogueSettings: PlatformSetting[] = [
     z.boolean(),
     true,
     'retrieval',
-    'Add a filter detected from organisation and year names in the question.',
+    'Detect organisations and years the search names: a hint for an agent, a ranking boost otherwise.',
     [retrieval('autoFilter.enabled')],
   ),
   setting(
@@ -112,8 +112,16 @@ export const catalogueSettings: PlatformSetting[] = [
     z.array(z.record(z.string(), z.unknown())),
     [],
     'retrieval',
-    'Ordered auto-filter rules.',
+    'Ordered auto-filter rules: a filter without an agent, a hint for an agent.',
     [retrieval('autoFilter.rules')],
+  ),
+  setting(
+    'retrieval.autoFilter.aliases',
+    z.record(z.string(), z.array(z.string().min(1))),
+    {},
+    'retrieval',
+    'Groups of names that mean the same organisation or value; detection reports the name the dataset stores.',
+    [retrieval('autoFilter.aliases')],
   ),
   setting(
     'retrieval.docTitle.fanout',
@@ -256,7 +264,7 @@ export const catalogueSettings: PlatformSetting[] = [
     nullable(z.string().min(1)),
     null,
     'synthesis',
-    'Replacement system prompt for the answering model; empty uses the built-in prompt.',
+    'System prompt for the answering model; it replaces the built-in prompt, or for agent-loop is added after its built-in sections. Empty uses only the built-in prompt.',
     [agentLoop('instructions'), rag('instructions')],
   ),
   setting(

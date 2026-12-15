@@ -19,6 +19,13 @@ const people: Record<string, Principal> = {
     tenant: digdir,
     authorizedFor: [{ org: digdir, actions: ['use-services'] }],
   },
+  forvalter: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'forvalter',
+    tenant: digdir,
+    authorizedFor: [{ org: digdir, actions: ['use-services', 'manage-services'] }],
+  },
   ola: {
     kind: 'employee',
     issuer: 'test',
@@ -138,13 +145,22 @@ describe('triggers per tenant', () => {
     await record('r2', queueId, 'post', daysAgo(1), 'completed', { task: 'opg_2' });
 
     const page = await json<{ trigger: TriggerView; data: TriggerRunView[] }>(
-      await send(`/tenants/${digdir}/triggers/${queueId}/runs?limit=1`, 'bruker'),
+      await send(`/tenants/${digdir}/triggers/${queueId}/runs?limit=1`, 'forvalter'),
     );
     const unknown = await send(`/tenants/${digdir}/triggers/finnes-ikke/runs`, 'kari');
 
     expect(page.trigger.id).toBe(queueId);
     expect(page.data.map((r) => r.id)).toEqual(['r2']);
     expect(unknown.status).toBe(404);
+  });
+
+  it("refuses a member who holds only use-services to read a trigger's runs", async () => {
+    const { record, send } = await boot();
+    await record('r1', queueId, 'post', daysAgo(1), 'completed', { task: 'opg_1' });
+
+    const refused = await send(`/tenants/${digdir}/triggers/${queueId}/runs`, 'bruker');
+
+    expect(refused.status).toBe(403);
   });
 
   it('shows tokens and cost of trigger runs only with view-usage', async () => {
@@ -156,7 +172,7 @@ describe('triggers per tenant', () => {
     });
 
     const page = await json<{ trigger: TriggerView; data: TriggerRunView[] }>(
-      await send(`/tenants/${digdir}/triggers/${queueId}/runs`, 'bruker'),
+      await send(`/tenants/${digdir}/triggers/${queueId}/runs`, 'forvalter'),
     );
     const listed = (await list('bruker')).find((t) => t.id === queueId);
     const seen = (await list('kari')).find((t) => t.id === queueId);

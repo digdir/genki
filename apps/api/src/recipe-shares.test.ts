@@ -32,6 +32,25 @@ const shippedRecipe = () =>
     spec: Record<string, unknown>;
   };
 
+const knowledge = {
+  endpoints: {
+    sok: {
+      engine: 'http-search',
+      baseURL: 'https://sok.example.no',
+      auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
+    },
+  },
+  datasets: [
+    {
+      id: 'veiledere',
+      name: 'Veiledere',
+      endpoint: 'sok',
+      residency: 'norway',
+      options: {},
+    },
+  ],
+};
+
 const serviceUsing = (
   settings: Record<string, unknown>,
   flow = 'answer-briefly-with-sources@1',
@@ -41,6 +60,7 @@ const serviceUsing = (
     ...base,
     spec: {
       ...base.spec,
+      knowledge: { datasets: [{ dataset: 'veiledere' }] },
       variants: [
         'default',
         {
@@ -54,7 +74,7 @@ const serviceUsing = (
 };
 
 const boot = async () => {
-  const booted = await bootPlatform({ people });
+  const booted = await bootPlatform({ people, knowledge });
   const registered = await booted.send('/operator/tenants', 'drift', {
     body: { orgNumber: other, name: 'Brønnøysundregistrene' },
     reason: 'Registrerer testetaten',
@@ -70,13 +90,18 @@ const boot = async () => {
   const recipes = async (who: string) =>
     (
       (await (
-        await booted.send(`/tenants/${who === 'ola' ? other : digdir}/step-flows/recipes`, who)
+        await booted.send(`/tenants/${who === 'ola' ? other : digdir}/step-flows/techniques`, who)
       ).json()) as {
         recipes: { ref: string; origin: string; shared?: boolean; version: number }[];
       }
     ).recipes;
-  const share = (method: 'PUT' | 'DELETE', who = 'drift', withReason = reason) =>
-    booted.send('/operator/recipes/shares/answer-briefly-with-sources', who, {
+  const share = (
+    method: 'PUT' | 'DELETE',
+    who = 'drift',
+    withReason = reason,
+    base = '/operator/techniques/shares',
+  ) =>
+    booted.send(`${base}/answer-briefly-with-sources`, who, {
       method,
       ...(withReason ? { reason: withReason } : {}),
     });
@@ -96,6 +121,19 @@ describe('recipes shared across organisations', () => {
     );
     expect(refused.ok ? [] : refused.errors.map((e) => e.message)).toContain(
       'no published step flow answer-briefly-with-sources@1',
+    );
+  });
+
+  it('validate reports a technique edition that is not published, the way publish does', async () => {
+    const { send } = await boot();
+
+    const validated = await send('/definitions/validate', 'ola', {
+      body: { definition: serviceUsing({}, 'answer-briefly-with-sources@5'), files },
+    });
+
+    expect(validated.status).toBe(422);
+    expect(JSON.stringify(await validated.json())).toContain(
+      'no published step flow answer-briefly-with-sources@5',
     );
   });
 
@@ -161,7 +199,7 @@ describe('recipes shared across organisations', () => {
     expect(JSON.stringify(stored?.definition)).toContain('answer-briefly-with-sources@1');
     expect((await recipes('ola')).map((r) => r.ref)).toEqual(['answer-briefly-with-sources@2']);
     const pinned = await send(
-      `/tenants/${other}/step-flows/recipes/answer-briefly-with-sources/versions/1`,
+      `/tenants/${other}/step-flows/techniques/answer-briefly-with-sources/versions/1`,
       'ola',
     );
     expect(pinned.status).toBe(200);
@@ -186,9 +224,30 @@ describe('recipes shared across organisations', () => {
     const { send } = await boot();
 
     const res = await send(
-      `/tenants/${other}/step-flows/recipes/answer-briefly-with-sources/versions/1`,
+      `/tenants/${other}/step-flows/techniques/answer-briefly-with-sources/versions/1`,
       'ola',
     );
     expect(res.status).toBe(404);
+  });
+
+  it('the old recipe routes still answer as the technique routes do', async () => {
+    const { send, share } = await boot();
+    expect((await share('PUT', 'drift', reason, '/operator/recipes/shares')).status).toBe(200);
+
+    for (const [now, old, who] of [
+      [`/tenants/${other}/step-flows/techniques`, `/tenants/${other}/step-flows/recipes`, 'ola'],
+      [
+        `/tenants/${other}/step-flows/techniques/answer-briefly-with-sources/versions/1`,
+        `/tenants/${other}/step-flows/recipes/answer-briefly-with-sources/versions/1`,
+        'ola',
+      ],
+      ['/operator/techniques/shares', '/operator/recipes/shares', 'drift'],
+    ] as const) {
+      const [a, b] = await Promise.all([send(now, who), send(old, who)]);
+      expect(a.status).toBe(200);
+      expect(b.status).toBe(200);
+      expect(await b.json()).toEqual(await a.json());
+    }
+    expect((await share('DELETE', 'drift', reason, '/operator/recipes/shares')).status).toBe(200);
   });
 });

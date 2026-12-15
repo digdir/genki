@@ -35,7 +35,7 @@ const catalog = (onFailure: 'degrade' | 'fail' = 'degrade', residency = 'norway'
       auth: { kind: 'api-key', secret: 'secret://env/k' },
     },
   },
-  rerankers: [{ id: 'colbert', endpoint: 'main', residency, onFailure }],
+  rerankers: [{ id: 'omrangering', endpoint: 'main', residency, onFailure }],
 });
 
 const router = (
@@ -107,7 +107,7 @@ describe('rerank router', () => {
     ]);
 
     expect(
-      (await r.open({ kind: 'reranker', id: 'colbert' }, context()).rerank(docs)).ranking.map(
+      (await r.open({ kind: 'reranker', id: 'omrangering' }, context()).rerank(docs)).ranking.map(
         (x) => x.index,
       ),
     ).toEqual([2, 0]);
@@ -116,9 +116,9 @@ describe('rerank router', () => {
   it('degrades to no ranking and warns once per tenant', async () => {
     const { r, warnings } = router(() => Promise.reject(new Error('connection refused')));
 
-    const first = await r.open({ kind: 'reranker', id: 'colbert' }, context()).rerank(docs);
-    await r.open({ kind: 'reranker', id: 'colbert' }, context()).rerank(docs);
-    await r.open({ kind: 'reranker', id: 'colbert' }, context('889640782')).rerank(docs);
+    const first = await r.open({ kind: 'reranker', id: 'omrangering' }, context()).rerank(docs);
+    await r.open({ kind: 'reranker', id: 'omrangering' }, context()).rerank(docs);
+    await r.open({ kind: 'reranker', id: 'omrangering' }, context('889640782')).rerank(docs);
 
     expect(first).toEqual({
       ranking: [],
@@ -138,11 +138,11 @@ describe('rerank router', () => {
     const degrading = router(() => Promise.reject(new Error('aborted'))).r;
 
     await expect(
-      failing.open({ kind: 'reranker', id: 'colbert' }, context()).rerank(docs),
+      failing.open({ kind: 'reranker', id: 'omrangering' }, context()).rerank(docs),
     ).rejects.toMatchObject({ code: 'rate_limited' });
     await expect(
       degrading
-        .open({ kind: 'reranker', id: 'colbert' }, context('991825827', controller.signal))
+        .open({ kind: 'reranker', id: 'omrangering' }, context('991825827', controller.signal))
         .rerank(docs),
     ).rejects.toMatchObject({
       code: 'cancelled',
@@ -159,7 +159,7 @@ describe('rerank router', () => {
       'degrade',
       { maxDocuments: 2 },
     );
-    const port = r.open({ kind: 'reranker', id: 'colbert' }, context());
+    const port = r.open({ kind: 'reranker', id: 'omrangering' }, context());
 
     expect(await port.rerank({ query: 'q', documents: [] })).toEqual({ ranking: [] });
     await expect(port.rerank(docs)).rejects.toThrow(/at most 2/);
@@ -176,7 +176,7 @@ describe('rerank router', () => {
 
     expect(() => r.open({ kind: 'reranker', id: 'none' }, context())).toThrow(/no reranker none/);
     await expect(
-      r.open({ kind: 'reranker', id: 'colbert' }, context()).rerank({
+      r.open({ kind: 'reranker', id: 'omrangering' }, context()).rerank({
         query: 'hei',
         documents: ['a'],
       }),
@@ -198,7 +198,7 @@ describe('rerank router', () => {
     });
 
     await expect(
-      r.open({ kind: 'reranker', id: 'colbert' }, context()).rerank(docs),
+      r.open({ kind: 'reranker', id: 'omrangering' }, context()).rerank(docs),
     ).rejects.toMatchObject({
       code: 'unauthorized',
     });
@@ -208,7 +208,7 @@ describe('rerank router', () => {
   it('a rerank call outside the service residency is refused even when the reranker degrades on failure', async () => {
     const { r } = router(async () => []);
     const port = r.open(
-      { kind: 'reranker', id: 'colbert' },
+      { kind: 'reranker', id: 'omrangering' },
       { ...context(), serviceResidency: 'norway' },
     );
     await expect(port.rerank(docs)).resolves.toMatchObject({ ranking: [] });
@@ -219,7 +219,7 @@ describe('rerank router', () => {
     });
     await expect(
       strict
-        .open({ kind: 'reranker', id: 'colbert' }, { ...context(), serviceResidency: 'norway' })
+        .open({ kind: 'reranker', id: 'omrangering' }, { ...context(), serviceResidency: 'norway' })
         .rerank(docs),
     ).rejects.toMatchObject({ code: 'residency' });
   });
@@ -229,7 +229,7 @@ describe('rerank router', () => {
       catalog: {
         ...catalog(),
         rerankers: [
-          { id: 'colbert', endpoint: 'main', residency: 'norway', tenants: ['111222333'] },
+          { id: 'omrangering', endpoint: 'main', residency: 'norway', tenants: ['111222333'] },
         ],
       },
       adapters: [stub(async () => [])],
@@ -237,7 +237,7 @@ describe('rerank router', () => {
     });
 
     await expect(
-      r.open({ kind: 'reranker', id: 'colbert' }, context()).rerank(docs),
+      r.open({ kind: 'reranker', id: 'omrangering' }, context()).rerank(docs),
     ).rejects.toMatchObject({
       code: 'forbidden',
     });
@@ -253,10 +253,72 @@ describe('rerank router', () => {
       },
     };
 
-    await r.open({ kind: 'reranker', id: 'colbert' }, ctx).rerank(docs);
+    await r.open({ kind: 'reranker', id: 'omrangering' }, ctx).rerank(docs);
 
     expect(metered).toEqual([
-      { usage: { requests: 1 }, model: { kind: 'reranker', id: 'colbert' } },
+      { usage: { requests: 1 }, model: { kind: 'reranker', id: 'omrangering' } },
     ]);
+  });
+
+  it('meters the cost of a rerank when the reranker has a price', async () => {
+    const metered: unknown[] = [];
+    const { r } = router(async () => [{ index: 0, score: 1, rank: 1 }], 'degrade', {
+      priceOf: (id: string) => (id === 'omrangering' ? { request: 0.002 } : undefined),
+    });
+    const ctx: PortContext = {
+      ...context(),
+      meter: async (usage) => {
+        metered.push(usage);
+      },
+    };
+
+    await r.open({ kind: 'reranker', id: 'omrangering' }, ctx).rerank(docs);
+
+    expect(metered).toEqual([{ requests: 1, costMicroNok: 2000 }]);
+  });
+});
+
+describe('rerankers in the model catalogue (ADR 0048)', () => {
+  const modelStub = (index: number): RerankAdapter => ({
+    ...stub(async () => [{ index, score: 0.9, rank: 1 }]),
+    engine: 'model-stub',
+    api: { id: 'stub/rerank@1', family: 'stub' },
+  });
+  const models = (residency = 'norway') => ({
+    endpoints: {
+      stub: {
+        baseURL: 'https://rerank.example',
+        auth: { kind: 'api-key', secret: 'secret://env/k' },
+        families: { stub: '' },
+      },
+    },
+    models: [
+      { id: 'omrangering', endpoint: 'stub', residency, apis: { rerank: 'stub/rerank@1' } },
+      { id: 'luna', endpoint: 'stub', residency, apis: { chat: 'openai/chat-completions@1' } },
+    ],
+  });
+
+  it('a model binding an API for rerank is a reranker and wins over a rerank catalogue entry with the same id', async () => {
+    const r = new RerankRouter({
+      catalog: catalog(),
+      models: models('eu'),
+      adapters: [stub(async () => [{ index: 1, score: 0.9, rank: 1 }]), modelStub(2)],
+      secrets: envSecrets({ K: 'k' }),
+    });
+
+    expect(r.rerankers()).toEqual(['omrangering']);
+    expect(r.residency('omrangering')).toBe('eu');
+    const ranked = await r.open({ kind: 'reranker', id: 'omrangering' }, context()).rerank(docs);
+    expect(ranked.ranking.map((x) => x.index)).toEqual([2]);
+  });
+
+  it('a reranker model on an API without an implementation is a problem', () => {
+    const r = new RerankRouter({
+      catalog: { endpoints: {}, rerankers: [] },
+      adapters: [stub(async () => [])],
+      secrets: envSecrets({ K: 'k' }),
+    });
+
+    expect(r.problems(models()).map((p) => p.path)).toEqual(['models.0.apis.rerank']);
   });
 });

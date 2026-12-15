@@ -1,18 +1,16 @@
-import Anthropic, { APIError, APIUserAbortError } from '@anthropic-ai/sdk';
-import type {
-  ContentBlock,
-  ContentBlockParam,
-  MessageCreateParamsBase,
-  MessageParam,
-  StopReason,
-  ToolResultBlockParam,
-} from '@anthropic-ai/sdk/resources/messages/messages';
 import {
   authenticatedFetch,
   errorFromStatus,
   ModelError,
+  ProviderAbortError,
+  ProviderHttpError,
+  providerJson,
+  providerStream,
+  providerURL,
   rejectedParameter,
   shape,
+  sseJson,
+  type ProviderCall,
   type ChatChunk,
   type ChatMessage,
   type ChatRequest,
@@ -25,8 +23,20 @@ import {
   type TunableParameter,
 } from '@genai/port-model';
 import { z } from 'zod';
+import type {
+  ContentBlock,
+  ContentBlockParam,
+  Message,
+  MessageCreateParams,
+  MessageParam,
+  MessageStreamEvent,
+  RefusalStopDetails,
+  StopReason,
+  ToolResultBlockParam,
+} from './wire.js';
 
-const endpointOptions = z.strictObject({});
+export const anthropicVersion = '2026-10-21';
+
 const modelOptions = z.strictObject({
   defaultMaxTokens: z.number().int().positive().default(4096),
 });
@@ -41,6 +51,9 @@ const finishReasons: Partial<Record<StopReason, FinishReason>> = {
   refusal: 'content_filter',
 };
 
+const stopDetailOf = (details: RefusalStopDetails | null | undefined) =>
+  details?.category ? { stopDetail: { category: details.category } } : {};
+
 const parseArguments = (raw: string): unknown => {
   try {
     return JSON.parse(raw || '{}');
@@ -52,7 +65,7 @@ const parseArguments = (raw: string): unknown => {
 const assistantContent = (m: Extract<ChatMessage, { role: 'assistant' }>): ContentBlockParam[] => {
   if (Array.isArray(m.continuation)) return m.continuation as ContentBlockParam[];
   return [
-    ...(m.content ? [{ type: 'text' as const, text: m.content }] : []),
+    ...(m.content ? [{ type: 'text' as const, text: escapeNoteTag(m.content) }] : []),
     ...(m.toolCalls ?? []).map((c) => ({
       type: 'tool_use' as const,
       id: c.id,
@@ -62,26 +75,80 @@ const assistantContent = (m: Extract<ChatMessage, { role: 'assistant' }>): Conte
   ];
 };
 
+/** Ends a cache prefix: the provider caches everything up to and including the marked block. */
+const cacheMark = { type: 'ephemeral' } as const;
+
+const withCacheMark = (message: MessageParam): MessageParam => {
+  const { content } = message;
+  if (typeof content === 'string')
+    return content
+      ? { ...message, content: [{ type: 'text', text: content, cache_control: cacheMark }] }
+      : message;
+  // Thinking blocks and empty text cannot carry a cache mark.
+  const at = content.findLastIndex(
+    (b) =>
+      b.type !== 'thinking' && b.type !== 'redacted_thinking' && !(b.type === 'text' && !b.text),
+  );
+  if (at < 0) return message;
+  return {
+    ...message,
+    content: content.map((b, i) => (i === at ? { ...b, cache_control: cacheMark } : b)),
+  } as MessageParam;
+};
+
+// Only the platform's own notes may open or close the tag, so it is escaped in every other text.
+const notePattern = /<(?=\/?platform_instruction)/gi;
+const escapeNoteTag = (text: string) => text.replace(notePattern, '&lt;');
+
+const platformInstruction = (text: string) =>
+  `<platform_instruction>\n${escapeNoteTag(text)}\n</platform_instruction>`;
+
 const toAnthropic = (messages: ChatMessage[]) => {
-  const system = messages.flatMap((m) => (m.role === 'system' ? [m.content] : [])).join('\n\n');
+  // Only leading system messages make the system prompt; a later one is a tagged note in place.
+  const leading = messages.findIndex((m) => m.role !== 'system');
+  const head = leading < 0 ? messages : messages.slice(0, leading);
+  const system = head.flatMap((m) => (m.role === 'system' ? [m.content] : [])).join('\n\n');
   const out: MessageParam[] = [];
-  for (const m of messages) {
-    if (m.role === 'system') continue;
-    if (m.role === 'assistant') out.push({ role: 'assistant', content: assistantContent(m) });
-    else if (m.role !== 'tool') out.push({ role: 'user', content: m.content });
-    else {
+  const notes = new WeakSet<ContentBlockParam>();
+  for (const m of messages.slice(head.length)) {
+    if (m.role === 'system') {
+      const last = out.at(-1);
+      const note = { type: 'text' as const, text: platformInstruction(m.content) };
+      notes.add(note);
+      if (last?.role === 'user')
+        last.content = [
+          ...(typeof last.content === 'string'
+            ? [{ type: 'text' as const, text: last.content }]
+            : last.content),
+          note,
+        ];
+      else out.push({ role: 'user', content: [note] });
+      continue;
+    }
+    if (m.role === 'assistant') {
+      // The API refuses empty content on any message but a last assistant one.
+      const content = assistantContent(m);
+      if (content.length) out.push({ role: 'assistant', content });
+    } else if (m.role !== 'tool') {
+      if (m.images?.length)
+        throw new ModelError('unsupported', 'this adapter sends no images to the model');
+      out.push({ role: 'user', content: escapeNoteTag(m.content) });
+    } else {
       const result: ToolResultBlockParam = {
         type: 'tool_result',
         tool_use_id: m.toolCallId,
-        content: m.content,
+        content: escapeNoteTag(m.content),
       };
       const last = out.at(-1);
-      const mergeable =
-        last?.role === 'user' &&
-        Array.isArray(last.content) &&
-        last.content.every((b) => b.type === 'tool_result');
-      if (mergeable) (last.content as ContentBlockParam[]).push(result);
-      else out.push({ role: 'user', content: [result] });
+      const turn =
+        last?.role === 'user' && Array.isArray(last.content)
+          ? (last.content as ContentBlockParam[])
+          : undefined;
+      // A turn's tool results go ahead of any note given while they came in.
+      if (turn?.every((b) => b.type === 'tool_result' || notes.has(b))) {
+        const at = turn.findIndex((b) => b.type !== 'tool_result');
+        turn.splice(at < 0 ? turn.length : at, 0, result);
+      } else out.push({ role: 'user', content: [result] });
     }
   }
   return { system, messages: out };
@@ -91,7 +158,7 @@ const params = (
   model: DeploymentConfig<ModelOptions>,
   request: ChatRequest,
   omitTemperature = false,
-): MessageCreateParamsBase => {
+): MessageCreateParams => {
   const { system, messages } = toAnthropic(request.messages);
   const outputConfig = {
     ...(request.reasoning ? { effort: request.reasoning } : {}),
@@ -99,22 +166,28 @@ const params = (
       ? { format: { type: 'json_schema' as const, schema: request.jsonSchema.schema } }
       : {}),
   };
+  const last = messages.at(-1);
+  const tools = request.tools ?? [];
   return {
     model: model.deployment,
     max_tokens: request.maxTokens ?? model.options.defaultMaxTokens,
-    messages,
-    ...(system ? { system } : {}),
+    // Tools, system prompt and the conversation so far are the cached prefix the next turn reads.
+    messages: last ? [...messages.slice(0, -1), withCacheMark(last)] : messages,
+    ...(system
+      ? { system: [{ type: 'text' as const, text: system, cache_control: cacheMark }] }
+      : {}),
     ...(request.temperature === undefined || omitTemperature
       ? {}
       : { temperature: request.temperature }),
     ...(request.reasoning ? { thinking: { type: 'adaptive' as const } } : {}),
     ...(Object.keys(outputConfig).length > 0 ? { output_config: outputConfig } : {}),
-    ...(request.tools?.length
+    ...(tools.length
       ? {
-          tools: request.tools.map((t) => ({
+          tools: tools.map((t, i) => ({
             name: t.name,
             description: t.description,
             input_schema: { type: 'object' as const, ...t.parameters },
+            ...(i === tools.length - 1 ? { cache_control: cacheMark } : {}),
           })),
         }
       : {}),
@@ -127,8 +200,13 @@ const inputTokens = (u: {
   cache_read_input_tokens?: number | null;
 }) => u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
 
-const cached = (u: { cache_read_input_tokens?: number | null }) =>
-  u.cache_read_input_tokens ? { cachedInputTokens: u.cache_read_input_tokens } : {};
+const cached = (u: {
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+}) => ({
+  ...(u.cache_read_input_tokens ? { cachedInputTokens: u.cache_read_input_tokens } : {}),
+  ...(u.cache_creation_input_tokens ? { cacheWriteTokens: u.cache_creation_input_tokens } : {}),
+});
 
 const hasThinking = (blocks: { type: string }[]) =>
   blocks.some((b) => b.type === 'thinking' || b.type === 'redacted_thinking');
@@ -159,11 +237,12 @@ const messagesContinuation = shape.array(
   }),
 );
 
-const toModelError = (error: unknown): ModelError => {
+const toModelError = (error: unknown, signal: AbortSignal): ModelError => {
   if (error instanceof ModelError) return error;
-  if (error instanceof APIUserAbortError)
+  if (signal.aborted || error instanceof ProviderAbortError)
     return new ModelError('cancelled', 'the request was cancelled');
-  if (error instanceof APIError) return errorFromStatus(error.status, error.message);
+  if (error instanceof ProviderHttpError)
+    return errorFromStatus(error.status, error.message, undefined, error.message);
   return new ModelError('unavailable', error instanceof Error ? error.message : String(error));
 };
 
@@ -178,33 +257,45 @@ const toBlock = (b: StreamBlock): ContentBlockParam =>
     ? { type: 'tool_use', id: b.id, name: b.name, input: parseArguments(b.json) }
     : b;
 
-export const anthropicMessages: ModelAdapter<z.infer<typeof endpointOptions>, ModelOptions> = {
-  protocol: 'anthropic-messages',
-  endpointOptions,
-  modelOptions,
+export const anthropicMessages: ModelAdapter<ModelOptions> = {
+  apis: [
+    {
+      id: 'anthropic/messages@1',
+      kind: 'chat',
+      family: 'anthropic',
+      modelOptions,
+      units: ['input-token', 'output-token', 'cached-input-token', 'request'],
+      default: true,
+    },
+  ],
   continuation: messagesContinuation,
 
   connect(endpoint: EndpointConfig) {
-    const client = new Anthropic({
-      baseURL: endpoint.baseURL,
-      apiKey: 'replaced-by-fetch',
-      authToken: null,
-      credentials: null,
-      fetch: authenticatedFetch(
-        endpoint.credential,
-        'x-api-key',
-        ['x-api-key', 'authorization'],
-        endpoint.fetch,
-      ),
+    const fetch = authenticatedFetch(endpoint.credential, 'x-api-key', [], endpoint.fetch);
+    const call = (
+      body: MessageCreateParams & { stream: boolean },
+      signal: AbortSignal,
+    ): ProviderCall => ({
+      url: providerURL(endpoint.baseURL, '/v1/messages'),
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        'anthropic-version': anthropicVersion,
+        'x-stainless-timeout': String(Math.trunc(endpoint.timeoutMs / 1000)),
+      },
+      body,
+      signal,
       maxRetries: endpoint.maxRetries,
-      timeout: endpoint.timeoutMs,
+      timeoutMs: endpoint.timeoutMs,
+      fetch,
+      errors: 'anthropic',
     });
 
     const noTemperature = new Set<string>();
     const create = async <T>(
       model: DeploymentConfig<ModelOptions>,
       request: ChatRequest,
-      send: (body: MessageCreateParamsBase) => Promise<T>,
+      send: (body: MessageCreateParams) => Promise<T>,
     ): Promise<{ response: T; dropped: TunableParameter[] }> => {
       const known = request.temperature !== undefined && noTemperature.has(model.deployment);
       try {
@@ -214,7 +305,8 @@ export const anthropicMessages: ModelAdapter<z.infer<typeof endpointOptions>, Mo
         };
       } catch (error) {
         const rejected =
-          error instanceof APIError && rejectedParameter(error.status, error.message);
+          error instanceof ProviderHttpError &&
+          rejectedParameter(error.status, error.message) === 'temperature';
         if (request.temperature === undefined || !rejected) throw error;
         noTemperature.add(model.deployment);
         return { response: await send(params(model, request, true)), dropped: ['temperature'] };
@@ -225,11 +317,12 @@ export const anthropicMessages: ModelAdapter<z.infer<typeof endpointOptions>, Mo
       chat: async (model, request, signal): Promise<ChatResult> => {
         try {
           const { response: message, dropped } = await create(model, request, (body) =>
-            client.messages.create({ ...body, stream: false }, { signal }),
+            providerJson(call({ ...body, stream: false }, signal)).then((raw) => raw as Message),
           );
           return {
             ...fromContent(message.content),
             finishReason: (message.stop_reason && finishReasons[message.stop_reason]) || 'other',
+            ...stopDetailOf(message.stop_details),
             usage: {
               inputTokens: inputTokens(message.usage),
               outputTokens: message.usage.output_tokens,
@@ -240,7 +333,7 @@ export const anthropicMessages: ModelAdapter<z.infer<typeof endpointOptions>, Mo
             ...(dropped.length ? { droppedParameters: dropped } : {}),
           };
         } catch (error) {
-          throw toModelError(error);
+          throw toModelError(error, signal);
         }
       },
 
@@ -248,14 +341,16 @@ export const anthropicMessages: ModelAdapter<z.infer<typeof endpointOptions>, Mo
         const blocks = new Map<number, StreamBlock>();
         let served = model.deployment;
         let finish: FinishReason = 'other';
+        let stopDetail: ReturnType<typeof stopDetailOf> = {};
         const usage: ChatResult['usage'] = { inputTokens: 0, outputTokens: 0, requests: 1 };
         const dropped: TunableParameter[] = [];
         try {
           const opened = await create(model, request, (body) =>
-            client.messages.create({ ...body, stream: true }, { signal }),
+            providerStream(call({ ...body, stream: true }, signal)),
           );
           dropped.push(...opened.dropped);
-          for await (const event of opened.response) {
+          for await (const raw of sseJson(opened.response, 'anthropic')) {
+            const event = raw as MessageStreamEvent;
             if (event.type === 'message_start') {
               served = event.message.model || served;
               usage.inputTokens = inputTokens(event.message.usage);
@@ -285,11 +380,12 @@ export const anthropicMessages: ModelAdapter<z.infer<typeof endpointOptions>, Mo
             } else if (event.type === 'message_delta') {
               if (event.delta.stop_reason)
                 finish = finishReasons[event.delta.stop_reason] ?? 'other';
+              stopDetail = stopDetailOf(event.delta.stop_details);
               usage.outputTokens = event.usage.output_tokens;
             }
           }
         } catch (error) {
-          throw toModelError(error);
+          throw toModelError(error, signal);
         }
         const ordered = [...blocks.entries()].sort(([a], [b]) => a - b).map(([, b]) => b);
         const toolCalls: ToolCall[] = ordered.flatMap((b) =>
@@ -303,6 +399,7 @@ export const anthropicMessages: ModelAdapter<z.infer<typeof endpointOptions>, Mo
             content: ordered.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(''),
             toolCalls,
             finishReason: finish,
+            ...stopDetail,
             usage,
             servedModel: served,
             ...(dropped.length ? { droppedParameters: dropped } : {}),

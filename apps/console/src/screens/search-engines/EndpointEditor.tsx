@@ -14,12 +14,11 @@ import {
   Heading,
   Input,
   Label,
+  Paragraph,
   Select,
   SelectOption,
-  Spinner,
   Switch,
   Tag,
-  Textarea,
   ValidationMessage,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
@@ -32,6 +31,7 @@ import type {
   KnowledgeEngine,
   StoredSecret,
 } from '../../types';
+import { useTenantNames } from '../../tenant-names';
 import { formatDay } from '../../ui';
 import { ApiCallPanel, type ApiCall } from './ApiCallPanel';
 import { capabilityCount, capabilityTotal } from './capabilities';
@@ -45,6 +45,7 @@ import {
   type FormValues,
 } from './schema-form';
 import { reasonProblem } from '../../reason';
+import { ReasonField } from '../../components/ReasonField';
 
 interface Props {
   api: ApiClient;
@@ -58,6 +59,42 @@ interface Props {
 }
 
 const back = 'M15 6l-6 6 6 6';
+
+/** The datasets on a stored endpoint, so an operator sees what a move must still take (#151). */
+const EndpointDatasets = ({
+  api,
+  datasets,
+}: {
+  api: ApiClient;
+  datasets: NonNullable<KnowledgeEndpoint['datasets']>;
+}) => {
+  const t = useT();
+  const tenantName = useTenantNames(api);
+  return (
+    <section className="stack-xs" aria-label={t('searchEngines.datasetsOnEndpoint')}>
+      <Heading level={2} data-size="2xs">
+        {t('searchEngines.datasetsOnEndpoint')}
+      </Heading>
+      {datasets.length === 0 ? (
+        <Paragraph data-size="sm">{t('searchEngines.noDatasetsOnEndpoint')}</Paragraph>
+      ) : (
+        <ul className="service-list">
+          {datasets.map((d) => (
+            <li key={d.id}>
+              <span>
+                <strong>{d.name}</strong>
+                {` · ${d.scope === 'platform' ? t('config.platform') : tenantName(d.scope)} · ${t(
+                  'searchEngines.pipelineCount',
+                  { count: d.pipelines },
+                )}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+};
 
 const slug = (name: string) =>
   name
@@ -322,6 +359,7 @@ export const EndpointEditor = ({
           {isNew ? t('searchEngines.newEndpoint') : endpoint.name}
         </Heading>
       </div>
+      {endpoint?.datasets ? <EndpointDatasets api={api} datasets={endpoint.datasets} /> : null}
 
       {tried && errorLinks.length ? (
         <ErrorSummary ref={summary} tabIndex={-1}>
@@ -433,6 +471,7 @@ export const EndpointEditor = ({
           <Button
             variant="secondary"
             aria-disabled={testing || undefined}
+            loading={testing}
             onClick={() => {
               if (!testing) void runTest();
             }}
@@ -440,12 +479,7 @@ export const EndpointEditor = ({
             {t('searchEngines.testConnection')}
           </Button>
           <span role="status" className="test-status">
-            {testing ? (
-              <>
-                <Spinner aria-hidden data-size="xs" />
-                {t('searchEngines.connecting')}
-              </>
-            ) : null}
+            {testing ? t('searchEngines.connecting') : null}
             {test ? (
               <>
                 <Tag data-size="sm" data-color={test.ok ? 'success' : 'danger'}>
@@ -464,19 +498,15 @@ export const EndpointEditor = ({
             ? t('searchEngines.impactNew')
             : t('searchEngines.impactExisting', { count: endpoint.datasetCount })}
         </p>
-        <Field className="endpoint-reason">
-          <Label>{t('common.reason')}</Label>
-          <Textarea
-            rows={2}
-            value={reason}
-            aria-invalid={reasonError ? true : undefined}
-            onChange={(e) => {
-              setReason(e.target.value);
-              setReasonError('');
-            }}
-          />
-          {reasonError ? <ValidationMessage>{reasonError}</ValidationMessage> : null}
-        </Field>
+        <ReasonField
+          className="endpoint-reason"
+          value={reason}
+          error={reasonError || undefined}
+          onChange={(value) => {
+            setReason(value);
+            setReasonError('');
+          }}
+        />
         {problem ? (
           <Alert data-color="danger" data-size="sm">
             {problem}

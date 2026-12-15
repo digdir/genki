@@ -26,10 +26,21 @@ module.exports = {
     {
       name: 'no-code-execution-in-the-platform',
       comment:
-        'ADR 0043: code a model, user or tenant writes runs in agentctl, never in the platform',
+        'ADR 0043: code a model, user or tenant writes runs in agentctl, never in the platform; the one exception is the sandboxed WebAssembly module of ADR 0049',
       severity: 'error',
-      from: { path: '^(apps/(api|worker)|packages)/', pathNot: '\\.test(-utils)?\\.ts$' },
+      from: {
+        path: '^(apps/(api|worker)|packages)/',
+        pathNot: ['\\.test(-utils)?\\.ts$', '^packages/operations/src/module\\.ts$'],
+      },
       to: { path: '^(node:)?(child_process|vm|worker_threads)$' },
+    },
+    {
+      name: 'designsystemet-cli-only-in-tests',
+      comment:
+        'the theme CSS is built from our own template; the Designsystemet CLI package is a dev dependency for the differential tests',
+      severity: 'error',
+      from: { pathNot: ['\\.test\\.tsx?$', '^scripts/theme-template\\.ts$'] },
+      to: { path: 'node_modules/@digdir/designsystemet/' },
     },
     {
       name: 'vendor-sdks-only-in-providers',
@@ -38,7 +49,7 @@ module.exports = {
       severity: 'error',
       from: { pathNot: '^packages/providers-' },
       to: {
-        path: 'node_modules/(openai|@anthropic-ai|typesense|pg|pg-boss|postgres|drizzle-orm|@azure|pdfjs-dist|mammoth|hyparquet|hyparquet-compressors)/',
+        path: 'node_modules/(openai|@anthropic-ai|pg|pg-boss|postgres|drizzle-orm|@azure|pdfjs-dist|mammoth|hyparquet)/',
       },
     },
     {
@@ -50,6 +61,7 @@ module.exports = {
           '^packages/providers-',
           '^packages/composition/',
           '^apps/api/src/(composition|main)\\.ts$',
+          '^apps/api/src/composition/',
           '^apps/worker/src/main\\.ts$',
           '^apps/parity/',
           '^packages/[^/]+/src/scripts/',
@@ -57,7 +69,7 @@ module.exports = {
         ],
       },
       to: {
-        path: '^packages/providers-(openai|anthropic|typesense|typesense-writer|colbert|langfuse|pgvector|pgboss)/',
+        path: '^packages/providers-(openai|anthropic|langfuse|pgvector|pgboss|azure-blob)/',
       },
     },
     {

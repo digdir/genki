@@ -4,8 +4,10 @@ import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { createAuthenticator, type ClientStore } from '@genai/identity';
 import { envSecrets } from '@genai/kernel';
+import { actorNames } from './actor-names.js';
 import { createAdmin } from './admin.js';
 import { createPlatform } from './composition.js';
+import { InMemoryConfigEntryStore } from './config-store.js';
 import { admitConfined } from './frontends.js';
 import { InMemoryTenantApiKeys } from './routes/portal-routes.js';
 import { digdir, files, klarsprak, other, plugins, principals } from './testkit.js';
@@ -24,8 +26,17 @@ const ka = (spec: Record<string, unknown> = {}) => ({
   },
 });
 
+const reader: Principal = {
+  kind: 'employee',
+  issuer: 'test',
+  subject: 'lise',
+  tenant: digdir,
+  authorizedFor: [{ org: digdir, actions: ['use-services'] }],
+};
+
 const boot = async () => {
   const keys = new InMemoryTenantApiKeys();
+  const configEntries = new InMemoryConfigEntryStore();
   const keyAuth = createAuthenticator({ apiKeys: keys });
   const hooks: { url: string; headers: Record<string, string>; body: string }[] = [];
   const platform = await createPlatform({
@@ -37,6 +48,7 @@ const boot = async () => {
     secrets: envSecrets({}),
     definitions: (p) => new InMemoryDefinitionStore({ ...p, models: plugins.models }),
     policy: { decide: async () => ({ allow: true }) },
+    configurables: { store: configEntries },
     apiKeys: keys,
     reservedClientIds: ['local-portal'],
     webhookSend: async (url, init) => {
@@ -45,7 +57,7 @@ const boot = async () => {
     },
     authenticate: async (request) => {
       const bearer = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
-      const person = principals[bearer];
+      const person = bearer === 'lise' ? reader : principals[bearer];
       if (person) return { principal: person };
       const found = await keyAuth.authenticate(request);
       return (
@@ -65,6 +77,7 @@ const boot = async () => {
     plugins: platform.plugins,
     settings: new SettingsRegistry([]),
     extensions: platform.extensions,
+    names: actorNames(configEntries),
   });
   const app = new Hono();
   platform.mount(app, admin);
@@ -179,42 +192,29 @@ describe('clients for a service', () => {
 });
 
 describe('operator access to tenant frontends', () => {
-  it('needs a support session, in which an operator may also change a client', async () => {
-    const { admin, call } = await boot();
-    const operator = principals.operator as Principal;
-    const opened = await admin.openSupportSession(operator, digdir, 'feilsøking', 30);
-    const session = opened.ok ? (opened.value as { id: string }).id : '';
-    const inSession = { 'support-session': session };
+  it("lets an operator list and change an agency's clients directly", async () => {
+    const { call } = await boot();
 
-    expect((await call(`/tenants/${digdir}/clients`, { as: 'operator' })).status).toBe(404);
-    expect(
-      (await call(`/tenants/${digdir}/clients`, { as: 'operator', headers: inSession })).status,
-    ).toBe(200);
+    expect((await call(`/tenants/${digdir}/clients`, { as: 'operator' })).status).toBe(200);
     expect(
       (
         await call(`/tenants/${digdir}/clients/klarsprak-web`, {
           method: 'PUT',
           as: 'operator',
-          headers: inSession,
           body: ka(),
         })
       ).status,
     ).toBeLessThan(300);
   });
 
-  it('never lets an operator create or rotate a service key, even in a support session', async () => {
-    const { admin, call } = await boot();
-    const operator = principals.operator as Principal;
-    const opened = await admin.openSupportSession(operator, digdir, 'feilsøking', 30);
-    const inSession = {
-      'support-session': opened.ok ? (opened.value as { id: string }).id : '',
-      'change-reason': 'Feilsøking',
-    };
+  it('never lets an operator create or rotate a service key', async () => {
+    const { call } = await boot();
+    const withReason = { 'change-reason': 'Feilsøking' };
 
     const created = await call(`/tenants/${digdir}/services/klarsprak/api-keys`, {
       method: 'POST',
       as: 'operator',
-      headers: inSession,
+      headers: withReason,
       body: { name: 'Bakdør' },
     });
     const own = await json<{ apiKey: { id: string } }>(
@@ -227,11 +227,15 @@ describe('operator access to tenant frontends', () => {
     const rotated = await call(`/tenants/${digdir}/api-keys/${own.apiKey.id}/rotate`, {
       method: 'POST',
       as: 'operator',
-      headers: inSession,
+      headers: withReason,
     });
 
     expect(created.status).toBe(403);
     expect(rotated.status).toBe(403);
+    for (const refused of [created, rotated])
+      expect(((await refused.json()) as { type?: string }).type).not.toBe(
+        'urn:genai:problem:content-reason-required',
+      );
   });
 });
 
@@ -346,6 +350,73 @@ describe('service-scoped API keys', () => {
         })
       ).status,
     ).toBe(404);
+  });
+});
+
+describe('who created a key', () => {
+  type Listed = { id: string; createdBy?: string | null; createdByName?: string };
+  const listed = async (call: Awaited<ReturnType<typeof boot>>['call'], as: string) =>
+    (
+      await json<{ keys: Listed[] }>(
+        await call(`/tenants/${digdir}/services/klarsprak/api-keys`, { as }),
+      )
+    ).keys;
+  const create = async (call: Awaited<ReturnType<typeof boot>>['call'], as: string) =>
+    json<{ key: string; apiKey: { id: string } }>(
+      await call(`/tenants/${digdir}/services/klarsprak/api-keys`, {
+        method: 'POST',
+        as,
+        body: { name: 'Backend' },
+      }),
+    );
+
+  it('lists who created a service key, by name, to people who manage services', async () => {
+    const { call } = await boot();
+    const { apiKey } = await create(call, 'kristin');
+
+    expect((await listed(call, 'kari')).find((k) => k.id === apiKey.id)).toMatchObject({
+      createdBy: 'employee:test:kristin@digdir.example',
+      createdByName: 'Kristin Entra',
+    });
+  });
+
+  it('records the person who rotated a key as its creator', async () => {
+    const { call } = await boot();
+    const { apiKey } = await create(call, 'kristin');
+
+    const rotated = await json<{ apiKey: { id: string } }>(
+      await call(`/tenants/${digdir}/api-keys/${apiKey.id}/rotate`, { method: 'POST', as: 'kari' }),
+    );
+
+    expect((await listed(call, 'kari')).find((k) => k.id === rotated.apiKey.id)).toMatchObject({
+      createdBy: 'employee:test:kari',
+    });
+  });
+
+  it('does not show who created a key to someone without manage-services', async () => {
+    const { call } = await boot();
+    await create(call, 'kristin');
+
+    const keys = await listed(call, 'lise');
+
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).not.toHaveProperty('createdBy');
+    expect(keys[0]).not.toHaveProperty('createdByName');
+  });
+
+  it('audits creating and rotating a key under the person who did it', async () => {
+    const { admin, call } = await boot();
+    const { apiKey } = await create(call, 'kristin');
+    await call(`/tenants/${digdir}/api-keys/${apiKey.id}/rotate`, { method: 'POST', as: 'kari' });
+
+    const entries = (await admin.audit(digdir)).filter((e) =>
+      e.action.startsWith('platform.apikeys'),
+    );
+
+    expect(entries.map((e) => [e.action, e.actor, e.outcome])).toEqual([
+      ['platform.apikeys.create', 'employee:test:kristin@digdir.example', 'applied'],
+      ['platform.apikeys.rotate', 'employee:test:kari', 'applied'],
+    ]);
   });
 });
 
@@ -512,5 +583,131 @@ describe('a login confined to a client', () => {
     expect(await at('GET', '/me')).toBe(true);
     expect(await at('POST', '/me')).toBe(false);
     expect(await at('GET', `/tenants/${digdir}/overview`)).toBe(false);
+  });
+
+  const hostedWith = (channels: string[]): ClientStore => ({
+    ...clients,
+    get: async () =>
+      ({
+        definition: {
+          metadata: { tenant: digdir, id: 'klarsprak-web', name: 'Klarspråk' },
+          spec: {
+            service: 'klarsprak',
+            kind: 'browser',
+            channels,
+            allowedOrigins: [],
+            hosted: true,
+          },
+        },
+      }) as unknown as Awaited<ReturnType<ClientStore['get']>>,
+  });
+  const keptPaths: [string, string][] = [
+    ['GET', '/api/kept-documents'],
+    ['POST', '/api/kept-documents'],
+    ['GET', '/api/kept-documents/d1'],
+    ['GET', '/api/kept-documents/d1/file'],
+    ['DELETE', '/api/kept-documents/d1'],
+  ];
+
+  it('a hosted client reaches /api/kept-documents through the conversations channel', async () => {
+    const hosted = hostedWith(['openai', 'conversations']);
+    for (const [method, path] of keptPaths)
+      expect(
+        await admitConfined(hosted, new Request(`http://api.test${path}`, { method }), person),
+        `${method} ${path}`,
+      ).toBe(true);
+  });
+
+  it('a client without the conversations channel is refused on /api/kept-documents', async () => {
+    const hosted = hostedWith(['openai', 'feedback', 'facets']);
+    for (const [method, path] of keptPaths)
+      expect(
+        await admitConfined(hosted, new Request(`http://api.test${path}`, { method }), person),
+        `${method} ${path}`,
+      ).toBe(false);
+  });
+});
+
+describe('who a service is shared with', () => {
+  type SharedWith = {
+    frontends: { id: string }[];
+    apiKeys: { name: string; bound: boolean }[];
+    tenants: string[] | '*';
+  };
+  const createKey = async (
+    call: Awaited<ReturnType<typeof boot>>['call'],
+    path: string,
+    name: string,
+  ) => {
+    const created = await call(path, { method: 'POST', as: 'kari', body: { name } });
+    expect(created.status).toBe(201);
+    return (await json<{ apiKey: { id: string } }>(created)).apiKey.id;
+  };
+
+  it('names the frontends and the API keys that reach a service, and no key bound to another service', async () => {
+    const { call } = await boot();
+    await call(`/tenants/${digdir}/clients/klarsprak-web`, {
+      method: 'PUT',
+      as: 'kari',
+      body: ka(),
+    });
+    await createKey(call, `/tenants/${digdir}/services/klarsprak/api-keys`, 'Backend');
+    await createKey(call, `/tenants/${digdir}/services/nynorsk/api-keys`, 'Nynorsk-backend');
+    await createKey(call, `/tenants/${digdir}/api-keys`, 'Alle tjenester');
+
+    const shared = await json<SharedWith>(
+      await call(`/tenants/${digdir}/services/klarsprak/shared-with`, { as: 'kari' }),
+    );
+
+    expect(shared.frontends.map((f) => f.id)).toEqual(['klarsprak-web']);
+    expect(shared.apiKeys).toEqual([
+      expect.objectContaining({ name: 'Alle tjenester', bound: false }),
+      expect.objectContaining({ name: 'Backend', bound: true }),
+    ]);
+    expect(shared.tenants).toEqual([]);
+  });
+
+  it('leaves out a revoked key', async () => {
+    const { call } = await boot();
+    const id = await createKey(call, `/tenants/${digdir}/services/klarsprak/api-keys`, 'Backend');
+    await call(`/tenants/${digdir}/api-keys/${id}/revoke`, { method: 'POST', as: 'kari' });
+
+    const shared = await json<SharedWith>(
+      await call(`/tenants/${digdir}/services/klarsprak/shared-with`, { as: 'kari' }),
+    );
+
+    expect(shared.apiKeys).toEqual([]);
+  });
+
+  it('lists the other organisations a service is shared with', async () => {
+    const { call, platform } = await boot();
+    const delt = klarsprak({ id: 'delt' });
+    expect(
+      (
+        await platform.definitions.publish(
+          { ...delt, spec: { ...delt.spec, availableTo: [other, digdir] } },
+          'test',
+          'test',
+          files,
+        )
+      ).ok,
+    ).toBe(true);
+
+    const shared = await json<SharedWith>(
+      await call(`/tenants/${digdir}/services/delt/shared-with`, { as: 'kari' }),
+    );
+
+    expect(shared.tenants).toEqual([other]);
+  });
+
+  it("never answers for another organisation's service, nor for one that does not exist", async () => {
+    const { call } = await boot();
+
+    const outsider = await call(`/tenants/${digdir}/services/klarsprak/shared-with`, { as: 'ola' });
+    const missing = await call(`/tenants/${digdir}/services/finnes-ikke/shared-with`, {
+      as: 'kari',
+    });
+
+    expect([outsider.status, missing.status]).toEqual([404, 404]);
   });
 });

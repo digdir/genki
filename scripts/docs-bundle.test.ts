@@ -19,7 +19,6 @@ describe('the GenKI docs bundle', () => {
       expect.arrayContaining([
         'README.md',
         'CONTRIBUTING.md',
-        'SECURITY.md',
         'docs/development.md',
         'docs/frontend-contract.md',
         'docs/api/README.md',
@@ -75,7 +74,7 @@ describe('the GenKI docs bundle', () => {
       /param extensions string = '[A-Z_,]*VECTOR[A-Z_,]*'/,
     );
     const platformServer = read('infra/main.bicep').match(
-      /module postgres 'modules\/postgres\.bicep' = \{[\s\S]*?\n\}/,
+      /module postgres 'modules\/postgres\.bicep' = (?:if \([^)\n]+\) )?\{[\s\S]*?\n\}/,
     )?.[0];
     expect(platformServer).toBeDefined();
     expect(platformServer).not.toMatch(/extensions:/);

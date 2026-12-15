@@ -99,10 +99,13 @@ export interface CatalogItem {
   description: string;
   publisher: { type: 'digdir' | 'own' | 'shared'; name: string };
   version: string;
+  versionAt?: string;
   latestVersion?: string;
   update?: BlockUpdate;
   dataLocation: DataLocation | null;
+  residency?: Residency;
   status: BlockStatus;
+  required?: true;
   policyBlock?: { rule: string; ownedBy: string; text: string };
   approver?: string;
   capabilities: string[];
@@ -117,11 +120,27 @@ export interface CatalogItem {
   pendingRequest?: PendingRequest;
   extensionPoint?: ExtensionPoint;
   isNew?: boolean;
+  /** A judge from the project of one of the tenant's Langfuse connections. */
+  judge?: SinkJudgeInfo;
+}
+
+export interface SinkJudgeInfo {
+  connection: string;
+  model?: string | undefined;
+  version: string;
+  dataType: string;
+  fields: { variable: string; source: string; jsonPath?: string }[];
+  refused?: { reason: string; field?: string; connection?: string; message: string };
 }
 
 export interface BuildingBlockList {
   data: CatalogItem[];
-  counts: { inUse: number; catalog: number; byKind: Record<BlockKind, number> };
+  counts: {
+    inUse: number;
+    catalog: number;
+    byKind: Record<BlockKind, number>;
+    required?: Partial<Record<BlockKind, number>>;
+  };
 }
 
 export type BlockEvent =
@@ -165,7 +184,7 @@ export interface ApprovalRequest {
   decision?: LoggedChange;
 }
 
-export type RegistrationType = 'mcp' | 'openapi' | 'a2a' | 'extension_point' | 'skill_package';
+export type RegistrationType = 'mcp' | 'openapi' | 'a2a';
 
 export interface RegistrationAuth {
   kind: 'none' | 'bearer' | 'api-key' | 'maskinporten' | 'oauth-client-credentials';
@@ -182,11 +201,11 @@ export interface RegistrationInput {
   id?: string;
   endpoint?: string;
   auth?: RegistrationAuth;
-  extensionPoint?: ExtensionPoint;
   document?: string;
   documentUrl?: string;
   operations?: string[];
   writes?: boolean;
+  residency?: Residency;
 }
 
 export interface TenantSecretName {
@@ -413,6 +432,13 @@ export const buildingBlocksApi = (ctx: ApiContext) => {
       const list = await ctx.get<BuildingBlockList>(at(tenant, suffix), signal);
       return { ...list, data: list.data.map(readable) };
     },
+    archiveFlow: (tenant: string, id: string, reason: string) =>
+      ctx.request<{ id: string; archived: true; version: number }>(
+        'DELETE',
+        `${ctx.tenantPath(tenant)}/step-flows/${encodeURIComponent(id)}`,
+        {},
+        reasonHeader(reason),
+      ),
     get: async (tenant: string, block: Ref, signal?: AbortSignal) =>
       readable(await ctx.get<CatalogItem>(at(tenant, blockPath(block)), signal)),
     versions: async (tenant: string, block: Ref, signal?: AbortSignal) =>

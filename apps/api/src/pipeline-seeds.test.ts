@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
@@ -6,6 +6,7 @@ import { serviceDefinition } from '@genai/definitions';
 import { envSecrets } from '@genai/kernel';
 import { IndexWriterRouter, KnowledgeRouter } from '@genai/port-knowledge';
 import { memoryEngine } from '@genai/port-knowledge/testing';
+import { pgvectorEndpointOptions } from '@genai/providers-pgvector';
 import { loadCatalog } from './catalogs.js';
 import { InMemoryConfigEntryStore, platformScope } from './config-store.js';
 import { indexIngestionBackend } from './index-ingestion.js';
@@ -63,6 +64,31 @@ describe('pipeline seeds', () => {
     for (const s of read.seeds) expect(datasets).toContain(s.dataset);
   });
 
+  it('the Kudos pipeline fills all of KUDOS by page, with a failure budget of 5,000', () => {
+    const kudos = readPipelineSeeds(join(local, 'pipelines')).seeds.find(
+      (s) => s.dataset === 'digdir/kudos' && s.id === 'kudos',
+    );
+
+    expect(kudos?.spec.source).toMatchObject({
+      kind: 'kudos',
+      profile: 'prod',
+      since: '1900-01-01',
+      types: [],
+    });
+    expect(kudos?.spec.source).not.toHaveProperty('until');
+    expect(kudos?.spec.chunking).toMatchObject({
+      strategy: { kind: 'page', splitMaxLength: 4000 },
+      minimumLength: 1,
+      maximumLength: 4000,
+    });
+    expect(kudos?.spec).toMatchObject({
+      maxDocumentFailures: 5000,
+      enabled: true,
+      schedule: 'none',
+    });
+    expect(kudos?.spec.phrases).toBeUndefined();
+  });
+
   it('creates a missing pipeline in the platform scope as the seed', async () => {
     const ingestion = service();
 
@@ -96,28 +122,63 @@ describe('pipeline seeds', () => {
 });
 
 describe('the GenKI docs', () => {
-  it('are a pgvector dataset that embeds with a configured embedding model', () => {
+  const shipped = () => {
     const env = { FOUNDRY_OPENAI_BASE_URL: 'https://foundry.example' };
     const catalog = loadCatalog(local, 'knowledge.yaml', 'datasets', env).catalog as {
-      endpoints: Record<string, { engine: string }>;
+      endpoints: Record<
+        string,
+        { engine: string; options?: unknown; sharing?: { tenants: string[] | '*' } }
+      >;
       datasets: {
         id: string;
         endpoint: string;
+        generation?: string;
         embedding?: { model: string; dimensions: number };
       }[];
     };
-    const docs = catalog.datasets.find((d) => d.id === 'digdir/genki-docs');
     const models = (
-      loadCatalog(local, 'embeddings.yaml', 'models', env).catalog as {
-        models: { id: string; dimensions: number }[];
+      loadCatalog(local, 'models.yaml', 'models', env).catalog as {
+        models: { id: string; embed?: { dimensions: number } }[];
       }
     ).models;
+    return { catalog, models, docs: catalog.datasets.find((d) => d.id === 'digdir/genki-docs') };
+  };
 
-    expect(docs).toMatchObject({ name: 'GenKI-dokumentasjon', endpoint: 'platform-pg' });
-    expect(catalog.endpoints[docs?.endpoint ?? '']?.engine).toBe('pgvector');
-    expect(models.find((m) => m.id === docs?.embedding?.model)?.dimensions).toBe(
+  it('the genki-docs seed keeps the heading split', () => {
+    // Named in the file, so it reads as it runs: reading a seed fills in the heading split for one that
+    // names none, before any default by engine.
+    const files = readdirSync(join(local, 'pipelines')).filter((f) => f.endsWith('.yaml'));
+    for (const file of files) {
+      const raw = yaml(join('pipelines', file)) as {
+        spec: { chunking?: { strategy?: { kind?: string } } };
+      };
+      expect(raw.spec.chunking?.strategy?.kind, file).toBeDefined();
+    }
+    const raw = yaml(join('pipelines', 'genki-docs.yaml')) as {
+      spec: { chunking?: { strategy?: { kind?: string } } };
+    };
+    expect(raw.spec.chunking?.strategy?.kind).toBe('header-based');
+    expect(genkiDocs().spec.chunking.strategy).toEqual({ kind: 'header-based' });
+  });
+
+  it('the seeded digdir/genki-docs dataset reads from the knowledge endpoint', () => {
+    const { catalog, models, docs } = shipped();
+    const endpoint = catalog.endpoints[docs?.endpoint ?? ''];
+
+    expect(docs).toMatchObject({ name: 'GenKI-dokumentasjon', endpoint: 'kunnskapsserveren' });
+    expect(docs?.generation).toMatch(/^g-\d{8}-[0-9a-f]{6}$/);
+    expect(endpoint?.engine).toBe('pgvector');
+    expect(pgvectorEndpointOptions.parse(endpoint?.options ?? {})).toEqual({
+      connection: 'knowledge',
+    });
+    expect(Object.keys(catalog.endpoints)).not.toContain('platform-pg');
+    expect(models.find((m) => m.id === docs?.embedding?.model)?.embed?.dimensions).toBe(
       docs?.embedding?.dimensions,
     );
+  });
+
+  it('the seeded kunnskapsserveren endpoint is shared with every organisation', () => {
+    expect(shipped().catalog.endpoints.kunnskapsserveren?.sharing).toEqual({ tenants: '*' });
   });
 
   it('answer through the GenKI guide in chat and the OpenAI API, with sources, from that dataset only', () => {

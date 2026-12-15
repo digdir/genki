@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import type { Figure, ResearchPlan } from '@genai/contracts';
 import { activeLeaf } from './branches.js';
 
 export interface Owner {
@@ -15,6 +16,8 @@ export interface Conversation {
   topic: string;
   tags: string[];
   created: number;
+  /** The caller's own project the thread is in; set only by the server after checking both. */
+  project?: string;
 }
 
 export interface MessageChunk {
@@ -29,7 +32,32 @@ export interface MessageSource {
   title: string;
   url?: string;
   document_id?: string;
-  excerpts: { chunk_id: string; text: string; position?: number }[];
+  excerpts: {
+    chunk_id: string;
+    text: string;
+    position?: number;
+    heading?: string;
+    page?: number;
+    page_end?: number;
+    url?: string;
+    markers?: string[];
+  }[];
+  markers?: string[];
+  version?: string;
+  published_at?: string;
+  publisher?: string;
+  document_type?: string;
+  concerned_year?: number;
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
+}
+
+export interface MessageMarker {
+  marker: string;
+  chunk_id: string;
+  document: string;
+  /** The words the marker rests on, as a W3C TextQuoteSelector (ADR 0052). */
+  quote?: { type: 'TextQuoteSelector'; exact: string; prefix: string; suffix: string };
 }
 
 export interface Message {
@@ -41,9 +69,16 @@ export interface Message {
   filterValue?: unknown;
   chunks: MessageChunk[];
   sources?: MessageSource[];
+  markers?: MessageMarker[];
+  figures?: Figure[];
+  plan?: ResearchPlan;
+  followUps?: string[];
   diagnostics?: unknown;
   parentId?: string;
   task?: string;
+  stopped?: true;
+  noAnswer?: boolean;
+  failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
 }
@@ -63,17 +98,43 @@ export interface NewMessage {
   filterValue?: unknown;
   chunks?: MessageChunk[];
   sources?: MessageSource[];
+  markers?: MessageMarker[];
+  figures?: Figure[];
+  plan?: ResearchPlan;
+  followUps?: string[];
   diagnostics?: unknown;
   parentId?: string;
   task?: string;
+  stopped?: true;
+  noAnswer?: boolean;
+  failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
 }
+
+export type NewAnswer = NewMessage & { task: string };
+
+export interface AppendedAnswer {
+  message: Message;
+  inserted: boolean;
+}
+
+export const answersTask = (task: string) => (m: Pick<Message, 'role' | 'task'>) =>
+  m.role !== 'user' && m.task === task;
 
 export interface Page {
   pageSize: number;
   pageIndex: number;
   tags?: string[];
+  /** A project's threads, `null` for threads in no project, left out for every thread. */
+  project?: string | null;
+}
+
+export interface ConversationChanges {
+  topic?: string;
+  tags?: string[];
+  /** Only the server sets it, after finding the project owned by the caller; `null` moves out. */
+  project?: string | null;
 }
 
 export interface ConversationStore {
@@ -81,12 +142,9 @@ export interface ConversationStore {
   list(owner: Owner, page: Page): Promise<{ conversations: Conversation[]; total: number }>;
   get(owner: Owner, id: string): Promise<Conversation | undefined>;
   messages(owner: Owner, id: string): Promise<Message[] | undefined>;
-  update(
-    owner: Owner,
-    id: string,
-    changes: { topic?: string; tags?: string[] },
-  ): Promise<Conversation | undefined>;
+  update(owner: Owner, id: string, changes: ConversationChanges): Promise<Conversation | undefined>;
   append(owner: Owner, id: string, message: NewMessage): Promise<Message | undefined>;
+  appendAnswer(owner: Owner, id: string, answer: NewAnswer): Promise<AppendedAnswer | undefined>;
   delete(owner: Owner, id: string): Promise<boolean>;
 }
 
@@ -108,10 +166,15 @@ export const normalizeTags = (tags: unknown): string[] => {
 export const hasTags = (conversation: { tags: string[] }, required: string[] = []) =>
   required.every((t) => conversation.tags.includes(t));
 
+export const inProject = (conversation: { project?: string }, wanted: Page['project']) =>
+  wanted === undefined || (conversation.project ?? null) === wanted;
+
 export const defaultTopic = 'Ny tråd';
 
+export const conversationSeedPrompt = 'Answer the questions in this conversation.';
+
 export const seedMessages = (filterValue: unknown): NewMessage[] => [
-  { role: 'system', text: 'You are a helpful assistant.' },
+  { role: 'system', text: conversationSeedPrompt },
   ...(filterValue === undefined || filterValue === null ? [] : [{ text: '', filterValue }]),
 ];
 
@@ -143,7 +206,7 @@ export class InMemoryConversationStore implements ConversationStore {
 
   async list(owner: Owner, page: Page) {
     const mine = [...this.#conversations.values()]
-      .filter((c) => this.#owns(owner, c) && hasTags(c, page.tags))
+      .filter((c) => this.#owns(owner, c) && hasTags(c, page.tags) && inProject(c, page.project))
       .sort((a, b) => b.created - a.created);
     const start = page.pageSize * page.pageIndex;
     return {
@@ -162,11 +225,13 @@ export class InMemoryConversationStore implements ConversationStore {
     return structuredClone(this.#messages.get(id) ?? []);
   }
 
-  async update(owner: Owner, id: string, changes: { topic?: string; tags?: string[] }) {
+  async update(owner: Owner, id: string, changes: ConversationChanges) {
     const found = this.#find(owner, id);
     if (!found) return undefined;
     if (changes.topic !== undefined) found.topic = changes.topic;
     if (changes.tags !== undefined) found.tags = normalizeTags(changes.tags);
+    if (changes.project === null) delete found.project;
+    else if (changes.project !== undefined) found.project = changes.project;
     return structuredClone(found);
   }
 
@@ -181,6 +246,14 @@ export class InMemoryConversationStore implements ConversationStore {
     list.push(stored);
     this.#messages.set(id, list);
     return structuredClone(stored);
+  }
+
+  async appendAnswer(owner: Owner, id: string, answer: NewAnswer) {
+    if (!this.#find(owner, id)) return undefined;
+    const kept = this.#messages.get(id)?.find(answersTask(answer.task));
+    if (kept) return { message: structuredClone(kept), inserted: false };
+    const message = await this.append(owner, id, answer);
+    return message && { message, inserted: true };
   }
 
   async delete(owner: Owner, id: string) {
@@ -209,8 +282,15 @@ export class InMemoryConversationStore implements ConversationStore {
       ...(input.filterValue === undefined ? {} : { filterValue: input.filterValue }),
       chunks: input.chunks ?? [],
       ...(input.sources?.length ? { sources: input.sources } : {}),
+      ...(input.markers?.length ? { markers: input.markers } : {}),
+      ...(input.figures?.length ? { figures: input.figures } : {}),
+      ...(input.plan ? { plan: input.plan } : {}),
+      ...(input.followUps?.length ? { followUps: input.followUps } : {}),
       ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
       ...(input.task === undefined ? {} : { task: input.task }),
+      ...(input.stopped ? { stopped: true as const } : {}),
+      ...(input.noAnswer ? { noAnswer: true } : {}),
+      ...(input.failure ? { failure: { code: input.failure.code } } : {}),
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),
       ...(input.input ? { input: input.input } : {}),
       ...(parentId === undefined ? {} : { parentId }),

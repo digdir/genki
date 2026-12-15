@@ -1,0 +1,15 @@
+apiVersion: genai/v1
+kind: Service
+metadata: { tenant: '991825827', id: demo-director, name: Demoregissør }
+spec:
+  purpose: Skriver og redigerer demofilmer i en samtale med en operatør, med verktøy som endrer scenene. Opptak foreslås bare; operatøren starter dem.
+  audience: [employees]
+  riskClass: minimal
+  input: { accepts: [application/json] }
+  output: { kind: answer }
+  strategy:
+    id: demo-director
+    version: 1
+    config: { instructions: prompts/demo-director.nb.md }
+  skills: [demo-film-craft@1, demo-film-lines@1, demo-film-examples@1]
+  model: { primary: foundry-openai/gpt-5.6-terra, residency: global }

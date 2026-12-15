@@ -3,7 +3,13 @@ import type { Principal } from '@genai/contracts';
 import { bootPlatform, digdir } from '../testkit.js';
 import { mockRoutes } from './access.js';
 import { reasonFreeWrites } from '../change-reason.js';
+import {
+  contentReasonRequiredType,
+  contentRoutes,
+  skillDefinitionRoutes,
+} from '../content-reason.js';
 import { keepsOwnErrorShape } from '../problem-responses.js';
+import { servedByConnector } from '../design-connector/settings.js';
 import { apiTags, tagOf } from './tags.js';
 
 type Operation = {
@@ -53,6 +59,22 @@ describe('openapi.json', () => {
     expect(bare).toEqual([]);
   });
 
+  it('documents the content reason refusal on every content route', async () => {
+    const documented = new Map(
+      (await operations()).map(({ key, op }) => [
+        key
+          .replace(/^(\w+) /, (_, m: string) => `${m.toUpperCase()} `)
+          .replace(/\{(\w+)\}/g, ':$1'),
+        op,
+      ]),
+    );
+    const missing = [...contentRoutes, ...skillDefinitionRoutes].filter((route) => {
+      const op = documented.get(route);
+      return op && !JSON.stringify(op.responses?.['403'] ?? {}).includes(contentReasonRequiredType);
+    });
+    expect(missing).toEqual([]);
+  });
+
   it('gives every operation exactly one known tag', async () => {
     const wrong = (await operations())
       .filter(({ op }) => op.tags?.length !== 1 || !known.has(op.tags[0] ?? ''))
@@ -88,6 +110,7 @@ describe('openapi.json', () => {
     );
     const missing = (await operations())
       .filter(({ key }) => /^(post|put|patch|delete) /.test(key) && !free.has(key))
+      .filter(({ key }) => !servedByConnector(key.split(' ')[1] ?? ''))
       .filter(
         ({ op }) =>
           !op.parameters?.some(

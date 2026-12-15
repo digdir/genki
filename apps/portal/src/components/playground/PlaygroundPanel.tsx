@@ -1,4 +1,5 @@
 import { XMarkIcon } from '@navikt/aksel-icons';
+import { datasetsOfDefinition } from '@genai/ui-blocks/builder';
 import {
   Alert,
   Button,
@@ -8,11 +9,11 @@ import {
   Label,
   Link,
   Paragraph,
-  Spinner,
   Textarea,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import type { CatalogModel } from '../../api/models';
 import type { AnswerLanguage } from '../../data/service-languages';
 import { AnswerLanguagePicker } from './AnswerLanguagePicker';
 import { ApiError, type ApiClient } from '../../api';
@@ -29,7 +30,8 @@ import type {
   PlaygroundStreamEvent,
   PlaygroundStreamProblem,
 } from '../../api/playground';
-import type { Problem } from '../../types';
+import type { Problem, Residency } from '../../types';
+import { describeProblem } from '../../screens/service/publish';
 import {
   decisionQuestion,
   evaluationQuestion,
@@ -41,19 +43,23 @@ import {
   inputFieldsOf,
   withOptionsFrom,
   modelOf,
+  pickerModelsOf,
   questionOf,
   quotaTokensText,
   resultLabel,
+  runnableSetup,
   sampleFileName,
   setupChips,
   shortModelName,
   suggestionsFor,
   withNamedOptions,
 } from '../../data/playground';
-import { useEscape, useNarrow } from '../../hooks';
+import { useAsync, useEscape, useNarrow, type AsyncState } from '../../hooks';
 import { useT, type T } from '../../i18n';
 import { ApiCallPanel } from '../ApiCall';
+import { BusyButton } from '../BusyButton';
 import { Icon } from '../Icon';
+import { Loading } from '../../states';
 import { isModelFailure, ModelNoAnswer, RunFailure, type RunFailureInfo } from '../RunFailure';
 import { AnswerCard } from './AnswerCard';
 import { formErrors, formInput, InputForm, type FormValues } from './InputForm';
@@ -69,12 +75,17 @@ import {
   type LiveRun,
 } from './RunView';
 import { apiBackend, exampleBackend } from './backend';
+import { CompareSide } from './CompareSide';
+import { PageSetup } from './PageSetup';
+import { draftSetupOf, useBaseInstructions, withSavedDrafts } from './startDraft';
 import { SaveAsTestCase, testSetLabel, type TestCaseDraft } from './SaveAsTestCase';
 import { SetupBar } from './SetupBar';
 import { SetupForm } from './SetupForm';
+import { RunTimeline } from './StepTimeline';
+import '../../screens/shared.css';
 import './playground.css';
 
-export type PlaygroundLayout = 'side' | 'full';
+export type PlaygroundLayout = 'side' | 'full' | 'page';
 export type PlaygroundContext = 'free' | 'service' | 'skill' | 'dataset';
 export type PlaygroundState = 'empty' | 'answer' | 'compare' | 'quota' | 'not-allowed' | 'error';
 
@@ -90,6 +101,21 @@ export interface PlaygroundPanelProps {
   tenantName?: string;
   serviceDraft?: ServiceDraft;
   timelinePanel?: boolean;
+  /** Told what is tried here; nothing until the setup changes or runs. */
+  onTried?: (tried: TriedHere | undefined) => void;
+}
+
+/** What the page's setup holds now, and what else was tried. */
+export interface TriedHere {
+  setup: PlaygroundSetup;
+  /** The instructions it runs with; undefined while they load. */
+  instructions: string | undefined;
+  residency: Residency | undefined;
+  /** Building blocks chosen beyond those every setup starts with. */
+  addedBlocks: boolean;
+  answerLanguage: boolean;
+  compare: boolean;
+  conversation: boolean;
 }
 
 export interface ServiceDraft {
@@ -100,12 +126,14 @@ export interface ServiceDraft {
 const record = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
-const withDraftService = (
+export const withDraftService = (
   options: PlaygroundOptions,
   id: string,
   draft: ServiceDraft,
 ): PlaygroundOptions => {
-  if (!Array.isArray(options.services) || options.services.some((s) => s.id === id)) return options;
+  if (!Array.isArray(options.services)) return options;
+  const existing = options.services.find((s) => s.id === id);
+  if (existing?.versions.some((v) => v.draft)) return options;
   const meta = record(draft.definition.metadata);
   const spec = record(draft.definition.spec);
   const primary = record(spec.model).primary;
@@ -113,24 +141,31 @@ const withDraftService = (
     options.models.find((m) => m.id === primary)?.id ??
     options.models.find((m) => m.status === 'allowed')?.id ??
     '';
+  const draftVersion = {
+    version: 0,
+    draft: true,
+    inUse: false,
+    setup: {
+      model,
+      // The playground applies these over the draft: an empty list would search nothing.
+      datasets: datasetsOfDefinition(draft.definition),
+      skills: [],
+      blocks: options.defaultBlocks ?? [],
+      output: record(spec.output).kind === 'fields' ? ('fields' as const) : ('text' as const),
+    },
+  };
+  if (existing)
+    return {
+      ...options,
+      services: options.services.map((s) =>
+        s === existing ? { ...s, versions: [draftVersion, ...s.versions] } : s,
+      ),
+    };
   const service = {
     id,
     name: typeof meta.name === 'string' && meta.name ? meta.name : id,
     latestVersion: 0,
-    versions: [
-      {
-        version: 0,
-        draft: true,
-        inUse: false,
-        setup: {
-          model,
-          datasets: [],
-          skills: [],
-          blocks: options.defaultBlocks ?? [],
-          output: record(spec.output).kind === 'fields' ? ('fields' as const) : ('text' as const),
-        },
-      },
-    ],
+    versions: [draftVersion],
   };
   return { ...options, services: [...options.services, service] };
 };
@@ -174,13 +209,30 @@ const failedInService = (error: unknown): RunFailureInfo | undefined => {
 const modelDown = (error: unknown) =>
   !(error instanceof ApiError) || error.status >= 500 ? !failedInService(error) : false;
 
+const setupReason = (error: { path: string; message: string }, t: T) => {
+  const problem = { ...error, path: error.path.replace(/^(setup|compareWith)\./, '') };
+  const described = describeProblem(problem, t);
+  return described.message === problem.message
+    ? t('playground.setupNotRunnable', { section: described.section })
+    : described.message;
+};
+
 const errorText = (error: unknown, model: string, t: T) => {
   const notStored = t('playground.notStored');
   if (error instanceof ApiError && error.status === 400 && error.problem?.detail)
     return `${error.problem.detail} ${notStored}`;
   if (error instanceof ApiError && error.status === 403) {
     const policy = (error.problem as Partial<PlaygroundRefusal> | undefined)?.policy;
+    const reason = error.problem?.detail;
+    if (!policy && reason) return t('playground.runRefused', { reason, notStored });
     return `${t('playground.refused', { model })}${policy ? ` ${policy.rule}` : ''} ${notStored}`;
+  }
+  if (error instanceof ApiError && error.status === 422 && error.problem) {
+    const first = error.problem.errors?.[0];
+    return t('playground.invalidSetup', {
+      reason: first && first.path !== 'input.file' ? setupReason(first, t) : error.problem.title,
+      notStored,
+    });
   }
   if (error instanceof ApiError && error.status === 429)
     return error.problem?.title ?? t('playground.quotaUsedUp', { notStored });
@@ -268,8 +320,16 @@ const fileInput = async (chosen: ChosenFile): Promise<PlaygroundInput> =>
       }
     : { file: { name: chosen.name, sample: true } };
 
-const otherModel = (options: PlaygroundOptions, current: string) =>
-  options.models.find((m) => m.status === 'allowed' && m.id !== current)?.id ?? current;
+const reach: Residency[] = ['norway', 'eu', 'global'];
+
+const otherModel = (options: PlaygroundOptions, current: string) => {
+  const at = options.models.find((m) => m.id === current)?.dataLocation;
+  const within = (place: Residency) => !at || reach.indexOf(place) <= reach.indexOf(at);
+  return (
+    options.models.find((m) => m.status === 'allowed' && m.id !== current && within(m.dataLocation))
+      ?.id ?? current
+  );
+};
 
 export const PlaygroundPanel = ({
   layout,
@@ -283,6 +343,7 @@ export const PlaygroundPanel = ({
   tenantName: tenantNameProp,
   serviceDraft,
   timelinePanel = false,
+  onTried,
 }: PlaygroundPanelProps) => {
   const t = useT();
   const f = useFormat();
@@ -296,6 +357,7 @@ export const PlaygroundPanel = ({
   const headingId = `${id}-heading`;
   const narrow = useNarrow();
   const side = layout === 'side';
+  const page = layout === 'page';
   const overlay = side && narrow;
   const sectionRef = useRef<HTMLElement>(null);
   const backend = useMemo(
@@ -303,6 +365,10 @@ export const PlaygroundPanel = ({
     [api, tenant],
   );
   const [loaded, setLoaded] = useState<PlaygroundOptions>();
+  const [catalog] = useAsync(
+    (signal) => (page && api ? api.models.catalog(signal) : Promise.resolve<CatalogModel[]>([])),
+    [api, page],
+  );
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [a, setA] = useState<PlaygroundSetup>();
@@ -326,6 +392,8 @@ export const PlaygroundPanel = ({
   const [formErrs, setFormErrs] = useState<Record<string, string>>({});
   const [draftOptions, setDraftOptions] = useState<PlaygroundInputField[]>();
   const draftDefinition = serviceDraft?.definition;
+  // The setup without memory: anything else, or a run, counts as tried.
+  const startedWith = useRef<string | undefined>(undefined);
   const messagesRef = useRef<Message[]>([]);
   messagesRef.current = messages;
   const running = useRef<AbortController | null>(null);
@@ -366,12 +434,29 @@ export const PlaygroundPanel = ({
       ? withDraftService(named, name, draftRef.current)
       : named;
   }, [loaded, context, name, hasDraft]);
+  const { baseOf, refresh: refreshBase } = useBaseInstructions(page ? api : undefined, tenant, [
+    a?.service,
+    b?.service,
+  ]);
+  const [savedDrafts, setSavedDrafts] = useState<Record<string, ReturnType<typeof draftSetupOf>>>(
+    {},
+  );
+  const shownOptions = useMemo(
+    () => options && withSavedDrafts(options, savedDrafts),
+    [options, savedDrafts],
+  );
+  const onSaved = (service: string, saved: { definition: Record<string, unknown> }) => {
+    refreshBase(service);
+    setSavedDrafts((s) => ({ ...s, [service]: draftSetupOf(saved.definition) }));
+  };
   const attachDraft = (setup: PlaygroundSetup): PlaygroundSetup => {
     const draft = draftRef.current;
     if (!hasDraft || !draft || setup.service?.id !== name || setup.service.version !== 'draft')
       return setup;
+    // The draft's datasets as it is now: the full layout offers no way to change them.
     return {
       ...setup,
+      datasets: datasetsOfDefinition(draft.definition),
       service: {
         ...setup.service,
         definition: draft.definition,
@@ -387,9 +472,9 @@ export const PlaygroundPanel = ({
       state === 'empty'
         ? loadSetups(rememberKey(tenant, context, name), options, hasDraft ? name : undefined)
         : undefined;
-    const first: PlaygroundSetup =
-      stored?.a ??
-      (hasDraft && name ? { ...initial, service: { id: name, version: 'draft' } } : initial);
+    const fresh: PlaygroundSetup =
+      hasDraft && name ? { ...initial, service: { id: name, version: 'draft' } } : initial;
+    const first: PlaygroundSetup = stored?.a ?? fresh;
     const question = first.skills.includes('skrive-vedtaksbrev')
       ? decisionQuestion
       : evaluationQuestion;
@@ -431,12 +516,15 @@ export const PlaygroundPanel = ({
         modelDown: true,
       });
     const blocked = options.models.find((m) => m.status === 'not_allowed');
-    setA(first);
-    setB(second);
-    setEditing(state === 'not-allowed' ? 'a' : null);
-    setDraft(
-      state === 'not-allowed' ? { ...clone(first), model: blocked?.id ?? first.model } : null,
+    const notAllowed = state === 'not-allowed';
+    const startA = notAllowed && page ? { ...first, model: blocked?.id ?? first.model } : first;
+    startedWith.current = JSON.stringify(
+      notAllowed && page ? { ...fresh, model: blocked?.id ?? fresh.model } : fresh,
     );
+    setA(startA);
+    setB(second);
+    setEditing(notAllowed && !page ? 'a' : null);
+    setDraft(notAllowed && !page ? { ...clone(first), model: blocked?.id ?? first.model } : null);
     setMessages(seeded);
     setText('');
     setFile(null);
@@ -457,7 +545,28 @@ export const PlaygroundPanel = ({
     setQuotaWarning(
       state === 'quota' ? 94 : options.quota.usedPercent >= 90 ? options.quota.usedPercent : null,
     );
-  }, [options, state, context, name, hasDraft, tenant]);
+  }, [options, state, context, name, hasDraft, tenant, page]);
+
+  const triedRef = useRef(onTried);
+  triedRef.current = onTried;
+  const baseA = baseOf(a?.service);
+  const ran = messages.length > 0;
+  useEffect(() => {
+    if (!a || !options) return;
+    if (!ran && !b && !answerLanguage && JSON.stringify(a) === startedWith.current) {
+      triedRef.current?.(undefined);
+      return;
+    }
+    triedRef.current?.({
+      setup: a,
+      instructions: a.instructions ?? (a.service ? baseA : ''),
+      residency: options.models.find((m) => m.id === a.model)?.dataLocation,
+      addedBlocks: a.blocks.some((block) => !(options.defaultBlocks ?? []).includes(block)),
+      answerLanguage: !!answerLanguage,
+      compare: !!b,
+      conversation: ran,
+    });
+  }, [a, b, baseA, answerLanguage, ran, options]);
 
   const close = useCallback(() => onClose?.(), [onClose]);
   useEscape(overlay && !!onClose && !call, close);
@@ -468,10 +577,16 @@ export const PlaygroundPanel = ({
   const execute = async (input: PlaygroundInput, replace?: string) => {
     if (!a || !options) return;
     setBusy(true);
-    const history = historyOf(messagesRef.current, replace);
+    const history =
+      page && b
+        ? []
+        : historyOf(
+            page ? messagesRef.current.filter((m) => !m.setups.b) : messagesRef.current,
+            replace,
+          );
     const request: PlaygroundRunRequest = {
-      setup: attachDraft(a),
-      ...(b ? { compareWith: attachDraft(b) } : {}),
+      setup: attachDraft(runnableSetup(a)),
+      ...(b ? { compareWith: attachDraft(runnableSetup(b)) } : {}),
       input,
       ...(history.length ? { history } : {}),
       ...(answerLanguage ? { answerLanguage } : {}),
@@ -589,7 +704,7 @@ export const PlaygroundPanel = ({
       return;
     }
     if (!trimmed) return;
-    setText('');
+    if (!(page && b)) setText('');
     void execute({ text: trimmed });
   };
 
@@ -610,13 +725,52 @@ export const PlaygroundPanel = ({
     void execute(message.input, message.id);
   };
 
+  const startCompare = () => {
+    if (!a || !options) return;
+    const next = { ...clone(a), model: otherModel(options, a.model) };
+    setB(next);
+    remember(a, next);
+  };
+  const endCompare = () => {
+    if (!a) return;
+    setB(null);
+    remember(a, null);
+  };
+  const pageHead = page ? (
+    <div className="page-head">
+      <div className="page-head-text">
+        {b ? (
+          <Link asChild>
+            <button type="button" className="link-button playground-back" onClick={endCompare}>
+              {t('playground.pageHeading')}
+            </button>
+          </Link>
+        ) : null}
+        <Heading level={1} data-size="lg" id={headingId}>
+          {b ? t('playground.compareTitle') : t('playground.pageHeading')}
+        </Heading>
+        <p className="lead">{b ? t('playground.compareLead') : t('playground.pageLead')}</p>
+      </div>
+      <Button
+        variant="secondary"
+        aria-disabled={a && options ? undefined : true}
+        onClick={b ? endCompare : startCompare}
+      >
+        {b ? t('playground.endCompare') : t('playground.compareStart')}
+      </Button>
+    </div>
+  ) : null;
+
   if (loadFailed)
     return (
       <section
         className="playground-panel"
         data-layout={layout}
-        aria-label={t('playground.panelLabel')}
+        {...(page
+          ? { 'aria-labelledby': headingId }
+          : { 'aria-label': t('playground.panelLabel') })}
       >
+        {pageHead}
         <Alert data-color="danger">
           <Heading level={2} data-size="2xs">
             {t('playground.loadFailedTitle')}
@@ -647,34 +801,36 @@ export const PlaygroundPanel = ({
           ? t('playground.contextService')
           : t('playground.contextFree');
 
-  const header = side ? (
-    <div className="playground-head">
-      <div className="playground-head-title">
-        <Heading level={2} data-size="xs" id={headingId}>
-          {t('playground.panelTitle')}
-        </Heading>
-        <span className="playground-subtle">{contextText}</span>
+  const header =
+    pageHead ??
+    (side ? (
+      <div className="playground-head">
+        <div className="playground-head-title">
+          <Heading level={2} data-size="xs" id={headingId}>
+            {t('playground.panelTitle')}
+          </Heading>
+          <span className="playground-subtle">{contextText}</span>
+        </div>
+        <div className="playground-head-actions">
+          <Link href="#/playground/backend">{t('playground.openInPlayground')}</Link>
+          {onClose ? (
+            <Button
+              variant="tertiary"
+              data-size="sm"
+              icon
+              aria-label={t('common.close')}
+              onClick={close}
+            >
+              <Icon icon={XMarkIcon} />
+            </Button>
+          ) : null}
+        </div>
       </div>
-      <div className="playground-head-actions">
-        <Link href="#/playground">{t('playground.openInPlayground')}</Link>
-        {onClose ? (
-          <Button
-            variant="tertiary"
-            data-size="sm"
-            icon
-            aria-label={t('common.close')}
-            onClick={close}
-          >
-            <Icon icon={XMarkIcon} />
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  ) : (
-    <h2 id={headingId} className="visually-hidden">
-      {t('playground.contextFree')}
-    </h2>
-  );
+    ) : (
+      <h2 id={headingId} className="visually-hidden">
+        {t('playground.contextFree')}
+      </h2>
+    ));
 
   const sectionProps = {
     ref: sectionRef,
@@ -694,10 +850,7 @@ export const PlaygroundPanel = ({
     return (
       <section {...sectionProps}>
         {header}
-        <span role="status" className="playground-status">
-          <Spinner aria-hidden data-size="xs" />
-          {t('playground.loadingSetup')}
-        </span>
+        <Loading label={t('playground.loadingSetup')} shape="form" rows={2} headingLevel={3} />
       </section>
     );
 
@@ -762,8 +915,8 @@ export const PlaygroundPanel = ({
         ? formRun(text.trim())
         : { text: text.trim() };
   const callBody = (input: PlaygroundInput): PlaygroundRunRequest => ({
-    setup: attachDraft(a),
-    ...(b ? { compareWith: attachDraft(b) } : {}),
+    setup: attachDraft(runnableSetup(a)),
+    ...(b ? { compareWith: attachDraft(runnableSetup(b)) } : {}),
     input: withoutData(input),
     ...(answerLanguage ? { answerLanguage } : {}),
   });
@@ -838,21 +991,339 @@ export const PlaygroundPanel = ({
     ask(text);
   };
 
-  return (
-    <section {...sectionProps}>
-      {header}
-      {quotaWarning !== null ? (
-        <Alert data-color="warning" data-size="sm">
+  const quotaAlert =
+    quotaWarning !== null ? (
+      <Alert data-color="warning" data-size="sm">
+        <Paragraph data-size="sm">
+          {t.rich('playground.quotaBody', {
+            percent: quotaWarning,
+            tokens: quotaTokensText(options.quota.monthlyTokens, f, t),
+            strong: (c) => <strong>{c}</strong>,
+            link: (c) => <Link href="#/statistics">{c}</Link>,
+          })}
+        </Paragraph>
+      </Alert>
+    ) : null;
+
+  const failurePart = (m: Message) =>
+    m.failure ? (
+      <RunFailure failure={m.failure} busy={busy} onRetry={() => retry(m)} />
+    ) : m.error && m.modelDown ? (
+      <ModelNoAnswer text={m.error} busy={busy} onRetry={() => retry(m)} />
+    ) : m.error ? (
+      <Alert data-color="danger">
+        <Heading level={3} data-size="2xs">
+          {t('playground.noAnswerTitle')}
+        </Heading>
+        <Paragraph>{m.error}</Paragraph>
+        <Button
+          variant="secondary"
+          data-size="sm"
+          aria-disabled={busy ? true : undefined}
+          onClick={() => retry(m)}
+        >
+          {t('common.tryAgain')}
+        </Button>
+      </Alert>
+    ) : null;
+
+  const savePart = (m: Message) => (
+    <>
+      {saving?.message === m.id ? (
+        <SaveAsTestCase
+          key={`${m.id}-${saving.which}`}
+          testSets={options.testSets}
+          owners={owners}
+          initial={savingDraft(m, saving.which)}
+          onSend={(values) => sendCandidate(m, saving.which, values)}
+          onCancel={() => setSaving(null)}
+        />
+      ) : null}
+      {m.saved ? (
+        <Alert data-color="success" data-size="sm">
           <Paragraph data-size="sm">
-            {t.rich('playground.quotaBody', {
-              percent: quotaWarning,
-              tokens: quotaTokensText(options.quota.monthlyTokens, f, t),
-              strong: (c) => <strong>{c}</strong>,
-              link: (c) => <Link href="#/statistics">{c}</Link>,
+            {t.rich('playground.saved', {
+              name: m.saved.name,
+              link: (c) => <Link href={m.saved?.href ?? '#'}>{c}</Link>,
             })}
           </Paragraph>
         </Alert>
       ) : null}
+    </>
+  );
+
+  const inputPart = isExtract ? (
+    <div className="playground-input">
+      <Field>
+        <Label data-size="sm" htmlFor={`${id}-file`}>
+          {t('playground.document')}
+        </Label>
+        <Field.Description>
+          {file ? t('playground.fileChosen', { name: file.name }) : t('playground.fileHelp')}
+        </Field.Description>
+        <input
+          className="ds-input"
+          id={`${id}-file`}
+          type="file"
+          accept=".pdf,.docx,.png,.jpg"
+          onChange={(e) => {
+            const chosen = e.target.files?.[0];
+            setFile(chosen ? { name: chosen.name, file: chosen } : null);
+          }}
+        />
+      </Field>
+      <div className="playground-actions">
+        <Button
+          variant="primary"
+          aria-disabled={cantSend ? true : undefined}
+          onClick={() => void extract()}
+        >
+          {t('playground.extract')}
+        </Button>
+        <Button variant="tertiary" data-size="sm" onClick={() => setFile({ name: sampleFileName })}>
+          {t('playground.useSampleFile')}
+        </Button>
+      </div>
+    </div>
+  ) : (
+    <form className="playground-input playground-chat" onSubmit={submit} noValidate>
+      {formFields.length ? (
+        <InputForm
+          fields={formFields}
+          values={formValues}
+          errors={formErrs}
+          intro={t('playground.formIntro')}
+          onChange={(field, value) => {
+            setFormValues((v) => ({ ...v, [field]: value }));
+            setFormErrs(({ [field]: _cleared, ...rest }) => rest);
+          }}
+        />
+      ) : null}
+      <Field className="playground-grow">
+        <Label
+          data-size="sm"
+          htmlFor={`${id}-in`}
+          className={page && !comparing && !formFields.length ? 'visually-hidden' : undefined}
+        >
+          {formFields.length
+            ? t('playground.questionOptional')
+            : comparing
+              ? t(page ? 'playground.questionToBoth' : 'playground.questionBoth')
+              : t('playground.question')}
+        </Label>
+        <Textarea
+          ref={questionRef}
+          id={`${id}-in`}
+          rows={2}
+          {...(page && !comparing ? { placeholder: t('playground.questionPlaceholder') } : {})}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              ask(text);
+            }
+          }}
+        />
+      </Field>
+      <div className="playground-send">
+        {page && !comparing && messages.some((m) => !m.setups.b) ? (
+          <Button variant="secondary" type="button" onClick={newConversation}>
+            {t('playground.newConversation')}
+          </Button>
+        ) : null}
+        <BusyButton
+          variant="primary"
+          type="submit"
+          busy={busy}
+          busyLabel={page ? t('playground.runningShort') : t('playground.sending')}
+          aria-disabled={draft ? true : undefined}
+        >
+          {page ? t(comparing ? 'playground.runBoth' : 'playground.run') : t('playground.send')}
+        </BusyButton>
+      </div>
+    </form>
+  );
+
+  const callPanel = call ? (
+    <ApiCallPanel
+      call={{
+        action: call.title,
+        method: 'POST',
+        path: `/tenants/${tenant ?? '{tenant}'}/playground/runs`,
+        body: call.body,
+        needsReason: false,
+        right: t('playground.callRight', {
+          services: t('rights.manageServices'),
+          datasets: t('rights.manageDatasets'),
+        }),
+      }}
+      onClose={() => setCall(null)}
+    />
+  ) : null;
+
+  const pickerModels: AsyncState<CatalogModel[]> = {
+    status: 'ready',
+    data: pickerModelsOf(options, catalog.status === 'ready' ? catalog.data : [], t),
+  };
+  const threadFoot = (
+    <div className="playground-thread-foot">
+      <span role="status" className="playground-status">
+        {busy ? t(comparing ? 'playground.runningBoth' : 'playground.running') : null}
+      </span>
+    </div>
+  );
+  if (page && b) {
+    const compared = messages.findLast((m) => m.setups.b);
+    const sides = { a, b };
+    const changeSide = (key: SetupKey) => (next: PlaygroundSetup) => {
+      if (key === 'a') {
+        const nextB = { ...b, output: next.output };
+        setA(next);
+        setB(nextB);
+        remember(next, nextB);
+        return;
+      }
+      const nextB = { ...next, output: a.output };
+      setB(nextB);
+      remember(a, nextB);
+    };
+    return (
+      <section {...sectionProps}>
+        {header}
+        {quotaAlert}
+        {compared ? failurePart(compared) : null}
+        <div className="playground-compare">
+          {(['a', 'b'] as const).map((key) => (
+            <CompareSide
+              key={key}
+              side={key}
+              options={shownOptions ?? options}
+              setup={sides[key]}
+              other={sides[key === 'a' ? 'b' : 'a']}
+              models={pickerModels}
+              tenantName={tenantName}
+              run={compared?.live?.[key]}
+              result={key === 'a' ? compared?.result : compared?.compareResult}
+              saveExpanded={!!compared && saving?.message === compared.id && saving.which === key}
+              api={api}
+              onSaved={onSaved}
+              tenant={tenant}
+              base={baseOf(sides[key].service)}
+              otherBase={baseOf(sides[key === 'a' ? 'b' : 'a'].service)}
+              onChange={changeSide(key)}
+              onSave={() => compared && startSave(compared, key)}
+              onShowCall={() =>
+                compared &&
+                setCall({ title: t('playground.callRerun'), body: callBody(compared.input) })
+              }
+            />
+          ))}
+        </div>
+        {compared ? savePart(compared) : null}
+        <div className="playground-compare-ask">
+          {threadFoot}
+          {inputPart}
+          <p className="playground-subtle playground-compare-note">
+            {t('playground.compareCostNote')}
+          </p>
+        </div>
+        {callPanel}
+      </section>
+    );
+  }
+
+  if (page) {
+    const shown = messages.filter((m) => !m.setups.b);
+    return (
+      <section {...sectionProps}>
+        {header}
+        {quotaAlert}
+        <div className="playground-workbench">
+          <PageSetup
+            api={api}
+            onSaved={onSaved}
+            tenant={tenant}
+            base={baseOf(a.service)}
+            options={shownOptions ?? options}
+            setup={a}
+            models={pickerModels}
+            tenantName={tenantName}
+            answerLanguage={answerLanguage}
+            onChange={(next) => {
+              setA(next);
+              remember(next, null);
+            }}
+            onAnswerLanguage={setAnswerLanguage}
+          />
+          <section aria-label={t('playground.conversation')} className="playground-conversation">
+            {shown.length === 0 && !busy ? (
+              <div className="playground-empty">
+                <span className="playground-empty-title">
+                  {t(isExtract ? 'playground.emptyExtract' : 'playground.emptyChat')}
+                </span>
+                <span className="playground-subtle">{t('playground.emptyHelp')}</span>
+                {isExtract || !suggestionsFor(options, a).length ? null : (
+                  <div className="playground-chips">
+                    {suggestionsFor(options, a).map((s) => (
+                      <Chip.Button key={s} data-size="sm" onClick={() => fillQuestion(s)}>
+                        {s}
+                      </Chip.Button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+            <ol
+              aria-live="polite"
+              className="playground-messages"
+              aria-label={t('playground.runsLabel')}
+            >
+              {shown.map((m) => {
+                const last = shown.at(-1)?.id === m.id;
+                const run = m.live?.a;
+                return (
+                  <li key={m.id} aria-busy={run?.status === 'running' ? true : undefined}>
+                    <div className="playground-question">
+                      <span className="playground-question-who">{t('playground.you')}</span>
+                      {questionOf(m.input, t)}
+                    </div>
+                    {failurePart(m)}
+                    {m.result ? (
+                      <AnswerCard
+                        layout="page"
+                        result={m.result}
+                        saveExpanded={saving?.message === m.id && saving.which === 'a'}
+                        onSave={() => startSave(m, 'a')}
+                        onShowCall={() =>
+                          setCall({ title: t('playground.callRerun'), body: callBody(m.input) })
+                        }
+                        {...(last && !busy ? { onReply: ask } : {})}
+                      />
+                    ) : run ? (
+                      <LiveText run={run} />
+                    ) : null}
+                    {last && (run || m.result) ? (
+                      <RunTimeline steps={run?.steps ?? m.result?.steps ?? []} />
+                    ) : null}
+                    {savePart(m)}
+                  </li>
+                );
+              })}
+            </ol>
+            {threadFoot}
+            {inputPart}
+          </section>
+        </div>
+        {callPanel}
+      </section>
+    );
+  }
+
+  return (
+    <section {...sectionProps}>
+      {header}
+      {quotaAlert}
       <SetupBar
         rows={[
           { key: 'a' as const, setup: a },
@@ -926,26 +1397,7 @@ export const PlaygroundPanel = ({
                   <span className="playground-question-who">{t('playground.you')}</span>
                   {questionOf(m.input, t)}
                 </div>
-                {m.failure ? (
-                  <RunFailure failure={m.failure} busy={busy} onRetry={() => retry(m)} />
-                ) : m.error && m.modelDown ? (
-                  <ModelNoAnswer text={m.error} busy={busy} onRetry={() => retry(m)} />
-                ) : m.error ? (
-                  <Alert data-color="danger">
-                    <Heading level={3} data-size="2xs">
-                      {t('playground.noAnswerTitle')}
-                    </Heading>
-                    <Paragraph>{m.error}</Paragraph>
-                    <Button
-                      variant="secondary"
-                      data-size="sm"
-                      aria-disabled={busy ? true : undefined}
-                      onClick={() => retry(m)}
-                    >
-                      {t('common.tryAgain')}
-                    </Button>
-                  </Alert>
-                ) : null}
+                {failurePart(m)}
                 {m.live || m.result ? (
                   <div
                     className="playground-answers"
@@ -988,37 +1440,13 @@ export const PlaygroundPanel = ({
                     })}
                   </div>
                 ) : null}
-                {saving?.message === m.id ? (
-                  <SaveAsTestCase
-                    key={`${m.id}-${saving.which}`}
-                    testSets={options.testSets}
-                    owners={owners}
-                    initial={savingDraft(m, saving.which)}
-                    onSend={(values) => sendCandidate(m, saving.which, values)}
-                    onCancel={() => setSaving(null)}
-                  />
-                ) : null}
-                {m.saved ? (
-                  <Alert data-color="success" data-size="sm">
-                    <Paragraph data-size="sm">
-                      {t.rich('playground.saved', {
-                        name: m.saved.name,
-                        link: (c) => <Link href={m.saved?.href ?? '#'}>{c}</Link>,
-                      })}
-                    </Paragraph>
-                  </Alert>
-                ) : null}
+                {savePart(m)}
               </li>
             ))}
           </ol>
           <div className="playground-thread-foot">
             <span role="status" className="playground-status">
-              {busy ? (
-                <>
-                  <Spinner aria-hidden data-size="xs" />
-                  {t(comparing ? 'playground.runningBoth' : 'playground.running')}
-                </>
-              ) : null}
+              {busy ? t(comparing ? 'playground.runningBoth' : 'playground.running') : null}
             </span>
             {messages.length && !isExtract ? (
               <Button variant="tertiary" data-size="sm" onClick={newConversation}>
@@ -1026,105 +1454,11 @@ export const PlaygroundPanel = ({
               </Button>
             ) : null}
           </div>
-          {isExtract ? (
-            <div className="playground-input">
-              <Field>
-                <Label data-size="sm" htmlFor={`${id}-file`}>
-                  {t('playground.document')}
-                </Label>
-                <Field.Description>
-                  {file
-                    ? t('playground.fileChosen', { name: file.name })
-                    : t('playground.fileHelp')}
-                </Field.Description>
-                <input
-                  className="ds-input"
-                  id={`${id}-file`}
-                  type="file"
-                  accept=".pdf,.docx,.png,.jpg"
-                  onChange={(e) => {
-                    const chosen = e.target.files?.[0];
-                    setFile(chosen ? { name: chosen.name, file: chosen } : null);
-                  }}
-                />
-              </Field>
-              <div className="playground-actions">
-                <Button
-                  variant="primary"
-                  aria-disabled={cantSend ? true : undefined}
-                  onClick={() => void extract()}
-                >
-                  {t('playground.extract')}
-                </Button>
-                <Button
-                  variant="tertiary"
-                  data-size="sm"
-                  onClick={() => setFile({ name: sampleFileName })}
-                >
-                  {t('playground.useSampleFile')}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <form className="playground-input playground-chat" onSubmit={submit} noValidate>
-              {formFields.length ? (
-                <InputForm
-                  fields={formFields}
-                  values={formValues}
-                  errors={formErrs}
-                  intro={t('playground.formIntro')}
-                  onChange={(field, value) => {
-                    setFormValues((v) => ({ ...v, [field]: value }));
-                    setFormErrs(({ [field]: _cleared, ...rest }) => rest);
-                  }}
-                />
-              ) : null}
-              <Field className="playground-grow">
-                <Label data-size="sm" htmlFor={`${id}-in`}>
-                  {formFields.length
-                    ? t('playground.questionOptional')
-                    : comparing
-                      ? t('playground.questionBoth')
-                      : t('playground.question')}
-                </Label>
-                <Textarea
-                  ref={questionRef}
-                  id={`${id}-in`}
-                  rows={2}
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      ask(text);
-                    }
-                  }}
-                />
-              </Field>
-              <Button variant="primary" type="submit" aria-disabled={cantSend ? true : undefined}>
-                {t('playground.send')}
-              </Button>
-            </form>
-          )}
+          {inputPart}
         </div>
         {timelinePanel ? <TimelinePanel run={timelineRun} /> : null}
       </div>
-      {call ? (
-        <ApiCallPanel
-          call={{
-            action: call.title,
-            method: 'POST',
-            path: `/tenants/${tenant ?? '{tenant}'}/playground/runs`,
-            body: call.body,
-            needsReason: false,
-            right: t('playground.callRight', {
-              services: t('rights.manageServices'),
-              datasets: t('rights.manageDatasets'),
-            }),
-          }}
-          onClose={() => setCall(null)}
-        />
-      ) : null}
+      {callPanel}
     </section>
   );
 };

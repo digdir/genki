@@ -34,7 +34,7 @@ const boot = async () => {
       models: {
         endpoints: {
           fake: {
-            protocol: 'openai-chat',
+            families: { openai: '' },
             baseURL: 'https://modell.example.no/v1',
             auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
           },
@@ -96,6 +96,9 @@ describe('step blocks for the step flow editor', () => {
       'rows',
       'pair',
       'columns',
+      'labelsFrom',
+      'context',
+      'yearField',
     ]);
     expect(body.blocks.map((b) => b.ref)).toEqual(builtinBlocks().refs());
     expect((await app.request(`/tenants/${tenant}/step-flows/blocks`)).status).toBe(401);
@@ -268,6 +271,126 @@ describe('a service that runs a step flow', () => {
   });
 });
 
+describe('a service that searches but has no dataset', () => {
+  const service = (strategy: Record<string, unknown>) => ({
+    apiVersion: 'genai/v1',
+    kind: 'Service',
+    metadata: { tenant, id: 'uten-datasett', name: 'Uten datasett' },
+    spec: {
+      purpose: 'Svar fra kildene',
+      riskClass: 'minimal',
+      input: { accepts: ['text/plain'] },
+      output: { kind: 'answer' },
+      strategy,
+      knowledge: { datasets: [] },
+      model: { primary: 'fake/c-eu', residency: 'eu' },
+    },
+  });
+  const publish = async (...definitions: unknown[]) => {
+    const { platform } = await boot();
+    const results = [];
+    for (const d of definitions)
+      results.push(await platform.definitions.publish(d, 'kari', 'Test', {}));
+    return results;
+  };
+
+  it('a rag service without a dataset is refused at publish', async () => {
+    const [refused] = await publish(
+      service({ id: 'rag-single-shot', version: 1, config: { generate: true } }),
+    );
+
+    expect(refused?.ok ? [] : refused?.errors).toEqual([
+      {
+        path: 'spec.strategy',
+        message: 'rag-single-shot searches a dataset, and spec.knowledge.datasets is empty',
+      },
+    ]);
+  });
+
+  it('a step flow service without a dataset is refused at publish when the flow searches', async () => {
+    const flow = {
+      apiVersion: 'genai/v1',
+      kind: 'StepFlow',
+      metadata: { tenant, id: 'sok-flyt', name: 'Søkeflyt' },
+      spec: {
+        purpose: 'Søker og skriver',
+        steps: [
+          { id: 'sok', block: 'retrieve@1', input: { query: '{{input.query}}' } },
+          { id: 'skriv', block: 'template@1', input: { text: '{{input.query}}' } },
+        ],
+      },
+    };
+    const [stored, refused] = await publish(
+      flow,
+      service({ id: 'step-flow', version: 1, config: { flow: 'sok-flyt@1' } }),
+    );
+
+    expect(stored?.ok).toBe(true);
+    expect(refused?.ok ? [] : refused?.errors).toEqual([
+      {
+        path: 'spec.knowledge.datasets',
+        message:
+          'the step flow sok-flyt@1 searches a dataset in step sok (retrieve@1), and spec.knowledge.datasets is empty',
+      },
+    ]);
+  });
+
+  it('refuses to publish a service without a dataset whose subflow searches', async () => {
+    const inner = {
+      apiVersion: 'genai/v1',
+      kind: 'StepFlow',
+      metadata: { tenant, id: 'indre-sok', name: 'Indre søk' },
+      spec: {
+        purpose: 'Søker',
+        steps: [{ id: 'sok', block: 'retrieve@1', input: { query: '{{input.query}}' } }],
+      },
+    };
+    const outer = {
+      apiVersion: 'genai/v1',
+      kind: 'StepFlow',
+      metadata: { tenant, id: 'ytre-flyt', name: 'Ytre flyt' },
+      spec: {
+        purpose: 'Kaller en underflyt',
+        steps: [
+          { id: 'inn', subflow: 'indre-sok@1', input: { query: '{{input.query}}' } },
+          { id: 'skriv', block: 'template@1', input: { text: '{{input.query}}' } },
+        ],
+      },
+    };
+    const [, , refused] = await publish(
+      inner,
+      outer,
+      service({ id: 'step-flow', version: 1, config: { flow: 'ytre-flyt@1' } }),
+    );
+
+    expect(refused?.ok ? [] : refused?.errors).toEqual([
+      {
+        path: 'spec.knowledge.datasets',
+        message:
+          'the step flow indre-sok@1 searches a dataset in step sok (retrieve@1), and spec.knowledge.datasets is empty',
+      },
+    ]);
+  });
+
+  it('a step flow service without a dataset publishes when the flow does not search', async () => {
+    const flow = {
+      apiVersion: 'genai/v1',
+      kind: 'StepFlow',
+      metadata: { tenant, id: 'skriv-flyt', name: 'Skriveflyt' },
+      spec: {
+        purpose: 'Skriver',
+        steps: [{ id: 'skriv', block: 'template@1', input: { text: '{{input.query}}' } }],
+      },
+    };
+    const [, published] = await publish(
+      flow,
+      service({ id: 'step-flow', version: 1, config: { flow: 'skriv-flyt@1' } }),
+    );
+
+    expect(published?.ok ? [] : published?.errors).toEqual([]);
+  });
+});
+
 describe('a service with a table output', () => {
   const flow = {
     apiVersion: 'genai/v1',
@@ -357,6 +480,83 @@ describe('recipes', () => {
     ]);
     expect(body.recipes.every((r) => r.steps.length > 0)).toBe(true);
     expect((await app.request(`/tenants/${tenant}/step-flows/recipes`)).status).toBe(401);
+  });
+
+  it('a step flow offered under spec.listing is a technique, like one under the old spec.recipe', async () => {
+    const { app, platform } = await boot();
+    const shipped = parseYaml(readFileSync(join(flowsDir, 'compare-documents.yaml'), 'utf8')) as {
+      metadata: { id: string };
+      spec: Record<string, unknown>;
+    };
+    const { recipe, ...spec } = shipped.spec;
+    const listed = {
+      ...shipped,
+      metadata: { ...shipped.metadata, id: 'listed' },
+      spec: { ...spec, listing: recipe },
+    };
+    const published = await platform.definitions.publish(listed, 'kari', 'Teknikk', {});
+    expect(published.ok ? [] : published.errors).toEqual([]);
+
+    const res = await app.request(`/tenants/${tenant}/step-flows/techniques`, {
+      headers: { authorization: 'Bearer kari' },
+    });
+    const body = (await res.json()) as { recipes: { ref: string; title: unknown }[] };
+    expect(body.recipes).toEqual([
+      expect.objectContaining({ ref: 'listed@1', title: (recipe as { title: unknown }).title }),
+    ]);
+  });
+
+  it('a step flow has one phase per step, in the order of the steps', async () => {
+    const { platform } = await boot();
+    await publishShipped(platform);
+
+    for (const recipe of await recipesOf(platform.definitions, tenant))
+      expect(
+        recipe.phases.map((p) => p.id),
+        recipe.id,
+      ).toEqual(recipe.steps.map((s) => s.id));
+  });
+
+  it('a recipe phase names only the settings the recipe declares, and the steps that use them', async () => {
+    const { platform } = await boot();
+    await publishShipped(platform);
+    const recipes = await recipesOf(platform.definitions, tenant);
+
+    for (const recipe of recipes) {
+      const declared = Object.keys(recipe.settings.properties as Record<string, unknown>);
+      const named = recipe.phases.flatMap((p) => p.settings);
+      expect(
+        named.filter((s) => !declared.includes(s.replace('settings.', ''))),
+        recipe.id,
+      ).toEqual([]);
+    }
+    const brief = recipes.find((r) => r.id === 'answer-briefly-with-sources');
+    expect(brief?.phases.map((p) => [p.id, p.settings])).toEqual([
+      ['retrieve', []],
+      ['rerank', ['settings.maxSources']],
+      ['synthesize', ['settings.answerLength']],
+      ['answer', []],
+    ]);
+  });
+
+  it('a recipe phase takes its title, models and instructions from the block its step uses', async () => {
+    const { platform } = await boot();
+    await publishShipped(platform);
+    const brief = (await recipesOf(platform.definitions, tenant)).find(
+      (r) => r.id === 'answer-briefly-with-sources',
+    );
+    const synthesize = brief?.phases.find((p) => p.id === 'synthesize');
+    const blockTitle = describeBlocks(builtinBlocks()).find((b) => b.name === 'synthesize')?.title;
+
+    expect(synthesize).toMatchObject({
+      title: blockTitle,
+      models: [{ use: 'primary' }],
+      instructions: 'params.generationPrompt',
+      tools: [],
+    });
+    expect(brief?.phases.find((p) => p.id === 'retrieve')?.models).toEqual([
+      { use: 'planner', fallback: 'primary' },
+    ]);
   });
 
   it('matches the recipes the portal mock serves', async () => {

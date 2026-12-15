@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { createRoute, z as zo, type RouteConfig } from '@hono/zod-openapi';
 import {
   annotateSchema,
@@ -12,6 +12,7 @@ import { catalogPrice, priceSchemaLabels } from '@genai/composition';
 import {
   commonSchemaLabels,
   inputFieldSchemaLabels,
+  blockJsonSchema,
   jsonSchemaOf,
   outputSchemaLabels,
   serviceDefinition,
@@ -29,8 +30,8 @@ import {
 } from '@genai/definitions';
 import { guardrailSchemaLabels } from '@genai/guardrails';
 import { negotiate } from '@genai/i18n';
+import { chunkStrategyKinds, chunkStrategySchemaLabels, chunkStrategySpec } from '@genai/ingest';
 import { pluginManifest, pluginManifestSchemaLabels, type PluginManifest } from '@genai/plugins';
-import { embeddingCatalog, embeddingCatalogSchemaLabels } from '@genai/port-embedding';
 import { knowledgeCatalog, knowledgeCatalogSchemaLabels } from '@genai/port-knowledge';
 import { instructionSchemaLabels, modelCatalog, modelCatalogSchemaLabels } from '@genai/port-model';
 import { rerankCatalog, rerankCatalogSchemaLabels } from '@genai/port-rerank';
@@ -38,6 +39,7 @@ import { connectionInput, toolConnectionSchemaLabels } from '@genai/providers-mc
 import { agentLoopSchemaLabels } from '@genai/strategy-agent-loop';
 import { platformServiceSchemaLabels } from '@genai/strategy-builder';
 import { ragSchemaLabels } from '@genai/strategy-rag';
+import { liveSessionSchemaLabels } from '@genai/operations';
 import { remoteAgentSchemaLabels } from '@genai/strategy-remote';
 import { singleCallSchemaLabels } from '@genai/strategy-single-call';
 import {
@@ -106,11 +108,29 @@ const strategyLabels: Record<string, SchemaLabels> = {
   'rag-single-shot': ragSchemaLabels,
   'step-flow': stepFlowConfigSchemaLabels,
   'remote-agent': remoteAgentSchemaLabels,
+  'live-session': liveSessionSchemaLabels,
   'builder-assistant': platformServiceSchemaLabels,
   optimiser: platformServiceSchemaLabels,
+  'demo-writer': platformServiceSchemaLabels,
+  'demo-director': platformServiceSchemaLabels,
+  'demo-cut': platformServiceSchemaLabels,
 };
 
 const text = (nb: string, en: string): UiText => ({ nb, en });
+
+/** A pipeline's chunking strategies, each kind with its name and what it does (issue 1276). */
+const chunkStrategySchema = (): Json => {
+  const schema = jsonSchemaOf(chunkStrategySpec) as Json;
+  const variants = (schema.oneOf ?? []) as Json[];
+  return {
+    ...schema,
+    oneOf: variants.map((variant) => {
+      const kind = ((variant.properties as Record<string, Json>).kind as Json).const as string;
+      const own = chunkStrategyKinds[kind as keyof typeof chunkStrategyKinds];
+      return own ? { ...variant, 'x-label': own.label, 'x-help': own.help } : variant;
+    }),
+  };
+};
 
 export const strategyTitle = (id: string): UiText | undefined => strategyLabels[id]?.titles?.[id];
 
@@ -244,6 +264,15 @@ export const schemaEntries = (sources: SchemaSources): SchemaEntry[] => {
       ),
     ),
     top('Skill', text('Ferdighet', 'Skill'), skillDefinition, [skillSchemaLabels], services),
+    {
+      kind: 'Block',
+      version: definitionVersion,
+      title: text('Designelement', 'Design element'),
+      labels: [commonSchemaLabels],
+      source: blockJsonSchema,
+      ...services,
+      listed: false,
+    },
     top(
       'Settings',
       text('Innstillinger', 'Settings'),
@@ -330,18 +359,11 @@ export const schemaEntries = (sources: SchemaSources): SchemaEntry[] => {
       operator,
     ),
     top(
-      'Embedding',
-      text('Innbyggingsmodell', 'Embedding model'),
-      element(shapeOf(embeddingCatalog, 'models')),
-      [embeddingCatalogSchemaLabels, ...endpointLabels],
-      operator,
-    ),
-    top(
-      'EmbeddingEndpoint',
-      text('Endepunkt for innbygging', 'Embedding endpoint'),
-      element(shapeOf(embeddingCatalog, 'endpoints')),
-      [embeddingCatalogSchemaLabels, ...endpointLabels],
-      operator,
+      'ChunkStrategy',
+      text('Oppdeling', 'Chunking'),
+      chunkStrategySchema,
+      [chunkStrategySchemaLabels],
+      datasets,
     ),
     top('Price', text('Pris', 'Price'), catalogPrice, [priceSchemaLabels], operator),
     ...[...strategies, ...guardrails, ...blockEntries, ...plugins].map(strip),
@@ -400,7 +422,7 @@ const listing = (entries: SchemaEntry[], locale: SchemaLocale | undefined) => {
 };
 
 const etagOf = (body: string) =>
-  `"${createHash('sha256').update(body).digest('base64url').slice(0, 27)}"`;
+  `"${hasher('content').update(body).digest('base64url').slice(0, 27)}"`;
 
 const SchemaUseView = zo.object({
   kind: zo.string(),
@@ -486,6 +508,31 @@ export const schemaRoutes: RouteConfig[] = [
       },
       401: { content: v1ErrorContent, description: 'Invalid or missing credentials' },
       404: { content: v1ErrorContent, description: 'No such service for this credential' },
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/v1/models/{id}/interface',
+    summary: "The assistant interface of the service version the caller's environment runs",
+    request: {
+      params: zo.object({
+        id: zo.string().openapi({
+          param: { name: 'id', in: 'path' },
+          example: 'kunnskapsassistenten__default',
+        }),
+      }),
+    },
+    responses: {
+      200: {
+        content: { 'application/json': { schema: zo.record(zo.string(), zo.unknown()) } },
+        description:
+          "`spec.interface`: the layout, the menu and the pages; `theme`: the effective theme of that version in the environment, `{ css: \"/v1/themes/{hash}.css\", colorScheme, shell }` and `decorations: { christmas, until }` when the service turns them on, or `null` for Digdir's default; `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`; and `looks`, null when no built-in edition the layout pins has a look: `css`, the public stylesheet `/v1/looks/{sha256}.css` of their variables (null when they only change words), and `blocks`, the variables and own words keyed by the built-in block they draw, as `BuiltInLooks`; and `assembly`: this deploy's `version`, its `script` and its `styles`, each at `/v1/assembly/{sha256}.{js|css}`, for a frontend that draws the assistant with genki's own code; and `ownDocuments`: `{ maxBytes }`, only when the service has `uploads.kept` on, its technique searches (not single-call or remote-agent) and this genki keeps documents, for «Dine dokumenter»; and `projectDocuments`: `{ maxBytes }`, only when the service has `uploads.projectDocuments` on (left out, it follows `uploads.kept`), its technique searches and this genki keeps documents, for «Egne dokumenter» in projects",
+      },
+      401: { content: v1ErrorContent, description: 'Invalid or missing credentials' },
+      404: {
+        content: v1ErrorContent,
+        description: 'No such service for this credential, or interface_not_found',
+      },
     },
   }),
 ];

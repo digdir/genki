@@ -21,19 +21,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('quality, tracing and operations in English', () => {
-  it('shows the quality trend with English labels', async () => {
+  it('shows the services that dropped with English labels', async () => {
     await open('#/quality');
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Quality' })).toBeTruthy();
-    expect(await screen.findByText(/regressions after/)).toBeTruthy();
-    const table = screen.getByRole('region', { name: 'Quality per service' });
-    expect(within(table).getByText('Regression -8')).toBeTruthy();
+    const table = await screen.findByRole('region', { name: 'Quality per service' });
+    expect(within(table).getByText('down 8')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Automatic evaluation' })).toBeTruthy();
   });
 
   it('shows the quality matrix tabs and the judges', async () => {
     await open('#/quality-matrix?tab=judges');
 
-    expect(await screen.findByRole('tab', { name: 'Judges' })).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: 'Automatic evaluations' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Quality matrix' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Assess answers' })).toBeTruthy();
     expect(screen.getByLabelText('Threshold (kappa)')).toBeTruthy();
@@ -45,16 +45,20 @@ describe('quality, tracing and operations in English', () => {
     expect(
       await screen.findByRole('heading', { name: 'Tracing and evaluation for the platform' }),
     ).toBeTruthy();
-    expect(await screen.findByRole('heading', { name: 'Tools' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: "The platform's tracing" })).toBeTruthy();
   });
 
   it('shows operations in English', async () => {
     await open('#/operations');
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Operations' })).toBeTruthy();
-    expect(await screen.findByText(/Fetched from the platform/)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Runs in progress' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /^Failed runs today/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Incidents/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Runs in progress' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Definitions in quarantine' })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: 'Knowledge data without a catalog entry' }),
+    ).toBeTruthy();
   });
 
   it('shows diagnostics in English', async () => {

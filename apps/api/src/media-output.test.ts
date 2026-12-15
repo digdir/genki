@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Event, Principal } from '@genai/contracts';
 import { mediaRefKind, type MediaOutputConfig } from '@genai/kernel';
 import { descriptorRegistry, loadDescriptors, parseDescriptor } from '@genai/operations';
+import { InMemoryBlobStore } from '@genai/port-blob';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { bootPlatform, digdir } from './testkit.js';
 import { toTimeline } from './timeline.js';
@@ -12,7 +13,7 @@ operation: generate-image
 status: described
 summary: A made-up image generation API.
 api:
-  protocol: openai-chat
+  family: openai
   version: 2026-10-01
 request:
   method: POST
@@ -58,7 +59,7 @@ operation: speak
 status: described
 summary: A made-up text to speech API.
 api:
-  protocol: openai-chat
+  family: openai
   version: 2026-10-01
 request:
   method: POST
@@ -126,8 +127,10 @@ const boot = async (mediaOutput?: MediaOutputConfig) => {
         },
   );
   servers.push(server);
+  const blobs = new InMemoryBlobStore();
   const booted = await bootPlatform({
     people,
+    blobStore: blobs,
     descriptors: descriptorRegistry([
       ...loadDescriptors().list(),
       parseDescriptor(imageYaml),
@@ -137,7 +140,7 @@ const boot = async (mediaOutput?: MediaOutputConfig) => {
     models: {
       endpoints: {
         lab: {
-          protocol: 'openai-chat',
+          families: { openai: '' },
           baseURL: `${server.url}/v1`,
           auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
         },
@@ -176,7 +179,7 @@ const boot = async (mediaOutput?: MediaOutputConfig) => {
       })
     ).status,
   ).toBe(200);
-  return { ...booted, server };
+  return { ...booted, blobs, server };
 };
 
 type Booted = Awaited<ReturnType<typeof boot>>;
@@ -327,6 +330,23 @@ describe('media output from a call-operation step', () => {
     expect(listed.map((b) => b.items?.[0]?.[0])).toEqual(['image/png', 'image/png']);
   });
 
+  it('a media block in the timeline names the media id a client fetches the preview by', async () => {
+    const booted = await boot();
+    await publish(booted);
+    const { text, task } = await ask(booted);
+    const [attachment] = (JSON.parse(text) as { attachments: Attachment[] }).attachments;
+    const timeline = toTimeline(
+      await booted.platform.kernel.task(caller, task),
+      await eventsOf(booted, task),
+      new Date(),
+    );
+    const media = timeline.steps.flatMap((s) => s.blocks).flatMap((b) => b.media ?? []);
+    expect(media).toEqual([
+      { id: attachment?.id, mediaType: 'image/png', bytes: pngBytes.byteLength },
+      { id: attachment?.id, mediaType: 'image/png', bytes: pngBytes.byteLength },
+    ]);
+  });
+
   it('media output is counted in bytes in the gate audit', async () => {
     const booted = await boot();
     await publish(booted);
@@ -402,6 +422,45 @@ describe('the media route', () => {
     const unknown = await booted.send(`/v1/tasks/${task}/media/none`, 'saksbehandling');
     expect([other.status, nobody.status, unknown.status]).toEqual([404, 401, 404]);
     expect(await other.text()).not.toContain(png);
+  });
+
+  it('the media route answers 404 once the stored bytes no longer have the sha256 the run recorded', async () => {
+    const booted = await boot();
+    await publish(booted);
+    const { text } = await ask(booted);
+    const [attachment] = (JSON.parse(text) as { attachments: Attachment[] }).attachments;
+    const [stored] = await booted.blobs.list(digdir, 'runs/');
+    expect(stored).toBeDefined();
+    await booted.blobs.put(
+      { tenant: digdir, path: stored?.path ?? '' },
+      new TextEncoder().encode('Fristen er 1. mars.'),
+      'image/png',
+    );
+    const fetched = await booted.send(attachment?.url ?? '', 'saksbehandling');
+    expect(fetched.status).toBe(404);
+    expect(await fetched.text()).not.toContain('Fristen');
+  });
+});
+
+describe("an operator and a run's media", () => {
+  it("refuses an operator's read of a run's media until a reason is given for that organisation today", async () => {
+    const booted = await boot();
+    await publish(booted);
+    const { text, task } = await ask(booted);
+    const [attachment] = (JSON.parse(text) as { attachments: Attachment[] }).attachments;
+    const url = attachment?.url ?? '';
+    const { tenant } = await booted.platform.kernel.task(people.drift as Principal, task);
+
+    const before = await booted.send(url, 'drift');
+    expect(before.status).toBe(404);
+    expect(await before.text()).not.toContain(png);
+
+    await booted.send(`/operator/tenants/${tenant}/content-reason`, 'drift', {
+      body: { reason: 'Feil i figuren saken gjelder' },
+    });
+    const after = await booted.send(url, 'drift');
+    expect(after.status).toBe(200);
+    expect(Buffer.from(await after.arrayBuffer())).toEqual(pngBytes);
   });
 });
 

@@ -1,14 +1,39 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
-import { sourceLinkRules } from '@genai/contracts';
-import { filterKinds, filterValueTypes } from '@genai/port-knowledge';
-import { capabilities, operationKindPattern, parameterRules, residencies } from '@genai/port-model';
-import { catalogKinds } from '../catalog-registry.js';
+import { fieldFills } from '@genai/jobs';
+import { priceUnits, sourceLinkRules, unitNamePattern } from '@genai/contracts';
+import {
+  documentSortKeys,
+  filterKinds,
+  filterValueTypes,
+  maxDocumentQueryLength,
+} from '@genai/port-knowledge';
+import {
+  apiIdPattern,
+  capabilities,
+  operationKindPattern,
+  parameterRules,
+  residencies,
+} from '@genai/port-model';
+import { catalogKinds, datasetSearchScopes } from '../catalog-registry.js';
 import { datasetFields } from '../config-routes.js';
+import { datasetInUseType, datasetRunOpenType } from '../dataset-delete.js';
+import { originalNotKeptType, uploadPeopleOnlyType } from '../dataset-uploads.js';
+import { endpointNotAllowedType, endpointSource } from '../endpoint-source.js';
+import {
+  datasetDocumentNotFoundType,
+  datasetDocumentsFailedType,
+  datasetDocumentsPeopleOnlyType,
+  datasetDocumentsUnsupportedType,
+  datasetSearchBody,
+  documentExcerptLength,
+  maxDocumentsLimit,
+} from '../dataset-search.js';
 import { applyBody, proposeBody, revertBody, verifyBody } from '../dataset-enrichment.js';
 import { switchStates } from '../engine-switches.js';
 import { changeReason, Problem, problemContent } from '../http.js';
 import { pipelineSpec } from '../ingestion.js';
 import { engineCapabilities } from '../knowledge-endpoints.js';
+import { withContentReasons } from './content-reason.js';
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
   description,
@@ -43,6 +68,9 @@ const body = <T extends z.ZodType>(schema: T, contentType = 'application/json') 
 });
 
 const Residency = z.enum(residencies);
+const ApiBindings = z
+  .record(z.string().regex(operationKindPattern), z.string().regex(apiIdPattern))
+  .openapi({ example: { chat: 'openai/responses@1', decide: 'openai/decide@1' } });
 const Embedding = z.object({ model: z.string(), dimensions: z.number().int() });
 
 const CatalogItem = z
@@ -102,12 +130,27 @@ const Dataset = z
     valueTypes: z.record(z.string(), z.enum(filterValueTypes)).optional(),
     maxFacetValues: z.number().int().optional(),
     links: z.enum(sourceLinkRules).optional(),
+    searchScope: z
+      .enum(datasetSearchScopes)
+      .optional()
+      .describe(
+        "Who may search an organisation's own dataset: tenant (default) only the organisation, all every organisation on the platform, which sees it read only (editable false, source none, lastExecution and nextRunAt null, and no change history; its pipelines, files and skipped documents stay with the owner). Platform datasets leave it out and are shared by the operator",
+      ),
   })
   .openapi('Dataset');
 
-const DatasetInput = datasetFields.extend({}).openapi('DatasetInput', {
-  description: 'Give the search engine as index, collection (older name) or endpoint',
-});
+const DatasetInput = datasetFields
+  .extend({
+    endpointSource: endpointSource
+      .optional()
+      .describe(
+        "An organisation's own search address, searched live and never copied into genki, in place of index. genki makes the connection endpoint-{id} with the http-search engine and, for api-key, keeps the key in the vault bound to the address's host (setting it needs manage-services or register-building-blocks as well). Every search goes over https to that host and port only, through the egress guard: never to a private or reserved address, and a redirect is refused, so the key is never sent twice. The key is never returned or logged.",
+      ),
+  })
+  .openapi('DatasetInput', {
+    description:
+      'Give the search engine as index, collection (older name) or endpoint, or, for a new dataset of an organisation, endpointSource',
+  });
 const DatasetChange = datasetFields
   .partial()
   .openapi('DatasetChange', { description: 'Only the fields to change; the rest are kept' });
@@ -120,25 +163,51 @@ const executionStatuses = [
   'failed',
   'cancelled',
 ] as const;
+const engineFields = {
+  engine: z
+    .string()
+    .optional()
+    .describe("The endpoint's search engine, when the endpoint is known"),
+  engineTitle: z.string().optional().describe("That engine's name"),
+};
 const LastExecution = z.object({
   status: z.enum(executionStatuses),
+  startedBy: z
+    .string()
+    .optional()
+    .describe("Who started the run; only on the organisation's own datasets"),
+  startedByName: z
+    .string()
+    .optional()
+    .describe('The name of the person who started the run, when genki knows it'),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
   stored: z.number().int().nullable(),
   skipped: z.number().int().nullable(),
+  failed: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      'Documents the run could not read plus those sent to dead letters; null before the run has a report',
+    ),
 });
 const SkippedDocument = z.object({
   document: z.string(),
   reason: z.enum([
     'no_text',
+    'no_chunks',
     'unsupported_type',
     'outside_access',
     'conversion_failed',
     'unreachable',
+    'too_large',
+    'not_consolidated',
   ]),
 });
 
 const DatasetWithStatus = Dataset.extend({
+  ...engineFields,
   effectiveResidency: Residency,
   embeddingResidency: Residency.nullable().optional(),
   editable: z.boolean(),
@@ -151,21 +220,126 @@ const DatasetWithStatus = Dataset.extend({
     'database',
     'parquet',
     'episerver',
+    'cellar',
+    'stortinget',
+    'endpoint',
     'none',
   ]),
   documents: z.number().int().nullable(),
   chunks: z.number().int().nullable(),
   lastExecution: LastExecution.nullable(),
   nextRunAt: z.string().nullable(),
+  updatedAt: z
+    .string()
+    .nullable()
+    .describe(
+      "When an ingestion run last succeeded; null for a dataset filled outside genki's pipelines, one never read in, and another organisation's dataset",
+    ),
+  owner: z
+    .object({
+      tenant: z
+        .string()
+        .describe(
+          'The organisation that owns the dataset; the platform tenant for platform datasets',
+        ),
+      name: z
+        .string()
+        .nullable()
+        .describe("The organisation's name; null when genki does not know it"),
+    })
+    .describe('Who owns the dataset, for datasets the caller may see'),
 }).openapi('DatasetWithStatus');
 
+const DatasetReader = z
+  .object({
+    kind: z.enum(['service', 'adoption']),
+    tenant: z.string(),
+    id: z.string(),
+    name: z.string(),
+    addedAt: z
+      .string()
+      .optional()
+      .describe(
+        'When the reader started reading the dataset: the first version of the newest unbroken run of published versions that name it, or of the adoption',
+      ),
+    addedBy: z.string().optional().describe('Who published that version or adopted the block'),
+    addedByName: z.string().optional().describe("That person's name, when known"),
+  })
+  .openapi('DatasetReader');
+
+const DatasetListItem = DatasetWithStatus.extend({
+  usedByCount: z
+    .number()
+    .int()
+    .optional()
+    .describe('How many published services and adopted building blocks of the tenant read it'),
+}).openapi('DatasetListItem');
+
+const DatasetEffective = z
+  .object({
+    endpoint: z.string(),
+    ...engineFields,
+    generation: z.string().optional().describe('The generation read on the knowledge database'),
+    version: z.number().int().describe('The catalog version in use; 0 for the seed'),
+    fromSeed: z.boolean().describe("True while the dataset runs on the platform's seed"),
+    expected: z
+      .object({
+        endpoint: z.string(),
+        ...engineFields,
+        generation: z.string().optional(),
+        version: z.number().int(),
+        at: z.string(),
+      })
+      .optional()
+      .describe(
+        'The newest stored version, when the last catalog rebuild left it out; the dataset then runs on its seed, or is missing when it has no seed',
+      ),
+  })
+  .openapi('DatasetEffective');
+
 const DatasetDetail = DatasetWithStatus.extend({
+  effective: DatasetEffective.optional().describe(
+    "Where searches go now; only for the owner's members",
+  ),
   skipped: z.array(SkippedDocument),
+  usedBy: z
+    .array(DatasetReader)
+    .describe('The published services and adopted building blocks of the tenant that read it'),
 }).openapi('DatasetDetail');
+
+const DatasetDeleteResult = z
+  .object({
+    deleted: z.string(),
+    removed: z.object({
+      catalogEntry: z.literal(true),
+      pipelines: z.array(z.string()),
+      uploads: z.array(z.string()),
+      generations: z.array(z.string()),
+      endpoint: z
+        .string()
+        .optional()
+        .describe("The connection made for the dataset's endpoint source"),
+      secret: z.string().optional().describe('The API key kept for that connection'),
+      knowledgeRecords: z
+        .boolean()
+        .describe(
+          'True for a dataset on the knowledge database: a knowledge.drop job removes its records and partitions shortly after, and its id can be used again once it has',
+        ),
+    }),
+    kept: z.object({
+      knowledgeRecords: z
+        .boolean()
+        .describe(
+          'Deprecated: the same as removed.knowledgeRecords, removed in a later release. True for a dataset on the knowledge database, whose records and partitions a knowledge.drop job removes',
+        ),
+      generations: z.array(z.string()).describe('Generations the engine refused to drop'),
+    }),
+  })
+  .openapi('DatasetDeleteResult');
 
 const PipelineSpec = pipelineSpec.extend({}).openapi('IngestionPipelineSpec', {
   description:
-    'Parquet sources accept url (one file), urls with a stable table name, or huggingface with dataset and file, or dataset, table and files (a glob or list). Shards are sorted and downloaded sequentially. mapping.maxRows caps rows across the table before filtering; maxBytes caps each file on disk (default 1 GiB, maximum 20 GiB), never above the platform ceiling. Pages and row groups have decompression limits. Duplicate row ids in sharded tables or any shard failure fail the run without promotion. Single-file document ids stay unchanged. mapping.lookups (at most 3) join fields from another Parquet file on a key: file (same Hugging Face dataset and revision) or url, key (lookup column), on (source column) and fields (columns, optionally renamed with as). Each lookup file is read once per run, before the first shard; a row without a matching key gets no joined fields, the run report counts matches and misses, and a key repeated with different values, more than maxRows rows or more than maxMemoryBytes fails the run; the lookups of one mapping may set at most 256 MiB of maxMemoryBytes together. Document ids do not change.',
+    "Parquet sources accept url (one file), urls with a stable table name, huggingface with dataset and file, or dataset, table and files (a glob or list), or upload with the name of a .parquet file uploaded to the pipeline's own dataset (document ids from upload://{tenant}/{dataset}/{name}, so a file uploaded again under the same name updates its documents; a missing file fails the run). An upload pipeline leaves .parquet files out. On a dataset on the knowledge database, a run lists each row as a document whose record keeps the mapped row, indexes only new and changed rows, and deletes a row after two complete listings without it; a row over 1 MiB is skipped as too_large and a listing over 256 MiB fails. Such a run reports document counts only, not report.source.uploads or report.source.lookups. Shards are sorted and downloaded sequentially. mapping.maxRows caps rows across the table before filtering; maxBytes caps each file on disk (default 1 GiB, maximum 20 GiB), never above the platform ceiling. Pages and row groups have decompression limits. Duplicate row ids in sharded tables or any shard failure fail the run without promotion. Single-file document ids stay unchanged. mapping.lookups (at most 3) join fields from another Parquet file on a key: file (same Hugging Face dataset and revision), url or upload (a .parquet file uploaded to the same dataset), key (lookup column), on (source column) and fields (columns, optionally renamed with as). Each lookup file is read once per run, before the first shard; a row without a matching key gets no joined fields, the run report counts matches and misses, and a key repeated with different values, more than maxRows rows or more than maxMemoryBytes fails the run; the lookups of one mapping may set at most 256 MiB of maxMemoryBytes together. Document ids do not change.",
 });
 const Pipeline = z
   .object({
@@ -181,10 +355,49 @@ const Pipeline = z
 const PipelineVersion = Pipeline.extend({
   deleted: z.boolean().describe('True on the version that removed the pipeline'),
 }).openapi('IngestionPipelineHistoryEntry');
-const PipelineInput = pipelineSpec.extend({ id: z.string() }).openapi('IngestionPipelineInput');
+/**
+ * A pipeline body's chunking: a strategy left out is filled in when the pipeline is saved (issue
+ * 1275), by its engine or its last version, so the body promises no default of its own.
+ */
+const savedChunking = pipelineSpec.shape.chunking.unwrap();
+const ChunkingInput = savedChunking
+  .extend({
+    strategy: savedChunking.shape.strategy
+      .unwrap()
+      .optional()
+      .describe(
+        'When left out, the strategy the pipeline was last saved with; for a new pipeline {kind: parts-section, splitMaxLength: 4000} on a dataset on the knowledge database, and header-based on any other engine',
+      ),
+  })
+  .prefault({});
+const PipelineInput = pipelineSpec
+  .extend({ id: z.string(), chunking: ChunkingInput })
+  .openapi('IngestionPipelineInput');
 const PipelineChange = pipelineSpec
-  .extend({ id: z.string().optional() })
+  .extend({ id: z.string().optional(), chunking: ChunkingInput })
   .openapi('IngestionPipelineChange', { description: 'The whole spec; id is ignored' });
+/** What the pipeline form shows of a dataset's chunking (issue 1276). */
+const PipelineChunking = z
+  .object({
+    default: savedChunking.shape.strategy
+      .unwrap()
+      .describe('The strategy a new pipeline that names none is saved with'),
+    parts: z
+      .object({
+        available: z.boolean(),
+        reason: z.string().optional(),
+        kinds: z.array(z.string()).describe('The strategy kinds that chunk from conversion parts'),
+      })
+      .describe(
+        'Whether a parts strategy can be used on this dataset, and why not, in the language Accept-Language names',
+      ),
+    locked: z
+      .record(z.string(), z.string())
+      .describe(
+        'The pipelines whose chunking cannot change, each with the reason, in the language Accept-Language names: a pipeline on the knowledge database keeps the chunking its generation was filled with, and a deleted one keeps it for a save under its id',
+      ),
+  })
+  .openapi('IngestionPipelineChunking');
 const ScheduledPipeline = Pipeline.extend({ nextRunAt: z.string().nullable() }).openapi(
   'IngestionPipeline',
 );
@@ -200,6 +413,10 @@ const Execution = z
     backend: z.string(),
     status: z.enum(executionStatuses),
     startedBy: z.string(),
+    startedByName: z
+      .string()
+      .optional()
+      .describe('The name of the person who started the run, when genki knows it'),
     startedAt: z.string(),
     endedAt: z.string().optional(),
     report: z
@@ -213,9 +430,46 @@ const Execution = z
           .int()
           .optional()
           .describe('A run that runs as jobs: documents whose jobs ended as dead letters'),
+        new: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "A run on the knowledge database: documents its listing found that the pipeline's records lack, set once the listing ends; a push run adds them one document at a time",
+          ),
+        changed: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            'Documents the listing found changed since the last run; a push run adds them one document at a time',
+          ),
+        deleted: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "Documents the run deletes: those the source no longer holds by its delete rule, after enough complete listings without them, or a push run's deleted files",
+          ),
+        unchanged: z
+          .number()
+          .int()
+          .optional()
+          .describe('Documents the listing found unchanged, which the run leaves as they are'),
+        chunks: z
+          .number()
+          .int()
+          .optional()
+          .describe('Chunks written so far, added as each document is stored'),
         generation: z.string().optional(),
         promoted: z.boolean().optional(),
         previous: z.string().optional(),
+        joined: z
+          .string()
+          .optional()
+          .describe(
+            'A push run that ended at once: every file of it already waited in this earlier push run, which writes it',
+          ),
         usage: z
           .record(z.string(), z.record(z.string(), z.unknown()))
           .optional()
@@ -235,12 +489,30 @@ const Execution = z
       .optional()
       .describe('Runs as knowledge jobs in the worker and ends when its jobs have ended'),
     admittedAt: z.string().optional().describe('When the API last admitted the run'),
+    admissionRunsOutAt: z
+      .string()
+      .optional()
+      .describe(
+        'In lockdown, on a queued or running run that is not being cancelled: when its admission runs out and its jobs stop, 24 hours after it was admitted',
+      ),
     cancelRequestedAt: z.string().optional(),
     generation: z
       .string()
       .optional()
       .describe("The generation an engine switch's run writes into, on the knowledge database"),
     engineSwitch: z.string().optional().describe('The engine switch that started the run'),
+    replaces: z
+      .string()
+      .optional()
+      .describe(
+        'A replacement run: the run whose end started it, to convert its text-layer or short files again',
+      ),
+    push: z
+      .literal(true)
+      .optional()
+      .describe(
+        "A push run: the files of one upload or one file delete in a dataset on the knowledge database, written beside the pipeline's other runs. It is never the dataset's latest run.",
+      ),
   })
   .openapi('IngestionExecution');
 const PipelineEstimate = z
@@ -299,6 +571,17 @@ const KnowledgeEndpoint = z
     writeKeyRequired: z.boolean(),
     capabilities: CapabilitySummary,
     datasetCount: z.number().int(),
+    datasets: z
+      .array(
+        z.object({
+          id: z.string(),
+          scope: z.string(),
+          name: z.string(),
+          pipelines: z.number().int(),
+        }),
+      )
+      .optional()
+      .openapi({ description: 'The datasets on the endpoint; only in the operator listing' }),
     status: z.enum(['ok', 'unused', 'skipped']),
     shared: z.boolean(),
     version: z.number().int(),
@@ -332,6 +615,11 @@ const EndpointInUse = Problem.extend({
   ),
 }).openapi('KnowledgeEndpointInUse');
 
+const DatasetInUse = Problem.extend({ type: z.literal(datasetInUseType) }).openapi('DatasetInUse');
+const DatasetRunOpen = Problem.extend({ type: z.literal(datasetRunOpenType) }).openapi(
+  'DatasetRunOpen',
+);
+
 const Range = z.object({ min: z.number(), max: z.number() });
 const Side = z.object({ first: z.string().optional(), rank: z.number().nullable() });
 const Verdict = z.enum(['same', 'better', 'worse']);
@@ -354,6 +642,10 @@ const EngineSwitch = z
     state: z.enum(switchStates),
     reason: z.string().optional(),
     embedding: Embedding.optional(),
+    chunking: z.record(z.string(), z.unknown()).optional().openapi({
+      description:
+        "A rebuild on the dataset's own endpoint on the knowledge database: the chunking its new generation is filled with",
+    }),
     estimate: z.object({ costNok: Range, durationMinutes: Range }),
     progress: z.object({
       percent: z.number(),
@@ -387,6 +679,12 @@ const EngineSwitch = z
       })
       .optional(),
     comparisonNote: z.string().optional(),
+    admissionRunsOutAt: z
+      .string()
+      .optional()
+      .describe(
+        'In lockdown, while the switch has open runs: the earliest time one of their admissions runs out',
+      ),
     generation: z
       .string()
       .describe('The generation the switch fills; on the knowledge database, g-<yyyymmdd>-<6 hex>'),
@@ -395,6 +693,21 @@ const EngineSwitch = z
       .int()
       .optional()
       .describe('Into the knowledge database: documents of the fill that could not be read in'),
+    copy: z
+      .object({
+        copied: z.number().int(),
+        skipped: z.record(z.string(), z.number().int()),
+        failed: z.number().int(),
+      })
+      .optional()
+      .describe(
+        'A copy into the knowledge database, once filled: documents copied, skipped by reason (no_uuid, same_uuid, no_text) and failed',
+      ),
+    subset: z
+      .number()
+      .int()
+      .optional()
+      .describe('A copy of named documents: how many it names; it compares but is never activated'),
     minimumReasonLength: z.number().int(),
     previousKeptUntil: z.string().optional(),
     canRollback: z.boolean(),
@@ -414,10 +727,25 @@ const SwitchEstimate = z
     from: z.string(),
     to: z.string(),
     estimate: z.literal(true),
-    basis: z.object({ documents: z.number().int(), counted: z.boolean() }),
+    basis: z.object({
+      documents: z.number().int(),
+      counted: z.boolean(),
+      chunks: z
+        .number()
+        .int()
+        .optional()
+        .describe(
+          'A copy into the knowledge database: chunks, scaled from the first 100 documents',
+        ),
+      tokens: z.number().int().optional().describe('The same, in tokens to embed'),
+    }),
     method: SwitchMethod.optional(),
     copy: MethodEstimate,
     reingest: MethodEstimate,
+    embeddings: z
+      .array(Embedding)
+      .optional()
+      .describe('The embedding models the platform serves, for a dataset that has none'),
   })
   .openapi('EngineSwitchEstimate');
 
@@ -455,6 +783,20 @@ const StartSwitch = z
     method: SwitchMethod,
     embedding: Embedding.optional(),
     options: z.record(z.string(), z.unknown()).optional(),
+    chunking: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe(
+        "A pipeline's chunking: rebuilds the dataset in a new generation on its own endpoint on the knowledge database, by reingest. Activating saves it on the dataset's pipelines; rolling back saves the earlier one again",
+      ),
+    documents: z
+      .array(z.string())
+      .min(1)
+      .max(1000)
+      .optional()
+      .describe(
+        'A copy into the knowledge database of these source ids only, to try it out: it deletes nothing and is never activated',
+      ),
   })
   .openapi('EngineSwitchStart');
 
@@ -468,6 +810,12 @@ const UploadResult = z
         reason: z.enum(['unsupported_type', 'too_large', 'empty', 'bad_name']),
       }),
     ),
+    run: z
+      .string()
+      .optional()
+      .describe(
+        "For a dataset on the knowledge database whose upload pipeline has had a full run that succeeded: the push run that writes the stored files, watched in the pipeline's executions. When the same file already waits in a push, the run is that earlier one. Without it, the files are only stored, and a run of the pipeline reads them.",
+      ),
   })
   .openapi('DatasetUploadResult');
 const UploadedFile = Upload.extend({ uploadedAt: z.string() }).openapi('DatasetUpload');
@@ -515,17 +863,116 @@ const VerifyResult = z
   })
   .openapi('EnrichmentVerification');
 
-const ModelEndpointInput = z
+const DiscoveryRule = z
   .object({
-    id: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/),
-    protocol: z.enum(['openai-chat', 'anthropic-messages']),
-    baseURL: z.string().openapi({ description: 'HTTPS, without credentials' }),
-    auth: z.object({
-      kind: z.enum(['api-key', 'bearer']),
-      secret: z.string().openapi({ example: 'secret://platform/sigma2-key' }),
-    }),
+    source: z
+      .string()
+      .openapi({ example: 'azure-deployments' })
+      .describe(
+        'azure-deployments for an Azure resource, openai-models for GET {openai family base}/models',
+      ),
+    from: z.string().optional().describe('Another connection to list deployments through'),
+    idPrefix: z
+      .string()
+      .optional()
+      .describe(
+        'Discovered models get ids <idPrefix>/<deployment>; the connection id when left out',
+      ),
+    include: z.array(z.string()).optional(),
+    exclude: z.array(z.string()).optional(),
+    capabilities: z.array(z.enum(capabilities)).optional(),
+    apis: ApiBindings.optional().describe(
+      'The APIs a discovered deployment binds; a model of another kind than chat binds the API named here for its kind, or the one API of that kind the connection offers',
+    ),
+    residency: z
+      .enum(['norway', 'eu', 'global'])
+      .optional()
+      .describe(
+        'Where the models this rule finds process data; global when left out. An operator can still set one model apart.',
+      ),
+    models: z
+      .record(
+        z.string(),
+        z.object({
+          kind: z.string().optional().describe('The kind of the model, over what the listing says'),
+          embed: z
+            .object({ dimensions: z.number().int(), maxBatch: z.number().int().optional() })
+            .optional()
+            .describe(
+              'An embedding model is served on the embedding port once its dimensions are set',
+            ),
+          rerank: z.object({ onFailure: z.enum(['degrade', 'fail']).optional() }).optional(),
+        }),
+      )
+      .optional()
+      .describe('Settings for one discovered deployment, by its name'),
   })
+  .openapi('DiscoveryRule');
+const ModelEndpointFields = {
+  baseURL: z
+    .string()
+    .openapi({ description: 'The provider resource root, HTTPS, without credentials' }),
+  auth: z.object({
+    kind: z.enum(['api-key', 'bearer']),
+    secret: z.string().openapi({ example: 'secret://platform/sigma2-key' }),
+    header: z.string().optional(),
+  }),
+  families: z.record(z.string(), z.string()).openapi({
+    description:
+      'Each API family the connection offers and its base: a path under baseURL or a full HTTPS URL on the same resource',
+    example: { openai: '/openai/v1', anthropic: '/anthropic' },
+  }),
+  discovery: z.array(DiscoveryRule).optional(),
+  allowedHosts: z
+    .array(z.string())
+    .max(20)
+    .optional()
+    .openapi({
+      description:
+        "Hosts besides the connection's own that an answer link of a descriptor may lead to, each with an optional port; only the operator sets them, and a change is audited",
+      example: ['files.provider.example'],
+    }),
+  settings: z
+    .record(z.string().regex(/^[a-z][a-zA-Z0-9_]{0,31}$/), z.string().max(256))
+    .optional()
+    .openapi({
+      description:
+        'Non-secret values a descriptor reads as $connection.<name> in headers, the query and module input, never in the host, the path or the body; at most 20, only the operator sets them, and a change is audited',
+      example: { keyId: 'AKID-7', region: 'eu-north-1' },
+    }),
+  keys: z
+    .record(z.string().regex(/^[a-z][a-zA-Z0-9_]{0,31}$/), z.string())
+    .optional()
+    .openapi({
+      description:
+        'Named extra keys, each a platform secret reference; only a descriptor module reaches them, as connection.<name>, and no request carries them; at most 4, only the operator sets them, and a change is audited',
+      example: { signing: 'secret://platform/provider-signing-key' },
+    }),
+  gateway: z.boolean().optional().openapi({
+    description:
+      'The connection is the AI gateway: every model call sends genki-tenant with the tenant organisation number; only the operator sets it',
+  }),
+};
+const ModelEndpointInput = z
+  .object({ id: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/), ...ModelEndpointFields })
   .openapi('ModelEndpointInput');
+const ModelEndpointUpdate = z.object(ModelEndpointFields).openapi('ModelEndpointUpdate');
+const ApiView = z
+  .object({
+    id: z.string().openapi({ example: 'openai/responses@1' }),
+    kind: z.string(),
+    family: z.string(),
+    source: z.enum(['built-in', 'bundled', 'uploaded']),
+    status: z.enum(['review', 'described', 'typed']),
+    units: z
+      .array(z.string().regex(unitNamePattern))
+      .describe(
+        'The units its usage reports, which prices name: the built-in units and any unit its descriptor names',
+      ),
+    summary: z.string().optional(),
+    models: z.array(z.string()).describe('The models that bind it'),
+  })
+  .openapi('Api');
 const ModelEndpointInUse = Problem.extend({
   services: z.array(z.object({ service: z.string(), tenant: z.string(), tenantName: z.string() })),
   models: z.array(z.object({ id: z.string(), tenant: z.string() })),
@@ -537,22 +984,113 @@ const PlatformModelInput = z
     family: z.string().optional(),
     residency: Residency,
     capabilities: z.array(z.enum(capabilities)).optional(),
+    apis: ApiBindings.optional().describe(
+      'One API per operation kind; kept as it is when left out, and the default chat API of a single-family connection when none is set',
+    ),
+    options: z.record(z.string(), z.unknown()).optional(),
     enabled: z.boolean().optional(),
   })
   .openapi('PlatformModelInput');
 const Price = z.object({ inputPerThousand: z.number(), outputPerThousand: z.number() });
+const UnitPrices = z
+  .object(Object.fromEntries(priceUnits.map((u) => [u, z.number().min(0).optional()])))
+  .catchall(z.number().min(0))
+  .describe(
+    'Kroner per unit: the built-in units, and any other unit a descriptor names, such as page',
+  )
+  .openapi('UnitPrices');
+const ModelPrices = z
+  .record(z.string().regex(operationKindPattern), UnitPrices)
+  .describe('Kroner per unit, per operation kind the model binds')
+  .openapi('ModelPrices', {
+    example: { chat: { 'input-token': 0.0000119, 'output-token': 0.0000952 } },
+  });
+const PriceInput = z
+  .union([ModelPrices, Price])
+  .describe(
+    'Prices per kind and unit, or a price per 1,000 input and output tokens from before ADR 0048, which is set for every kind the model binds',
+  );
 const PublicModel = z
   .object({
     id: z.string(),
-    name: z.string(),
+    name: z.string().describe('A readable name, such as GPT-6 Luna for gpt-6-luna'),
     family: z.string().optional(),
+    maker: z
+      .string()
+      .optional()
+      .describe('Who made the model, such as OpenAI: from the catalogue, or from the model name'),
+    operator: z
+      .object({ name: z.string(), region: z.string().optional() })
+      .optional()
+      .describe(
+        'Who runs the model for genki and where, such as Microsoft Azure in Sweden: the host a gateway deployment names before its colon, else the operator of the connection, else one read from the connection address',
+      ),
+    gateway: z
+      .literal(true)
+      .optional()
+      .describe('The connection is marked as the AI gateway (ADR 0038)'),
     residency: Residency,
     capabilities: z.array(z.enum(capabilities)),
     operations: z.array(z.string().regex(operationKindPattern)),
     parameters: parameterRules,
     price: Price.nullable(),
+    contextWindow: z.number().int().optional().describe('Tokens the model reads at most'),
+    releaseDate: z.iso.date().optional().describe('The day the model was released'),
+    recommended: z
+      .boolean()
+      .describe(
+        'Listed in the setting models.recommended, or, when that is empty, the model new services start with (services.defaultModel)',
+      ),
+    candidate: z
+      .literal(true)
+      .optional()
+      .describe('Not released yet: listed only to operators until the quality matrix releases it'),
+    available: z
+      .boolean()
+      .describe(
+        "False only with all=true, for a model the tenant's building block policy holds back",
+      ),
+    reason: z
+      .enum(['not_allowed', 'requires_approval'])
+      .optional()
+      .describe('Why a model is not available: refused by the policy, or waiting for an approval'),
   })
   .openapi('AvailableModel');
+
+const ConversionState = z
+  .object({
+    conversions: z.array(
+      z.object({
+        converter: z.string(),
+        version: z.string(),
+        settings: z.record(z.string(), z.unknown()),
+        settingsHash: z.string(),
+        derivation: z.object({ name: z.string(), version: z.number().int() }),
+        files: z.number().int().describe('Files of the dataset with a conversion of this kind'),
+        refused: z.number().int().describe('Of those, files the converter refused'),
+      }),
+    ),
+    textLayerOnly: z
+      .number()
+      .int()
+      .describe(
+        'Files with only a text-layer conversion, which a replacement run sends to Docling',
+      ),
+    short: z
+      .number()
+      .int()
+      .describe("Files whose one kept Docling conversion is cut short, and not this release's"),
+    unmeasured: z
+      .number()
+      .int()
+      .describe('Files with a conversion whose page count is not measured yet'),
+    failed: z
+      .number()
+      .int()
+      .nullable()
+      .describe('Files with an open convert dead letter, each once; null without a job queue'),
+  })
+  .openapi('ConversionState');
 
 const list = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item) });
 
@@ -599,10 +1137,30 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
       request: { params: params() },
       responses: {
         200: json(
-          z.object({ data: z.array(ScheduledPipeline), backend: BackendStatus }),
+          z.object({
+            data: z.array(ScheduledPipeline),
+            backend: BackendStatus,
+            chunking: PipelineChunking,
+          }),
           'Pipelines',
         ),
         ...guarded(base),
+      },
+    }),
+    createRoute({
+      method: 'get',
+      path: `${base.path}/datasets/{dataset}/conversions`,
+      summary: `Conversion counts of ${scope} on the knowledge server, per file (${who(base)})`,
+      request: { params: params() },
+      responses: {
+        200: json(ConversionState, 'Counts'),
+        ...guarded(base),
+        ...(isTenant(base)
+          ? { 403: either('The API key does not reach this dataset') }
+          : { 404: either('Not found, or not on the knowledge server') }),
+        502: either('The knowledge server did not answer'),
+        503: either('The knowledge server cannot count conversions yet'),
+        504: either('Counting took too long'),
       },
     }),
     createRoute({
@@ -717,7 +1275,25 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
         400: either('Missing reason, or the run does not run as jobs or has not ended'),
         ...guarded(base, 'manage-datasets'),
         404: either('No such dataset'),
-        409: either('The pipeline has another open run'),
+        409: either(
+          'The pipeline has another open run, or the run wrote to a generation its switch discarded',
+        ),
+      },
+    }),
+    createRoute({
+      method: 'post',
+      path: `${root}/{id}/executions/{execution}/readmit`,
+      summary: `Admit a queued or running run that runs as knowledge jobs again from now; its jobs stay as they are and go on for another 24 hours in lockdown (${who(base, 'manage-datasets')}, audited, locked in lockdown for others than trusted logins)`,
+      request: {
+        params: params({ id, execution: param('a1b2c3') }),
+        headers: reasonHeader,
+      },
+      responses: {
+        200: audited(Execution, 'The run, admitted again'),
+        400: either('Missing reason'),
+        ...guarded(base, 'manage-datasets'),
+        404: either('No such dataset'),
+        409: either('The run is not queued or running, or does not run as jobs'),
       },
     }),
     createRoute({
@@ -771,7 +1347,11 @@ const engineRoutes = (base: Base): RouteConfig[] => {
       summary: `Estimate cost and time of moving a dataset to another engine (${who(base, 'manage-datasets')})`,
       request: {
         params,
-        query: z.object({ to: z.string(), method: SwitchMethod.optional() }),
+        query: z.object({
+          to: z.string(),
+          method: SwitchMethod.optional(),
+          model: z.string().optional().openapi({ description: 'The embedding model to price' }),
+        }),
       },
       responses: {
         200: json(SwitchEstimate, 'Estimate'),
@@ -813,6 +1393,18 @@ const engineRoutes = (base: Base): RouteConfig[] => {
     }),
     createRoute({
       method: 'post',
+      path: `${root}/engine-switches/{sid}/readmit`,
+      summary: `Admit the switch's open runs again from now, so their jobs go on for another 24 hours in lockdown (${who(base, 'manage-datasets')}, audited, locked in lockdown for others than trusted logins)`,
+      request: { params: switchParams, headers: reasonHeader },
+      responses: {
+        200: audited(EngineSwitch, 'Admitted again'),
+        400: problem('A missing reason'),
+        ...failures,
+        409: problem('The switch has no open runs'),
+      },
+    }),
+    createRoute({
+      method: 'post',
       path: `${root}/engine-switches/{sid}/cancel`,
       summary: `Stop an open switch and drop what it wrote (${who(base, 'manage-datasets')}, audited)`,
       request: { params: switchParams, headers: reasonHeader },
@@ -836,7 +1428,9 @@ const engineRoutes = (base: Base): RouteConfig[] => {
         ),
         400: problem('Reason too short, or the change was refused'),
         ...failures,
-        409: problem('Not ready, the dataset changed, or the engine cannot be opened'),
+        409: problem(
+          'Not ready, the dataset changed, the engine cannot be opened, or a run of the switch is still open',
+        ),
       },
     }),
     createRoute({
@@ -914,7 +1508,7 @@ const catalogRoutes = (base: Base): RouteConfig[] => {
           method: 'get',
           path: '/operator/catalog/entries',
           summary:
-            'Every catalog entry, with the kinds tenants may own and seed entries skipped (operators)',
+            'Every catalog entry, with the kinds tenants may own and the stored entries left out of the catalog with their reasons (operators)',
           request: {
             query: z.object({ kind: kind.optional(), scope: z.string().optional() }),
           },
@@ -924,7 +1518,13 @@ const catalogRoutes = (base: Base): RouteConfig[] => {
                 data: z.array(CatalogItem),
                 kinds: z.array(z.enum(catalogKinds)),
                 tenantKinds: z.array(z.enum(catalogKinds)),
-                skipped: z.array(z.string()),
+                skipped: z.array(
+                  z.object({
+                    kind: z.enum(catalogKinds),
+                    id: z.string(),
+                    problems: z.array(z.object({ path: z.string(), message: z.string() })),
+                  }),
+                ),
               }),
               'Entries',
             ),
@@ -953,10 +1553,17 @@ const datasetRoutes = (base: Base): RouteConfig[] => {
       path: `${base.path}/datasets`,
       summary: tenantSide
         ? 'Datasets the tenant sees, with ingestion status and where data is stored (any member of the tenant)'
-        : 'Every dataset on the platform (operators)',
+        : 'Every dataset on the platform, platform datasets with their ingestion status as on a tenant list (operators)',
       request: { params: z.object(base.params) },
       responses: {
-        200: json(list(tenantSide ? DatasetWithStatus : Dataset), 'Datasets'),
+        200: json(
+          list(
+            tenantSide
+              ? DatasetListItem
+              : z.union([DatasetWithStatus, Dataset.extend(engineFields)]),
+          ),
+          'Datasets',
+        ),
         ...withoutNotFound(base, guarded(base)),
       },
     }),
@@ -969,7 +1576,11 @@ const datasetRoutes = (base: Base): RouteConfig[] => {
         201: audited(Dataset, 'Created'),
         400: either('Invalid dataset or missing reason'),
         ...withoutNotFound(base, guarded(base, 'manage-datasets')),
-        409: either('A dataset with that id exists'),
+        409: either('A dataset with that id exists, or the connection endpoint-{id} does'),
+        422: {
+          description: `${endpointNotAllowedType}: the endpoint source's address is not a public https host name (an IP address, a reserved name, user name or password in it, or a host that resolves to a private address)`,
+          content: problemContent,
+        },
       },
     }),
     createRoute({
@@ -1027,12 +1638,98 @@ const knowledgeEngineRoutes: RouteConfig[] = [
 
 const operatorOnly = { 401: problem('Not signed in'), 403: problem('Not an operator') };
 
+const fieldRoutes: RouteConfig[] = [
+  createRoute({
+    method: 'post',
+    path: '/operator/datasets/{dataset}/fields',
+    summary:
+      "Sends a job that writes new fields on a platform dataset's stored documents, without re-chunking or embedding (operators, with a change reason)",
+    request: {
+      params: z.object({ dataset: z.string() }),
+      headers: reasonHeader,
+      body: {
+        content: {
+          'application/json': { schema: z.object({ fill: z.enum(fieldFills) }) },
+        },
+      },
+    },
+    responses: {
+      202: json(
+        z.object({ dataset: z.string(), fill: z.enum(fieldFills), status: z.literal('sent') }),
+        'The job is sent',
+      ),
+      400: problem('No change reason, or an unknown fill'),
+      ...operatorOnly,
+      404: problem('No such platform dataset'),
+      409: problem('A run of the dataset is open'),
+    },
+  }),
+];
+
+const ComparisonKind = z.enum(['mismatch', 'budget-booking', 'not-in-register']);
+
+const stateRegisterRoutes: RouteConfig[] = [
+  createRoute({
+    method: 'get',
+    path: '/operator/state-register',
+    summary:
+      "The state's organisation from Enhetsregisteret: when it was last read, and each agency the state accounts book to another ministry (operators)",
+    responses: {
+      200: json(
+        z.object({
+          syncedAt: z.string().nullable(),
+          lastGood: z.string().nullable(),
+          failedNights: z.number().int(),
+          units: z.number().int(),
+          accountsPeriod: z.string().nullable(),
+          same: z.number().int(),
+          differences: z.array(
+            z.object({
+              orgnr: z.string(),
+              name: z.string(),
+              kind: ComparisonKind,
+              registerMinistry: z.string().optional(),
+              registerMinistryName: z.string().optional(),
+              accountsMinistry: z.string().optional(),
+              accountsMinistryName: z.string().optional(),
+            }),
+          ),
+        }),
+        'The register and its differences with the state accounts',
+      ),
+      ...operatorOnly,
+    },
+  }),
+];
+
 const knowledgeEndpointRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/operator/knowledge/endpoints',
     summary: 'Every knowledge endpoint (search engine) with capabilities and use (operators)',
     responses: { 200: json(list(KnowledgeEndpoint), 'Endpoints'), ...operatorOnly },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/knowledge/orphans',
+    summary:
+      'Data on the knowledge server for datasets the catalog has never known, as the nightly check found it; nothing deletes it (operators)',
+    responses: {
+      200: json(
+        list(
+          z.object({
+            dataset: z.string(),
+            generations: z.array(z.string()),
+            documents: z.number().int(),
+            chunks: z.number().int(),
+            lastChange: z.string().optional(),
+            checkedAt: z.string(),
+          }),
+        ),
+        'Knowledge data without a catalog entry',
+      ),
+      ...operatorOnly,
+    },
   }),
   createRoute({
     method: 'get',
@@ -1107,7 +1804,7 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'post',
       path: '/tenants/{tenant}/datasets/{id}/uploads',
       summary:
-        'Upload files (PDF, Word, text, Markdown, HTML) to a dataset with an upload source (needs manage-datasets, audited when a file is stored)',
+        'Upload files (PDF, Word, text, Markdown, HTML, and Parquet for a parquet pipeline) to a dataset (needs manage-datasets, audited when a file is stored)',
       request: {
         params,
         headers: reasonHeader,
@@ -1116,33 +1813,79 @@ const uploadRoutes: RouteConfig[] = (() => {
           'multipart/form-data',
         ),
       },
+      description:
+        'In a dataset on the knowledge database, the stored files are pushed at once: one push run writes them beside any open run of the pipeline, and the answer names it under run. The upload is refused, and nothing stored, where a run start would be: 403 in lockdown, 409 while the dataset is being deleted or switched to another search engine.',
       responses: {
         201: json(UploadResult, 'What was stored and what was skipped'),
         400: problem('Not multipart/form-data, no files, or a missing reason'),
         ...failures,
+        403: problem('Missing the right manage-datasets, or the environment is locked'),
+        409: problem('The dataset is being deleted, or switched to another search engine'),
         413: problem('Too many files, or the request is too large'),
       },
     }),
     createRoute({
       method: 'get',
       path: '/tenants/{tenant}/datasets/{id}/uploads',
-      summary: 'Files uploaded to a dataset (any member of the tenant, like reading the dataset)',
+      summary: 'Files uploaded to a dataset (manage-datasets or manage-services)',
       request: { params },
       responses: {
         200: json(list(UploadedFile), 'Files'),
         401: failures[401],
+        403: problem('Missing the right manage-datasets or manage-services'),
         404: failures[404],
+      },
+    }),
+    createRoute({
+      method: 'get',
+      path: '/tenants/{tenant}/datasets/{id}/uploads/{name}',
+      summary:
+        'Download an uploaded file as it was sent (a person with manage-datasets or manage-services, own datasets only; not audited)',
+      description:
+        "The bytes as stored, with the file type from its extension, content-disposition attachment, x-content-type-options nosniff and a sandbox content security policy, so the browser saves it and never runs it. A shared dataset's files stay with the organisation that owns it.",
+      request: { params: params.extend({ name: param('veileder.pdf') }) },
+      responses: {
+        200: {
+          description: 'The file',
+          content: Object.fromEntries(
+            [
+              'application/pdf',
+              'text/plain',
+              'text/markdown',
+              'text/html',
+              'application/vnd.apache.parquet',
+              'application/octet-stream',
+            ].map((type) => [type, { schema: z.string().openapi({ format: 'binary' }) }]),
+          ),
+        },
+        401: failures[401],
+        403: {
+          description: `${uploadPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+          content: problemContent,
+        },
+        404: {
+          description: `No such tenant for you or no such own dataset; or ${originalNotKeptType}: no file by that name is kept`,
+          content: problemContent,
+        },
       },
     }),
     createRoute({
       method: 'delete',
       path: '/tenants/{tenant}/datasets/{id}/uploads/{name}',
       summary: 'Remove an uploaded file (needs manage-datasets, audited)',
+      description:
+        "In a dataset on the knowledge database, the file's document is removed at once by a push run of one, listed in the pipeline's executions; refused as an upload is.",
       request: {
         params: params.extend({ name: param('veileder.pdf') }),
         headers: reasonHeader,
       },
-      responses: { 204: empty('Removed'), 400: problem('A missing reason'), ...failures },
+      responses: {
+        204: empty('Removed'),
+        400: problem('A missing reason'),
+        ...failures,
+        403: problem('Missing the right manage-datasets, or the environment is locked'),
+        409: problem('The dataset is being deleted, or switched to another search engine'),
+      },
     }),
   ];
 })();
@@ -1228,6 +1971,15 @@ const ProcessorRecordBody = z
     retention: z
       .object({ days: z.number().int().min(0), note: z.string().optional() })
       .describe('How long the provider keeps what it is sent'),
+    providerState: z
+      .object({
+        allowed: z.boolean(),
+        retention: z.object({ days: z.number().int().min(0), note: z.string() }),
+      })
+      .optional()
+      .describe(
+        'Whether descriptors may leave objects at the provider, and how long it keeps them',
+      ),
   })
   .openapi('ProcessorRecordInput');
 const ProcessorRecordView = z
@@ -1241,9 +1993,36 @@ const ProcessorRecordView = z
 
 const operatorModelRoutes: RouteConfig[] = [
   createRoute({
+    method: 'get',
+    path: '/operator/apis',
+    summary:
+      'Every API a model can bind, built-in or described, with its kind, family and the models bound to it (operators)',
+    responses: {
+      200: json(z.object({ data: z.array(ApiView) }), 'The APIs'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/operator/model-endpoints/{id}',
+    summary:
+      'Change a platform connection: its root, credential, API families and discovery rules (operators, audited)',
+    request: {
+      params: z.object({ id: param('sigma2') }),
+      headers: reasonHeader,
+      body: body(ModelEndpointUpdate),
+    },
+    responses: {
+      200: audited(CatalogItem, 'Saved'),
+      400: problem('Invalid connection, a model would lose its API, or missing reason'),
+      ...operatorOnly,
+      404: problem('No such platform connection'),
+    },
+  }),
+  createRoute({
     method: 'post',
     path: '/operator/model-endpoints',
-    summary: 'Add a platform model endpoint using a platform secret (operators, audited)',
+    summary: 'Add a platform connection using a platform secret (operators, audited)',
     request: { headers: reasonHeader, body: body(ModelEndpointInput) },
     responses: {
       201: audited(CatalogItem, 'Created'),
@@ -1275,7 +2054,17 @@ const operatorModelRoutes: RouteConfig[] = [
     summary:
       'Every model endpoint with its processor record, or null where it has none (operators)',
     responses: {
-      200: json(z.object({ data: z.array(ProcessorRecordView) }), 'The endpoints'),
+      200: json(
+        z.object({
+          data: z.array(ProcessorRecordView),
+          typedCalls: z
+            .enum(['warn', 'enforce'])
+            .describe(
+              'What a chat or decide call with real data does on an endpoint without a record: warn and go on, or be refused (GENAI_PROCESSOR_RECORDS)',
+            ),
+        }),
+        'The endpoints',
+      ),
       ...operatorOnly,
     },
   }),
@@ -1324,14 +2113,17 @@ const operatorModelRoutes: RouteConfig[] = [
     method: 'put',
     path: '/operator/models/{id}/price',
     summary:
-      'Set the price of a model in NOK per thousand tokens (operators, audited). The id may contain slashes.',
+      'Set the prices of a model per operation kind and unit, in kroner per unit (operators, audited). The id may contain slashes.',
     request: {
       params: z.object({ id: param('fake/gpt') }),
       headers: reasonHeader,
-      body: body(Price),
+      body: body(PriceInput),
     },
     responses: {
-      200: audited(Price.extend({ id: z.string(), currency: z.literal('NOK') }), 'Saved'),
+      200: audited(
+        Price.extend({ id: z.string(), prices: ModelPrices, currency: z.literal('NOK') }),
+        'Saved',
+      ),
       400: problem('Invalid price or missing reason'),
       ...operatorOnly,
       404: problem('No such model'),
@@ -1341,7 +2133,7 @@ const operatorModelRoutes: RouteConfig[] = [
     method: 'put',
     path: '/operator/models/{id}',
     summary:
-      'Add or change a catalog model on a platform endpoint; a new one starts as a release candidate (operators, audited). The id starts with the endpoint id and a slash.',
+      'Add or change a catalog model on a platform connection; a new one starts as a release candidate (operators, audited). A new id starts with the connection id, or a discovery rule id prefix, and a slash.',
     request: {
       params: z.object({ id: param('sigma2/norallm-7b') }),
       headers: reasonHeader,
@@ -1364,8 +2156,14 @@ const publicModelRoutes: RouteConfig[] = [
     path: '/models',
     summary:
       'Enabled models the caller may use, with price, filtered by residency, capabilities or the needs of a strategy (any signed-in caller or API key)',
+    description:
+      "A model the tenant's building block policy refuses or holds for approval is left out, unless all=true, which lists it with available false and a reason. Models another tenant owns are never listed. A model that is not released yet is listed only to operators, marked candidate.",
     request: {
       query: z.object({
+        all: z
+          .enum(['true', 'false'])
+          .optional()
+          .openapi({ description: 'true also lists models the tenant may not use yet' }),
         residency: Residency.optional(),
         strategy: z.string().optional(),
         capability: z
@@ -1395,7 +2193,328 @@ const operatorCatalogRoutes: RouteConfig[] = [
   }),
 ];
 
-export const datasetRouteGroups: Record<string, RouteConfig[]> = {
+const deleteRoutes: RouteConfig[] = [tenantBase, operatorBase].map((base) =>
+  createRoute({
+    method: 'delete',
+    path: `${base.path}/datasets/{id}`,
+    summary: `Delete a dataset: its catalog entry, pipelines, uploads and generations; on the knowledge database the records and partitions stay until the drop job exists (${who(base, 'manage-datasets')}, audited)`,
+    request: {
+      params: z.object({ ...base.params, id: param('sider') }),
+      headers: reasonHeader,
+    },
+    responses: {
+      200: audited(DatasetDeleteResult, 'What was removed and what stays'),
+      400: either('A missing reason'),
+      ...guarded(base, 'manage-datasets'),
+      409: {
+        description: `${datasetInUseType}: a published service or an adopted building block reads the dataset, a delete of it is already going, or the catalog refused to remove it; ${datasetRunOpenType}: a run of the dataset is open`,
+        content: {
+          'application/problem+json': { schema: z.union([DatasetInUse, DatasetRunOpen]) },
+        },
+      },
+    },
+  }),
+);
+
+const SearchHit = z
+  .object({
+    id: z.string().describe('The chunk id'),
+    document: z.string().optional(),
+    title: z.string().optional(),
+    url: z.string().optional(),
+    position: z.number().int().optional().describe("The chunk's place in its document, from 0"),
+    page: z
+      .number()
+      .int()
+      .optional()
+      .describe('The first page the chunk is on, when the engine keeps pages'),
+    pageEnd: z.number().int().optional().describe('The last page, when it differs from page'),
+    score: z.number(),
+    text: z.string().describe("The chunk's text"),
+    fields: z.record(z.string(), z.unknown()).describe("The document's and chunk's fields"),
+  })
+  .openapi('DatasetSearchHit');
+
+const DatasetSearchAnswer = z
+  .object({
+    dataset: z.string().describe('The dataset searched, aliases resolved'),
+    profile: z.string().describe('The search profile used'),
+    filters: z.record(z.string(), z.unknown()).describe('The filters applied, as sent'),
+    limit: z.number().int(),
+    found: z.number().int().optional().describe('How many matched, when the engine counts'),
+    warning: z.string().optional(),
+    tookMs: z.number().int().describe('How long the search took'),
+    hits: z.array(SearchHit).describe('In rank order; empty when a filter matches nothing'),
+  })
+  .openapi('DatasetSearchAnswer');
+
+const searchRoutes: RouteConfig[] = [tenantBase, operatorBase].map((base) =>
+  createRoute({
+    method: 'post',
+    path: `${base.path}/datasets/{id}/search`,
+    summary: isTenant(base)
+      ? "Search a dataset in the tenant's catalogue as a service run searches it, without a chat model call (needs manage-services or manage-datasets; not audited)"
+      : 'Search a platform dataset as a service run searches it, without a chat model call (operators; not audited)',
+    description:
+      "One query through the dataset's knowledge port: the same filter checks, limit cap and timeout as a service's search. A filter that matches nothing answers no hits and is never retried without the filter. The query embeds for a vector search, so the route is closed in lockdown. The query is not logged.",
+    request: {
+      params: z.object({ ...base.params, id: param('digdir/kudos') }),
+      body: body(datasetSearchBody),
+    },
+    responses: {
+      200: json(DatasetSearchAnswer, 'The hits and what was searched'),
+      ...guarded(base),
+      ...(isTenant(base)
+        ? {
+            403: either(
+              "An API key, missing both manage-services and manage-datasets, the tenant's block policy does not allow the dataset, or the kernel refused the search",
+            ),
+          }
+        : {}),
+      422: either(
+        'A filter on a field the dataset does not declare or of the wrong type, an unknown profile, or a bad body',
+      ),
+      429: either("The organisation's monthly token quota is used up"),
+      502: either('The search engine failed'),
+      504: either(
+        'A search on the knowledge database took longer than the timeout; other engines answer 502',
+      ),
+    },
+  }),
+);
+
+const typedProblem = (type: string, description: string) => ({
+  description,
+  content: {
+    'application/problem+json': { schema: Problem.extend({ type: z.literal(type) }) },
+  },
+});
+
+const OriginalFile = z
+  .object({
+    name: z.string().describe('The file name; download it from .../uploads/{name}'),
+    size: z.number().int(),
+    type: z.string(),
+  })
+  .openapi('DatasetOriginalFile');
+
+const DatasetDocument = z
+  .object({
+    id: z.string().describe('The document id'),
+    title: z.string().optional(),
+    url: z.string().optional().describe("The public source link, by the dataset's link rule"),
+    fields: z.record(z.string(), z.unknown()).describe("The document's fields"),
+    original: OriginalFile.optional().describe(
+      "The uploaded file the document was read from, for the organisation's own datasets while the file is kept",
+    ),
+    status: z
+      .enum(['indexed', 'failed', 'pending'])
+      .describe(
+        "indexed: in the search engine; failed: skipped or failed in the dataset's latest run; pending: an uploaded file not indexed yet",
+      ),
+    chunkCount: z
+      .number()
+      .int()
+      .optional()
+      .describe("The document's chunks, when the engine keeps the count (total_chunks)"),
+    reason: z
+      .string()
+      .optional()
+      .describe('A failed document: the skip reason, such as no_text, or failed'),
+  })
+  .openapi('DatasetDocument');
+
+const DocumentChunk = z
+  .object({
+    id: z.string(),
+    position: z.number().int().optional(),
+    page: z.number().int().optional(),
+    pageEnd: z.number().int().optional(),
+    heading: z
+      .string()
+      .optional()
+      .describe(
+        'The innermost heading of the section the chunk is cut from. A chunk of a file read by section, such as a Word file or a web page, has a heading and no page',
+      ),
+    text: z.string(),
+  })
+  .openapi('DatasetDocumentChunk');
+
+const DatasetDocumentDetail = DatasetDocument.extend({
+  excerpt: z
+    .string()
+    .optional()
+    .describe(
+      `The start of the document, at most ${documentExcerptLength} characters, when the engine reads passages in order`,
+    ),
+  chunks: z
+    .array(DocumentChunk)
+    .optional()
+    .describe('The chunks at the positions asked for with chunks=from-to, in order'),
+}).openapi('DatasetDocumentDetail');
+
+const documentsOrder =
+  "Documents come in a fixed order, the same for every page: by document id on the knowledge database, and in the engine's own order on another engine.";
+
+const documentRoutes: RouteConfig[] = [
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/datasets/{id}/documents',
+    summary:
+      "One page of the documents in a dataset in the tenant's catalogue (a person with manage-datasets or manage-services; not audited)",
+    description: `The tenant's own datasets, the platform datasets shared with it and the datasets other organisations opened to all (searchScope all), by id or alias, read through the dataset's knowledge port. No model is called. ${documentsOrder}`,
+    request: {
+      params: z.object({ tenant, id: param('digdir/kudos') }),
+      query: z.object({
+        limit: z
+          .string()
+          .optional()
+          .describe(`1 to ${maxDocumentsLimit}, default 50; more is refused, not cut`),
+        offset: z
+          .string()
+          .optional()
+          .describe(
+            'Documents to skip, default 0; a multiple of limit, since some engines read in whole pages',
+          ),
+        filters: z
+          .string()
+          .optional()
+          .describe(
+            'A JSON object in the shape a search takes, on the fields the dataset declares as filters, such as {"type":"veileder","year":{"gte":2020}}; found counts the matching documents',
+          ),
+        query: z
+          .string()
+          .optional()
+          .describe(
+            `Searches the documents, at most ${maxDocumentQueryLength} characters, when listing.query is true: on the knowledge database their titles and the values of the dataset's declared filter fields other than the document id; for failed and pending documents it matches the id or file name`,
+          ),
+        sort: z
+          .enum(documentSortKeys)
+          .optional()
+          .describe('Sorts indexed documents by a key listing.sort names; others answer 422'),
+        order: z.enum(['asc', 'desc']).optional().describe('The sort order, asc by default'),
+        status: z
+          .enum(['indexed', 'failed', 'pending', 'all'])
+          .optional()
+          .describe(
+            'Which documents to list, indexed by default; failed and pending take only query, limit and offset; all lists failed, then pending, then indexed documents, and filters and sort apply to the indexed ones only, so filters leave out the failed and pending',
+          ),
+      }),
+    },
+    responses: {
+      200: json(
+        z
+          .object({
+            dataset: z.string().describe('The dataset, aliases resolved'),
+            limit: z.number().int(),
+            offset: z.number().int(),
+            found: z
+              .number()
+              .int()
+              .optional()
+              .describe('All documents that match the filters, when the engine counts'),
+            total: z
+              .number()
+              .int()
+              .describe(
+                "All documents that match: found, else the dataset's document count when nothing narrows the list, else an estimate from the pages read",
+              ),
+            totalExact: z.boolean().describe('False when total is an estimate'),
+            status: z.enum(['indexed', 'failed', 'pending', 'all']),
+            statusCounts: z
+              .object({
+                indexed: z.number().int().nullable(),
+                failed: z.number().int(),
+                pending: z.number().int(),
+              })
+              .describe(
+                "Documents per status in the whole dataset; failed and pending count only in the organisation's own datasets",
+              ),
+            listing: z
+              .object({
+                query: z.boolean(),
+                sort: z.array(z.enum(documentSortKeys)),
+              })
+              .describe(
+                'What the engine can do with the list: search it, and the sort keys; no built-in engine sorts yet',
+              ),
+            query: z.string().optional(),
+            sort: z
+              .object({ key: z.enum(documentSortKeys), order: z.enum(['asc', 'desc']) })
+              .optional(),
+            filters: z
+              .record(z.string(), z.unknown())
+              .optional()
+              .describe('The filters applied, as sent'),
+            documents: z.array(DatasetDocument),
+          })
+          .openapi('DatasetDocumentsPage'),
+        'One page of documents',
+      ),
+      401: either('Not signed in'),
+      403: {
+        description: `${datasetDocumentsPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+        content: problemContent,
+      },
+      404: either("No such tenant for you, or no such dataset in the tenant's catalogue"),
+      422: {
+        description:
+          'A limit or offset out of range, filters that are not a JSON object or name a field the dataset does not declare, a query or sort the engine cannot do, or an engine that cannot list documents',
+        content: {
+          'application/problem+json': {
+            schema: z.union([
+              Problem,
+              Problem.extend({ type: z.literal(datasetDocumentsUnsupportedType) }),
+            ]),
+          },
+        },
+      },
+      502: typedProblem(
+        datasetDocumentsFailedType,
+        'The search engine failed; its error text is never passed on',
+      ),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/datasets/{id}/documents/{doc}',
+    summary:
+      "One document in a dataset in the tenant's catalogue, with the start of its text (a person with manage-datasets or manage-services; not audited)",
+    description:
+      "The same datasets as the list: the tenant's own, the platform datasets shared with it and those other organisations opened to all. Read through the dataset's knowledge port by the document's id. No model is called.",
+    request: {
+      params: z.object({ tenant, id: param('digdir/kudos'), doc: param('dok-2') }),
+      query: z.object({
+        chunks: z
+          .string()
+          .optional()
+          .describe('Positions to read as from-to, such as 0-9, at most 50; adds chunks'),
+      }),
+    },
+    responses: {
+      200: json(DatasetDocumentDetail, 'The document'),
+      401: either('Not signed in'),
+      403: {
+        description: `${datasetDocumentsPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+        content: problemContent,
+      },
+      404: {
+        description: `No such tenant for you or no such dataset in the tenant's catalogue; or ${datasetDocumentNotFoundType}: the dataset has no document with that id`,
+        content: problemContent,
+      },
+      422: {
+        description: `A chunks range that is not from-to with at most 50 positions, or ${datasetDocumentsUnsupportedType}: the engine cannot list documents or read passages in order`,
+        content: problemContent,
+      },
+      502: typedProblem(
+        datasetDocumentsFailedType,
+        'The search engine failed; its error text is never passed on',
+      ),
+    },
+  }),
+];
+
+const routeGroups: Record<string, RouteConfig[]> = {
   config: [
     ...catalogRoutes(operatorBase),
     ...catalogRoutes(tenantBase),
@@ -1403,16 +2522,24 @@ export const datasetRouteGroups: Record<string, RouteConfig[]> = {
     ...datasetRoutes(operatorBase),
     ...datasetRoutes(tenantBase),
     ...pipelineRoutes(operatorBase),
+    ...fieldRoutes,
     ...pipelineRoutes(tenantBase),
   ],
   'knowledge-endpoints': knowledgeEndpointRoutes,
+  'state-register': stateRegisterRoutes,
   'engine-switches': [...engineRoutes(tenantBase), ...engineRoutes(operatorBase)],
   'dataset-uploads': uploadRoutes,
+  'dataset-delete': deleteRoutes,
+  'dataset-search': [...searchRoutes, ...documentRoutes],
   'dataset-enrichment': enrichmentRoutes,
   'operator-models': operatorModelRoutes,
   'operator-catalog': operatorCatalogRoutes,
   models: publicModelRoutes,
 };
+
+export const datasetRouteGroups: Record<string, RouteConfig[]> = Object.fromEntries(
+  Object.entries(routeGroups).map(([group, routes]) => [group, withContentReasons(routes)]),
+);
 
 export const datasetDocRoutes: RouteConfig[] = Object.values(datasetRouteGroups).flat();
 

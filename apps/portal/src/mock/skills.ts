@@ -31,6 +31,7 @@ import type { MockHandler, MockRequest } from '../mock';
 export interface SkillsMockOptions {
   skills?: SkillRecord[];
   failing?: boolean;
+  judgeChanged?: boolean;
   defaultPassThreshold?: number;
   assistant?: { status?: SkillAssistantTurn['status']; rejected?: SkillAssistantRejection[] };
 }
@@ -272,7 +273,9 @@ export const skillsMock = (options: SkillsMockOptions = {}): MockHandler => {
       published: r.published ?? null,
       versions: r.versions,
       lastTestRun,
-      stale: Boolean(lastTestRun && lastTestRun.draftRevision !== r.revision),
+      stale: Boolean(
+        lastTestRun && (options.judgeChanged || lastTestRun.draftRevision !== r.revision),
+      ),
       threshold: gates.threshold,
       requirements: gates.requirements,
       shareRequest: own ? (r.shareRequest ?? null) : null,
@@ -539,7 +542,8 @@ export const skillsMock = (options: SkillsMockOptions = {}): MockHandler => {
         return problem(req, 422, 'Bekreft at ferdigheten ikke inneholder personopplysninger');
       if (!req.reason) return req.reasonMissing();
       const latest = latestOf(record);
-      if (!latest) return problem(req, 422, 'Publiser ferdigheten før du deler den', 'version');
+      if (!latest)
+        return problem(req, 422, 'Publiser arbeidsinstruksen før du deler den', 'version');
       if (record.share !== 'none') return problem(req, 409, 'Conflict', 'share');
       record.share = 'pending_digdir';
       const share: SkillShareResponse = {

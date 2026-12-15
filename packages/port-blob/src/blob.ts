@@ -23,6 +23,8 @@ export interface BlobStore {
   head(key: BlobKey): Promise<BlobInfo | undefined>;
   list(tenant: string, prefix?: string): Promise<BlobInfo[]>;
   delete(key: BlobKey): Promise<boolean>;
+  /** Removes everything under `folder/`, also what a stopped write left unlisted (#1323). */
+  deleteFolder(tenant: string, folder: string): Promise<void>;
 }
 
 export type BlobErrorCode = 'bad_key' | 'too_large' | 'bad_type' | 'not_found' | 'forbidden';
@@ -52,6 +54,25 @@ export const checkPath = (path: string, { folder = false } = {}) => {
   const segments = trimmed.split('/');
   if (segments.some((s) => !segmentPattern.test(s) || s === '.' || s === '..'))
     throw new BlobError('bad_key', `not a valid blob path: ${path}`);
+};
+
+/** Whether `path` lies in `folder` with every part clean, so it cannot climb out (ADR 0077). */
+export const pathIn = (path: unknown, folder: string): path is string => {
+  if (typeof path !== 'string' || !path.startsWith(`${folder}/`)) return false;
+  try {
+    checkPath(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** A folder to delete: inside the tenant, never its root, and ending in `/` (#1323). */
+export const checkFolder = (tenant: string, folder: string) => {
+  checkTenant(tenant);
+  if (!folder.endsWith('/') || folder === '/')
+    throw new BlobError('bad_key', `a folder to delete ends in / and is not the root: ${folder}`);
+  checkPath(folder, { folder: true });
 };
 
 export const checkKey = (key: BlobKey) => {
@@ -84,4 +105,9 @@ export const limited = (store: BlobStore, limits: BlobLimits): BlobStore => ({
   head: (key) => store.head(key),
   list: (tenant, prefix) => store.list(tenant, prefix),
   delete: (key) => store.delete(key),
+  deleteFolder: (tenant, folder) => store.deleteFolder(tenant, folder),
 });
+
+/** Code-point order, the same on every machine: a locale would sort `aa` after `b` in Norwegian. */
+export const byPath = (a: { path: string }, b: { path: string }) =>
+  a.path < b.path ? -1 : a.path > b.path ? 1 : 0;

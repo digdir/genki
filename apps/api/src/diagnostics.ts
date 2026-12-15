@@ -1,4 +1,4 @@
-import type { Event, Principal, Task } from '@genai/contracts';
+import type { Event, Part, Principal, Task } from '@genai/contracts';
 import { applySettings } from '@genai/composition';
 import type { CompiledCapability, SettingsRegistry } from '@genai/definitions';
 import type { PortContext } from '@genai/kernel';
@@ -12,12 +12,14 @@ import {
   type Chunk,
   type FilterInput,
 } from '@genai/retrieval';
-import { defaultSearchDisplayLimit } from '@genai/strategy-agent-loop';
+import { defaultSearchDisplayLimit, shownOnPage } from '@genai/strategy-agent-loop';
 import type { Context, Env, Hono, Schema } from 'hono';
 import { z } from 'zod';
 import { enterTenant, type Access } from './access.js';
+import { hiddenKeptTurns, keptTurnsIn, type KeptTurnsOf } from './kept-turns.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 import { t } from './i18n/index.js';
+import { citedChunks } from './run-steps.js';
 
 type Status = 400 | 401 | 403 | 404 | 502;
 
@@ -205,26 +207,39 @@ export const stageAttribution = (events: Event[], displayLimit: number) => {
   const notices = events
     .filter((e) => e.type === 'kernel.notice' && isRecord(e.data))
     .map((e) => e.data as Record<string, unknown>);
+  const documentRead = (d: Record<string, unknown>) =>
+    d.kind === 'retrieval' && d.queries === undefined;
   const searches = notices
-    .filter((d) => d.kind === 'retrieval')
+    .filter((d) => d.kind === 'retrieval' && !documentRead(d))
     .map((d) => {
       const hits = hitsOf(d.hits);
       return {
         queries: Array.isArray(d.queries) ? d.queries.filter((q) => typeof q === 'string') : [],
         hits,
-        displayed: hits.slice(0, displayLimit),
+        displayed: shownOnPage(hits, displayLimit, typeof d.page === 'number' ? d.page : 1),
       };
     });
   const reads = notices
-    .filter((d) => d.kind === 'read')
-    .map((d) => ({ chunks: hitsOf(d.chunks), auto: d.auto === true }));
+    .filter((d) => d.kind === 'read' || documentRead(d))
+    .map((d) => ({
+      chunks: hitsOf(d.kind === 'read' ? d.chunks : d.hits),
+      auto: d.auto === true,
+    }));
+  const pool = union(searches.map((s) => s.hits));
+  const read = union(reads.map((r) => r.chunks));
+  const known = new Map(union([read, pool]).map((h) => [h.chunkId, h]));
+  const cited = events
+    .filter((e) => e.type === 'kernel.result' && Array.isArray(e.data))
+    .flatMap((e) => citedChunks(e.data as Part[]))
+    .map((chunkId) => known.get(chunkId) ?? { chunkId });
   return {
     displayLimit,
     searches,
     reads,
-    pool: union(searches.map((s) => s.hits)),
+    pool,
     displayed: union(searches.map((s) => s.displayed)),
-    read: union(reads.map((r) => r.chunks)),
+    read,
+    cited: union([cited]),
   };
 };
 
@@ -239,6 +254,8 @@ export const mountDiagnostics = <E extends Env, S extends Schema, B extends stri
   deps: DiagnosticsDeps & {
     authenticate(request: Request): Promise<Principal | undefined>;
     access: Access;
+    /** The runs that read a kept document: their starter's, a colleague's only when the service shows them, never an operator's (ADR 0077). */
+    keptTurns?: KeptTurnsOf | undefined;
   },
 ) => {
   const enter = async (c: Context) => {
@@ -393,19 +410,27 @@ export const mountDiagnostics = <E extends Env, S extends Schema, B extends stri
   });
 
   app.get('/tenants/:tenant/diagnostics/tasks/:task/attribution', async (c) => {
-    const entered = await enter(c);
-    if ('response' in entered) return entered.response;
+    const principal = await deps.authenticate(c.req.raw);
+    if (!principal) return problem(c, 401, t('problems.notSignedIn'));
+    const tenant = c.req.param('tenant') ?? '';
+    const member = enterTenant(c, deps.access, principal, tenant, 'manage-services');
+    if ('response' in member) return member.response;
     const task = await deps.task(c.req.param('task') ?? '');
-    if (!task || task.tenant !== entered.tenant)
+    if (!task || task.tenant !== tenant)
       return problem(c, 404, t('problems.diagnosticsTaskNotFound'));
-    const events: Event[] = [];
-    for await (const e of deps.events(task.id)) events.push(e);
     const capability = task.service.capability.id;
     const resolved = await resolveService(
       deps,
-      entered.tenant,
+      tenant,
       (x) => x.capability.descriptor.id === capability,
     );
+    const hidden = await hiddenKeptTurns(deps.keptTurns, member.principal, [task], {
+      managesServices: true,
+      configOf: () => resolved?.config,
+    });
+    if (hidden.has(task.id)) return problem(c, 404, t('problems.diagnosticsTaskNotFound'));
+    const events: Event[] = [];
+    for await (const e of deps.events(task.id)) events.push(e);
     return c.json({
       task: task.id,
       service: resolved?.compiled.service.id ?? capability,
@@ -419,7 +444,7 @@ export const mountDiagnostics = <E extends Env, S extends Schema, B extends stri
 
 export const createDiagnosticsModule =
   (options: { rerank?: Opener<RerankPort> } = {}): PlatformModuleFactory =>
-  () => ({
+  (moduleDeps) => ({
     id: 'diagnostics',
     mount: <E extends Env, S extends Schema, B extends string>(
       app: Hono<E, S, B>,
@@ -435,6 +460,7 @@ export const createDiagnosticsModule =
         events: deps.events,
         authenticate: deps.authenticate,
         access: deps.access,
+        ...(moduleDeps.kept ? { keptTurns: keptTurnsIn(moduleDeps.kept) } : {}),
       }),
   });
 

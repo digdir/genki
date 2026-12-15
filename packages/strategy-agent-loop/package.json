@@ -9,6 +9,10 @@
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./harness.test-utils": {
+      "source": "./src/harness.test-utils.ts",
+      "types": "./src/harness.test-utils.ts"
     }
   },
   "scripts": {
@@ -16,6 +20,7 @@
   },
   "dependencies": {
     "@genai/contracts": "0.0.0",
+    "@genai/i18n": "0.0.0",
     "@genai/kernel": "0.0.0",
     "@genai/port-model": "0.0.0",
     "@genai/port-tools": "0.0.0",

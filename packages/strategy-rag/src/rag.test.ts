@@ -13,10 +13,17 @@ import {
   type ChatResult,
   type ModelPort,
 } from '@genai/port-model';
-import { SOURCES_MIME, type Chunk, type SourceRecord } from '@genai/strategy-agent-loop';
+import {
+  excerptCitationInstruction,
+  SOURCES_MIME,
+  type Chunk,
+  type SearchDetection,
+  type SourceRecord,
+} from '@genai/strategy-agent-loop';
 import {
   createRagSingleShot,
   ragConfig,
+  ragSchemaLabels,
   RETRIEVAL_MIME,
   type RagRetrieval,
   type RagRuntimeConfig,
@@ -52,6 +59,7 @@ const retrieval = (overrides: Partial<RagRetrieval> = {}) => {
       calls.push({ op: 'rerank', args: query });
       return [...chunks].reverse();
     },
+    reranks: true,
     ...overrides,
   };
   return { impl, calls };
@@ -255,6 +263,59 @@ describe('rag-single-shot strategy', () => {
     ).toEqual(['plan', 'retrieval', 'rerank', 'read']);
   });
 
+  it('a RAG run without a reranker shows no rerank step', async () => {
+    const r = retrieval({ reranks: false });
+    const out = await run({ strategy: { topK: 2 } }, r.impl);
+
+    expect(
+      out.events
+        .filter((e) => e.type === 'kernel.notice')
+        .map((e) => (e.data as { kind?: string }).kind),
+    ).toEqual(['plan', 'retrieval', 'read']);
+    expect(r.calls.map((c) => c.op)).toEqual(['plan', 'retrieve']);
+    expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c2']);
+  });
+
+  it('a successful rerank in rag-single-shot is not shown as a fallback', async () => {
+    const out = await run({ strategy: { topK: 2 } });
+
+    const notice = out.events.find(
+      (e) => e.type === 'kernel.notice' && (e.data as { kind?: string }).kind === 'rerank',
+    );
+    expect(notice?.data).toMatchObject({ kind: 'rerank', fallback: false });
+  });
+
+  it("a degraded rerank in rag-single-shot shows as a fallback on the run's timeline", async () => {
+    const r = retrieval({
+      rerank: async (_query, chunks, _signal, onDegraded) => {
+        onDegraded?.('HTTP 500');
+        return chunks;
+      },
+    });
+    const out = await run({ strategy: { topK: 2 } }, r.impl);
+
+    const notice = out.events.find(
+      (e) => e.type === 'kernel.notice' && (e.data as { kind?: string }).kind === 'rerank',
+    );
+    expect(notice?.data).toMatchObject({ kind: 'rerank', fallback: true, count: 4 });
+    expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c2']);
+  });
+
+  it('records what the search detected in the retrieval notice', async () => {
+    const detections: SearchDetection[] = [
+      { kind: 'organisation', field: 'orgs_short', values: ['NAV'], queries: ['q'], use: 'boost' },
+    ];
+    const r = retrieval({
+      retrieve: async () => ({ chunks: [chunk(1)], attribution: { detections } }),
+    });
+    const out = await run({ strategy: {} }, r.impl);
+
+    const notice = out.events.find(
+      (e) => e.type === 'kernel.notice' && (e.data as { kind?: string }).kind === 'retrieval',
+    );
+    expect(notice?.data).toMatchObject({ detections });
+  });
+
   it('generates once with numbered context, keeping the streamed numbers and publishing every numbered source in order', async () => {
     const m = model('Svar [3] og [1].', { stream: true });
     const out = await run(
@@ -279,6 +340,40 @@ describe('rag-single-shot strategy', () => {
     expect(out.seen[0]?.messages[1]?.content).toContain(
       '[1] <untrusted_data kind="source" id="d4" title="Rapport 4">\nInnhold 4.\n</untrusted_data>\n\n[2] <untrusted_data kind="source" id="d3" title="Rapport 3">\nInnhold 3.\n</untrusted_data>',
     );
+  });
+
+  it("a retrieved chunk's page reaches the generation prompt", async () => {
+    const m = model('Svar [1].');
+    const out = await run(
+      { strategy: { generate: true }, model: { primary: 'primary', tenant: '991825827' } },
+      retrieval({
+        retrieve: async () => ({ chunks: [{ ...chunk(1), page: 12 }], attribution: {} }),
+      }).impl,
+      m,
+    );
+
+    expect(out.seen[0]?.messages[1]?.content).toContain(
+      '[1] <untrusted_data kind="source" id="d1" title="Rapport 1">\n--- page=12 ---\nInnhold 1.\n</untrusted_data>',
+    );
+  });
+
+  it('rewrites OpenAI-style markers such as 【1†L1-L4】 as [N], so their sources are cited', async () => {
+    const m = model('Svar 【3†L1-L4】 og 【1:0†source】.\nKilder: 【3†source】, 【1†source】', {
+      stream: true,
+    });
+    const out = await run(
+      { strategy: { generate: true }, model: { primary: 'primary', tenant: '991825827' } },
+      undefined,
+      m,
+    );
+
+    expect(out.text?.body).toEqual({ kind: 'text', text: 'Svar [3] og [1].' });
+    expect(out.text?.meta).toEqual({
+      citations: [
+        { index: 1, chunkId: 'c4' },
+        { index: 3, chunkId: 'c2' },
+      ],
+    });
   });
 
   it('caps the answer at the platform default when no limit is configured', async () => {
@@ -312,13 +407,41 @@ describe('rag-single-shot strategy', () => {
     expect(out.text?.meta).toEqual({ citations: [] });
   });
 
+  it('drops a source list line with a page inside the bracket from a refusal, so it cites nothing', async () => {
+    const m = model('Det kan jeg ikke hjelpe med.\n\nKilder: [1, s. 4]', { stream: true });
+    const out = await run(
+      { strategy: { generate: true }, model: { primary: 'primary', tenant: '991825827' } },
+      undefined,
+      m,
+    );
+
+    const streamed = out.events
+      .filter((e) => e.type === 'kernel.part.delta')
+      .map((e) => (e.data as { text: string }).text)
+      .join('');
+    expect(streamed).not.toContain('Kilder');
+    expect(out.text?.body).toEqual({ kind: 'text', text: 'Det kan jeg ikke hjelpe med.' });
+    expect(out.text?.meta).toEqual({ citations: [] });
+  });
+
+  it('reads a page written inside the citation bracket as the citation', async () => {
+    const out = await run(
+      { strategy: { generate: true }, model: { primary: 'primary', tenant: '991825827' } },
+      undefined,
+      model('Fristen er 1. mars [1, s. 63].'),
+    );
+
+    expect(out.text?.body).toEqual({ kind: 'text', text: 'Fristen er 1. mars [1] s. 63.' });
+    expect(out.text?.meta).toEqual({ citations: [{ index: 1, chunkId: expect.any(String) }] });
+  });
+
   it('falls back to the raw question when planning fails and keeps retrieval order when reranking fails', async () => {
     const r = retrieval({
       plan: async () => {
         throw new Error('planner down');
       },
       rerank: async () => {
-        throw new Error('colbert down');
+        throw new Error('reranker down');
       },
     });
     const out = await run({ strategy: { topK: 2 } }, r.impl);
@@ -455,5 +578,158 @@ describe('rag-single-shot skills', () => {
 
     expect(nb.seen[0]?.messages[0]?.content).toContain(untrustedDataNotes.nb);
     expect(en.seen[0]?.messages[0]?.content).toContain(untrustedDataNotes.en);
+  });
+});
+
+describe('rag-single-shot citing by excerpt', () => {
+  const twoSentences = (n: number): Chunk => ({
+    ...chunk(n),
+    content: `Første setning i ${n}. Andre setning i ${n}.`,
+  });
+  // Two excerpts of one document, so excerpt and document numbering differ.
+  const sameDocument = () =>
+    retrieval({
+      retrieve: async () => ({
+        chunks: [twoSentences(1), { ...twoSentences(2), document: 'd1' }, twoSentences(3)],
+      }),
+      reranks: false,
+    }).impl;
+  const excerptConfig: RagRuntimeConfig = {
+    strategy: { generate: true, citeBy: 'excerpt' },
+    model: { primary: 'primary', tenant: '991825827' },
+  };
+
+  it('numbers the context by excerpt and marks the answer citeBy excerpt when the service cites excerpts', async () => {
+    const out = await run(excerptConfig, sameDocument(), model('Svar [2] og [3].'));
+
+    const prompt = out.seen[0]?.messages[1]?.content as string;
+    expect(prompt).toContain('[2] <untrusted_data kind="source" id="d1"');
+    expect(prompt).toContain('[3] <untrusted_data kind="source" id="d3"');
+    expect(out.text?.meta).toEqual({
+      citations: [
+        { index: 2, chunkId: 'c2', document: 'd1' },
+        { index: 3, chunkId: 'c3', document: 'd3' },
+      ],
+      citeBy: 'excerpt',
+    });
+  });
+
+  it('numbers by document and sets no citeBy when citeBy is left out', async () => {
+    const out = await run(
+      { strategy: { generate: true }, model: { primary: 'primary', tenant: '991825827' } },
+      sameDocument(),
+      model('Svar [2].'),
+    );
+
+    const prompt = out.seen[0]?.messages[1]?.content as string;
+    expect(prompt).toContain('[2] <untrusted_data kind="source" id="d3"');
+    expect(prompt).not.toContain('[3] <untrusted_data');
+    expect(out.text?.meta).toEqual({ citations: [{ index: 2, chunkId: 'c3' }] });
+    expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c2', 'c3']);
+  });
+
+  it('turns [N:a-b] into [N] with the cited words as its quote', async () => {
+    const out = await run(excerptConfig, sameDocument(), model('Svar [3:2] og [1:1-2].'));
+
+    expect(out.text?.body).toEqual({ kind: 'text', text: 'Svar [1] og [2].' });
+    const citations = (
+      out.text?.meta as {
+        citations: { index: number; chunkId: string; quote?: { exact: string } }[];
+      }
+    ).citations;
+    expect(citations.map((c) => [c.index, c.chunkId, c.quote?.exact])).toEqual([
+      [1, 'c3', 'Andre setning i 3.'],
+      [2, 'c1', 'Første setning i 1. Andre setning i 1.'],
+    ]);
+  });
+
+  it('keeps sentence ids out of the streamed answer', async () => {
+    const out = await run(
+      excerptConfig,
+      sameDocument(),
+      model('Svar [3:2] og [1:1-2].', { stream: true }),
+    );
+
+    const streamed = out.events
+      .filter((e) => e.type === 'kernel.part.delta')
+      .map((e) => (e.data as { text: string }).text)
+      .join('');
+    expect(streamed).not.toMatch(/\[\d+:/);
+    expect(JSON.stringify(out.text?.body)).not.toMatch(/\[\d+:/);
+  });
+
+  it('replaces the streamed answer once with the renumbered text after a renumbered notice', async () => {
+    const out = await run(
+      excerptConfig,
+      sameDocument(),
+      model('Svar [3:2] og [1:1-2].', { stream: true }),
+    );
+
+    const at = out.events.findIndex(
+      (e) =>
+        e.type === 'kernel.notice' && (e.data as { stage?: string }).stage === 'answer-discarded',
+    );
+    expect(out.events[at]?.data).toEqual({ stage: 'answer-discarded', reason: 'renumbered' });
+    const after = out.events
+      .slice(at + 1)
+      .filter((e) => e.type === 'kernel.part.delta')
+      .map((e) => (e.data as { text: string }).text);
+    expect(after).toEqual(['Svar [1] og [2].']);
+  });
+
+  it('drops a marker that names no excerpt in an excerpt answer', async () => {
+    const out = await run(
+      excerptConfig,
+      sameDocument(),
+      model('Svar [2] og [7].', { stream: true }),
+    );
+
+    expect(out.text?.body).toEqual({ kind: 'text', text: 'Svar [2] og.' });
+    expect(
+      (out.text?.meta as { citations: { index: number }[] }).citations.map((c) => c.index),
+    ).toEqual([2]);
+    const at = out.events.findIndex(
+      (e) =>
+        e.type === 'kernel.notice' && (e.data as { stage?: string }).stage === 'answer-discarded',
+    );
+    expect(out.events[at]?.data).toEqual({ stage: 'answer-discarded', reason: 'unknown-markers' });
+    const after = out.events
+      .slice(at + 1)
+      .filter((e) => e.type === 'kernel.part.delta')
+      .map((e) => (e.data as { text: string }).text);
+    expect(after).toEqual(['Svar [2] og.']);
+  });
+
+  it('asks the model to cite excerpts by sentence only when the service cites excerpts', async () => {
+    const byExcerpt = await run(excerptConfig, sameDocument(), model('Svar [2].'));
+    const byDocument = await run(
+      { strategy: { generate: true }, model: { primary: 'primary', tenant: '991825827' } },
+      sameDocument(),
+      model('Svar [2].'),
+    );
+
+    const promptOf = (out: { seen: ChatRequest[] }) =>
+      (out.seen[0]?.messages ?? []).map((m) => String(m.content)).join('\n');
+    expect(promptOf(byExcerpt)).toContain(excerptCitationInstruction);
+    expect(promptOf(byDocument)).not.toContain(excerptCitationInstruction);
+  });
+
+  it('sends only the cited excerpts as sources in excerpt mode, and every excerpt read when the answer cites nothing', async () => {
+    const cited = await run(excerptConfig, sameDocument(), model('Svar [3] og [2] og [3].'));
+    expect(cited.sources.map((s) => s.chunkId)).toEqual(['c2', 'c3']);
+
+    const uncited = await run(excerptConfig, sameDocument(), model('Svar uten fotnoter.'));
+    expect(uncited.sources.map((s) => s.chunkId)).toEqual(['c1', 'c2', 'c3']);
+  });
+
+  it("takes citeBy in rag-single-shot's config, labelled «Hva en fotnote peker på»", () => {
+    expect(ragConfig.safeParse({ citeBy: 'excerpt' }).success).toBe(true);
+    expect(ragConfig.safeParse({ citeBy: 'sentence' }).success).toBe(false);
+    expect(ragSchemaLabels.nb.citeBy).toMatchObject({
+      label: 'Hva en fotnote peker på',
+      values: { document: 'Et dokument', excerpt: 'Et utdrag' },
+    });
+    expect(ragSchemaLabels.en.citeBy?.label).toBe('What a footnote points to');
+    expect(ragSchemaLabels.meta?.citeBy).toEqual({ 'x-advanced': true });
   });
 });

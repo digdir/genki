@@ -1,35 +1,72 @@
 endpoints:
-  foundry-openai:
-    protocol: openai-chat
+  foundry:
     baseURL: ${FOUNDRY_OPENAI_BASE_URL}
-    auth: { kind: api-key, header: api-key, secret: secret://env/foundry-openai-key }
+    auth: { kind: api-key, secret: secret://env/foundry-openai-key }
+    operator: { name: Microsoft Azure, region: Sverige }
+    families:
+      openai: ''
+      anthropic: ${FOUNDRY_CLAUDE_BASE_URL}
     discovery:
-      source: azure-deployments
-      exclude: ['claude-*', 'text-embedding-*', '*-codex*', 'gpt-4.5-preview']
-      capabilities: [stream, tools, json-schema]
-  foundry-claude:
-    protocol: anthropic-messages
-    baseURL: ${FOUNDRY_CLAUDE_BASE_URL}
-    auth: { kind: api-key, secret: secret://env/foundry-claude-key }
-    discovery:
-      source: azure-deployments
-      from: foundry-openai
-      include: ['claude-*']
-      capabilities: [stream, tools, json-schema, reasoning]
+      # The gpt-5 family takes images as input
+      - source: azure-deployments
+        idPrefix: foundry-openai
+        include: ['gpt-5*']
+        exclude: ['*-codex*']
+        capabilities: [stream, tools, json-schema, vision]
+        maker: OpenAI
+        apis: { chat: openai/chat-completions@1 }
+      - source: azure-deployments
+        idPrefix: foundry-openai
+        exclude: ['claude-*', 'text-embedding-*', '*-codex*', 'gpt-4.5-preview', 'gpt-5*']
+        capabilities: [stream, tools, json-schema]
+        maker: OpenAI
+        apis: { chat: openai/chat-completions@1 }
+      - source: azure-deployments
+        idPrefix: foundry-claude
+        include: ['claude-*']
+        capabilities: [stream, tools, json-schema, reasoning]
+        maker: Anthropic
+        apis: { chat: anthropic/messages@1 }
   local-model:
-    protocol: openai-chat
     baseURL: ${LOCAL_MODEL_URL}
     auth: { kind: bearer, secret: secret://env/local-model-key }
+    families: { openai: '' }
 models:
   - id: local/echo
     endpoint: local-model
     deployment: echo
     residency: norway
     capabilities: [stream, json-schema]
+  - id: local/replay
+    endpoint: local-model
+    deployment: replay
+    residency: norway
   # gpt-6-luna on genki-test-ai is DataZoneStandard in Sweden Central and serves chat and the Decisions API
   - id: foundry-openai/gpt-6-luna
-    endpoint: foundry-openai
+    endpoint: foundry
     deployment: gpt-6-luna
+    maker: OpenAI
     residency: eu
     capabilities: [stream, tools, json-schema]
-    operations: [chat, decide]
+    apis: { chat: openai/chat-completions@1, decide: openai/decide@1 }
+  # The text-embedding-3 deployments on genki-test-ai are DataZoneStandard in the EU data zone
+  - id: foundry/text-embedding-3-small
+    endpoint: foundry
+    deployment: text-embedding-3-small
+    residency: eu
+    apis: { embed: openai/embeddings@1 }
+    embed: { dimensions: 1536, maxBatch: 64 }
+  - id: foundry/text-embedding-3-large
+    endpoint: foundry
+    deployment: text-embedding-3-large
+    residency: eu
+    apis: { embed: openai/embeddings@1 }
+    embed: { dimensions: 3072, maxBatch: 64 }
+  # 3-large sent at 1,536 dimensions, as the Kudos pilot (#92) chose: shortening cost nothing there.
+  - id: foundry/text-embedding-3-large-1536
+    endpoint: foundry
+    deployment: text-embedding-3-large
+    residency: eu
+    apis: { embed: openai/embeddings@1 }
+    embed: { dimensions: 1536, maxBatch: 64 }
+    options: { sendDimensions: true }

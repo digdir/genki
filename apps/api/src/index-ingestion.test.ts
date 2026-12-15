@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { DocumentConverter } from '@genai/ingest';
+import { hostPacer, onePage, type DocumentConverter } from '@genai/ingest';
 import { mayUseModels } from '@genai/composition';
 import type { Principal } from '@genai/contracts';
 import { envSecrets } from '@genai/kernel';
@@ -53,9 +53,9 @@ const jobFor = (
 
 const converted: string[] = [];
 const converter: DocumentConverter = {
-  toMarkdown: async (file) => {
+  convert: async (file) => {
     converted.push(file.name);
-    return `# ${file.name}\n\nKonvertert tekst fra ${file.name}.`;
+    return onePage(`# ${file.name}\n\nKonvertert tekst fra ${file.name}.`);
   },
 };
 
@@ -85,6 +85,7 @@ afterEach(async () => {
 });
 
 const signal = new AbortController().signal;
+const unpaced = () => hostPacer({ intervalMs: 0, readRobots: async () => undefined });
 
 const pdfSha = createHash('sha256').update('%PDF-1.7').digest('hex');
 
@@ -148,6 +149,7 @@ describe('index ingestion', () => {
       writers,
       residencyOf: () => 'norway',
       platformTenant: 'digdir',
+      hosts: unpaced(),
       web: {
         resolve: async () => ['93.184.216.34'],
         fetch: async (url) => {
@@ -246,6 +248,7 @@ describe('index ingestion', () => {
       residencyOf: () => 'norway',
       platformTenant: 'digdir',
       converter,
+      hosts: unpaced(),
       web: web({
         'https://www.example.no/sitemap.xml':
           '<urlset><url><loc>https://www.example.no/rapport.pdf</loc></url></urlset>',
@@ -451,21 +454,21 @@ describe('index ingestion', () => {
       ],
     });
     const pages: Record<string, unknown> = {
-      'https://kudos.dfo.no/api/v0/documents/search?page=1&type=Tildelingsbrev&query=Digitaliseringsdirektoratet':
+      'https://kudos.dfo.no/api/v0/documents?page=1&per_page=50&type=Tildelingsbrev&actor_name=Digitaliseringsdirektoratet&published_year_from=2024&sort=newest':
         {
           data: [
             doc(1, 'Tildelingsbrev', '2025-02-01', 'Digitaliseringsdirektoratet'),
             doc(2, 'Årsrapport', '2025-03-01', 'Digitaliseringsdirektoratet'),
           ],
-          meta: { current_page: 1, last_page: 2 },
+          meta: { current_page: 1, last_page: 2, total: 4 },
         },
-      'https://kudos.dfo.no/api/v0/documents/search?page=2&type=Tildelingsbrev&query=Digitaliseringsdirektoratet':
+      'https://kudos.dfo.no/api/v0/documents?page=2&per_page=50&type=Tildelingsbrev&actor_name=Digitaliseringsdirektoratet&published_year_from=2024&sort=newest':
         {
           data: [
             doc(3, 'Tildelingsbrev', '2020-01-01', 'Digitaliseringsdirektoratet'),
             doc(4, 'Tildelingsbrev', '2025-05-01', 'Skatteetaten'),
           ],
-          meta: { current_page: 2, last_page: 2 },
+          meta: { current_page: 2, last_page: 2, total: 4 },
         },
     };
     const fetched: string[] = [];
@@ -503,9 +506,9 @@ describe('index ingestion', () => {
     const report = await backend.run(jobFor(source), signal);
 
     expect(report).toMatchObject({ stored: 1, failed: [] });
-    expect(fetched.filter((u) => u.includes('/documents/search'))).toEqual([
-      'https://kudos.dfo.no/api/v0/documents/search?page=1&type=Tildelingsbrev&query=Digitaliseringsdirektoratet',
-      'https://kudos.dfo.no/api/v0/documents/search?page=2&type=Tildelingsbrev&query=Digitaliseringsdirektoratet',
+    expect(fetched.filter((u) => u.includes('/api/v0/documents?'))).toEqual([
+      'https://kudos.dfo.no/api/v0/documents?page=1&per_page=50&type=Tildelingsbrev&actor_name=Digitaliseringsdirektoratet&published_year_from=2024&sort=newest',
+      'https://kudos.dfo.no/api/v0/documents?page=2&per_page=50&type=Tildelingsbrev&actor_name=Digitaliseringsdirektoratet&published_year_from=2024&sort=newest',
     ]);
     expect(fetched.filter((u) => u.includes('files.kudos'))).toEqual([
       'https://files.kudos.example/1.pdf',
@@ -715,6 +718,7 @@ describe('website ingestion cancellation', () => {
       writers,
       residencyOf: () => 'norway',
       platformTenant: 'digdir',
+      hosts: unpaced(),
       web: {
         resolve: async () => ['93.184.216.34'],
         fetch: async (_url, init) => {

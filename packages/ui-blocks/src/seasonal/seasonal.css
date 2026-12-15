@@ -1,0 +1,157 @@
+/* The seasonal motifs the portal and the assistant share, drawn only where a host turns them on. */
+@layer ds.theme, ds.base, ds.components, genai.components;
+
+@layer genai.components {
+  :root[data-christmas],
+  .uib-christmas {
+    --christmas-hat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 28'%3E%3Cpath d='M4 21C6 10 13 3 22 3c5 0 8 4 7 9-2-3-5-4-7-3 3 4 4 8 5 12z' fill='%23c62828'/%3E%3Ccircle cx='29' cy='13' r='3' fill='%23fff' stroke='%23c9d1da' stroke-width='.8'/%3E%3Crect x='2' y='19' width='27' height='7' rx='3.5' fill='%23fff' stroke='%23c9d1da' stroke-width='.8'/%3E%3C/svg%3E");
+    --christmas-holly: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 17c-3-6-9-8-14-6 2 2 1 4 3 5-1 2 1 3 3 3 2 1 5 0 8-2z' fill='%231f7a3a'/%3E%3Cpath d='M16 17c1-7 6-11 12-11-1 3 1 4-1 6 1 2-1 3-2 4-2 2-6 2-9 1z' fill='%232e8b47'/%3E%3Ccircle cx='15' cy='19' r='2.6' fill='%23c62828'/%3E%3Ccircle cx='19' cy='20' r='2.6' fill='%23b71c1c'/%3E%3Ccircle cx='16.5' cy='22.5' r='2.6' fill='%23d32f2f'/%3E%3C/svg%3E");
+    --christmas-cap: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 9C2 3 6 2 10 4s6-3 11-2 6 4 11 3 7-4 12-3 6 4 11 3 6-3 11-2 6 4 11 3 7-4 12-3 4 3 10 6z' fill='%23fff' stroke='%23c9d1da' stroke-width='.6' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --christmas-gift: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='13' width='22' height='15' rx='2' fill='%23c62828'/%3E%3Crect x='3' y='9' width='26' height='6' rx='2' fill='%23d32f2f'/%3E%3Crect x='14' y='9' width='4' height='19' fill='%23f2c14e'/%3E%3Cpath d='M16 9c-3-6-9-5-8-2s5 2 8 2zm0 0c3-6 9-5 8-2s-5 2-8 2z' fill='none' stroke='%23f2c14e' stroke-width='2'/%3E%3C/svg%3E");
+    --christmas-bauble-red: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 30'%3E%3Cpath d='M8 0v12' stroke='%239aa4af' stroke-width='1'/%3E%3Crect x='5.5' y='11' width='5' height='4' rx='1' fill='%23c9a227'/%3E%3Ccircle cx='8' cy='21' r='7' fill='%23c62828'/%3E%3Ccircle cx='5.5' cy='18.5' r='1.8' fill='%23fff' opacity='.55'/%3E%3C/svg%3E");
+    --christmas-bauble-gold: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 30'%3E%3Cpath d='M8 0v12' stroke='%239aa4af' stroke-width='1'/%3E%3Crect x='5.5' y='11' width='5' height='4' rx='1' fill='%23c9a227'/%3E%3Ccircle cx='8' cy='21' r='7' fill='%23d4a017'/%3E%3Ccircle cx='5.5' cy='18.5' r='1.8' fill='%23fff' opacity='.55'/%3E%3C/svg%3E");
+    --christmas-bauble-green: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 30'%3E%3Cpath d='M8 0v12' stroke='%239aa4af' stroke-width='1'/%3E%3Crect x='5.5' y='11' width='5' height='4' rx='1' fill='%23c9a227'/%3E%3Ccircle cx='8' cy='21' r='7' fill='%232e8b47'/%3E%3Ccircle cx='5.5' cy='18.5' r='1.8' fill='%23fff' opacity='.55'/%3E%3C/svg%3E");
+    --christmas-wire: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 14' preserveAspectRatio='none'%3E%3Cpath d='M0 2Q30 14 60 2' fill='none' stroke='%235b6670' stroke-width='1.2' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  }
+
+  .christmas-lights i {
+    inline-size: var(--genai-seasonal-bulb-size, 6px);
+    aspect-ratio: 2 / 3;
+    margin-block-start: var(--genai-seasonal-bulb-drop, 5px);
+    border-radius: var(--genai-seasonal-bulb-border-radius, var(--ds-border-radius-full));
+    background: var(--genai-seasonal-bulb-first, var(--ds-color-brand1-base-default));
+  }
+
+  .christmas-lights i:nth-child(4n + 2) {
+    background: var(--genai-seasonal-bulb-second, var(--ds-color-brand2-base-default));
+  }
+
+  .christmas-lights i:nth-child(4n + 3) {
+    background: var(--genai-seasonal-bulb-third, var(--ds-color-success-base-default));
+  }
+
+  .christmas-lights i:nth-child(4n) {
+    background: var(--genai-seasonal-bulb-fourth, var(--ds-color-info-base-default));
+  }
+
+  .christmas-lights[data-phase='1'] i:nth-child(4n + 1),
+  .christmas-lights[data-phase='2'] i:nth-child(4n + 2),
+  .christmas-lights[data-phase='3'] i:nth-child(4n + 3),
+  .christmas-lights[data-phase='4'] i:nth-child(4n) {
+    opacity: 0.5;
+  }
+
+  .christmas-tree {
+    flex: none;
+  }
+
+  .christmas-snow {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    inline-size: 100%;
+    block-size: 100%;
+    pointer-events: none;
+    color: var(--genai-seasonal-snow-color, var(--ds-color-neutral-border-default));
+    opacity: 0.6;
+  }
+
+  [data-color-scheme='dark'] .christmas-snow {
+    color: var(--genai-seasonal-snow-color-dark, var(--ds-color-neutral-text-default));
+    opacity: 0.45;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-color-scheme='auto'] .christmas-snow {
+      color: var(--genai-seasonal-snow-color-dark, var(--ds-color-neutral-text-default));
+      opacity: 0.45;
+    }
+  }
+
+  /* The assistant: snow on the cards' ground, a string of lights over the main column. */
+  .uib-christmas[data-frame='cards'] {
+    isolation: isolate;
+  }
+
+  .uib-christmas[data-drawer] .christmas-snow {
+    display: none;
+  }
+
+  .uib-christmas > .uib-shell-side > .uib-shell-box,
+  .uib-christmas > .uib-shell-side > .uib-shell-fill > .uib-shell-box {
+    position: relative;
+  }
+
+  .uib-christmas > .uib-shell-main > .christmas-lights,
+  .uib-christmas > .uib-shell-side > .uib-shell-box > .christmas-lights,
+  .uib-christmas > .uib-shell-side > .uib-shell-fill > .uib-shell-box > .christmas-lights {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--genai-seasonal-lights-inset, var(--ds-size-4));
+    z-index: 2;
+    display: flex;
+    justify-content: space-between;
+    block-size: var(--genai-seasonal-lights-height, 14px);
+    background: var(--christmas-wire) 0 0 / var(--genai-seasonal-wire-width, 60px) 100% repeat-x;
+    padding: 0;
+    pointer-events: none;
+  }
+
+  .uib-christmas .christmas-tree {
+    color: var(--genai-seasonal-tree-color, var(--ds-color-success-text-subtle));
+  }
+
+  .uib-christmas :is(.uib-threads-new, .uib-composer-send) {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .uib-christmas :is(.uib-threads-new, .uib-composer-send)::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--genai-seasonal-frost-inset, 0);
+    block-size: var(--genai-seasonal-frost-height, 5px);
+    background: var(--christmas-cap) center / 100% 100% no-repeat;
+    transform: scaleY(-1);
+    pointer-events: none;
+  }
+
+  .uib-christmas :is(.uib-threads-new, .uib-composer-send):focus-visible::after {
+    display: none;
+  }
+
+  .uib-christmas .uib-composer-frame {
+    position: relative;
+  }
+
+  .uib-christmas .uib-composer-frame::after {
+    content: '';
+    position: absolute;
+    inset-block-start: calc(var(--genai-seasonal-cap-height, 9px) / -2);
+    inset-inline: var(--genai-seasonal-cap-inset, var(--ds-size-3));
+    block-size: var(--genai-seasonal-cap-height, 9px);
+    background: var(--christmas-cap) center / 100% 100% no-repeat;
+    pointer-events: none;
+  }
+
+  .uib-christmas .uib-composer-frame:focus-within::after {
+    display: none;
+  }
+
+  .uib-christmas :where(.uib-shell-profile, .uib-shell-profile-rail) {
+    position: relative;
+  }
+
+  .uib-christmas :where(.uib-shell-profile, .uib-shell-profile-rail)::before {
+    content: '';
+    position: absolute;
+    inset-block-start: calc(-1 * var(--genai-seasonal-hat-top, 3px));
+    inset-inline-start: var(--genai-seasonal-hat-start, 12px);
+    inline-size: var(--genai-seasonal-hat-size, 22px);
+    aspect-ratio: 32 / 28;
+    background: var(--christmas-hat) center / contain no-repeat;
+    transform: rotate(-14deg);
+    pointer-events: none;
+  }
+}

@@ -45,7 +45,8 @@ export const platformBlocks = {
   blockClassifyName: 'Classify',
   blockClassifyDescription: 'Picks exactly one category for a text.',
   blockRetrieveName: 'Search',
-  blockRetrieveDescription: "Plans searches and fetches text chunks from the service's datasets.",
+  blockRetrieveDescription:
+    "Plans searches and fetches text chunks from the service's document collections.",
   blockRerankName: 'Rank the results',
   blockRerankDescription: 'Ranks the text chunks and puts together the basis the model reads.',
   blockSynthesizeName: 'Write the answer from the basis',
@@ -69,7 +70,7 @@ export const platformBlocks = {
     'Lets the model search, read and answer by itself, as one step in the flow.',
   blockDocumentsName: 'Find documents',
   blockDocumentsDescription:
-    "Lists documents from the service's datasets by type, organisation, year or id. Writes no text.",
+    "Lists documents from the service's document collections by type, organisation, year or id. Writes no text.",
   blockReadDocumentName: 'Read one document',
   blockReadDocumentDescription:
     'Fetches the text chunks of one document, and can rank them by a question and keep the best.',
@@ -78,8 +79,28 @@ export const platformBlocks = {
     'Puts the results of a loop together into a table where each cell has its source. Can be downloaded as CSV.',
   blockToolName: 'Call a tool',
   blockToolDescription:
-    'Calls one tool from a registered tool source with values from the flow, and passes the result on to later steps.',
+    'Calls one tool from a registered connection with values from the flow, and passes the result on to later steps.',
   blockCallOperationName: 'Call an operation',
   blockCallOperationDescription:
     "Calls a reviewed kind of model operation on one of the service's models, with values from the flow. It runs under the service's guardrails and is masked, metered and audited.",
+  blockCellCheckName: 'Check the cells against the sources',
+  blockCellCheckDescription: 'Empties a table cell its own excerpts do not support.',
+  blockEntityTableName: 'Make a table per organisation',
+  blockEntityTableDescription:
+    'Builds one row per organisation from a loop over the organisations, and says what was not stated or not read.',
+  blockResearchFigureName: 'Make a figure with sources',
+  blockResearchFigureDescription:
+    'Shows an extracted table as a figure, with the source of each cell.',
+  blockPlanName: 'Make a plan',
+  blockPlanDescription:
+    'Proposes a plan the user can change before a long search, or answers a narrow question at once.',
+  blockScopeName: 'Scope the research',
+  blockScopeDescription:
+    'Proposes a plan card with the meaning of the question, rules, sub-questions, filters, format and an estimate, which the user edits and starts.',
+  blockRefineName: 'Refine the answer',
+  blockRefineDescription:
+    'Rewrites the previous answer from the sources it already read, without a new search.',
+  blockScreenName: 'Screen the documents',
+  blockScreenDescription:
+    'Keeps or drops each document against the scope before any is read, with a short reason. The user sees what was dropped and can add it back.',
 } satisfies Translation<typeof source>;

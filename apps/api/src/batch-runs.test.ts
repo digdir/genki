@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import type { Principal } from '@genai/contracts';
+import { maxLeftOut, type Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { envSecrets } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
@@ -13,19 +13,16 @@ import { PLATFORM_RIGHTS, trustedEntraScope } from '@genai/identity';
 import { createAdmin } from './admin.js';
 import { restartMessage } from './background-lease.js';
 import { batchRunsModule, createBatchRunsModule } from './batch-run-routes.js';
-import {
-  batchEstimateKind,
-  batchItemKind,
-  batchRunKind,
-  notFoundOf,
-  type Range,
-} from './batch-runs.js';
+import { batchEstimateKind, batchItemKind, batchRunKind, type Range } from './batch-runs.js';
 import { resolveCatalog } from './catalogs.js';
 import { localeMiddleware } from './i18n/index.js';
+import { notFoundOf } from './not-found.js';
 import { createPlatform, platformModules } from './composition.js';
 import { appendVersion, InMemoryConfigEntryStore } from './config-store.js';
 import { serviceLifecycleKind } from './service-lifecycle.js';
 import type { ModelPrice } from './draft-runner.js';
+import { seededKnowledge, seedOnMemory } from '@genai/composition/memory-seed.test-utils';
+import type { IndexDocument } from '@genai/port-knowledge';
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
@@ -55,6 +52,13 @@ const people: Record<string, Principal> = {
     subject: 'erik',
     tenant,
     authorizedFor: [{ org: tenant, actions: ['use-services'] }],
+  },
+  mona: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'mona',
+    tenant,
+    authorizedFor: [{ org: tenant, actions: ['use-services', 'manage-services'] }],
   },
   ola: { kind: 'employee', issuer: 'test', subject: 'ola', tenant: other },
   entra: {
@@ -126,69 +130,23 @@ const kudosDocs = [
   },
 ];
 
-const docsCollection = 'KUDOS_preprod_v4_documents_ab897fbdedfa';
-
-const kudosChunks = kudosDocs.flatMap((d) =>
-  [0, 1].map((position) => ({
-    chunk_id: `${d.doc_num}-${position}`,
-    doc_num: d.doc_num,
-    chunk_index: position,
-    content_markdown: `Fra ${d.title}: tekst ${position + 1} om digitalisering.`,
-    search_phrase: `digitalisering i ${d.title}`,
-    metadata: d.title,
-    [docsCollection]: { title: d.title, url: `https://kudos.example.no/${d.doc_num}` },
-  })),
-);
-
-const clauseHolds = (record: Record<string, unknown>, clause: string): boolean => {
-  const joined = /^\$\w+\((.*)\)$/.exec(clause);
-  if (joined) return (joined[1] ?? '').split(' && ').every((c) => clauseHolds(record, c));
-  const m = /^(\w+):(>=|<=|=)?(.*)$/.exec(clause);
-  if (!m) return true;
-  const value = record[m[1] ?? ''];
-  const raw = (m[3] ?? '').replace(/`/g, '');
-  if (m[2] === '>=') return Number(value) >= Number(raw);
-  if (m[2] === '<=') return Number(value) <= Number(raw);
-  const list = raw.startsWith('[') ? raw.slice(1, -1).split(',') : [raw];
-  return list.includes(String(value));
-};
-
-const matchesFilter = (record: Record<string, unknown>, filter: unknown) => {
-  if (typeof filter !== 'string') return true;
-  const joined = /^\$\w+\((.*)\)$/.exec(filter);
-  const clauses = (joined ? (joined[1] ?? '') : filter).split(' && ');
-  return clauses.every((c) => clauseHolds(record, c));
-};
-
-const typesenseSearch = (s: Record<string, unknown>) => {
-  const onDocs = s.collection === docsCollection;
-  const records: Record<string, unknown>[] = onDocs
-    ? kudosDocs
-    : kudosChunks.map((c) => ({ ...kudosDocs.find((d) => d.doc_num === c.doc_num), ...c }));
-  const found = records.filter((r) => matchesFilter(r, s.filter_by));
-  if (typeof s.facet_by === 'string')
-    return {
-      found: found.length,
-      hits: [],
-      facet_counts: s.facet_by.split(',').map((field) => {
-        const counts = new Map<string, number>();
-        for (const r of found)
-          counts.set(String(r[field] ?? ''), (counts.get(String(r[field] ?? '')) ?? 0) + 1);
-        return {
-          field_name: field,
-          counts: [...counts].map(([value, count]) => ({ value, count })),
-        };
-      }),
-    };
-  const perPage = Number(s.per_page ?? 10);
-  const page = Number(s.page ?? 1);
-  return {
-    found: found.length,
-    hits: found
-      .slice((page - 1) * perPage, page * perPage)
-      .map((document) => ({ document, text_match_info: { score: 1 } })),
-  };
-};
+const kudosCorpus = (): IndexDocument[] =>
+  kudosDocs.map(({ doc_num, title, ...fields }) => ({
+    id: doc_num,
+    title,
+    ...(doc_num === '330296' ? {} : { url: `https://kudos.example.no/${doc_num}` }),
+    fields,
+    chunks: [0, 1].map((position) => ({
+      id: `${doc_num}-${position}`,
+      position,
+      text: `Fra ${title}: tekst ${position + 1} om digitalisering.`,
+    })),
+    phrases: [0, 1].map((position) => ({
+      id: `${doc_num}-${position}-p`,
+      chunkId: `${doc_num}-${position}`,
+      text: `digitalisering i ${title}`,
+    })),
+  }));
 
 const reply = (content: string, stream: boolean, completion = 20, prompt = 100) =>
   stream
@@ -266,7 +224,6 @@ const boot = async (options: BootOptions = {}) => {
     prompt: (_call: number) => 100,
     answer: (_user: string): string | undefined => undefined,
     modelCalls: 0,
-    searches: [] as Record<string, unknown>[],
     users: [] as string[],
     bodies: [] as Record<string, unknown>[],
   };
@@ -294,25 +251,18 @@ const boot = async (options: BootOptions = {}) => {
       state.prompt(state.modelCalls - 1),
     );
   });
-  const search = await fakeHttp((body: Record<string, unknown>) => {
-    const searches = (body.searches ?? []) as Record<string, unknown>[];
-    state.searches.push(...searches);
-    return { status: 200, json: { results: searches.map(typesenseSearch) } };
-  });
-  servers.push(model, search);
-  const env = {
-    FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1`,
-    TYPESENSE_URL: search.url,
-    COLBERT_API_URL: search.url,
-  };
+  const search = await seededKnowledge({ 'digdir/kudos': kudosCorpus() });
+  servers.push(model);
+  const env = { FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1` };
   const background: Promise<void>[] = [];
   const platform = await createPlatform({
     catalogs: {
       models: resolveCatalog(yaml('models.yaml'), 'models', env).catalog as ModelCatalog,
-      knowledge: resolveCatalog(yaml('knowledge.yaml'), 'datasets', env).catalog,
+      knowledge: resolveCatalog(seedOnMemory(yaml('knowledge.yaml')), 'datasets', env).catalog,
       rerank: resolveCatalog(yaml('rerank.yaml'), 'rerankers', env).catalog,
     },
-    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm', TYPESENSE_KEY: 't', COLBERT_API_KEY: 'c' }),
+    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
+    knowledgeEngines: [search.engine],
     definitions: (plugins) => new InMemoryDefinitionStore(plugins),
     blobStore: new InMemoryBlobStore(),
     policy: { decide: async () => ({ allow: true }) },
@@ -482,16 +432,6 @@ describe('batch runs over a document set', () => {
     expect(env.state.modelCalls).toBe(0);
   });
 
-  it('asks the search engine for up to 1000 values per filter so every Kudos organisation can be chosen', async () => {
-    const env = await boot();
-
-    await env.send('GET', `${base}/sources`);
-
-    const faceted = env.state.searches.filter((s) => typeof s.facet_by === 'string');
-    expect(faceted.length).toBeGreaterThan(0);
-    expect(faceted.every((s) => s.max_facet_values === 1000)).toBe(true);
-  });
-
   it('measures three documents spread by size unless the sample is skipped, and derives the range from them', async () => {
     const env = await boot();
     env.state.broken = false;
@@ -577,6 +517,27 @@ describe('batch runs over a document set', () => {
     const uncapped = await env.send('POST', base, 'kari', { estimate: estimate.id });
     expect(uncapped.status).toBe(400);
     expect(uncapped.body.errors).toEqual([expect.objectContaining({ path: 'maxCostNok' })]);
+  });
+
+  it('keeps the name given at start on the run and in the list, and refuses one over 120 characters', async () => {
+    const env = await boot();
+    const estimate = await estimateFor(env);
+
+    const tooLong = await env.send('POST', base, 'kari', {
+      estimate: estimate.id,
+      maxCostNok: 5,
+      name: 'x'.repeat(121),
+    });
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body.errors).toEqual([expect.objectContaining({ path: 'name' })]);
+    const run = await runTo(env, {
+      estimate: estimate.id,
+      maxCostNok: 5,
+      name: '  Spørsmål fra HR-postkassen ',
+    });
+    expect(run.name).toBe('Spørsmål fra HR-postkassen');
+    const listed = await env.send('GET', base, 'kari');
+    expect((listed.body.data as { name?: string }[])[0]?.name).toBe('Spørsmål fra HR-postkassen');
   });
 
   it('runs each document, records output, sources, tokens and cost, and retries the failed one', async () => {
@@ -739,10 +700,14 @@ describe('batch runs over a document set', () => {
     const nb = await env.send('GET', `${base}/${String(run.id)}/export?format=csv`);
 
     const [enHeader, ...enRows] = String(en.body).replace('\uFEFF', '').split('\r\n');
-    expect(enHeader).toContain('No.;Document ID;Title;Link;Dataset;Status;Answer;Truncated');
+    expect(enHeader).toContain(
+      'No.;Document ID;Title;Link;Document collection;Status;Answer;Truncated',
+    );
     expect(enRows.join('\n')).toContain(';Completed;');
     expect(enRows.join('\n')).toContain(';Nothing found;I could not find it in the report.;No;');
-    expect(String(nb.body)).toContain('Nr;Dokument-ID;Tittel;Lenke;Datasett;Status;Svar;Avkortet');
+    expect(String(nb.body)).toContain(
+      'Nr;Dokument-ID;Tittel;Lenke;Dokumentsamling;Status;Svar;Avkortet',
+    );
     expect(String(nb.body)).toContain(';Ikke funnet;I could not find it in the report.;Nei;');
   });
 
@@ -828,10 +793,10 @@ describe('batch runs over a document set', () => {
       .replace(/^\uFEFF/, '')
       .split('\r\n');
     expect(lines[0]).toBe(
-      'Nr;Dokument-ID;Tittel;Lenke;Datasett;Status;Svar;Avkortet;Feil;Kilder;Tjeneste;Tjenesteversjon;Modell;Tokens inn;Tokens ut;Kostnad (kr);Oppgave',
+      'Nr;Dokument-ID;Tittel;Lenke;Dokumentsamling;Status;Svar;Avkortet;Feil;Kilder;Tjeneste;Tjenesteversjon;Modell;Tokens inn;Tokens ut;Kostnad (kr);Oppgave',
     );
     expect(lines[2]).toContain(
-      'd2;Årsrapport 2024 Digdir;;digdir/kudos;Fullført;Sammendrag av Årsrapport 2024 Digdir;Nei;',
+      'd2;Årsrapport 2024 Digdir;https://kudos.example.no/d2;digdir/kudos;Fullført;Sammendrag av Årsrapport 2024 Digdir;Nei;',
     );
     expect((json.body.items as Record<string, unknown>[])[1]).toMatchObject({
       document: { id: 'd2', title: 'Årsrapport 2024 Digdir', dataset: 'digdir/kudos' },
@@ -843,9 +808,9 @@ describe('batch runs over a document set', () => {
     });
   });
 
-  it('links a retired numeric Kudos document and its sources to a Kudos title search in the run and its exports', async () => {
+  it('links an old numeric Kudos document and its sources to its Kudos page by UUID in the run and its exports', async () => {
     const env = await boot();
-    const search = 'https://kudos.dfo.no/dokumenter?query=Tildelingsbrev%202021';
+    const page = 'https://kudos.dfo.no/dokument/40adee75-df78-4d8a-8587-21761020d3f9';
     const estimate = await estimateFor(env, { dataset: 'digdir/kudos', documents: ['330296'] });
     const run = await runTo(env, { estimate: estimate.id, maxCostNok: 5 });
 
@@ -855,12 +820,19 @@ describe('batch runs over a document set', () => {
 
     expect((detail.body.items as { document: unknown }[])[0]?.document).toMatchObject({
       id: '330296',
-      url: search,
+      url: page,
     });
-    expect(String(csv.body)).toContain(`330296;Tildelingsbrev 2021;${search};digdir/kudos`);
+    expect((detail.body.items as { sources: unknown[] }[])[0]?.sources).toContainEqual(
+      expect.objectContaining({ document: '330296', url: page }),
+    );
+    expect(String(csv.body)).toContain(`330296;Tildelingsbrev 2021;${page};digdir/kudos`);
+    expect(String(csv.body)).toContain(`;Tildelingsbrev 2021 ${page};`);
     expect((json.body.items as { document: unknown }[])[0]?.document).toMatchObject({
-      url: search,
+      url: page,
     });
+    expect((json.body.items as { sources: unknown[] }[])[0]?.sources).toContainEqual(
+      expect.objectContaining({ document: '330296', url: page }),
+    );
   });
 
   it('runs only the named documents when ids are given', async () => {
@@ -870,6 +842,40 @@ describe('batch runs over a document set', () => {
 
     expect(estimate.items).toBe(2);
     expect((estimate.preview as { id: string }[]).map((d) => d.id)).toEqual(['d2', 'd6']);
+  });
+
+  it('leaves the documents the person took out of the selection out of the estimate and so out of the run, each id trimmed and counted once', async () => {
+    const env = await boot();
+
+    const all = await estimateFor(env);
+    const kept = (all.preview as { id: string }[]).map((d) => d.id);
+    const leftOut = [` ${kept[0]}`, `${kept[1]} `, kept[0]];
+    const estimate = await estimateFor(env, { ...annualReports, leftOut });
+
+    expect(estimate.items).toBe(kept.length - 2);
+    expect((estimate.preview as { id: string }[]).map((d) => d.id)).toEqual(kept.slice(2));
+  });
+
+  it(`refuses more than ${maxLeftOut} left-out documents, or a blank one, on an estimate`, async () => {
+    const env = await boot();
+
+    for (const leftOut of [Array.from({ length: maxLeftOut + 1 }, (_, i) => `d${i}`), ['  ']]) {
+      const res = await env.send('POST', `${base}/estimate`, 'kari', {
+        ...annualReports,
+        sample: false,
+        leftOut,
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        errors: [
+          {
+            path: 'leftOut',
+            message: `leftOut is a list of at most ${maxLeftOut} document ids of 1 to 200 characters`,
+          },
+        ],
+      });
+    }
   });
 
   it('cancels a run so the remaining documents are not processed', async () => {
@@ -932,12 +938,12 @@ describe('batch runs over a document set', () => {
     const estimate = await estimateFor(env);
     const run = await runTo(env, { estimate: estimate.id, maxCostNok: 5 });
 
-    const listed = (await env.send('GET', base, 'erik')).body.data as Record<string, unknown>[];
-    const detail = (await env.send('GET', `${base}/${String(run.id)}`, 'erik')).body;
-    const json = (await env.send('GET', `${base}/${String(run.id)}/export?format=json`, 'erik'))
+    const listed = (await env.send('GET', base, 'mona')).body.data as Record<string, unknown>[];
+    const detail = (await env.send('GET', `${base}/${String(run.id)}`, 'mona')).body;
+    const json = (await env.send('GET', `${base}/${String(run.id)}/export?format=json`, 'mona'))
       .body;
     const csv = String(
-      (await env.send('GET', `${base}/${String(run.id)}/export?format=csv`, 'erik')).body,
+      (await env.send('GET', `${base}/${String(run.id)}/export?format=csv`, 'mona')).body,
     );
     const own = (await env.send('GET', `${base}/${String(run.id)}`, 'kari')).body;
 
@@ -961,7 +967,7 @@ describe('batch runs over a document set', () => {
     expect(own).toHaveProperty('tokens');
   });
 
-  it('keeps runs to their tenant and needs the right to manage services to start one', async () => {
+  it('keeps runs to their tenant and needs the right to manage services to start or read one', async () => {
     const env = await boot();
     const estimate = await estimateFor(env);
     const run = await runTo(env, { estimate: estimate.id, maxCostNok: 5 });
@@ -980,7 +986,9 @@ describe('batch runs over a document set', () => {
     expect(
       (await env.send('POST', base, 'erik', { estimate: estimate.id, maxCostNok: 5 })).status,
     ).toBe(403);
-    expect((await env.send('GET', base, 'erik')).body.data).toHaveLength(1);
+    expect((await env.send('GET', base, 'erik')).status).toBe(403);
+    expect((await env.send('GET', `${base}/${String(run.id)}`, 'erik')).status).toBe(403);
+    expect((await env.send('GET', base, 'mona')).body.data).toHaveLength(1);
   });
 });
 
@@ -1040,13 +1048,7 @@ const runService = async (env: Env, id: string) => {
   return (await env.send('GET', `${path}/${String(started.body.id)}`)).body;
 };
 
-const chunkSearches = (env: Env) =>
-  env.state.searches.filter(
-    (s) =>
-      s.collection !== docsCollection &&
-      typeof s.facet_by !== 'string' &&
-      !String(s.filter_by).startsWith('chunk_id:='),
-  );
+const chunkSearches = (env: Env) => env.search.searches();
 
 describe('documents in a batch run are the only knowledge each item sees', () => {
   it('scopes every search of a rag service to the item document, and cites only its chunks', async () => {
@@ -1054,7 +1056,7 @@ describe('documents in a batch run are the only knowledge each item sees', () =>
     env.state.broken = false;
     const published = await env.platform.definitions.publish(ragService, 'kari', 'første');
     expect(published.ok).toBe(true);
-    env.state.searches.length = 0;
+    env.search.reads.length = 0;
 
     const run = await runService(env, 'kilder');
 
@@ -1070,8 +1072,7 @@ describe('documents in a batch run are the only knowledge each item sees', () =>
     }
     const searched = chunkSearches(env);
     expect(searched.length).toBeGreaterThan(0);
-    for (const s of searched)
-      expect(String(s.filter_by)).toMatch(/doc_num:=\[`d[124]`\]|doc_num:=`d[124]`/);
+    for (const s of searched) expect(JSON.stringify(s.filters?.doc_num)).toMatch(/"d[124]"/);
   });
 
   it('gives a single-call service the text of its own document only', async () => {
@@ -1094,18 +1095,15 @@ describe('documents in a batch run are the only knowledge each item sees', () =>
     env.state.broken = false;
     expect((await env.platform.definitions.publish(readingFlow, 'kari', 'første')).ok).toBe(true);
     expect((await env.platform.definitions.publish(flowService, 'kari', 'første')).ok).toBe(true);
-    env.state.searches.length = 0;
+    env.search.reads.length = 0;
 
     const run = await runService(env, 'flyt');
 
     expect(run).toMatchObject({ status: 'succeeded', counts: { succeeded: 3 } });
-    const ranges = chunkSearches(env).filter((s) => String(s.sort_by).startsWith('chunk_index'));
-    expect(ranges.map((s) => /doc_num:=`(d\d)`/.exec(String(s.filter_by))?.[1]).sort()).toEqual([
-      'd1',
-      'd2',
-      'd4',
-    ]);
-    for (const s of chunkSearches(env)) expect(String(s.filter_by)).toMatch(/d[124]/);
+    const ranges = env.search.reads.filter((r) => r.op === 'range');
+    expect(ranges.map((r) => r.document).sort()).toEqual(['d1', 'd2', 'd4']);
+    for (const s of chunkSearches(env))
+      expect(JSON.stringify(s.filters?.doc_num)).toMatch(/d[124]/);
   });
 });
 
@@ -1138,6 +1136,41 @@ describe('a batch run keeps the version it was estimated on', () => {
     );
     expect(env.state.users.some((u) => u.includes('Ny versjon.'))).toBe(false);
     expect(env.state.users.filter((u) => u.includes('Oppsummer kort.'))).toHaveLength(6);
+  });
+});
+
+describe('a batch run of a service with environments', () => {
+  it('runs on the version prod runs, not a newer one only test runs', async () => {
+    const env = await boot();
+    const added = await env.send(
+      'POST',
+      `/tenants/${tenant}/services/oppsummering/environments`,
+      'kari',
+      {
+        name: 'test',
+      },
+    );
+    expect(added.status).toBe(201);
+    const republished = await env.platform.definitions.publish(
+      {
+        ...service,
+        spec: {
+          ...service.spec,
+          strategy: { ...service.spec.strategy, config: { instructions: 'Ny versjon.' } },
+        },
+      },
+      'kari',
+      'andre',
+    );
+    expect(republished.ok).toBe(true);
+    env.state.broken = false;
+
+    const estimate = await estimateFor(env);
+    const run = await runTo(env, { estimate: estimate.id, maxCostNok: 5 });
+
+    expect(estimate).toMatchObject({ version: 1 });
+    expect(run).toMatchObject({ version: 1 });
+    expect(env.state.users.some((u) => u.includes('Ny versjon.'))).toBe(false);
   });
 });
 
@@ -1281,7 +1314,9 @@ describe('batch runs after a restart', () => {
 describe('approval above the per-job limit', () => {
   it('says the estimate needs approval when it is above the tenant limit, and refuses to start without a reason', async () => {
     const env = await boot();
-    expect(env.platform.settings.setTenant(tenant, 'batch.approvalLimitNok', 0.5).ok).toBe(true);
+    expect(
+      env.platform.settings.setTenant(tenant, 'batch.approvalLimitNok', 0.5, 'operator').ok,
+    ).toBe(true);
     const estimate = await estimateFor(env);
 
     expect(estimate.approval).toEqual({ limitNok: 0.5, required: true });
@@ -1507,7 +1542,7 @@ describe('a run stored by an earlier version of the platform', () => {
     });
     return boot({ store });
   };
-  const search = 'https://kudos.dfo.no/dokumenter?query=Tildelingsbrev%202021';
+  const page = 'https://kudos.dfo.no/dokument/40adee75-df78-4d8a-8587-21761020d3f9';
 
   it('exports every row with its document link and each source once', async () => {
     const env = await legacy();
@@ -1515,8 +1550,8 @@ describe('a run stored by an earlier version of the platform', () => {
     const csv = String((await env.send('GET', `${base}/gammel/export?format=csv`)).body);
 
     const row = csv.split('\r\n').find((l) => l.startsWith('1;')) ?? '';
-    expect(row).toContain(`330296;Tildelingsbrev 2021;${search};digdir/kudos;Fullført`);
-    expect(row).toContain(`;Tildelingsbrev 2021 ${search};oppsummering;`);
+    expect(row).toContain(`330296;Tildelingsbrev 2021;${page};digdir/kudos;Fullført`);
+    expect(row).toContain(`;Tildelingsbrev 2021 ${page};oppsummering;`);
     expect(row.split('Tildelingsbrev 2021').length - 1).toBe(2);
   });
 
@@ -1570,7 +1605,7 @@ describe('a run stored by an earlier version of the platform', () => {
 });
 
 describe('who started a batch run', () => {
-  it('stores the name of the person who starts a run and shows it to everyone', async () => {
+  it('stores the name of the person who starts a run and shows it to whoever reads the runs', async () => {
     const env = await boot();
     const estimate = await estimateFor(env);
 
@@ -1582,7 +1617,7 @@ describe('who started a batch run', () => {
       { 'actor-name': encodeURIComponent('Kari Nordmann') },
     );
     await env.settled();
-    const listed = await env.send('GET', base, 'erik');
+    const listed = await env.send('GET', base, 'mona');
 
     expect(started.body.startedByName).toBe('Kari Nordmann');
     expect((listed.body.data as Record<string, unknown>[])[0]?.startedByName).toBe('Kari Nordmann');
@@ -1613,7 +1648,9 @@ describe('a batch run within the monthly token quota', () => {
     env.state.broken = false;
     const estimate = await estimateFor(env);
     await runTo(env, { estimate: estimate.id, maxCostNok: 5 });
-    expect(env.platform.settings.setTenant(tenant, 'usage.monthlyTokens', 100).ok).toBe(true);
+    expect(env.platform.settings.setTenant(tenant, 'usage.monthlyTokens', 100, 'operator').ok).toBe(
+      true,
+    );
 
     const next = await estimateFor(env);
     const refused = await env.send('POST', base, 'kari', { estimate: next.id, maxCostNok: 5 });
@@ -1630,7 +1667,12 @@ describe('a batch run within the monthly token quota', () => {
     const reservation = perItem.inputTokens.high + perItem.outputTokens.high;
     const used = env.state.bodies.length * 120;
     expect(
-      env.platform.settings.setTenant(tenant, 'usage.monthlyTokens', used + reservation + 60).ok,
+      env.platform.settings.setTenant(
+        tenant,
+        'usage.monthlyTokens',
+        used + reservation + 60,
+        'operator',
+      ).ok,
     ).toBe(true);
 
     const run = await runTo(env, { estimate: estimate.id, maxCostNok: 50, concurrency: 1 });

@@ -67,4 +67,27 @@ export class PostgresConfigEntries {
     );
     return found.rows.map(toEntry);
   }
+
+  async exclusive<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query(
+        `select pg_advisory_lock(hashtext('genai-config-entries'), hashtext($1))`,
+        [key],
+      );
+    } catch (error) {
+      client.release(true);
+      throw error;
+    }
+    try {
+      return await work();
+    } finally {
+      await client
+        .query(`select pg_advisory_unlock(hashtext('genai-config-entries'), hashtext($1))`, [key])
+        .then(
+          () => client.release(),
+          (error: unknown) => client.release(error instanceof Error ? error : true),
+        );
+    }
+  }
 }

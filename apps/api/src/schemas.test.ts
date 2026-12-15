@@ -6,14 +6,15 @@ import { parse as parseYaml } from 'yaml';
 import type { z } from 'zod';
 import { isSchemaWidget, missingLabels, schemaProperties, type Principal } from '@genai/contracts';
 import {
+  blockDefinition,
   platformSettings,
   serviceDefinition,
   skillDefinition,
   stepFlowDefinition,
 } from '@genai/definitions';
 import { guardrailSchemas } from '@genai/guardrails';
+import { chunkStrategySpec, pipelineSpec } from '@genai/ingest';
 import { isPlatformRight } from '@genai/identity';
-import { embeddingCatalog } from '@genai/port-embedding';
 import { knowledgeCatalog } from '@genai/port-knowledge';
 import { modelCatalog } from '@genai/port-model';
 import { rerankCatalog } from '@genai/port-rerank';
@@ -124,6 +125,54 @@ describe('configuration schemas (ADR 0030)', () => {
     expect(rights.filter(({ right }) => !isPlatformRight(String(right)))).toEqual([]);
   });
 
+  it('the pipeline bodies say a left-out chunking strategy depends on the engine, and promise no header-based default', async () => {
+    const { send } = await boot();
+    const doc = (await (await send('/openapi.json', 'kari')).json()) as {
+      components: { schemas: Record<string, Json> };
+    };
+    for (const name of ['IngestionPipelineInput', 'IngestionPipelineChange']) {
+      const chunking = (doc.components.schemas[name]?.properties as Record<string, Json>)
+        .chunking as Json;
+      const strategy = (chunking.properties as Record<string, Json>).strategy as Json;
+      expect(strategy.default, name).toBeUndefined();
+      expect(String(strategy.description), name).toContain('parts-section');
+      expect(chunking.required ?? [], name).not.toContain('strategy');
+    }
+  });
+
+  it('/schemas serves ChunkStrategy with every kind the pipeline schema accepts, labelled in bokmål and English', async () => {
+    const { schemas, listing } = await served();
+    expect(listing.data.map((e) => e.kind)).toContain('ChunkStrategy');
+    const schema = schemas.get('ChunkStrategy@v1') as Json;
+    expect(schema['x-right']).toBe('manage-datasets');
+    const variants = schema.oneOf as Json[];
+    const kindOf = (v: Json) => ((v.properties as Record<string, Json>).kind as Json).const;
+    const example = (kind: string) =>
+      kind === 'fixed-width' ? { kind, width: 800, overlap: 100 } : { kind, splitMaxLength: 4000 };
+    const accepted = (kind: string) =>
+      pipelineSpec.safeParse({
+        name: 'x',
+        source: { kind: 'upload' },
+        chunking: { strategy: example(kind) },
+      }).success;
+    const kinds = variants.map(kindOf) as string[];
+    expect(kinds).toEqual(['header-based', 'fixed-width', 'page', 'parts-unit', 'parts-section']);
+    expect(kinds.every(accepted)).toBe(true);
+    expect(accepted('not-a-kind')).toBe(false);
+    for (const variant of variants) {
+      for (const key of ['x-label', 'x-help'] as const) {
+        const text = variant[key] as Record<string, string>;
+        expect(text.nb?.trim(), `${String(kindOf(variant))} ${key}`).toBeTruthy();
+        expect(text.en?.trim(), `${String(kindOf(variant))} ${key}`).toBeTruthy();
+        expect(text.nb).not.toBe(text.en);
+      }
+    }
+    expect((variants[2] as Json)['x-label']).toEqual({ nb: 'Side for side', en: 'Page by page' });
+    for (const kind of kinds)
+      expect(agrees(chunkStrategySpec, schema, example(kind), kind)).toBe(true);
+    expect(agrees(chunkStrategySpec, schema, { kind: 'page', width: 3 }, 'page width')).toBe(false);
+  });
+
   it('every API route with a fixed path appears in /openapi.json', async () => {
     const { app, send } = await boot();
     const doc = (await (await send('/openapi.json', 'kari')).json()) as {
@@ -202,6 +251,30 @@ describe('configuration schemas (ADR 0030)', () => {
       'x-group': { nb: 'Svar', en: 'Answers' },
     });
     expect(schema.properties['assistant.model']).toMatchObject({ 'x-widget': 'model' });
+  });
+
+  it('serves the Block JSON Schema, which takes the bundled blocks and refuses an unknown key', async () => {
+    const { send } = await boot();
+    const response = await send('/schemas/Block@v1', 'kari');
+    expect(response.status).toBe(200);
+    const schema = (await response.json()) as Json;
+    const blocks = [
+      ...yamlFiles(join(repo, 'packages', 'definitions', 'src', 'fixtures', 'blocks')),
+      ...yamlFiles(join(local, 'blocks')),
+    ];
+    expect(blocks.length).toBeGreaterThan(5);
+    for (const { file, value } of blocks) {
+      expect(agrees(blockDefinition, schema, value, file), file).toBe(true);
+      const spec = (value as { spec: Json }).spec;
+      expect(
+        agrees(
+          blockDefinition,
+          schema,
+          { ...(value as Json), spec: { ...spec, surprise: true } },
+          file,
+        ),
+      ).toBe(false);
+    }
   });
 
   it('a served schema accepts and rejects the same examples as the zod schema behind it', async () => {
@@ -288,13 +361,6 @@ describe('configuration schemas (ADR 0030)', () => {
         list: 'rerankers',
         item: 'Reranker',
         endpoint: 'RerankEndpoint',
-      },
-      {
-        file: 'embeddings.yaml',
-        zod: embeddingCatalog,
-        list: 'models',
-        item: 'Embedding',
-        endpoint: 'EmbeddingEndpoint',
       },
     ];
     let catalogued = 0;

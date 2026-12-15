@@ -7,12 +7,21 @@ import {
 } from '@genai/composition';
 import type { Definition } from '@genai/definitions';
 import type { Gate, TestSetStore } from '@genai/eval';
-import type { IndexWriterRouter, KnowledgeAdapter, KnowledgeRouter } from '@genai/port-knowledge';
+import { doclingKey } from '@genai/ingest';
+import type {
+  ConversionState,
+  IndexWriterRouter,
+  KnowledgeAdapter,
+  KnowledgeRouter,
+} from '@genai/port-knowledge';
 import type { Residency } from '@genai/port-model';
 import type { Env, Hono, Schema } from 'hono';
 import type { Admin } from './admin.js';
 import { configAdminHandlers, ingestionTarget, registerConfigRoutes } from './config-routes.js';
-import { connectorSecretOf } from './connectors.js';
+import type { EndpointSourceDeps } from './endpoint-source.js';
+import { connectorConnectionOf } from './connectors.js';
+import type { DatasetReader } from './dataset-readers.js';
+import { actorNames } from './actor-names.js';
 import { platformScope, type ConfigEntryStore } from './config-store.js';
 import {
   InMemoryExecutionStore,
@@ -40,6 +49,8 @@ export interface ConfigurablesInput {
   /** Runs of these datasets are knowledge jobs (ADR 0042). */
   jobRuns?: JobRuns;
   onWarning?: (message: string) => void;
+  /** Why a gate on this metric cannot be saved, when it cannot. */
+  gateProblem?: (gate: string, metric: string) => string | undefined;
 }
 
 const countTtlMs = 5 * 60_000;
@@ -60,10 +71,40 @@ export const cachedDocumentCount = (knowledge: KnowledgeRouter) => {
       },
     );
     const count = (await port.documents?.({ limit: 1 }))?.found;
-    cache.set(input.dataset, { at: Date.now(), count });
+    // An empty dataset is read again, so its first read-in does not show 0 documents for minutes.
+    if (count) cache.set(input.dataset, { at: Date.now(), count });
     return count;
   };
 };
+
+/** How long the console waits for a dataset's conversion counts; the knowledge server stops them at 10 s. */
+const conversionStateWaitMs = 12_000;
+
+/** A dataset's conversion counts through the knowledge router's checks; undefined on other engines (#921). */
+export const conversionStateOf =
+  (knowledge: KnowledgeRouter) =>
+  async (input: {
+    dataset: string;
+    tenant: string;
+    principal: Principal;
+    platform?: boolean;
+  }): Promise<ConversionState | undefined> => {
+    // As the operator's dataset search does: usage stays the platform's.
+    const sharedWith = input.platform
+      ? knowledge.datasets().get(input.dataset)?.tenants?.[0]
+      : undefined;
+    const port = knowledge.open(
+      { kind: 'dataset', id: input.dataset, tenant: sharedWith ?? input.tenant },
+      {
+        tenant: input.tenant,
+        principal: input.principal,
+        task: `dataset-conversions-${crypto.randomUUID()}`,
+        signal: AbortSignal.timeout(conversionStateWaitMs),
+        meter: async () => undefined,
+      },
+    );
+    return port.conversionState?.(doclingKey);
+  };
 
 export const createConfigurables = (
   input: ConfigurablesInput & {
@@ -98,6 +139,10 @@ export const createConfigurables = (
     adapters: { knowledge: KnowledgeAdapter[] };
     embeddingResidency?: (model: string) => Residency | undefined;
     testSets: TestSetStore;
+    testSetTaken?: (tenant: string, id: string) => Promise<boolean>;
+    usedBy?: (dataset: string) => Promise<DatasetReader[]>;
+    usedByCounts?: (tenant: string) => Promise<Map<string, number>>;
+    endpointSources?: EndpointSourceDeps;
   }) => {
     const { catalog } = deps;
     const ingestion = new IngestionService({
@@ -122,12 +167,19 @@ export const createConfigurables = (
       rules,
       ingestion,
       testSets: deps.testSets,
+      ...(deps.testSetTaken ? { testSetTaken: deps.testSetTaken } : {}),
       engines: deps.engines ?? (() => []),
       adapters: deps.adapters.knowledge,
       ...(deps.routers.writers ? { writers: deps.routers.writers } : {}),
       ...(deps.embeddingResidency ? { embeddingResidency: deps.embeddingResidency } : {}),
+      ...(deps.usedBy ? { usedBy: deps.usedBy } : {}),
+      ...(deps.usedByCounts ? { usedByCounts: deps.usedByCounts } : {}),
+      ...(deps.endpointSources ? { endpointSources: deps.endpointSources } : {}),
+      names: actorNames(store),
       documentCount: cachedDocumentCount(deps.routers.knowledge),
-      connectorSecret: connectorSecretOf(store),
+      conversionState: conversionStateOf(deps.routers.knowledge),
+      connectorConnection: connectorConnectionOf(store),
+      ...(input.gateProblem ? { gateProblem: input.gateProblem } : {}),
     };
 
     const publishProblems = async (definition: Definition) => {

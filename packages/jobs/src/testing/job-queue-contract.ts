@@ -49,12 +49,15 @@ export const contractQueues = {
   cancelled: contractQueue('cancelled'),
   keyed: contractQueue('keyed', { policy: 'short' }),
   rekeyed: contractQueue('rekeyed', { policy: 'short' }),
+  carried: contractQueue('carried'),
   prioritised: contractQueue('prioritised'),
   expiring: contractQueue('expiring', { expireInSeconds: 11, retryLimit: 1 }),
   listed: contractQueue('listed'),
   alsoListed: contractQueue('also-listed'),
   givingWay: contractQueue('giving-way', { policy: 'exclusive', retryLimit: 2 }),
   retimed: contractQueue('retimed'),
+  retimedByPriority: contractQueue('retimed-by-priority'),
+  concurrent: contractQueue('concurrent', { policy: 'exclusive' }),
 };
 
 export const waitFor = async <T>(
@@ -132,6 +135,33 @@ export const describeJobQueueContract = (
       await pause(1_000);
       expect(seen).toEqual([`${ORG_A}/once`]);
     });
+
+    it('a queue worked eight at a time runs eight jobs at once, each under its own key', async () => {
+      let running = 0;
+      let most = 0;
+      let done = 0;
+      await workQueues(target.queue, [
+        queueWork(
+          q.concurrent,
+          async () => {
+            running += 1;
+            most = Math.max(most, running);
+            await pause(1_500);
+            running -= 1;
+            done += 1;
+          },
+          { concurrency: 8 },
+        ),
+      ]);
+      for (let i = 0; i < 16; i += 1)
+        await target.queue.send(
+          q.concurrent,
+          { tenant: ORG_A, item: `doc-${i}` },
+          { key: `doc-${i}` },
+        );
+      await waitFor(() => done === 16, 30_000);
+      expect(most).toBe(8);
+    }, 40_000);
 
     it("works every queue on the worker's list with its own handler", async () => {
       const seen: string[] = [];
@@ -303,6 +333,27 @@ export const describeJobQueueContract = (
       expect(done).toEqual(['free']);
     });
 
+    it('a worked job carries the key it was sent with, also after a dead letter and a redrive', async () => {
+      let fixed = false;
+      const keys: (string | undefined)[] = [];
+      await target.queue.work(q.carried, async (job) => {
+        keys.push(job.key);
+        if (!fixed) throw new Error('not yet');
+      });
+      await target.queue.send(q.carried, { tenant: ORG_A, item: 'keyed' }, { key: 'k:a:1' });
+      const letters = await waitFor(async () => {
+        const found = await deadLetters(q.carried);
+        return found.length ? found : undefined;
+      });
+      fixed = true;
+      await target.queue.redrive(
+        q.carried,
+        letters.map((l) => l.id),
+      );
+      await waitFor(() => keys.length === 2);
+      expect(keys).toEqual(['k:a:1', 'k:a:1']);
+    });
+
     it('takes jobs in priority order', async () => {
       for (const priority of [1, 10, 5])
         await target.queue.send(
@@ -351,6 +402,28 @@ export const describeJobQueueContract = (
       expect(await target.queue.retime([q.retimed], new Date())).toBe(1);
       await waitFor(() => seen.length === 1);
       expect(seen).toEqual(['tonight']);
+    }, 30_000);
+
+    it('moving the start of waiting jobs of one priority leaves the others where they are', async () => {
+      const seen: string[] = [];
+      const later = new Date(Date.now() + 3_600_000);
+      await target.queue.send(
+        q.retimedByPriority,
+        { tenant: ORG_A, item: 'replacement' },
+        { startAfter: later, priority: 0 },
+      );
+      await target.queue.send(
+        q.retimedByPriority,
+        { tenant: ORG_A, item: 'run' },
+        { startAfter: later, priority: 2 },
+      );
+      await target.queue.work(q.retimedByPriority, async (job) => {
+        seen.push(job.data.item);
+      });
+      expect(await target.queue.retime([q.retimedByPriority], new Date(), { priority: 0 })).toBe(1);
+      await waitFor(() => seen.length === 1);
+      await pause(1_000);
+      expect(seen).toEqual(['replacement']);
     }, 30_000);
 
     it('an attempt that runs past its expiry is aborted and retried', async () => {

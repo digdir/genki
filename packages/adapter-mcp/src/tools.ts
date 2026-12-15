@@ -8,6 +8,7 @@ import {
   type Part,
   type Principal,
 } from '@genai/contracts';
+import { withoutSteering } from '@genai/kernel';
 
 export interface CapabilityEntry {
   id: string;
@@ -20,6 +21,7 @@ export interface CapabilityEntry {
   inputSchema?: JSONSchema;
   inputFields?: InputField[];
   version?: number;
+  environment?: string;
   datasets?: string[];
 }
 
@@ -33,14 +35,21 @@ export type ResolveErrorCode =
   | 'dataset_not_authorized'
   | 'no_dataset_scope'
   | 'service_paused'
-  | 'version_not_found';
+  | 'version_not_found'
+  | 'invalid_environment'
+  | 'environment_not_authorized'
+  | 'environment_not_found';
 
 export type Resolution =
   { ok: true; entry: CapabilityEntry } | { ok: false; code: ResolveErrorCode; message: string };
 
 export interface CapabilityResolver {
   list(principal: Principal): Promise<CapabilityEntry[]>;
-  resolve(principal: Principal, name: string, options?: { version?: number }): Promise<Resolution>;
+  resolve(
+    principal: Principal,
+    name: string,
+    options?: { version?: number; environment?: string },
+  ): Promise<Resolution>;
 }
 
 export interface Authenticator {
@@ -68,7 +77,26 @@ export interface SourceRecord {
   position?: number;
   version?: string | number;
   publishedAt?: string;
+  /** A source from a tool's own data, not a document (#758). */
+  kind?: 'lookup';
+  credit?: SourceCredit;
 }
+
+/** Whom a tool's data is credited to, in the answer's language, and under which licence. */
+export interface SourceCredit {
+  text: string;
+  licence?: string;
+  url?: string;
+}
+
+const creditOf = (raw: unknown): SourceCredit | undefined => {
+  if (!isRecord(raw) || typeof raw.text !== 'string') return undefined;
+  return {
+    text: raw.text,
+    ...(typeof raw.licence === 'string' ? { licence: raw.licence } : {}),
+    ...(typeof raw.url === 'string' ? { url: raw.url } : {}),
+  };
+};
 
 export const excerptLength = 300;
 
@@ -95,6 +123,35 @@ export const defaultOutputSchema: JSONSchema = {
     conversation_id: {
       type: 'string',
       description: 'Handle for this conversation; pass it back to continue.',
+    },
+    markers: {
+      type: 'array',
+      description:
+        'Present only when the service cites excerpts: every marker in the answer, in order, with the one excerpt (chunk_id) and the document it leads to.',
+      items: {
+        type: 'object',
+        properties: {
+          marker: {
+            type: 'string',
+            description: 'The marker as written in the answer, without brackets.',
+          },
+          chunk_id: { type: 'string' },
+          document: { type: 'string' },
+          quote: {
+            type: 'object',
+            description:
+              'Present when the model cited sentences of the excerpt: the cited words as a W3C TextQuoteSelector, found word for word in the full text of the chunk, which a chunk shown here may cut.',
+            properties: {
+              type: { type: 'string', const: 'TextQuoteSelector' },
+              exact: { type: 'string' },
+              prefix: { type: 'string' },
+              suffix: { type: 'string' },
+            },
+            required: ['type', 'exact', 'prefix', 'suffix'],
+          },
+        },
+        required: ['marker', 'chunk_id', 'document'],
+      },
     },
     chunks: {
       type: 'array',
@@ -191,6 +248,11 @@ const protocolProperties: Record<string, JSONSchema> = {
     type: 'object',
     description:
       'Per-call overrides. Accepts `retrieve-filter-by`, `retrieve-auto-filter` and `retrieve-top-k` (1 to 200); any other key is refused. Optional.',
+  },
+  genai_mode: {
+    type: 'string',
+    description:
+      "Run this one question in a mode the service's owner offers, such as `research`, with that mode's monthly cap per person. Optional.",
   },
 };
 
@@ -360,7 +422,7 @@ export const defaultInput = (
   history: History[],
 ): Input => ({
   ...(query ? { parts: [{ mime: 'text/plain', body: { kind: 'text', text: query } }] } : {}),
-  data: { ...args, query: query ?? '', history },
+  data: { ...withoutSteering(args), query: query ?? '', history },
 });
 
 export interface ToolOutput {
@@ -373,8 +435,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const isSource = (v: unknown): v is SourceRecord => isRecord(v) && typeof v.chunkId === 'string';
 
-const toChunk = (record: SourceRecord): Record<string, unknown> => {
+export const sourceChunk = (record: SourceRecord): Record<string, unknown> => {
   const s = withPlainHeadings(record);
+  const credit = creditOf(s.credit);
   return {
     chunk_id: s.chunkId,
     ...(s.document === undefined ? {} : { doc_num: s.document }),
@@ -388,6 +451,8 @@ const toChunk = (record: SourceRecord): Record<string, unknown> => {
     ...(s.headers?.length
       ? { metadata: Object.fromEntries(s.headers.map((h, i) => [`Header ${i + 1}`, h])) }
       : {}),
+    ...(s.kind === 'lookup' ? { kind: s.kind } : {}),
+    ...(credit ? { credit } : {}),
   };
 };
 
@@ -480,6 +545,54 @@ const textOf = (parts: Part[], fields: Record<string, unknown> | undefined) => {
     : JSON.stringify(fields, null, 2);
 };
 
+export interface TextQuote {
+  type: 'TextQuoteSelector';
+  exact: string;
+  prefix: string;
+  suffix: string;
+}
+
+/** A W3C TextQuoteSelector as the strategy puts it on a citation, or none. */
+export const textQuote = (raw: unknown): TextQuote | undefined => {
+  if (!isRecord(raw) || raw.type !== 'TextQuoteSelector') return undefined;
+  const { exact, prefix, suffix } = raw;
+  return typeof exact === 'string' &&
+    exact !== '' &&
+    typeof prefix === 'string' &&
+    typeof suffix === 'string'
+    ? { type: 'TextQuoteSelector', exact, prefix, suffix }
+    : undefined;
+};
+
+const markersIn = (parts: Part[], known: Set<string>) => {
+  const marked = parts.find(
+    (p) =>
+      p.mime !== SOURCES_MIME &&
+      isRecord(p.meta) &&
+      p.meta.citeBy === 'excerpt' &&
+      Array.isArray(p.meta.citations),
+  );
+  const citations = (marked?.meta?.citations ?? []) as unknown[];
+  return citations
+    .filter(
+      (c): c is { index: number; chunkId: string; document?: string; quote?: unknown } =>
+        isRecord(c) &&
+        typeof c.index === 'number' &&
+        typeof c.chunkId === 'string' &&
+        known.has(c.chunkId),
+    )
+    .sort((a, b) => a.index - b.index)
+    .map((c) => {
+      const quote = textQuote(c.quote);
+      return {
+        marker: String(c.index),
+        chunk_id: c.chunkId,
+        document: c.document ?? c.chunkId,
+        ...(quote ? { quote } : {}),
+      };
+    });
+};
+
 export const defaultOutput = (parts: Part[]): ToolOutput => {
   const fields = fieldsOf(parts);
   const text = textOf(parts, fields);
@@ -490,7 +603,7 @@ export const defaultOutput = (parts: Part[]): ToolOutput => {
   for (const p of parts) {
     if (p.mime !== SOURCES_MIME || p.body.kind !== 'json' || !isRecord(p.body.json)) continue;
     const body = p.body.json;
-    if (Array.isArray(body.sources)) chunks.push(...body.sources.filter(isSource).map(toChunk));
+    if (Array.isArray(body.sources)) chunks.push(...body.sources.filter(isSource).map(sourceChunk));
     for (const [from, to] of Object.entries(extras))
       if (body[from] !== undefined) structured[to] = body[from];
   }
@@ -509,6 +622,8 @@ export const defaultOutput = (parts: Part[]): ToolOutput => {
     }
   }
   if (chunks.length > 0) structured.chunks = chunks;
+  const markers = markersIn(parts, new Set(chunks.map((c) => String(c.chunk_id))));
+  if (markers.length > 0) structured.markers = markers;
   return { text, structured };
 };
 
@@ -540,6 +655,7 @@ const present = (v: unknown) =>
 
 export const structuredContent = (structured: Record<string, unknown>, conversationId: string) => {
   const out: Record<string, unknown> = { conversation_id: conversationId };
+  if (present(structured.markers)) out.markers = structured.markers;
   const chunks = Array.isArray(structured.chunks)
     ? (structured.chunks as Record<string, unknown>[])
     : [];

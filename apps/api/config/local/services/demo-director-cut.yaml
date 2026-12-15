@@ -1,0 +1,22 @@
+apiVersion: genai/v1
+kind: Service
+metadata: { tenant: '991825827', id: demo-director-cut, name: Demoregissør }
+spec:
+  purpose: Klipper en innspilt demofilm. Skriver klippelisten ut fra opptaket og nøkkelbilder, ser gjennom stillbilder av filmen og retter klippet, innenfor kostnadsgrensen opptaket er godkjent med.
+  audience: [employees]
+  riskClass: minimal
+  riskConfirmation:
+    reasons:
+      [Bildene er skjermbilder av genki med eksempeldata eller testdata, tatt av demoopptakeren.]
+    unmaskedInput:
+      - mediaType: image/jpeg
+        reason: Stillbilder fra demofilmen, skjermbilder av genki uten personopplysninger, som regissøren må se for å klippe.
+  input: { accepts: [application/json] }
+  output: { kind: answer }
+  strategy:
+    id: demo-cut
+    version: 1
+    config:
+      instructions: prompts/demo-director-cut.md
+      review: prompts/demo-director-review.md
+  model: { primary: foundry-openai/gpt-5.6-terra, residency: global }

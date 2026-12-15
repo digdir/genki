@@ -1,0 +1,76 @@
+import type { ApiKeyView, ServiceKeyView } from '../../types';
+
+const inDays = (now: Date, days: number) =>
+  new Date(now.getTime() + days * 86_400_000).toISOString();
+
+export const exampleExtraKeys = (now = new Date()): ApiKeyView[] => [
+  {
+    id: 'key-fagsystem',
+    name: 'Saksbehandlingssystemet',
+    prefix: 'gk_live_5d0e',
+    lastFour: 'Hn4c',
+    scopes: ['query'],
+    datasets: [],
+    agents: ['vedtaksutkast__default'],
+    callsPerMinute: 60,
+    createdAt: inDays(now, -9),
+    createdBy: 'employee:ansattporten:ola',
+    createdByName: 'Ola Hansen',
+    lastUsedAt: inDays(now, -0.02),
+    expiresAt: inDays(now, 81),
+    revokedAt: null,
+  },
+  {
+    id: 'key-statistikk',
+    name: 'Månedsrapport til ledelsen',
+    prefix: 'gk_live_91aa',
+    lastFour: 'pW2e',
+    scopes: ['query'],
+    datasets: ['999888777/tilskuddsregelverk'],
+    agents: [],
+    createdAt: inDays(now, -83),
+    createdBy: 'employee:ansattporten:ingrid',
+    createdByName: 'Ingrid Berg',
+    lastUsedAt: inDays(now, -1),
+    expiresAt: inDays(now, 6),
+    revokedAt: null,
+  },
+  {
+    id: 'key-hackathon',
+    name: 'Hackathon i oktober',
+    prefix: 'gk_test_77c1',
+    lastFour: 'Zr8d',
+    scopes: ['query'],
+    datasets: [],
+    agents: ['rapportassistenten__default'],
+    createdAt: inDays(now, -47),
+    createdBy: 'employee:ansattporten:per',
+    createdByName: 'Per Olsen',
+    lastUsedAt: inDays(now, -40),
+    expiresAt: inDays(now, -3),
+    revokedAt: null,
+  },
+];
+
+export const exampleExtraServiceKeys = (now = new Date()): ServiceKeyView[] => [
+  {
+    id: 'skey-soknad-mappe',
+    name: 'Søknadsmappen',
+    prefix: 'gp_live',
+    lastFour: '8e1b',
+    scopes: ['query'],
+    datasets: [],
+    agents: [],
+    service: 'soknadsuttrekk',
+    client: null,
+    environments: ['prod'],
+    allowedOverrides: [],
+    createdAt: inDays(now, -74),
+    createdBy: 'employee:ansattporten:per',
+    createdByName: 'Per Olsen',
+    lastUsedAt: inDays(now, -0.1),
+    rotatedFrom: null,
+    expiresAt: inDays(now, 16),
+    revokedAt: null,
+  },
+];

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { reservedInputFieldIds } from '@genai/contracts';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkFlowInputs } from '../../data/flow-inputs';
@@ -10,7 +11,12 @@ import {
   type InputFormField,
 } from '../../data/input-form';
 import type { InputFieldSpec } from '../../data/service-definition';
-import { InputFieldsEditor, InputFormEditor, type InputOptionLookup } from './InputFormEditor';
+import {
+  InputFieldsEditor,
+  InputFormEditor,
+  validId,
+  type InputOptionLookup,
+} from './InputFormEditor';
 
 document.getAnimations ??= () => [];
 
@@ -55,8 +61,8 @@ describe('the input form editor in the service builder', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Legg til felt' }));
     fireEvent.change(screen.getByLabelText('Ledetekst'), { target: { value: 'Virksomhet' } });
     fireEvent.click(screen.getByLabelText('Virksomhet'));
-    fireEvent.click(screen.getByLabelText('Fra et datasett'));
-    fireEvent.change(screen.getByLabelText('Felt i datasettet'), {
+    fireEvent.click(screen.getByLabelText('Fra en dokumentsamling'));
+    fireEvent.change(screen.getByLabelText('Felt i dokumentsamlingen'), {
       target: { value: 'organisation' },
     });
 
@@ -259,7 +265,7 @@ describe('the ids of input form fields', () => {
     expect(screen.getByText('Skjemaet kan ikke publiseres før dette er rettet:')).toBeTruthy();
     expect(
       screen.getByRole('link', {
-        name: 'Stegflyten trenger input.aar, men ingen felt har id-en «aar».',
+        name: 'Arbeidsflyten trenger input.aar, men ingen felt har id-en «aar».',
       }),
     ).toBeTruthy();
     expect(screen.getByText('Fylles av feltet «Virksomheter»')).toBeTruthy();
@@ -318,6 +324,36 @@ describe('the ids of input form fields', () => {
     expect(screen.getByRole('link', { name: '«År» trenger minst ett valg.' })).toBeTruthy();
     expect(screen.getAllByText('Feil')).toHaveLength(1);
   });
+
+  it('a service may still have an input field with the id files', () => {
+    render(
+      <InputFormEditor
+        fields={[field('Filer', 'files'), field('Spørsmål', 'query')]}
+        datasets={[]}
+        onChange={() => undefined}
+      />,
+    );
+    expect(
+      screen.queryByRole('link', { name: 'Id-en «files» er reservert for plattformen.' }),
+    ).toBe(null);
+    expect(
+      screen.getByRole('link', { name: 'Id-en «query» er reservert for plattformen.' }),
+    ).toBeTruthy();
+  });
+
+  it('refuses in the editor every id that publishing refuses, such as tenant and model', () => {
+    render(
+      <InputFormEditor
+        fields={reservedInputFieldIds.map((id, i) => field(`Felt ${i}`, id))}
+        datasets={[]}
+        onChange={() => undefined}
+      />,
+    );
+    for (const id of reservedInputFieldIds.filter((id) => validId.test(id)))
+      expect(
+        screen.getByRole('link', { name: `Id-en «${id}» er reservert for plattformen.` }),
+      ).toBeTruthy();
+  });
 });
 
 const dataset = `${tenant}/kudos`;
@@ -350,11 +386,11 @@ describe('options from a dataset', () => {
       />,
     );
 
-    expect(await screen.findByText('Verdier i datasettet nå')).toBeTruthy();
+    expect(await screen.findByText('Verdier i dokumentsamlingen nå')).toBeTruthy();
     expect(screen.getByText('Digitaliseringsdirektoratet, 412 dokumenter')).toBeTruthy();
     expect(screen.getByText('… og 1 til')).toBeTruthy();
     expect(
-      [...(screen.getByLabelText('Felt i datasettet') as HTMLSelectElement).options].map(
+      [...(screen.getByLabelText('Felt i dokumentsamlingen') as HTMLSelectElement).options].map(
         (o) => o.value,
       ),
     ).toEqual(['orgs_long', 'type']);
@@ -373,12 +409,12 @@ describe('options from a dataset', () => {
 
     expect(
       await screen.findByText(
-        'Søkemotoren til datasettet kan ikke hente valg. Bruk faste valg, eller bytt søkemotor.',
+        'Søkemotoren til dokumentsamlingen kan ikke hente valg. Bruk faste valg, eller bytt søkemotor.',
       ),
     ).toBeTruthy();
     expect(
       screen.getByRole('link', {
-        name: '«Virksomhet»: søkemotoren til datasettet kan ikke hente valg.',
+        name: '«Virksomhet»: søkemotoren til dokumentsamlingen kan ikke hente valg.',
       }),
     ).toBeTruthy();
   });

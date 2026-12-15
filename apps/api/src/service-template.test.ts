@@ -36,7 +36,7 @@ const boot = async (
       models: {
         endpoints: {
           fake: {
-            protocol: 'openai-chat',
+            families: { openai: '' },
             baseURL: 'https://modell.example.no/v1',
             auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
           },
@@ -99,7 +99,7 @@ describe('the service draft template', () => {
     const { status, body } = await template(request);
 
     expect(status).toBe(200);
-    expect(admin.check(body.definition, {})).toEqual([]);
+    expect(await admin.check(body.definition, {}, kari)).toEqual([]);
     expect(body.definition.metadata.tenant).toBe(tenant);
     expect(body.definition.spec.strategy).toEqual({
       id: 'rag-single-shot',
@@ -110,11 +110,11 @@ describe('the service draft template', () => {
     expect(body.definition.spec.improve).toEqual({ allow: ['instructions'] });
   });
 
-  it('picks the first enabled model with the capabilities the strategy needs, with its residency', async () => {
+  it('picks the first enabled model with the capabilities the strategy needs, allowing EU/EEA even when it runs in Norway', async () => {
     const { request } = await boot();
     const { body } = await template(request);
 
-    expect(body.definition.spec.model).toEqual({ primary: 'fake/b-norsk', residency: 'norway' });
+    expect(body.definition.spec.model).toEqual({ primary: 'fake/b-norsk', residency: 'eu' });
   });
 
   it('prefers the cheapest priced model over the first by id', async () => {

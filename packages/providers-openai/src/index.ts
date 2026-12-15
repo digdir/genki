@@ -2,25 +2,33 @@ import {
   authenticatedFetch,
   authHeaders,
   errorFromStatus,
+  discoveredKind,
+  listedCapabilities,
+  ListingError,
   ModelError,
+  ProviderAbortError,
+  ProviderHttpError,
+  providerJson,
+  providerStream,
+  providerURL,
   rejectedParameter,
+  sseJson,
+  type ProviderCall,
   type ChatChunk,
   type ChatMessage,
   type ChatRequest,
   type ChatResult,
   type DeploymentConfig,
+  type BuiltInApi,
+  type DiscoveredDeployment,
   type DiscoverySource,
   type EndpointConfig,
   type FinishReason,
+  imageDataUrl,
   type ModelAdapter,
   type ToolCall,
   type TunableParameter,
 } from '@genai/port-model';
-import OpenAI, { APIError, APIUserAbortError } from 'openai';
-import type {
-  ChatCompletionCreateParamsBase,
-  ChatCompletionMessageParam,
-} from 'openai/resources/chat/completions';
 import { z } from 'zod';
 import { decisionsBody, decisionsPath, decisionsResult } from './decisions.js';
 import {
@@ -29,6 +37,14 @@ import {
   responsesResult,
   responsesStream,
 } from './responses.js';
+import type {
+  ChatCompletion,
+  ChatCompletionChunk,
+  ChatCompletionCreateParams,
+  ChatCompletionMessageParam,
+  Response,
+  ResponseStreamEvent,
+} from './wire.js';
 
 const withoutTrailingSlashes = (url: string) => {
   let end = url.length;
@@ -38,12 +54,48 @@ const withoutTrailingSlashes = (url: string) => {
 
 const cached = (tokens: number | undefined) => (tokens ? { cachedInputTokens: tokens } : {});
 
-const endpointOptions = z.strictObject({});
-const modelOptions = z.strictObject({
-  api: z.enum(['chat-completions', 'responses']).optional(),
+const chatCompletionsOptions = z.strictObject({
   tokenParam: z.enum(['max_tokens', 'max_completion_tokens']).default('max_completion_tokens'),
 });
-type ModelOptions = z.infer<typeof modelOptions>;
+type ModelOptions = z.infer<typeof chatCompletionsOptions>;
+
+export const openAiApis = {
+  chatCompletions: 'openai/chat-completions@1',
+  responses: 'openai/responses@1',
+  decide: 'openai/decide@1',
+} as const;
+
+const tokenUnits: BuiltInApi['units'] = [
+  'input-token',
+  'output-token',
+  'cached-input-token',
+  'request',
+];
+
+const apis: BuiltInApi[] = [
+  {
+    id: openAiApis.chatCompletions,
+    kind: 'chat',
+    family: 'openai',
+    modelOptions: chatCompletionsOptions,
+    units: tokenUnits,
+    default: true,
+  },
+  {
+    id: openAiApis.responses,
+    kind: 'chat',
+    family: 'openai',
+    modelOptions: z.strictObject({}),
+    units: tokenUnits,
+  },
+  {
+    id: openAiApis.decide,
+    kind: 'decide',
+    family: 'openai',
+    modelOptions: z.strictObject({}),
+    units: tokenUnits,
+  },
+];
 
 const finishReasons: Record<string, FinishReason> = {
   stop: 'stop',
@@ -69,23 +121,53 @@ const toOpenAi = (m: ChatMessage): ChatCompletionMessageParam => {
         : {}),
     };
   }
-  return { role: m.role, content: m.content };
+  if (m.role === 'system') return { role: 'system', content: m.content };
+  if (!m.images?.length) return { role: 'user', content: m.content };
+  return {
+    role: 'user',
+    content: [
+      ...(m.content ? [{ type: 'text' as const, text: m.content }] : []),
+      ...m.images.map((i) => ({
+        type: 'image_url' as const,
+        image_url: { url: imageDataUrl(i), ...(i.detail ? { detail: i.detail } : {}) },
+      })),
+    ],
+  };
 };
 
 const rejectsTemperature = (error: unknown) =>
-  error instanceof APIError && rejectedParameter(error.status, error.message) === 'temperature';
+  error instanceof ProviderHttpError &&
+  rejectedParameter(error.status, error.message) === 'temperature';
+
+type TokenParam = ModelOptions['tokenParam'];
+
+const refusedTokenParam = (error: unknown) => {
+  if (!(error instanceof ProviderHttpError)) return undefined;
+  const rejected = rejectedParameter(error.status, error.message, error.param);
+  return rejected === 'temperature' ? undefined : rejected;
+};
+
+interface Adjustments {
+  fixedTemperature: boolean;
+  tokenParam?: TokenParam;
+}
 
 const params = (
-  model: DeploymentConfig<ModelOptions>,
+  model: DeploymentConfig<Partial<ModelOptions>>,
   request: ChatRequest,
-  fixedTemperature = false,
-): ChatCompletionCreateParamsBase => ({
+  adjust: Adjustments = { fixedTemperature: false },
+): ChatCompletionCreateParams => ({
   model: model.deployment,
   messages: request.messages.map(toOpenAi),
-  ...(request.temperature === undefined || fixedTemperature
+  ...(request.temperature === undefined || adjust.fixedTemperature
     ? {}
     : { temperature: request.temperature }),
-  ...(request.maxTokens === undefined ? {} : { [model.options.tokenParam]: request.maxTokens }),
+  ...(request.maxTokens === undefined
+    ? {}
+    : {
+        [adjust.tokenParam ?? model.options.tokenParam ?? 'max_completion_tokens']:
+          request.maxTokens,
+      }),
   ...(request.reasoning ? { reasoning_effort: request.reasoning } : {}),
   ...(request.tools?.length
     ? {
@@ -110,63 +192,76 @@ const params = (
 });
 
 const toModelError = (error: unknown, signal: AbortSignal): ModelError => {
-  if (signal.aborted || error instanceof APIUserAbortError)
+  if (signal.aborted || error instanceof ProviderAbortError)
     return new ModelError('cancelled', 'the request was cancelled');
   if (error instanceof ModelError) return error;
-  if (error instanceof APIError) {
-    const code = (error.error as { code?: string } | undefined)?.code ?? error.code ?? undefined;
-    return errorFromStatus(error.status, error.message, code);
-  }
+  if (error instanceof ProviderHttpError)
+    return errorFromStatus(error.status, error.message, error.code, error.message);
   return new ModelError('unavailable', error instanceof Error ? error.message : String(error));
 };
 
-export const openAiChat: ModelAdapter<z.infer<typeof endpointOptions>, ModelOptions> = {
-  protocol: 'openai-chat',
-  endpointOptions,
-  modelOptions,
+const openAiHeaders = { accept: 'application/json', 'content-type': 'application/json' };
+
+export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
+  apis,
   continuation: responsesContinuation,
 
   connect(endpoint: EndpointConfig) {
-    const client = new OpenAI({
-      baseURL: endpoint.baseURL,
-      apiKey: 'replaced-by-fetch',
-      fetch: authenticatedFetch(
-        endpoint.credential,
-        'authorization',
-        ['authorization'],
-        endpoint.fetch,
-      ),
+    const fetch = authenticatedFetch(endpoint.credential, 'authorization', [], endpoint.fetch);
+    const call = (path: string, body: unknown, signal: AbortSignal): ProviderCall => ({
+      url: providerURL(endpoint.baseURL, path),
+      headers: openAiHeaders,
+      body,
+      signal,
       maxRetries: endpoint.maxRetries,
-      timeout: endpoint.timeoutMs,
+      timeoutMs: endpoint.timeoutMs,
+      fetch,
+      errors: 'openai',
     });
 
     const fixedTemperature = new Set<string>();
+    const tokenParams = new Map<string, TokenParam>();
     const learnedResponses = new Set<string>();
-    const apiFor = (model: DeploymentConfig<ModelOptions>) =>
-      model.options.api ??
-      (learnedResponses.has(model.deployment) ? 'responses' : 'chat-completions');
+    const configured = (model: DeploymentConfig) => model.api === openAiApis.responses;
+    const apiFor = (model: DeploymentConfig) =>
+      configured(model) || learnedResponses.has(model.deployment)
+        ? 'responses'
+        : 'chat-completions';
     const create = async <T>(
-      model: DeploymentConfig<ModelOptions>,
+      model: DeploymentConfig<Partial<ModelOptions>>,
       request: ChatRequest,
-      send: (api: 'chat-completions' | 'responses', omitTemperature: boolean) => Promise<T>,
+      send: (
+        api: 'chat-completions' | 'responses',
+        omitTemperature: boolean,
+        tokenParam: TokenParam | undefined,
+      ) => Promise<T>,
     ): Promise<{ response: T; dropped: TunableParameter[] }> => {
       for (;;) {
         const api = apiFor(model);
         const key = `${api}/${model.deployment}`;
         const omit = fixedTemperature.has(key);
+        const tokenParam = tokenParams.get(key);
         try {
           return {
-            response: await send(api, omit),
+            response: await send(api, omit, tokenParam),
             dropped: request.temperature !== undefined && omit ? ['temperature'] : [],
           };
         } catch (error) {
+          const current = model.options.tokenParam ?? 'max_completion_tokens';
           if (request.temperature !== undefined && !omit && rejectsTemperature(error)) {
             fixedTemperature.add(key);
           } else if (
             api === 'chat-completions' &&
-            model.options.api === undefined &&
+            !tokenParam &&
+            request.maxTokens !== undefined &&
+            refusedTokenParam(error) === current
+          ) {
+            tokenParams.set(key, current === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens');
+          } else if (
+            api === 'chat-completions' &&
+            !configured(model) &&
             request.tools?.length &&
-            error instanceof APIError &&
+            error instanceof ProviderHttpError &&
             error.status === 400 &&
             /^Function tools with reasoning_effort are not supported for \S+ in \/v1\/chat\/completions\. To use function tools, use \/v1\/responses or set reasoning_effort to 'none'\.$/.test(
               (error.error as { message?: string } | undefined)?.message ?? '',
@@ -181,7 +276,7 @@ export const openAiChat: ModelAdapter<z.infer<typeof endpointOptions>, ModelOpti
     return {
       describe: (model) => ({
         api: apiFor(model),
-        source: model.options.api
+        source: configured(model)
           ? 'configured'
           : learnedResponses.has(model.deployment)
             ? 'learned'
@@ -189,24 +284,40 @@ export const openAiChat: ModelAdapter<z.infer<typeof endpointOptions>, ModelOpti
       }),
       chat: async (model, request, signal): Promise<ChatResult> => {
         try {
-          const { response: result, dropped } = await create(model, request, async (api, omit) => {
-            if (api === 'responses') {
+          const { response: result, dropped } = await create(
+            model,
+            request,
+            async (api, omit, tokenParam) => {
+              if (api === 'responses') {
+                return {
+                  api,
+                  response: (await providerJson(
+                    call(
+                      '/responses',
+                      { ...responsesParams(model, request, omit), stream: false },
+                      signal,
+                    ),
+                  )) as Response,
+                } as const;
+              }
               return {
                 api,
-                response: await client.responses.create(
-                  { ...responsesParams(model, request, omit), stream: false },
-                  { signal },
-                ),
+                response: (await providerJson(
+                  call(
+                    '/chat/completions',
+                    {
+                      ...params(model, request, {
+                        fixedTemperature: omit,
+                        ...(tokenParam ? { tokenParam } : {}),
+                      }),
+                      stream: false,
+                    },
+                    signal,
+                  ),
+                )) as ChatCompletion,
               } as const;
-            }
-            return {
-              api,
-              response: await client.chat.completions.create(
-                { ...params(model, request, omit), stream: false },
-                { signal },
-              ),
-            } as const;
-          });
+            },
+          );
           if (result.api === 'responses')
             return {
               ...responsesResult(result.response),
@@ -238,10 +349,9 @@ export const openAiChat: ModelAdapter<z.infer<typeof endpointOptions>, ModelOpti
 
       decide: async (model, request, signal) => {
         try {
-          const raw = await client.post<unknown>(decisionsPath, {
-            body: decisionsBody(model, request),
-            signal,
-          });
+          const raw = await providerJson(
+            call(decisionsPath, decisionsBody(model, request), signal),
+          );
           return decisionsResult(model, request, raw);
         } catch (error) {
           throw toModelError(error, signal);
@@ -256,31 +366,46 @@ export const openAiChat: ModelAdapter<z.infer<typeof endpointOptions>, ModelOpti
         const calls = new Map<number, ToolCall>();
         const dropped: TunableParameter[] = [];
         try {
-          const opened = await create(model, request, async (api, omit) => {
+          const opened = await create(model, request, async (api, omit, tokenParam) => {
             if (api === 'responses')
               return {
                 api,
-                stream: await client.responses.create(
-                  { ...responsesParams(model, request, omit), stream: true },
-                  { signal },
-                ),
+                stream: sseJson(
+                  await providerStream(
+                    call(
+                      '/responses',
+                      { ...responsesParams(model, request, omit), stream: true },
+                      signal,
+                    ),
+                  ),
+                  'openai',
+                ) as AsyncIterable<ResponseStreamEvent>,
               } as const;
             return {
               api,
-              stream: await client.chat.completions.create(
-                {
-                  ...params(model, request, omit),
-                  stream: true,
-                  stream_options: { include_usage: true },
-                },
-                { signal },
-              ),
+              stream: sseJson(
+                await providerStream(
+                  call(
+                    '/chat/completions',
+                    {
+                      ...params(model, request, {
+                        fixedTemperature: omit,
+                        ...(tokenParam ? { tokenParam } : {}),
+                      }),
+                      stream: true,
+                      stream_options: { include_usage: true },
+                    },
+                    signal,
+                  ),
+                ),
+                'openai',
+              ) as AsyncIterable<ChatCompletionChunk>,
             } as const;
           });
           dropped.push(...opened.dropped);
           if (opened.response.api === 'responses') {
             for await (const chunk of responsesStream(opened.response.stream)) {
-              if (signal.aborted) throw new APIUserAbortError();
+              if (signal.aborted) throw new ProviderAbortError();
               yield chunk.kind === 'done' && dropped.length
                 ? { kind: 'done', result: { ...chunk.result, droppedParameters: dropped } }
                 : chunk;
@@ -338,26 +463,107 @@ const azureRoot = (baseURL: string) =>
     .replace(/\/openai(\/v1)?$/, '')
     .replace(/\/anthropic$/, '');
 
+const listed = (deployment: string, model?: string, entry?: unknown): DiscoveredDeployment => {
+  const { kind, from, endpoints } = discoveredKind(entry, model ?? deployment);
+  return {
+    deployment,
+    ...(model ? { model } : {}),
+    kind,
+    kindFrom: from,
+    ...(endpoints ? { endpoints } : {}),
+  };
+};
+
+const maxListingPages = 100;
+
+interface ListingPage {
+  data?: unknown;
+  has_more?: unknown;
+  last_id?: unknown;
+  next?: unknown;
+  nextLink?: unknown;
+}
+
+/** Every entry of a list answer, following `has_more` and `last_id`, or a `next` or `nextLink` on the same origin. */
+const listedEntries = async (
+  first: string,
+  init: () => Promise<RequestInit>,
+  what: string,
+): Promise<unknown[]> => {
+  const origin = new URL(first).origin;
+  const entries: unknown[] = [];
+  const visited = new Set<string>();
+  let url: string | undefined = first;
+  while (url) {
+    if (visited.size >= maxListingPages)
+      throw new ListingError(`listing ${what} gave more than ${maxListingPages} pages`);
+    visited.add(url);
+    const response = await fetch(url, { ...(await init()), redirect: 'error' });
+    if (!response.ok)
+      throw new ListingError(
+        `listing ${what} failed with HTTP ${response.status}`,
+        response.status,
+      );
+    const page = (await response.json()) as ListingPage;
+    const data = Array.isArray(page.data) ? (page.data as unknown[]) : [];
+    entries.push(...data);
+    const link = typeof page.next === 'string' ? page.next : page.nextLink;
+    let next: URL | undefined;
+    if (typeof link === 'string' && link) {
+      if (!URL.canParse(link, url))
+        throw new ListingError(`listing ${what} gave a next page that is not a URL`);
+      next = new URL(link, url);
+    } else if (page.has_more === true) {
+      const lastEntry = data.at(-1) as { id?: unknown } | undefined;
+      const last = typeof page.last_id === 'string' ? page.last_id : lastEntry?.id;
+      if (typeof last !== 'string' || !last)
+        throw new ListingError(`listing ${what} has more pages but names no last id`);
+      next = new URL(url);
+      next.searchParams.set('after', last);
+    }
+    if (next && next.origin !== origin)
+      throw new ListingError(`listing ${what} pointed its next page at another host`);
+    url = next?.href;
+    if (url && visited.has(url)) throw new ListingError(`listing ${what} repeats a page`);
+  }
+  return entries;
+};
+
 export const azureDeployments: DiscoverySource = {
   kind: 'azure-deployments',
   list: async (endpoint) => {
-    const response = await fetch(
+    const data = (await listedEntries(
       `${azureRoot(endpoint.baseURL)}/openai/deployments?api-version=2022-12-01`,
-      {
+      async () => ({
         headers: await authHeaders(endpoint.credential, 'api-key'),
         signal: AbortSignal.timeout(endpoint.timeoutMs),
-      },
-    );
-    if (!response.ok) throw new Error(`listing deployments failed with HTTP ${response.status}`);
-    const body = (await response.json()) as {
-      data?: { id?: string; model?: string; status?: string }[];
-    };
-    return (body.data ?? []).flatMap((d) =>
-      d.id && d.status === 'succeeded'
-        ? [{ deployment: d.id, ...(d.model ? { model: d.model } : {}) }]
-        : [],
-    );
+      }),
+      'deployments',
+    )) as { id?: string; model?: string; status?: string }[];
+    return data.flatMap((d) => (d?.id && d.status === 'succeeded' ? [listed(d.id, d.model)] : []));
   },
 };
 
-export { openAiEmbeddings } from './embeddings.js';
+export const openAiModels: DiscoverySource = {
+  kind: 'openai-models',
+  family: 'openai',
+  list: async (endpoint) => {
+    const data = (await listedEntries(
+      `${withoutTrailingSlashes(endpoint.baseURL)}/models`,
+      async () => ({
+        headers: await authHeaders(endpoint.credential, 'authorization'),
+        signal: AbortSignal.timeout(endpoint.timeoutMs),
+      }),
+      'models',
+    )) as { id?: unknown }[];
+    return data.flatMap((m) => {
+      if (typeof m?.id !== 'string' || !m.id) return [];
+      const found = listedCapabilities(m);
+      return [
+        { ...listed(m.id, undefined, m), ...(found.length > 0 ? { capabilities: found } : {}) },
+      ];
+    });
+  },
+};
+
+export { openAiEmbeddings, openAiEmbeddingsApi } from './embeddings.js';

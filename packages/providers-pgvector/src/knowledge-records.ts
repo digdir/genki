@@ -1,8 +1,11 @@
 import {
+  copyOwner,
   GenerationBusy,
   KnowledgeError,
+  storableFetchUrl,
   tombstoneHash,
   type DocumentRecords,
+  type FieldRefresh,
   type IndexRecord,
   type ListedFile,
   type OwnedRecord,
@@ -10,8 +13,9 @@ import {
 } from '@genai/port-knowledge';
 import type { Pool, PoolClient } from 'pg';
 import { generationWritable, tryGenerationWrite } from './heavy-work.js';
-import { deleteDocument, replaceDocument } from './knowledge-writer.js';
-import { transaction } from './schema.js';
+import { partitionOf } from './partitions.js';
+import { deleteDocument, replaceDocument, updateDocumentFields } from './knowledge-writer.js';
+import { transaction } from './transaction.js';
 
 interface RecordRow {
   number: string;
@@ -21,6 +25,7 @@ interface RecordRow {
   state: IndexRecord['state'];
   change: string;
   gone: number;
+  files?: { name: string; sha256: string | null }[];
 }
 
 const toRecord = (row: RecordRow): IndexRecord => ({
@@ -31,7 +36,26 @@ const toRecord = (row: RecordRow): IndexRecord => ({
   state: row.state,
   change: Number(row.change),
   gone: row.gone,
+  ...(row.files
+    ? { files: row.files.map((f) => ({ name: f.name, ...(f.sha256 ? { sha256: f.sha256 } : {}) })) }
+    : {}),
 });
+
+/** Two field sets hold the same values, whatever the order of their keys (jsonb reorders them). */
+const sameFields = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+  const sorted = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sorted)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.entries(v as Record<string, unknown>)
+              .filter(([, x]) => x !== undefined)
+              .sort(([x], [y]) => x.localeCompare(y))
+              .map(([k, x]) => [k, sorted(x)]),
+          )
+        : v;
+  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+};
 
 const recordColumns = `number::text, dataset, id, record, state, change::text, gone`;
 
@@ -87,6 +111,11 @@ const lockGeneration = async (client: PoolClient, generation: string, dataset: s
   return { recipe: found.recipe, via };
 };
 
+/**
+ * Rewrites a document's files. A file listed again with the same name and sha256 keeps the URL the
+ * document's own fetch got it from; a renamed, changed or new file has none until it is fetched
+ * (issue 631).
+ */
 const writeFiles = async (
   client: PoolClient,
   dataset: string,
@@ -94,14 +123,55 @@ const writeFiles = async (
   files: ListedFile[],
   change: number,
 ) => {
-  await client.query(`delete from src_files where dataset = $1 and document = $2`, [dataset, id]);
-  await client.query(
-    `insert into src_files (dataset, document, file, sha256, change)
-     select $1, $2, x.name, x.sha256, $3
-       from jsonb_to_recordset($4::jsonb) as x(name text, sha256 text)
-     on conflict do nothing`,
-    [dataset, id, change, JSON.stringify(files)],
+  const { rows: kept } = await client.query<{
+    file: string;
+    sha256: string;
+    fetch_from: unknown;
+  }>(
+    `delete from src_files where dataset = $1 and document = $2
+     returning file, sha256, fetch_from`,
+    [dataset, id],
   );
+  const fetchFrom = new Map(
+    kept.flatMap((r) =>
+      r.sha256 !== null && r.fetch_from && Object.keys(r.fetch_from).length > 0
+        ? [[`${r.file}\u0000${r.sha256}`, r.fetch_from] as const]
+        : [],
+    ),
+  );
+  const rows = files.map((f) => ({
+    ...f,
+    fetch_from: (f.sha256 && fetchFrom.get(`${f.name}\u0000${f.sha256}`)) ?? {},
+  }));
+  await client.query(
+    `insert into src_files (dataset, document, file, sha256, converts, fetch_from, change)
+     select $1, $2, x.name, x.sha256, coalesce(x.converts, false), x.fetch_from, $3
+       from jsonb_to_recordset($4::jsonb) as x(name text, sha256 text, converts boolean, fetch_from jsonb)
+     on conflict do nothing`,
+    [dataset, id, change, JSON.stringify(rows)],
+  );
+};
+
+/**
+ * Whether the record has changed since the run read it (`read`, 0 when its pipeline owned none), so
+ * the run's write would undo a push that came after its read (issue 250). Locks the record's row.
+ */
+const changedSinceRead = async (
+  client: PoolClient,
+  input: { dataset: string; pipeline: string },
+  id: string,
+  read: number | undefined,
+) => {
+  if (read === undefined) return false;
+  const { rows } = await client.query<{ change: string; ours: boolean }>(
+    `select change::text, $3 = any(owners) as ours from src_documents
+      where dataset = $1 and id = $2 for update`,
+    [input.dataset, id, input.pipeline],
+  );
+  const row = rows[0];
+  // A record the run did not read is new to it, unless its own pipeline has written it since.
+  if (read === 0) return row?.ours === true;
+  return !row || Number(row.change) !== read;
 };
 
 const writeRecord = async (
@@ -111,6 +181,8 @@ const writeRecord = async (
 ) => {
   const { dataset, pipeline } = input;
   if (write.kind === 'seen' || write.kind === 'missing') return;
+  const id = write.kind === 'delete' ? write.id : write.listed.id;
+  if (await changedSinceRead(client, input, id, write.read)) return;
   if (write.kind === 'delete') {
     await client.query(
       `update src_documents set state = 'deleted', reason = null, change = $3
@@ -122,13 +194,21 @@ const writeRecord = async (
   const change = await nextChange(client, dataset);
   const { listed } = write;
   await client.query(
-    `insert into src_documents (dataset, id, owners, record, metadata_hash, state, change)
-     values ($1, $2, array[$3], $4, $5, null, $6)
+    `insert into src_documents (dataset, id, owners, record, metadata_hash, state, change, earlier_ids)
+     values ($1, $2, array[$3], $4, $5, null, $6, $7)
      on conflict (dataset, id) do update set
        owners = array[$3], record = excluded.record, metadata_hash = excluded.metadata_hash,
        state = null, reason = null, last_seen = now(), missing = 0, gone = 0, gone_run = null,
-       change = excluded.change`,
-    [dataset, listed.id, pipeline, JSON.stringify(listed.record), write.metadataHash, change],
+       change = excluded.change, earlier_ids = excluded.earlier_ids`,
+    [
+      dataset,
+      listed.id,
+      pipeline,
+      JSON.stringify(listed.record),
+      write.metadataHash,
+      change,
+      listed.earlierIds ?? [],
+    ],
   );
   await writeFiles(client, dataset, listed.id, listed.files, change);
   // A document listed again is no longer withdrawn.
@@ -140,6 +220,38 @@ const writeRecord = async (
 
 /** The document records on the knowledge server, as the worker's writer role reaches them (ADR 0042). */
 export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
+  fetched: async (record, sha256, from) => {
+    const url = storableFetchUrl(from.url);
+    if (url === undefined) return;
+    const write = () =>
+      writer.query(
+        `update src_files set fetch_from = $4
+          where dataset = $1 and document = $2 and sha256 = $3`,
+        [record.dataset, record.id, sha256, JSON.stringify({ url, via: from.via })],
+      );
+    // An update that waited on an open rewrite of the document's files finds the rows it waited
+    // on deleted, and cannot see the ones the rewrite put back; once more, it sees them.
+    if ((await write()).rowCount === 0) await write();
+  },
+
+  firstFetch: async (record) => {
+    const { rows } = await writer.query<{ sha256: string | null }>(
+      `select first_fetch ->> 'sha256' as sha256 from src_documents
+        where number = $1::bigint and first_fetch ->> 'change' = change::text`,
+      [record.number],
+    );
+    return rows[0]?.sha256 ?? undefined;
+  },
+
+  keepFirstFetch: async (record, sha256) => {
+    // Only at the change the job read: a record written again since keeps none.
+    await writer.query(
+      `update src_documents set first_fetch = jsonb_build_object('sha256', $2::text, 'change', change::text)
+        where number = $1::bigint and change = $3::bigint`,
+      [record.number, sha256, record.change],
+    );
+  },
+
   owned: async (dataset, pipeline, generation) => {
     const { rows } = await writer.query<{
       number: string;
@@ -151,16 +263,19 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
       applied: string | null;
       applied_at: Date | null;
       files: { name: string; sha256: string | null }[];
+      copied: boolean;
     }>(
       `select d.number::text, d.id, d.metadata_hash, d.state, d.missing, d.change::text,
               a.change::text as applied, a.applied_at,
               coalesce((select jsonb_agg(jsonb_build_object('name', f.file, 'sha256', f.sha256) order by f.file)
-                          from src_files f where f.dataset = d.dataset and f.document = d.id), '[]') as files
+                          from src_files f where f.dataset = d.dataset and f.document = d.id), '[]') as files,
+              not ($2 = any(d.owners)) as copied
          from src_documents d
          left join kn_applied a on a.generation = $3 and a.id = d.id
-        where d.dataset = $1 and $2 = any(d.owners)
+        where d.dataset = $1
+          and ($2 = any(d.owners) or ($2 <> $4 and $4 = any(d.owners)))
         order by d.change`,
-      [dataset, pipeline, generation],
+      [dataset, pipeline, generation, copyOwner],
     );
     return rows.map((r) => ({
       number: r.number,
@@ -175,12 +290,16 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
       change: Number(r.change),
       ...(r.applied === null ? {} : { applied: Number(r.applied) }),
       ...(r.applied_at === null ? {} : { appliedAt: r.applied_at.toISOString() }),
+      ...(r.copied ? { copied: true } : {}),
     }));
   },
 
   apply: (input, send) =>
     transaction(writer, async (client) => {
       const { dataset, plan } = input;
+      // The change sequence first, then the records, as every writer takes them: a run and a push
+      // that change the same record then wait for each other instead of deadlocking (issue 250).
+      await client.query(`select 1 from src_changes where dataset = $1 for update`, [dataset]);
       for (const write of plan.writes) await writeRecord(client, input, write);
       const seen = plan.writes.flatMap((w) => (w.kind === 'seen' ? [w.id] : []));
       const missing = plan.writes.flatMap((w) => (w.kind === 'missing' ? [w.id] : []));
@@ -194,6 +313,18 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
           `update src_documents set missing = missing + 1 where dataset = $1 and id = any($2::text[])`,
           [dataset, missing],
         );
+      // Earlier ids of unchanged records, in one statement: not a change of the document, so its
+      // data version and generations stay as they are.
+      const earlier = plan.writes.flatMap((w) =>
+        w.kind === 'seen' && w.earlierIds ? [{ id: w.id, ids: w.earlierIds }] : [],
+      );
+      if (earlier.length > 0)
+        await client.query(
+          `update src_documents d set earlier_ids = x.ids
+             from jsonb_to_recordset($2::jsonb) as x(id text, ids text[])
+            where d.dataset = $1 and d.id = x.id and d.earlier_ids is distinct from x.ids`,
+          [dataset, JSON.stringify(earlier)],
+        );
       if (plan.process.length === 0) return;
       const { rows } = await client.query<{ number: string }>(
         `select number::text from src_documents where dataset = $1 and id = any($2::text[]) order by number`,
@@ -203,16 +334,18 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
     }),
 
   chunking: async <Chunking>(generation: string, pipeline: string, current: Chunking) => {
-    const { rows } = await writer.query<{ chunking: Chunking }>(
-      `with kept as (
-         update kn_generations
-            set recipe = jsonb_set(recipe, '{chunking}',
-                                   coalesce(recipe -> 'chunking', '{}') || jsonb_build_object($2::text, $3::jsonb))
-          where generation = $1 and not coalesce((recipe -> 'chunking') ? $2, false)
-          returning recipe)
-       select coalesce((select recipe -> 'chunking' -> $2 from kept),
-                       (select recipe -> 'chunking' -> $2 from kn_generations where generation = $1)) as chunking`,
+    // Two statements: a job that waited on another's update reads what that one kept, which a
+    // read in the same statement, on its older snapshot, would not see.
+    await writer.query(
+      `update kn_generations
+          set recipe = jsonb_set(recipe, '{chunking}',
+                                 coalesce(recipe -> 'chunking', '{}') || jsonb_build_object($2::text, $3::jsonb))
+        where generation = $1 and not coalesce((recipe -> 'chunking') ? $2, false)`,
       [generation, pipeline, JSON.stringify(current)],
+    );
+    const { rows } = await writer.query<{ chunking: Chunking }>(
+      `select recipe -> 'chunking' -> $2 as chunking from kn_generations where generation = $1`,
+      [generation, pipeline],
     );
     const kept = rows[0]?.chunking;
     if (kept === undefined || kept === null)
@@ -237,6 +370,37 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
     return rows.length > 0;
   },
 
+  heldVectors: async (record, generation) => {
+    const { rows: known } = await writer.query(
+      `select 1 from kn_generations where generation = $1 and dataset = $2`,
+      [generation, record.dataset],
+    );
+    const vectors = new Map<string, number[]>();
+    if (known.length === 0) return vectors;
+    // The generation's own tables, which hold its rows before and after it is attached.
+    const chunks = partitionOf('kn_chunks', generation);
+    const { rows: columns } = await writer.query(
+      `select 1 from pg_attribute
+        where attrelid = to_regclass($1) and attname = 'context_line' and not attisdropped`,
+      [chunks],
+    );
+    // A chunk's vector is held by what it was embedded with: its context line, a blank line, its text.
+    const embedded =
+      columns.length > 0
+        ? `case when context_line is null or context_line = '' then text else context_line || E'\\n\\n' || text end`
+        : 'text';
+    const { rows } = await writer.query<{ text: string; vec: string }>(
+      `select ${embedded} as text, vec::text as vec from ${chunks}
+        where generation = $2 and doc_id = $1 and vec is not null
+       union all
+       select text, vec::text as vec from ${partitionOf('kn_phrases', generation)}
+        where generation = $2 and doc_id = $1 and vec is not null`,
+      [record.id, generation],
+    );
+    for (const row of rows) vectors.set(row.text, JSON.parse(row.vec) as number[]);
+    return vectors;
+  },
+
   touch: async (record, generation) => {
     await writer.query(
       `update kn_applied set applied_at = now() where generation = $1 and id = $2 and change = $3`,
@@ -248,7 +412,10 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
 
   find: async (number) => {
     const { rows } = await writer.query<RecordRow>(
-      `select ${recordColumns} from src_documents where number = $1::bigint`,
+      `select ${recordColumns},
+              coalesce((select jsonb_agg(jsonb_build_object('name', f.file, 'sha256', f.sha256) order by f.file)
+                          from src_files f where f.dataset = d.dataset and f.document = d.id), '[]') as files
+         from src_documents d where number = $1::bigint`,
       [number],
     );
     return rows[0] ? toRecord(rows[0]) : undefined;
@@ -294,6 +461,116 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
       return true;
     }),
 
+  refreshFields: async (dataset, fill, options = {}) => {
+    const batch = options.batch ?? 500;
+    // A run's own generation is written through its own tables until attached: refuse until then.
+    const { rows: standalone } = await writer.query<{ generation: string }>(
+      `select generation from kn_generations where dataset = $1 and state = 'standalone'`,
+      [dataset],
+    );
+    if (standalone[0])
+      throw new KnowledgeError(
+        'bad_request',
+        `${dataset} has a generation not attached yet (${standalone[0].generation}); refresh after its run ends`,
+      );
+    const { rows: held } = await writer.query<{ generation: string }>(
+      `select generation from kn_generations where dataset = $1 and state <> 'detaching'
+        order by generation`,
+      [dataset],
+    );
+    const generations = held.map((g) => g.generation);
+    const result: FieldRefresh = {
+      generations: generations.length,
+      updated: 0,
+      unchanged: 0,
+      copied: 0,
+    };
+    for (let after = '0'; ;) {
+      const { rows } = await writer.query<{
+        number: string;
+        id: string;
+        record: Record<string, unknown>;
+        change: string;
+        copied: boolean;
+      }>(
+        `select number::text, id, record, change::text,
+                not exists (select 1 from unnest(owners) o where o <> $3) as copied
+           from src_documents
+          where dataset = $1 and number > $2::bigint and state is distinct from 'deleted'
+          order by src_documents.number limit $4`,
+        [dataset, after, copyOwner, batch],
+      );
+      if (rows.length === 0) return result;
+      after = rows.at(-1)?.number ?? after;
+      const own = rows.filter((r) => {
+        if (r.copied) result.copied += 1;
+        return !r.copied;
+      });
+      if (own.length === 0 || generations.length === 0) {
+        result.unchanged += own.length;
+        continue;
+      }
+      await transaction(writer, async (client) => {
+        // The change sequence first, then the records, as a listing takes them.
+        await client.query(`select 1 from src_changes where dataset = $1 for update`, [dataset]);
+        // In one order, so two refreshes never wait on each other's generations.
+        const locked = [];
+        for (const generation of generations)
+          locked.push({ generation, ...(await lockGeneration(client, generation, dataset)) });
+        const ids = own.map((r) => r.id);
+        const { rows: docs } = await client.query<{
+          generation: string;
+          id: string;
+          fields: Record<string, unknown>;
+          url: string | null;
+          applied: string;
+        }>(
+          `select d.generation, d.id, d.fields, d.url, a.change::text as applied
+             from kn_docs d join kn_applied a on a.generation = d.generation and a.id = d.id
+            where d.dataset = $1 and d.generation = any($2) and d.id = any($3)`,
+          [dataset, generations, ids],
+        );
+        for (const r of own) {
+          const { rows: current } = await client.query<{ change: string }>(
+            `select change::text from src_documents where number = $1::bigint for update`,
+            [r.number],
+          );
+          if (current[0]?.change !== r.change) continue;
+          // Only a generation that holds the record's current change takes the new fields.
+          const holding = docs.filter((d) => d.id === r.id && d.applied === r.change);
+          const filled = holding.map((d) => ({
+            ...d,
+            next: fill({ id: r.id, record: r.record, fields: d.fields }),
+          }));
+          // A fill that gives no url leaves the column as it is.
+          const same = (d: (typeof filled)[number]) =>
+            sameFields(d.fields, d.next.fields) &&
+            (d.next.url === undefined || d.next.url === d.url);
+          if (filled.every(same)) {
+            result.unchanged += 1;
+            continue;
+          }
+          const change = await nextChange(client, dataset);
+          await client.query(`update src_documents set change = $2 where number = $1::bigint`, [
+            r.number,
+            change,
+          ]);
+          for (const d of filled) {
+            const target = locked.find((l) => l.generation === d.generation);
+            if (!target) continue;
+            if (!same(d)) await updateDocumentFields(client, target, r.id, d.next);
+            await client.query(
+              `update kn_applied set change = $3, applied_at = now() where generation = $1 and id = $2`,
+              [d.generation, r.id, change],
+            );
+          }
+          result.updated += 1;
+        }
+        for (const { generation } of locked) await moveDataVersion(client, generation);
+      });
+    }
+  },
+
   remove: (record, generation) =>
     transaction(writer, async (client) => {
       const { via } = await lockGeneration(client, generation, record.dataset);
@@ -325,6 +602,10 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
 
   gone: (record, run) =>
     transaction(writer, async (client) => {
+      // The change sequence before the record, as a listing and a refresh take them.
+      await client.query(`select 1 from src_changes where dataset = $1 for update`, [
+        record.dataset,
+      ]);
       const { rows } = await client.query<RecordRow>(
         `update src_documents set gone = gone + 1, gone_run = $2
           where number = $1::bigint and gone_run is distinct from $2

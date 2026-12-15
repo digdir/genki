@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -6,10 +7,12 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 
 export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const archDir = join(repoRoot, 'docs/architecture');
+// ATLAS_DIR builds from a copy of docs/architecture, so a test can break module data without touching the tree.
+const archDir = process.env.ATLAS_DIR ?? join(repoRoot, 'docs/architecture');
 const modulesDir = join(archDir, 'modules');
 const templatePath = join(archDir, 'system-atlas.template.html');
 export const outputPath = join(archDir, 'system-atlas.html');
+const prettierConfigFor = join(repoRoot, 'docs/architecture/system-atlas.html');
 const marker = '/*{{ATLAS}}*/ null';
 
 export interface Witness {
@@ -80,7 +83,10 @@ export const loadHeadlessRag = () =>
 
 export const loadTraces = () => readYaml<Trace[]>(join(archDir, 'traces.yaml'));
 
+let workspaces: Map<string, string> | undefined;
+
 export const workspacePackages = (): Map<string, string> => {
+  if (workspaces) return workspaces;
   const found = new Map<string, string>();
   for (const group of ['packages', 'apps']) {
     for (const dir of readdirSync(join(repoRoot, group))) {
@@ -93,6 +99,7 @@ export const workspacePackages = (): Map<string, string> => {
       }
     }
   }
+  workspaces = found;
   return found;
 };
 
@@ -106,10 +113,17 @@ const sourceFiles = (dir: string): string[] =>
 
 const importPattern = /(?:from|import\()\s*['"](@genai\/[a-z0-9-]+)/g;
 
-export const importsOf = (file: string): string[] =>
-  [...readFileSync(join(repoRoot, file), 'utf8').matchAll(importPattern)].map(
+const imports = new Map<string, string[]>();
+
+export const importsOf = (file: string): string[] => {
+  const known = imports.get(file);
+  if (known) return known;
+  const found = [...readFileSync(join(repoRoot, file), 'utf8').matchAll(importPattern)].map(
     (m) => m[1] as string,
   );
+  imports.set(file, found);
+  return found;
+};
 
 export const crossModuleImports = (modules: Module[]): Map<string, Witness[]> => {
   const owner = new Map<string, string>();
@@ -147,6 +161,64 @@ const contractSchemas = async (id: string, refs: ContractRef[] = []) => {
   return out;
 };
 
+export interface AtlasBuildRun {
+  status: number | null;
+  signal: string | null;
+  stdout: string;
+  stderr: string;
+  error?: Error;
+}
+
+// Async tsx child: the schemas need the `source` condition, and the dev server keeps answering.
+export const runAtlasBuild = (
+  args: string[],
+  env: Record<string, string> = {},
+): Promise<AtlasBuildRun> => {
+  // tsx through the node that runs this: `.bin/tsx` is a shell script, which Windows cannot spawn.
+  const tsx = join(repoRoot, 'node_modules/tsx/dist/cli.mjs');
+  // ATLAS_DIR only from `env`, never from the caller's shell.
+  const inherited = { ...process.env };
+  delete inherited.ATLAS_DIR;
+  return new Promise((resolve) => {
+    const child = spawn(
+      process.execPath,
+      [tsx, '--conditions=source', join(repoRoot, 'scripts/build-atlas.ts'), ...args],
+      { cwd: repoRoot, env: { ...inherited, ...env } },
+    );
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    let error: Error | undefined;
+    child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+    child.on('error', (err) => (error = err));
+    child.on('close', (status, signal) =>
+      resolve({
+        status,
+        signal,
+        stdout: Buffer.concat(stdout).toString('utf8'),
+        stderr: Buffer.concat(stderr).toString('utf8'),
+        ...(error ? { error } : {}),
+      }),
+    );
+  });
+};
+
+export const atlasBuildFailure = (run: AtlasBuildRun): string =>
+  [
+    'the System Atlas did not build:',
+    ...(run.error ? [String(run.error)] : []),
+    ...(run.signal ? [`stopped by ${run.signal}`] : []),
+    run.stderr || run.stdout,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+export const buildAtlasPage = async (env: Record<string, string> = {}): Promise<string> => {
+  const run = await runAtlasBuild(['--stdout'], env);
+  if (run.status !== 0 || run.error) throw new Error(atlasBuildFailure(run));
+  return run.stdout;
+};
+
 export const renderAtlas = async (): Promise<string> => {
   const template = readFileSync(templatePath, 'utf8');
   if (!template.includes(marker)) throw new Error(`template has no ${marker} marker`);
@@ -158,19 +230,19 @@ export const renderAtlas = async (): Promise<string> => {
   );
   const data = JSON.stringify({ modules, headlessRag: loadHeadlessRag(), traces: loadTraces() });
   const html = template.replace(marker, () => data.replace(/</g, '\\u003c'));
-  return format(html, { ...(await resolveConfig(outputPath)), filepath: outputPath });
+  return format(html, {
+    ...(await resolveConfig(prettierConfigFor)),
+    filepath: prettierConfigFor,
+  });
 };
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const html = await renderAtlas();
   const target = relative(repoRoot, outputPath);
-  if (process.argv.includes('--check')) {
-    if (readFileSync(outputPath, 'utf8') !== html) {
-      console.error(`${target} is out of date; run npm run atlas:build`);
-      process.exit(1);
-    }
-    console.log(`${target} is up to date`);
-  } else {
+  if (process.argv.includes('--stdout')) process.stdout.write(html);
+  else if (process.argv.includes('--check'))
+    console.log(`System Atlas builds (${Buffer.byteLength(html)} bytes, not written)`);
+  else {
     writeFileSync(outputPath, html);
     console.log(`System Atlas: ${target} (${Buffer.byteLength(html)} bytes)`);
   }

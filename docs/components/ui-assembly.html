@@ -1,0 +1,806 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI assembly · Components</title>
+    <meta
+      name="description"
+      content="Puts the blocks together from a layout and wires them to a genki service: the assistant the app builder's layout describes."
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <nav aria-label="Breadcrumbs">
+        <p class="crumbs">
+          <a href="index.html">Components</a> / <span aria-current="page">UI assembly</span>
+        </p>
+      </nav>
+
+      <article
+        class="component"
+        id="ui-assembly"
+        data-component="ui-assembly"
+        data-phase="building"
+        data-optional="false"
+        aria-labelledby="ui-assembly-title"
+      >
+        <div class="component-head">
+          <div>
+            <h1 id="ui-assembly-title">UI assembly</h1>
+            <div class="badges">
+              <span class="badge phase">Building</span><span class="badge">Not a block</span>
+            </div>
+            <p class="summary">
+              Puts the blocks together from a layout and wires them to a genki service. The blocks
+              stay data in, events out; the assembly holds the state they share, links their events
+              and makes the calls.
+            </p>
+            <dl class="facts">
+              <dt>Code</dt>
+              <dd>
+                <code>Assistant</code>, <code>useAssistant</code> and <code>AssistantView</code> in
+                <code>packages/ui-assembly</code>
+              </dd>
+              <dt>Drawn by</dt>
+              <dd>
+                The hosted assistant, also in the app builder's «Prøv», which frames it with the
+                draft (ADR 0092), and the UI blocks preview, which is kunnskapsassistenten built
+                from blocks
+              </dd>
+              <dt>Made from</dt>
+              <dd>The UI blocks preview's own wiring, and kunnskapsassistenten's views</dd>
+            </dl>
+          </div>
+        </div>
+        <div class="component-body">
+          <div>
+            <h2>Use it when</h2>
+            <ul>
+              <li>
+                An app is an assistant a layout describes: the zones and options the builder's
+                catalogue allows, live against one genki service.
+              </li>
+            </ul>
+            <h2>Don't use it when</h2>
+            <ul>
+              <li>
+                An app draws its own arrangement. The blocks are the parts; take them from
+                <code>@genai/ui-blocks</code> and wire them yourself.
+              </li>
+            </ul>
+            <h2>What happens when a partner is off</h2>
+            <ul>
+              <li>Without Tråder: one thread per visit, and no thread in the address.</li>
+              <li>
+                Without Filter: the question goes to the service's collection, narrowed by nothing.
+                Without the corpus choice: the service's own collection. A service with no
+                collection, a plain chat, is asked with none.
+              </li>
+              <li>
+                Without Kilder: a footnote opens Dokumentvisning. Without both: no footnotes, since
+                every footnote is paired with an excerpt.
+              </li>
+              <li>Without Fremgangsmåte: no steps are asked for.</li>
+              <li>
+                Without Innstillinger: the setup's display level, and the page is the chat
+                everywhere.
+              </li>
+              <li>With one variant: no picker.</li>
+            </ul>
+            <h2>Where the blocks go</h2>
+            <ul>
+              <li>
+                A code block (<code>code-block.tsx</code>) is an iframe from the block origin with
+                <code>sandbox="allow-scripts"</code> alone. The host takes a message only from that
+                frame's window, of the opaque origin, in the bridge's shape and within its limits
+                (<code>bridge.ts</code>), and sends it a <code>render</code> over its own channel
+                with the fields it reads. An <code>ask</code> fills the question field and the
+                person sends it. No <code>ready</code> in 5 seconds, or a frame that navigates,
+                shows a short message in its place.
+              </li>
+              <li>
+                An entry <code>block: ref</code> is drawn from the edition the interface serves with
+                it (<code>refBlocks</code>), never as a built-in block, whatever its id. It gets
+                only the fields it reads (<code>pickReads</code>): its own turn under each answer in
+                the main column, the latest turn as a tool of the secondary panel or after the
+                primary panel's sections. A declarative edition is drawn with
+                <a href="declarative.html"><code>Render</code></a
+                >: <code>ask</code> sends the question, <code>open-document</code> opens the source,
+                <code>set-filter</code> sets the filter, <code>open-page</code> opens a page of the
+                service, and <code>notify</code> stays in the block as a status line under it, as
+                does the <code>done</code> text of <code>copy</code>, whose text goes to the
+                clipboard. The block gets its props' defaults under the placement's settings, and a
+                placement's slot fills in place of the slots' defaults. An event the block did not
+                declare is dropped. A code edition, and a ref the interface did not serve, is the
+                placeholder.
+              </li>
+              <li>
+                Each layout entry is looked up in the block registry (<code>registry.tsx</code>),
+                which holds the built-in blocks this host draws. An entry that pins a Block
+                definition with <code>ref</code> is drawn as the built-in block it names, exactly as
+                the same entry without it. A <code>ref</code> to a block the host has no component
+                for is drawn as a placeholder, «Blokken kan ikke vises», in its zone: in the main
+                column, as a tool of the secondary panel, or in the primary panel.
+              </li>
+              <li>
+                The primary panel holds Tråder and Filter as two views, and Innstillinger in its
+                foot. The main column holds Chat, or the filter strip with «Endre» and Fremgangsmåte
+                over it. The secondary panel's tools are offered by how many there are: a heading,
+                tabs or a dropdown.
+              </li>
+              <li>
+                Fremgangsmåte is the card over each answer in the main column, the tool in the
+                secondary panel, or both, as the layout places it. The tool is the detailed one:
+                each step's time as genki reports it for the step's tool calls, the filter the
+                answer read from with its values, the sources used, how long it took, and the step
+                frames at the detailed level. Beside the tool, the card keeps only the steps, the
+                totals and «filteret er endret». In the next look the card is Approach's
+                <code>sections</code> card (dev-fremgangsmate-1 and -2), wherever the tool is: when
+                the service has a filter, «Filteret svaret bygger på» with how many documents the
+                answer read from and used, each field's values and what changed since the answer
+                before (<code>FilterBasis</code>), then «Prosess» and the time.
+              </li>
+              <li>
+                Dokumentvisning is a tool in the secondary panel, or takes the conversation's place
+                in the main column while a document is open.
+              </li>
+              <li>
+                Chat in the secondary panel opens it from the start, over the whole shell on a
+                phone. Every way back to the answer shows Chat's tool again.
+              </li>
+              <li>
+                <strong>The next look,</strong> a layout whose <code>look</code> is
+                <code>next</code>, or one from the template
+                <code>knowledge-assistant-next</code> that names no look: the shell's cards frame,
+                with no top bar. Every panel is titled alike, «Tråder» and «Verktøy», and the
+                primary panel lands on «Tråder». The thread's title is the page's <code>h1</code> at
+                the top of the main card, where the conversation no longer names it, and the hidden
+                <code>h1</code> with the assistant's name is gone. With a reader in the profile, the
+                reader stands pinned at the primary panel's foot, the shell's
+                <code>ShellProfile</code>, in place of «Innlogget som» and the links: its menu has
+                «Innstillinger», the profile's <code>menu</code> pages and «Logg ut» when the
+                profile gives a sign-out. Without a reader, the links stay. The docked field stands
+                on the card's ground. Every other template draws what it drew before.
+              </li>
+              <li>
+                <strong>The next look's folded panels</strong> (dev-navbar, dev-verktoy-4): the
+                threads' panel folds to its button and «Ny tråd» as a plus, a link to a new thread,
+                with no avatar; the tools' panel folds to its button alone, with no tool icons. The
+                tools' icons stand in the switcher: Fremgangsmåte's robot and Kilder's
+                <code>FileSearchIcon</code>.
+              </li>
+              <li>
+                <strong>The next look's answer</strong> (dev-kilder-hoyre): no card and no name over
+                it (the Conversation block's <code>answerLabel</code> off), and footnote marks 16 px
+                tall, <code>--genai-answer-footnote-size</code> set to <code>--ds-size-4</code> on
+                the chat column. The reader's question is a neutral grey card
+                (<code>questionColor="neutral"</code>), not the accent's tint, on
+                <code>--ds-color-neutral-background-tinted</code>: lighter than the summaries of
+                Fremgangsmåte, Kilder and the Kildeliste.
+              </li>
+              <li>
+                <strong>The next look's thread list</strong> is the Threads block's
+                <code>variant="nav"</code> with no search: «Ny tråd» first, under «Tråder», and no
+                «Filtrer dokumenter», whose filter has a panel of its own. «Ny tråd» keeps the panel
+                on «Tråder». A thread is named by its first question's first line, at most 120
+                characters with «…», as genki names one, each run of spaces as one. The title over
+                the conversation shows a name that is the whole question, or the question cut with
+                «…» (at 120, or at 60 for a thread named before), as the question's first sentence,
+                cut on a word at 80 characters. Any other name, such as one the reader gave, is
+                shown as it is.
+              </li>
+              <li>
+                <strong>The next look's «Kilder»</strong>, when the answer cites excerpts
+                (dev-kilder-hoyre and -2-detalj): every cited excerpt as a card, and a footnote or a
+                card shows that excerpt whole, with «Alle utdrag» and ‹ 2 av 7 › through the
+                footnotes; the Sources block's <code>footnote</code> and
+                <code>onFootnoteChange</code>, held in the state as <code>shownFootnote</code>, so
+                the answer marks the same footnote. «Åpne i dokumentvisning» is there when
+                Dokumentvisning is on. When the answer cites documents, it folds the documents the
+                answer read but cites nowhere under «Andre kilder som ble lest (N)», the Sources
+                block's <code>foldUncited</code>, and the cited ones stand as before. While the
+                cards show, the Sources option <code>search</code> has no effect, the documents
+                nothing cites are not listed, and the way back to the answer is Escape, not a link.
+              </li>
+              <li>
+                <strong>The next look's filter</strong> (dev-filter-panel): its own panel in the
+                threads' card, the shell's <code>companion</code>, titled «Filter» with «Gjelder
+                neste spørsmål», in the filter's <code>panel</code> variant, with «Dokumentene som
+                blir med» counting what the next question reads from. Each field's row is named by
+                its profile <code>heading</code>. The filter belongs to the thread: the filter of
+                each thread's last question asked here is kept in the storage
+                (<code>threadFilters</code>), and opening the thread brings it back; genki keeps no
+                filter with a turn, so a thread asked elsewhere leaves the filter as it is, and
+                stores it, so a reload shows it too. «Ny tråd» starts a thread with no filter,
+                «Alle», and so does a page opened on a new thread, as after a reload; the filter
+                stored from before is left as it is until a thread is opened. An answer asked here
+                says its filter inside «Fremgangsmåte», with «· filteret er endret» when it differs
+                from the answer before. No line under the field says what the next question reads
+                from: the filter's panel does. The counts are exact, from the facets and the
+                profile's <code>typeField</code>.
+              </li>
+              <li>
+                <strong>The threads' and the filter's widths</strong>: the next look's filter panel
+                beside the threads is 312 px wide (280 and a <code>--ds-size-8</code> more, so its
+                fields have room), its ticks in one column, and the threads 252. Resizing the card
+                from 564 to 712 changes the threads' width only, from 252 to 400. Under 564, in a
+                narrower window or by a drag, the filter gives way first, down to 280, so the card
+                docks beside the conversation from the same window width as with a 280 filter, about
+                1264 px, a 1280 px window included. Without the filter beside them the threads go
+                from 252 to 400 too. Where the panel fills the shell, the filter stands under the
+                threads at the shell's width, its ticks in one column. This was the trial
+                <code>compact-filter</code>, which no longer changes anything.
+              </li>
+              <li>
+                <strong>Under the next look's answer</strong>: no follow-up questions over the
+                field, whatever the profile's <code>followUps</code> and Chat's option say, since
+                the catalogue keeps that option to the current look. The Kildeliste replaces «Kilder
+                brukt i svaret», and its «Kopier kildeliste» is there only when Chat's
+                <code>copy</code> option is on, as «Kopier» is.
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h2>Props</h2>
+            <ul>
+              <li>
+                <code>api</code>: the calls, from
+                <code>createGenkiApi({ baseUrl, tenant, profile, language, headers, fetch })</code>,
+                or a fake in tests. Its <code>profile</code> is the one the assistant is drawn with,
+                below. A host reaches genki through a proxy that adds the key, or passes
+                <code>headers</code>, a callback that returns its credentials, such as
+                <code>{ authorization: 'Bearer …' }</code> with the person's token. It is called
+                before every request, the question's stream included, so a renewed token is used;
+                <code>Accept</code> and <code>Content-Type</code> stay the assembly's own. A host
+                that sends genki's calls itself passes <code>fetch</code>, used for every request in
+                place of the browser's. A <code>401</code> fails the call with that status, as
+                <code>HttpError</code> or <code>@genai/client</code>'s <code>ApiError</code>, which
+                the assembly shows as access; a question stops at its new thread. A host's
+                <code>ask</code> that throws <code>NotAsked</code> before it yields anything was
+                refused before it was asked: the assembly takes the question out of its thread, with
+                no failed answer, and puts a question typed in the field back there while its thread
+                is on screen and the field is empty; the host says why. Thrown after it has yielded
+                something, it is a failed answer like any other error.
+              </li>
+              <li>
+                <code>layout</code>: the builder's layout, zones and options, and its
+                <code>profile</code>, the service's words as data, when it carries one.
+              </li>
+              <li>
+                <code>service</code> and <code>tenant</code>; <code>model</code>, the variant to
+                start from.
+              </li>
+              <li>
+                A collection's document links, for a source that carries none: the profile's
+                <code>documentUrl</code>, a host's function, or its <code>documentLinks</code>, the
+                same as plain data, in the host's profile or the layout's. That is an address per
+                kind of number, <code>digits</code>, <code>uuid</code> or <code>any</code>, with
+                <code>{id}</code> where the number goes, encoded. A number takes the first that
+                fits, in that order, after the function. Only an http or https address becomes a
+                link, and a layout's only an https one whose host comes before the number. A stored
+                thread is linked by the collection its <code>corpus:</code> tag names. One that
+                names none, such as a thread asked in another client, is taken to be in the
+                profile's collection when the profile describes exactly one, and linked by it; with
+                several, none is guessed. A host whose readers also ask in collections it does not
+                describe describes them too, so that no such thread is linked by the wrong one.
+              </li>
+              <li>
+                A document's whole file, in beta: the profile's <code>documentFile</code>, a host's
+                function from a document's number, an abort signal and, when the opened excerpt has
+                a page and a link to it, <code>{ file }</code>, that excerpt's
+                <code>url</code> before <code>#page=N</code>, to
+                <code>{ url, mediaType, source? }</code>, or <code>undefined</code> for none. A host
+                that serves the excerpt's own file says so in <code>source</code>, and the view
+                opens it at the excerpt's page. The assembly calls it when a document opens in
+                Dokumentvisning and the block's <code>file</code> option is on, once per document
+                and file, aborts it when another opens or the view closes, drops a result that comes
+                after, and hands the view the status: being found, found, none or failed. Without
+                it, as in the portal's preview, or with the option off, the view shows the excerpts
+                and asks nothing. It is provisional until genki offers a route for a document's
+                file, and may change then; where the file comes from stays the host's.
+              </li>
+              <li>
+                <code>profile</code>: what genki does not say. The assistant's name, suggestions,
+                follow-ups, the collections' words and fields, the family of services, the trials
+                and who is signed in. For the next look, also the reader's
+                <code>organisation</code> and the profile menu's <code>menu</code> pages:
+                <code>feedback</code>, <code>changelog</code> (with <code>news</code> for its dot),
+                <code>about</code> and <code>contact</code> (with <code>to</code>), each an
+                <code>href</code> or an <code>onSelect</code>, and <code>extra</code>, the host's
+                own entries in its own words, such as a way back to an older client, before «Logg
+                ut». A page not given is not drawn. <code>signOut</code> is the host's sign-out, an
+                <code>href</code> and an optional <code>onSignOut</code>: «Logg ut» first stops
+                every answer still coming and forgets the reader's choices kept in this browser, the
+                threads' filters included, then calls it and goes there. Without it, no «Logg ut» is
+                drawn, in either look.
+              </li>
+              <li>
+                The profile drawn is <code>profileOf(layout, profile)</code>: what the host's
+                profile sets wins, and the layout's <code>profile</code> fills the rest. A list the
+                host sets wins whole, an empty one too; <code>undefined</code> sets nothing. Each
+                collection is filled value by value, so the host's <code>documentUrl</code> goes
+                first and the layout's <code>documentLinks</code> link what it does not. Without a
+                profile in the layout, the host's is drawn as it is, so a host that passes a full
+                profile draws what it drew. A host with no code profile passes none and draws the
+                layout's. A link or link template in the layout's that is not https, with its host
+                before the number, is left out, checked or not. Either way the host gives
+                <code>createGenkiApi</code> the same <code>profileOf(layout, own)</code>, so the
+                fields, the collections' names, a stored answer's links and the line under a
+                document's title are in its words. A field the profile does not mark
+                <code>integer</code> is sent as the dataset declares it.
+              </li>
+              <li>
+                <code>now</code>: the clock, for the year a year field runs up to; tests give a
+                fixed one.
+              </li>
+              <li>
+                <code>threadInUrl</code>: the thread as <code>?t=</code>, opened only when the id
+                looks like one genki makes, «Innstillinger» as <code>#innstillinger</code>, and the
+                tab's title. With <code>paths</code>, a path per page. <code>allThreads</code> lists
+                every thread under the key.
+              </li>
+              <li>
+                <code>openThread</code>: the thread to open first when the address names none, such
+                as the one a preview had on screen before its frame loaded again.
+              </li>
+              <li>
+                <code>storage</code>: where the reader's choices are kept, such as
+                <code>browserStorage('preview.')</code>.
+              </li>
+              <li>
+                <code>onFeedback</code>, <code>onRename</code> and <code>onDelete</code>: without
+                them, none is offered. <code>onFeedback</code> gets the answer's
+                <code>answerId</code>, the <code>rating</code>, <code>reasons</code> and
+                <code>comment</code>, on the click on a thumb and again in full with a comment, and
+                <code>runId</code>: genki's id for the run that gave the answer, which
+                <code>POST /api/feedback</code> takes as <code>task</code>. It comes from the
+                stream's <code>genai-task</code> header, or from <code>task</code> on a stored
+                answer, so a proxy passes that header on; without it, <code>runId</code> is left out
+                and the host decides. It comes from the page, so a host whose proxy uses one shared
+                key sends feedback only on runs it made for that reader. <code>onNotice</code>,
+                <code>onThreadChange</code> and <code>onStepsReported</code> tell the host what
+                happened.
+              </li>
+              <li>
+                <code>colorScheme</code> and <code>onColorSchemeChange</code>: the host keeps the
+                scheme. <code>mainId</code>: the target of «Hopp til hovedinnhold».
+                <code>mainLabel</code>: names <code>&lt;main&gt;</code>, for a page drawn in a frame
+                of a page with a <code>&lt;main&gt;</code> of its own, as the builder's «Prøv» draws
+                the service's app.
+              </li>
+              <li>
+                <code>frameWidth</code>: the assistant is drawn in a host's preview of that width,
+                on the host's page, so it draws no <code>h1</code> of its own and passes the width
+                to the shell.
+              </li>
+              <li>
+                <code>shellSizes</code>: the theme's sizes for the shell (ADR 0063), the side
+                panels' widths and the main column's floor and reading width in CSS pixels. Each one
+                left out keeps the look's own; the points where the shell folds its panels follow
+                from them.
+              </li>
+              <li>
+                <code>decorations</code>: the theme's seasonal decorations. With
+                <code>christmas</code> on, the shell wears Christmas decorations from 1 December to
+                6 January and not after <code>until</code>; left out, none.
+              </li>
+            </ul>
+            <h2>For a host that only tries it</h2>
+            <p>
+              A host that tries the assistant on real threads, such as a preview, keeps three things
+              beside it. They are exported with it, so no host writes its own.
+            </p>
+            <ul>
+              <li>
+                <code>useNotice()</code>: <code>[say, view]</code>. <code>say</code> goes to
+                <code>onNotice</code>, and <code>view</code> is drawn once beside the assistant, a
+                polite live region that shows each notice for seven seconds.
+              </li>
+              <li>
+                <code>useStoredColorScheme(key)</code>: <code>[scheme, setScheme]</code> for
+                <code>colorScheme</code> and <code>onColorSchemeChange</code>, kept on
+                <code>&lt;html data-color-scheme&gt;</code> and in localStorage under
+                <code>key</code>, and followed when another tab changes it.
+              </li>
+              <li>
+                <code>useLogOnly(say, log)</code>: <code>onFeedback</code>,
+                <code>onRename</code> and <code>onDelete</code> that only log and say what they
+                would have done, so a real thread is never changed. «Sender …» shows for a moment,
+                as a real request would.
+              </li>
+            </ul>
+            <h2>For a page that frames the service's app</h2>
+            <p>
+              The portal's «Prøv» frames the service's own app at <code>/preview/</code> on its own
+              origin and hands it the draft (ADR 0092). The bridge between the two is exported here,
+              so neither side writes its own.
+            </p>
+            <ul>
+              <li>
+                <code>createAppPreviewBridge(first, thread)</code>: the framing page's side.
+                <code>show</code> draws a change in the frame without loading it again, and
+                <code>hear</code> learns which thread the frame has on screen. The page sets
+                <code>bridge</code> on its <code>&lt;iframe&gt;</code> as
+                <code>appPreviewProperty</code>.
+              </li>
+              <li>
+                <code>appPreviewOf(window)</code>: the frame's side. It reads the bridge only from
+                its frame element, and only when the parent is of its own origin; otherwise nothing.
+              </li>
+              <li>
+                <code>inOwnRealm(api, bridge.errors)</code>: the framing page's api, with the page's
+                errors made the frame's own, so a refusal, a missing thread, a lost connection, a
+                filter with too many values and a refused upload are told apart.
+              </li>
+            </ul>
+            <h2>Related</h2>
+            <ul>
+              <li><a href="shell.html">Shell</a>: the zones it places the blocks in</li>
+              <li><a href="branding.html">Branding</a>: how a service brands every block</li>
+            </ul>
+          </div>
+          <div class="wide">
+            <h2>Branding</h2>
+            <p>
+              The assembly's own sheet, <code>@genai/ui-assembly/styles.css</code>, arranges the
+              blocks and styles only its own classes. It sits in
+              <code>@layer genai.components</code> and reads every token through its own variable,
+              with the token as the fallback. The reading width is the one value that is not a
+              token: kunnskapsassistenten's 728 px. The docked field reads the shell's end padding
+              through the shell's variable.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Variable</th>
+                  <th scope="col">Default</th>
+                  <th scope="col">Styles</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>--genai-assembly-chat-max-width</code></td>
+                  <td><code>728px</code></td>
+                  <td>
+                    the reading width of the conversation, a document, the filter strip and
+                    Fremgangsmåte over it
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-main-gap</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>between the blocks in the main column</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-answer-blocks-gap</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>between the ref blocks under an answer</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-approach-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>
+                    between Fremgangsmåte's heading and its note, at the head of the main column
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-chat-gap</code></td>
+                  <td><code>--ds-size-8</code></td>
+                  <td>between the conversation and the question field</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-finished-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>between the words and the buttons of «Svaret i «…» er klart.»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-finished-text</code></td>
+                  <td><code>12rem</code></td>
+                  <td>the narrowest those words get before the buttons wrap under them</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-panel-chat-gap</code></td>
+                  <td><code>--ds-size-5</code></td>
+                  <td>the same, with Chat in the secondary panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-greeting-gap</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>between the greeting and an empty thread's note</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-room-inset</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>above the greeting and under the suggestions on the front page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-disclaimer-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>the disclaimer at the foot of the front page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-stacked-gap</code></td>
+                  <td><code>--ds-size-12</code></td>
+                  <td>between the filter and the tools, with the trial «filters-right-panel»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-frames-indent</code></td>
+                  <td><code>--ds-size-5</code></td>
+                  <td>the step frames under «Tekniske detaljer»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-frames-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>the step frames under «Tekniske detaljer»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-quiet-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>the quiet notes, such as Fremgangsmåte's empty panel and «Avgrenset til»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-strip-gap</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>inside the filter strip, and between its text and «Endre»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-strip-text-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>between the strip's collection line and «Avgrenset til»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-strip-padding</code></td>
+                  <td><code>--ds-size-3</code> <code>--ds-size-4</code></td>
+                  <td>the strip's padding</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-strip-border-width</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>the strip's border</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-strip-border-color</code></td>
+                  <td><code>--ds-color-neutral-border-subtle</code></td>
+                  <td>the strip's border</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-strip-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the strip's corners</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-strip-background</code></td>
+                  <td><code>--ds-color-neutral-surface-default</code></td>
+                  <td>the strip's ground</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-notice-inset</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td><code>useNotice</code>'s notice: from the foot of the page and the sides</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-notice-max-width</code></td>
+                  <td><code>560px</code></td>
+                  <td>the notice's widest</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-notice-layer</code></td>
+                  <td><code>20</code></td>
+                  <td>the notice's <code>z-index</code>, over the page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-shell-main-padding-block-end</code></td>
+                  <td><code>--ds-size-8</code></td>
+                  <td>
+                    the shell's, read: how far the docked field reaches into the main column's end
+                    padding, see <a href="shell.html">Shell</a>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="wide">
+            <h2>What is built</h2>
+            <ul>
+              <li>
+                Each deploy builds the assembly as one ES module, with React, Designsystemet's
+                components and the icons inside, and one stylesheet, served by genki at
+                <code>/v1/assembly/{sha256}.{js|css}</code> (ADR 0061). Its
+                <code>mountAssistant(element, options)</code> draws
+                <code>&lt;Assistant&gt;</code> as the host does, sends every call through the
+                frontend's <code>fetch</code>, and takes a menu entry's icon by name.
+              </li>
+              <li>
+                Every word the reader sees is in a catalogue, bokmål with English held to it. The
+                blocks' words are read from theirs: the blocks' names, «Ny tråd», «Avgrenset til».
+              </li>
+              <li>
+                A question asked before genki has said what the service backs is sent once it has. A
+                failed <code>/v1/models</code> is shown, and tried again when a question is sent.
+              </li>
+              <li>
+                A question asked in Dokumentvisning names the document, and searches only that
+                document where the collection declares its number as a filter field.
+              </li>
+              <li>
+                A field the profile marks <code>kind: 'year'</code> offers only years, newest first:
+                from its <code>years.first</code>, 1900 without it, up to its
+                <code>years.last</code>, the year it is in Norway without it (<code>now</code>).
+                Page numbers, parse noise and years far ahead, which genki returns as they are, are
+                left out, but a value the reader has chosen is always kept, so its chip can be
+                removed.
+              </li>
+              <li>
+                A filter field with every value chosen, as after «Velg alle», narrows nothing, so it
+                is left out of what goes to genki and of «Avgrenset til». The facets are asked
+                without a field that has every value in the collection chosen, the question without
+                one that has every value it lists chosen. «Avgrenset til» names the values as the
+                filter does, years in a row as one period.
+              </li>
+              <li>
+                genki's filter takes at most 100 values a field. A field with more chosen and at
+                most 100 left out goes as the values left out, <code>not-in-set</code>: by the
+                collection's values for the facets, by the field's list for the question. That keeps
+                documents with no value in the field, and drops a document that has a value left out
+                among several. With more than 100 on both sides, nothing is sent: the filter says
+                so, and a question fails with «Filteret kan ikke brukes» and why.
+              </li>
+              <li>
+                A facets address longer than 8,000 characters is not sent: Node answers 431 past 16
+                KB of headers, so the filter says it could not fetch the fields instead.
+              </li>
+              <li>
+                «Kopier» offers «Kun svaret», the words as drawn without footnotes, and «Svaret med
+                kildeliste», the answer's markdown with its footnotes numbered as drawn and the
+                reference list, both through the answer block's <code>answerCopy</code>. «Lenke til
+                tråden» is there only when the thread is in the address. No time stands at the end
+                of the row: the answer's time said little and crowded the actions.
+              </li>
+              <li>
+                The page has one <code>h1</code>, the assistant's name, before the rest of the main
+                column, wherever Chat stands.
+              </li>
+              <li>
+                An answer keeps coming while the reader opens another thread or a new one, and asks
+                there. Its thread keeps its turns: opened again, it shows the answer as far as it
+                has come and lets it finish, or as it ended, a failure too, though genki has not
+                stored it yet. The thread genki has stored never takes the place of an answer on its
+                way. A question sent while the thread is read waits until it is read, and one sent
+                while its answer comes waits for it. «Avbryt genereringen» stops the answer on
+                screen at once and cancels its run at <code>/v1/tasks/{task}/cancel</code> as soon
+                as genki has named the run, so it stops using tokens. A turn genki stored as stopped
+                shows as stopped when the thread is opened again. The live region speaks only of the
+                thread on screen. A question still waiting to go when the reader opens another
+                thread, or signs out, is not sent; one typed in the field stays there.
+              </li>
+              <li>
+                A page reloaded while an answer comes no longer follows it, but genki goes on and
+                stores the answer when it is done. A thread whose last question genki has stored no
+                answer for, asked less than five minutes ago (genki's default deadline for a run),
+                says the answer may still be on its way, with «Hent på nytt», the Conversation
+                block's <code>onFetchAgain</code>: it reads the thread again in place and asks
+                nothing. A read that fails leaves the thread as it was, unless the thread is gone.
+                Older, read again after that, or a question whose answer failed on this page, it
+                says the question got no answer, with «Generer på nytt». A question genki's
+                <code>runState</code> calls <code>failed</code> says it got no answer at once, and
+                one called <code>cancelled</code> shows as stopped. An answer stored as failed shows
+                the reason its failure code gives: «deadline_exceeded» as a timeout, «model_error»
+                as the model's failure, anything else as unknown.
+              </li>
+              <li>
+                A stream cut by the network (a <code>TypeError</code>) after genki took the question
+                is picked up where it stopped: the client asks
+                <code>GET /v1/tasks/{task}/stream</code> with the last event id it got, after 1, 2
+                and 4 seconds, and the answer goes on in place. Only when that fails too, and genki
+                has named the thread, the turn says the answer may still be on its way, and the
+                assembly reads the thread again every 5 seconds until the answer is stored or five
+                minutes have passed since the question, then says the question got no answer.
+              </li>
+              <li>
+                A question sent is kept in the assistant's storage under <code>unseen</code> until
+                the reader has seen its answer. One whose answer comes while the reader is in
+                another thread, or that a later visit finds answered (read again every 30 seconds
+                while one waits), marks its thread «Ferdig» in Tråder and shows «Svaret i «…» er
+                klart.» with «Åpne» and «Lukk». «Lukk» hides the notice and keeps the mark; opening
+                the thread clears both. A failed or stopped answer marks nothing, and shows in the
+                thread when it is opened. A thread gone from the list, or waited on for more than a
+                week, is forgotten, and «Logg ut» forgets them all.
+              </li>
+              <li>
+                A stream cut by the network (a <code>TypeError</code>) after genki took the question
+                and named its thread is not a failure: genki goes on with the run and stores the
+                answer. The turn says the answer may still be on its way, and the assembly reads the
+                thread again every 5 seconds until the answer is stored or five minutes have passed
+                since the question, then says the question got no answer.
+              </li>
+              <li>
+                An assistant that goes stops every answer still coming, in the threads left too, and
+                reports nothing after. «Logg ut» stops them all too, and deleting a thread stops its
+                answer.
+              </li>
+              <li>
+                A question the host's service would not take (<code>NotAsked</code>) is taken back:
+                its thread shows the turns it had, a new one its start, and a question typed in the
+                field is there again if the field is still empty. Refused in a thread the reader has
+                left, it is gone from that thread on return, and not put in the field. The answers
+                in other threads go on.
+              </li>
+              <li>
+                In the next look, the greeting and the suggestions stay on the front page while the
+                reader writes a question, so nothing around the field changes under the caret.
+              </li>
+              <li>
+                Dokumentvisning's hint names what opens a document in the layout: «Vis i dokumentet»
+                in Kilder, or a footnote when Kilder is off.
+              </li>
+              <li>
+                The next look draws a footnote that names a document, the Answer block's
+                <code>documentFootnotes</code>, until genki cites excerpts: one number per cited
+                document, 1, 2, 3 by first citation, leading to the document in «Kilder». «Svaret
+                med kildeliste» copies the same numbers. In answers that cite excerpts, each
+                footnote has its own number as it stands, the Answer block's
+                <code>numberEachFootnote</code>, and «Svaret med kildeliste» keeps them.
+              </li>
+              <li>
+                The assembly measures nothing of the shell's. The shell pads a panel's region as
+                tall as its pinned switcher from the moment the panel opens, and Dokumentvisning's
+                jumps stop under the switcher at the height the shell hands its tools,
+                <code>--uib-shell-pinned-block-size</code>.
+              </li>
+            </ul>
+          </div>
+          <div class="wide">
+            <h2>What we have learned</h2>
+            <ul>
+              <li>
+                A footnote that leads into a hidden tool goes nowhere: with Chat and Kilder in one
+                panel, the way back has to show Chat's tool before the focus can land.
+              </li>
+              <li>
+                genki's stored answers keep no steps, so Fremgangsmåte has nothing to show for a
+                thread opened later, and says so.
+              </li>
+              <li>
+                The tooltip on the folded threads' «Ny tråd» is the blocks' <code>Tooltip</code>, so
+                it closes when its window loses focus or the pointer leaves the page: in the
+                portal's «Prøv» frame it stayed open when the portal took the focus.
+              </li>
+            </ul>
+          </div>
+          <div class="wide open-questions">
+            <h2>Open questions</h2>
+            <ul>
+              <li>
+                Should a question asked in a document be marked in the thread as one, as the
+                canvas's «Spørsmål til én kilde» does?
+              </li>
+              <li>
+                How should a field with more than 100 chosen and more than 100 left out be asked
+                for, such as 200 of Kudos's 457 «Virksomhet»? genki's filter takes neither side, so
+                the filter says so and nothing is sent.
+              </li>
+              <li>
+                Dokumentvisning's jumps read the shell's pinned height only because the assembly
+                hands it to them. Should the block read
+                <code>--uib-shell-pinned-block-size</code> itself, as the shell's page offers it to
+                a block that pins its own head?
+              </li>
+              <li>
+                Should a profile without <code>suggestions</code> offer the service's example
+                questions? The definition has them in bokmål and English, but
+                <code>/v1/models</code> does not carry them yet.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <nav class="pager" aria-label="Other components">
+        <a class="prev" href="branding.html" rel="prev"><small>Previous</small>Branding</a>
+        <a class="next" href="declarative.html" rel="next"><small>Next</small>Declarative blocks</a>
+      </nav>
+    </main>
+  </body>
+</html>

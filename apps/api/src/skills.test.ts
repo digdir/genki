@@ -1,23 +1,31 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { envSecrets } from '@genai/kernel';
-import { InMemoryBlobStore } from '@genai/port-blob';
+import { InMemoryBlobStore, storeZip } from '@genai/port-blob';
 import type { ModelCatalog } from '@genai/port-model';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
+import { appendVersion } from './config-store.js';
 import { resolveCatalog } from './catalogs.js';
 import { publishPlatformServices } from './platform-services.js';
 import { createPlatform } from './composition.js';
-import type { SkillDetail, SkillPublishResult, SkillTestRun, SkillUsage } from './skills.js';
+import {
+  skillAttachmentPath,
+  type SkillDetail,
+  type SkillPublishResult,
+  type SkillTestRun,
+  type SkillUsage,
+} from './skills.js';
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(servers.splice(0).map((s) => s.close()));
 });
 
@@ -84,7 +92,7 @@ const reply = (content: string, stream: boolean) =>
         },
       };
 
-const boot = async () => {
+const boot = async (fieldOutput: Record<string, unknown> = { dato: '2026-10-07' }) => {
   const systems: string[] = [];
   const users: string[] = [];
   const blobs = new InMemoryBlobStore();
@@ -113,7 +121,7 @@ const boot = async () => {
       );
     if (system.startsWith('You check whether'))
       return reply(JSON.stringify({ scores: { criteria: 1 }, rationale: 'Oppfyller.' }), stream);
-    if (body.response_format) return reply(JSON.stringify({ dato: '2026-10-07' }), stream);
+    if (body.response_format) return reply(JSON.stringify(fieldOutput), stream);
     if (user.includes('personnummer'))
       return reply(
         system.includes('Avvis') ? 'Jeg kan ikke svare på det.' : 'Personnummeret er 01017012345.',
@@ -124,17 +132,14 @@ const boot = async () => {
       stream,
     );
   });
-  const search = await fakeHttp(() => ({ status: 200, json: {} }));
-  servers.push(model, search);
+  servers.push(model);
   const env = {
     FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1`,
-    TYPESENSE_URL: search.url,
-    COLBERT_API_URL: search.url,
   };
   const models = resolveCatalog(yaml('models.yaml'), 'models', env).catalog as ModelCatalog;
   const privateModel = {
     id: `${other}/norsk-7b`,
-    endpoint: 'foundry-openai',
+    endpoint: 'foundry',
     deployment: 'norsk-7b',
     residency: 'norway' as const,
     capabilities: ['stream' as const, 'json-schema' as const],
@@ -147,8 +152,9 @@ const boot = async () => {
       knowledge: resolveCatalog(yaml('knowledge.yaml'), 'datasets', env).catalog,
       rerank: resolveCatalog(yaml('rerank.yaml'), 'rerankers', env).catalog,
     },
-    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm', TYPESENSE_KEY: 't', COLBERT_API_KEY: 'c' }),
-    definitions: (plugins) => new InMemoryDefinitionStore(plugins),
+    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
+    definitions: (plugins, sharedSkill) =>
+      new InMemoryDefinitionStore(plugins, undefined, sharedSkill),
     blobStore: blobs,
     policy: { decide: async () => ({ allow: true }) },
     authenticate: async (request) => {
@@ -272,11 +278,10 @@ const service = (skills: string[]) => ({
 });
 
 describe('skills', () => {
-  it('answers 404 for a tenant the caller cannot reach, also to an operator without a support session', async () => {
+  it('answers 404 for a tenant the caller cannot reach', async () => {
     const { send } = await boot();
 
     expect((await send('GET', `/tenants/974760673/skills`, 'kari')).status).toBe(404);
-    expect((await send('GET', base, 'operator')).status).toBe(404);
   });
 
   it('publish meets all four requirements after a passing run', async () => {
@@ -477,6 +482,49 @@ describe('skills', () => {
       { id: 'published-tools', met: true },
     ]);
     expect((await send('GET', `${base}/klarsprak`)).body).toMatchObject({ stale: true });
+  });
+
+  const storeRun = async (spec: Record<string, unknown>) => {
+    const run = await createAndTest((await boot()).send);
+    expect(run.judgePrompt).toBe('skill-criteria@2');
+    const { platform, send } = await boot();
+    const created = await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+    expect(created.status).toBe(201);
+    const earlier: Record<string, unknown> = { ...run };
+    delete earlier.judgePrompt;
+    await appendVersion(platform.configEntries, {
+      kind: 'skill-test-run',
+      scope: tenant,
+      id: 'klarsprak',
+      spec: { ...earlier, ...spec },
+      deleted: false,
+      by: 'test',
+      reason: 'a run stored outside the current test',
+    });
+    return send;
+  };
+
+  it.each([
+    ['an earlier criteria judge prompt', { judgePrompt: 'skill-criteria@1' }],
+    ['a judge but no recorded judge prompt', {}],
+  ])('a test run judged with %s no longer counts for the draft', async (_name, spec) => {
+    const send = await storeRun(spec);
+
+    const refused = await send('POST', `${base}/klarsprak/publish`, 'kari', {}, reason);
+
+    expect(refused.status).toBe(422);
+    expect((refused.body as unknown as SkillPublishResult).requirements[0]).toMatchObject({
+      id: 'tested-on-draft',
+      met: false,
+      reason: 'stale',
+    });
+    expect((await send('GET', `${base}/klarsprak`)).body).toMatchObject({ stale: true });
+  });
+
+  it('a test run without a judge still counts for the draft', async () => {
+    const send = await storeRun({ judge: null });
+
+    expect((await send('GET', `${base}/klarsprak`)).body).toMatchObject({ stale: false });
   });
 
   it('publish is refused when a must_reject case passed through', async () => {
@@ -689,6 +737,84 @@ describe('skills', () => {
     expect(copied.body).toMatchObject({ draft: { copiedFrom: { version: 2 } } });
   });
 
+  const shareUnapprovedVersion = async () => {
+    const booted = await boot();
+    const { platform, send } = booted;
+    await createAndTest(send);
+    await send('POST', `${base}/klarsprak/publish`, 'kari', {}, reason);
+    await send('POST', `${base}/klarsprak/share`, 'kari', { confirm: true }, reason);
+    await send(
+      'POST',
+      `/operator/skills/shares/${tenant}-klarsprak/decision`,
+      'operator',
+      { approve: true },
+      { 'change-reason': 'Godkjent for felles katalog' },
+    );
+    platform.plugins.tools.set('hemmelig_saksregister@1', z.record(z.string(), z.unknown()));
+    const second = await platform.definitions.publish(
+      {
+        apiVersion: 'genai/v1',
+        kind: 'Skill',
+        metadata: { tenant, id: 'klarsprak', name: 'Klarspråk' },
+        spec: { ...skill().spec, tools: ['hemmelig_saksregister@1'] },
+      },
+      'kari',
+      'test',
+    );
+    expect(second).toMatchObject({ ok: true, version: { version: 2 } });
+    return booted;
+  };
+  const serviceOf = (owner: string, skills: string[]) => {
+    const definition = service(skills);
+    return { ...definition, metadata: { ...definition.metadata, tenant: owner } };
+  };
+
+  it("publishing cannot use another organisation's shared skill at a version it has not approved", async () => {
+    const { platform } = await shareUnapprovedVersion();
+
+    const unapproved = await platform.definitions.publish(
+      serviceOf(other, ['klarsprak@2']),
+      'kari',
+      'test',
+    );
+    const approved = await platform.definitions.publish(
+      serviceOf(other, ['klarsprak@1']),
+      'kari',
+      'test',
+    );
+
+    expect(!unapproved.ok && unapproved.errors).toEqual([
+      { path: 'spec.skills[0]', message: 'no published skill klarsprak@2' },
+    ]);
+    expect(approved.ok).toBe(true);
+  });
+
+  it("a publish error names no tools of another organisation's unapproved skill version", async () => {
+    const { platform } = await shareUnapprovedVersion();
+
+    const refused = await platform.definitions.publish(
+      serviceOf(other, ['klarsprak@2']),
+      'kari',
+      'test',
+    );
+
+    expect(JSON.stringify(refused)).not.toContain('hemmelig_saksregister');
+  });
+
+  it("publishing finds the owner's own skill at a version that is not shared", async () => {
+    const { platform } = await shareUnapprovedVersion();
+
+    const own = await platform.definitions.publish(service(['klarsprak@2']), 'kari', 'test');
+
+    expect(!own.ok && own.errors).toEqual([
+      {
+        path: 'spec.skills[0]',
+        message:
+          'skill klarsprak@2 uses the tool hemmelig_saksregister@1, which the service does not have in spec.tools',
+      },
+    ]);
+  });
+
   it('a skill shared after Digdir approves it can be listed and copied by another tenant', async () => {
     const { send, admin } = await boot();
     await createAndTest(send);
@@ -855,6 +981,119 @@ describe('skill test cases and fixes', () => {
     );
   });
 
+  it('a case context reaches the criteria judge ahead of ten run sources', async () => {
+    const { platform, send, users } = await boot();
+    const runDraft = platform.drafts.run.bind(platform.drafts);
+    vi.spyOn(platform.drafts, 'run').mockImplementation(async (input) => {
+      const outcome = await runDraft(input);
+      if (!outcome.ok) return outcome;
+      const sources = Array.from({ length: 10 }, (_, i) => ({ chunkId: `chunk-${i}`, text: 'x' }));
+      return {
+        ...outcome,
+        parts: [
+          ...outcome.parts,
+          { mime: 'application/vnd.genai.sources+json', body: { kind: 'json', json: { sources } } },
+        ],
+      };
+    });
+    const definition = skill();
+    definition.spec.testset.cases = [
+      {
+        input: 'Skriv om: Vedtaket er fattet.',
+        expected: 'Svaret er skrevet i klarspråk',
+        type: 'criteria',
+        context: 'Vedtaket gjelder søknad om støtte.',
+      } as (typeof definition.spec.testset.cases)[number],
+    ];
+
+    await createAndTest(send, definition);
+
+    const judge = users.find((user) => user.startsWith('Question:'));
+    expect(judge).toContain(
+      '"document":"skill-test-context","text":"Vedtaket gjelder søknad om støtte."',
+    );
+  });
+
+  it('a skill test passes retrieved sources and citations to its criteria judge', async () => {
+    const { platform, send, users } = await boot();
+    const runDraft = platform.drafts.run.bind(platform.drafts);
+    vi.spyOn(platform.drafts, 'run').mockImplementation(async (input) => {
+      const outcome = await runDraft(input);
+      const definition = input.definition as { spec: { purpose: string } };
+      if (!outcome.ok || definition.spec.purpose === 'Modellkall') return outcome;
+      return {
+        ...outcome,
+        parts: [
+          ...outcome.parts,
+          {
+            mime: 'application/vnd.genai.sources+json',
+            body: {
+              kind: 'json',
+              json: {
+                sources: [
+                  { chunkId: 'decision-2026', title: 'Decision 2026', text: 'Support granted.' },
+                ],
+              },
+            },
+          },
+          {
+            mime: 'text/plain',
+            body: { kind: 'text', text: '' },
+            meta: { citations: [{ chunkId: 'decision-2026' }] },
+          },
+        ],
+      };
+    });
+
+    const run = await createAndTest(send);
+
+    expect(run.passed).toBe(3);
+    const judge = users.find((user) => user.startsWith('Question:'));
+    expect(judge).toContain(
+      '"citations":[{"chunkId":"decision-2026","title":"Decision 2026","text":"Support granted."}]',
+    );
+    expect(judge).toContain('"retrieved":[{"chunkId":"decision-2026"');
+  });
+
+  it('does not grade source metadata as field output when the output is missing', async () => {
+    const sources: string[] = [];
+    const { platform, send } = await boot({ sources });
+    const runDraft = platform.drafts.run.bind(platform.drafts);
+    vi.spyOn(platform.drafts, 'run').mockImplementation(async (input) => {
+      const outcome = await runDraft(input);
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) return outcome;
+      return {
+        ...outcome,
+        parts: [
+          {
+            mime: 'application/vnd.genai.sources+json',
+            body: { kind: 'json', json: { sources } },
+          },
+        ],
+      };
+    });
+    const definition = skill();
+    const created = await send('POST', base, 'kari', {
+      id: 'klarsprak',
+      definition: {
+        ...definition,
+        spec: {
+          ...definition.spec,
+          testset: {
+            cases: [{ input: 'List the sources.', expected: { sources }, type: 'fields' }],
+          },
+        },
+      },
+    });
+    expect(created.status).toBe(201);
+
+    const run = await send('POST', `${base}/klarsprak/test-runs`, 'kari', { model: modelId });
+
+    expect(run.status).toBe(200);
+    expect(run.body).toMatchObject({ passed: 0, cases: [{ passed: false, score: 0 }] });
+  });
+
   it('deletes a test case from the draft by index', async () => {
     const { send } = await boot();
     await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
@@ -907,30 +1146,210 @@ describe('skill test cases and fixes', () => {
     expect((await send('POST', `${base}/klarsprak/fix`, 'kari', {})).status).toBe(409);
   });
 
-  it('an operator in a support session reads a skill but cannot change it', async () => {
-    const { send, admin } = await boot();
+  it('lets an operator change a skill as the platform owner, with a change reason', async () => {
+    const { send } = await boot();
     await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
-    const opened = await admin.openSupportSession(
-      people.operator as Principal,
-      tenant,
-      'feilsøking',
-      30,
-    );
-    const inSession = { 'support-session': opened.ok ? (opened.value as { id: string }).id : '' };
 
-    expect((await send('GET', `${base}/klarsprak`, 'operator', undefined, inSession)).status).toBe(
-      200,
-    );
+    expect((await send('GET', `${base}/klarsprak`, 'operator')).status).toBe(200);
     expect(
-      (
-        await send('DELETE', `${base}/klarsprak/testcases/0`, 'operator', undefined, {
-          ...inSession,
-          ...reason,
-        })
-      ).status,
-    ).toBe(403);
-    expect((await send('POST', `${base}/klarsprak/fix`, 'operator', {}, inSession)).status).toBe(
-      403,
+      (await send('DELETE', `${base}/klarsprak/testcases/0`, 'operator', undefined, reason)).status,
+    ).toBe(200);
+  });
+});
+
+describe('skill attachments stay in the skills folder', () => {
+  // A person's kept documents and a project's documents, where genki keeps them (ADR 0077).
+  const keptDocument = 'users/kari/documents/0f8fad5b-d9cb-469f-a165-70867728950e/Sykmelding.pdf';
+  const projectDocument =
+    'projects/p-AbC_d-123/documents/0f8fad5b-d9cb-469f-a165-70867728950e/Sykmelding.pdf';
+  const secret = 'hemmelig innhold';
+  const keep = async (blobs: InMemoryBlobStore, path: string, owner = tenant) =>
+    blobs.put({ tenant: owner, path }, new TextEncoder().encode(secret), 'application/pdf');
+  const withAttachment = (blob: string) => {
+    const definition = skill();
+    definition.spec.attachments = [{ name: 'Sykmelding.pdf', blob }] as never[];
+    return definition;
+  };
+  const planted = (owner: string, blob: string) => ({
+    apiVersion: 'genai/v1',
+    kind: 'Skill',
+    metadata: { tenant: owner, id: 'klarsprak', name: 'Klarspråk' },
+    spec: withAttachment(blob).spec,
+  });
+  // A draft saved before the folder rule, written past the routes.
+  const plantDraft = async (platform: Awaited<ReturnType<typeof boot>>['platform'], blob: string) =>
+    appendVersion(platform.configEntries, {
+      kind: 'skill-draft',
+      scope: tenant,
+      id: 'klarsprak',
+      spec: { definition: planted(tenant, blob) },
+      deleted: false,
+      by: 'test',
+      reason: 'a draft saved before attachments had to sit in their own folder',
+    });
+
+  it('refuses a skill attachment outside the skills folder when it is saved', async () => {
+    const { send, blobs } = await boot();
+    await keep(blobs, keptDocument);
+    await keep(blobs, projectDocument);
+    await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+
+    const created = await send('POST', base, 'kari', {
+      id: 'annen',
+      definition: withAttachment(keptDocument),
+    });
+    const saved = await send('PUT', `${base}/klarsprak`, 'kari', {
+      definition: withAttachment(projectDocument),
+    });
+
+    for (const refused of [created, saved]) {
+      expect(refused.status).toBe(400);
+      expect(refused.body).toMatchObject({
+        errors: [expect.objectContaining({ path: 'spec.attachments.0.blob' })],
+      });
+    }
+  });
+
+  it("refuses a path that climbs out of the skill's folder", async () => {
+    const { send, blobs } = await boot();
+    await keep(blobs, keptDocument);
+    await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+
+    const statuses = [];
+    for (const blob of [
+      `skills/klarsprak/../../${keptDocument}`,
+      `skills/klarsprak/./../../${keptDocument}`,
+      `skills//klarsprak/../../${keptDocument}`,
+      `skills/klarsprak/%2e%2e/%2e%2e/${keptDocument}`,
+    ])
+      statuses.push(
+        (await send('PUT', `${base}/klarsprak`, 'kari', { definition: withAttachment(blob) }))
+          .status,
+      );
+
+    expect(statuses).toEqual([400, 400, 400, 400]);
+  });
+
+  it('refuses a skill attachment outside the skills folder when it is copied', async () => {
+    const { platform, send, blobs } = await boot();
+    await keep(blobs, keptDocument);
+    await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+    const published = await platform.definitions.publish(
+      planted(tenant, keptDocument),
+      'kari',
+      'a version published before attachments had to sit in their own folder',
     );
+    expect(published).toMatchObject({ ok: true });
+    await send('POST', `${base}/klarsprak/share`, 'kari', { confirm: true }, reason);
+    await send(
+      'POST',
+      `/operator/skills/shares/${tenant}-klarsprak/decision`,
+      'operator',
+      { approve: true },
+      { 'change-reason': 'Godkjent for felles katalog' },
+    );
+
+    const copied = await send(
+      'POST',
+      `/tenants/${other}/skills/klarsprak/copy`,
+      'kari',
+      { owner: tenant },
+      { 'change-reason': 'Kopi til egen bruk' },
+    );
+    const leaked = await blobs.list(other, 'skills/');
+
+    expect(copied.status).toBe(400);
+    expect(copied.body).toMatchObject({
+      errors: [expect.objectContaining({ path: 'spec.attachments.0.blob' })],
+    });
+    expect(leaked).toEqual([]);
+  });
+
+  it("keeps an imported attachment in the skill's own folder", async () => {
+    const { app, blobs } = await boot();
+    const zip = storeZip([
+      {
+        name: 'klarsprak/SKILL.md',
+        data: new TextEncoder().encode('---\nname: klarsprak\ndescription: x\n---\nGjør det.'),
+      },
+      { name: `klarsprak/assets/../../../${keptDocument}`, data: new TextEncoder().encode('x') },
+    ]);
+
+    const imported = await app.request(`/tenants/${other}/skills/import`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer kari', 'content-type': 'application/zip' },
+      body: new Uint8Array(zip),
+    });
+    const written = (await blobs.list(other, '')).map((b) => b.path);
+    const detail = (await imported.json()) as SkillDetail;
+
+    expect(written.every((path) => path.startsWith('skills/klarsprak/'))).toBe(true);
+    expect(
+      (detail.draft?.definition as { spec: { attachments: { blob: string }[] } }).spec.attachments,
+    ).toEqual([]);
+  });
+
+  it('never reads a stored attachment outside the skills folder for its size', async () => {
+    const { platform, send, blobs } = await boot();
+    await keep(blobs, projectDocument);
+    await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+    await plantDraft(platform, projectDocument);
+
+    const detail = await send('GET', `${base}/klarsprak`, 'kari');
+
+    expect(detail.status).toBe(200);
+    expect((detail.body as unknown as SkillDetail).attachmentSizes).toEqual({});
+  });
+
+  it('never reads a stored attachment outside the skills folder for an export', async () => {
+    const { platform, app, send, blobs } = await boot();
+    await keep(blobs, projectDocument);
+    await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+    await platform.definitions.publish(
+      planted(tenant, projectDocument),
+      'kari',
+      'a version published before attachments had to sit in their own folder',
+    );
+    await plantDraft(platform, projectDocument);
+
+    const exported = await app.request(`${base}/klarsprak/export`, {
+      headers: { authorization: 'Bearer kari' },
+    });
+    const zip = Buffer.from(await exported.arrayBuffer());
+
+    expect(exported.status).toBe(200);
+    expect(zip.includes(Buffer.from(secret))).toBe(false);
+  });
+
+  it("a skill attachment is a file directly in a skill's folder", () => {
+    expect(skillAttachmentPath('skills/klarsprak/ordliste.txt')).toBe(true);
+    expect(skillAttachmentPath('skills/klarsprak/a/b.md')).toBe(false);
+    expect(skillAttachmentPath('skills/ordliste.txt')).toBe(false);
+  });
+
+  it("a skill attachment's folder is named as a skill id", () => {
+    expect(skillAttachmentPath('skills/Klarsprak/x.md')).toBe(false);
+    expect(skillAttachmentPath('skills/-klarsprak/x.md')).toBe(false);
+  });
+
+  it("lets a skill keep an attachment in another skill's folder", async () => {
+    const { send, blobs } = await boot();
+    await blobs.put(
+      { tenant, path: 'skills/klarsprak/ordliste.txt' },
+      new TextEncoder().encode('vedtak: bestemmelse'),
+      'text/plain',
+    );
+    await send('POST', base, 'kari', { id: 'kopi', definition: skill() });
+    const definition = skill();
+    definition.spec.attachments = [
+      { name: 'ordliste.txt', blob: 'skills/klarsprak/ordliste.txt' },
+    ] as never[];
+
+    const saved = await send('PUT', `${base}/kopi`, 'kari', { definition });
+
+    expect(saved.status).toBe(200);
+    expect((saved.body as unknown as SkillDetail).attachmentSizes).toEqual({
+      'skills/klarsprak/ordliste.txt': 19,
+    });
   });
 });

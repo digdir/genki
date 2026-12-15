@@ -1,6 +1,7 @@
 import {
   capabilitiesOf,
   kindsOf,
+  knowledgeProfiles,
   type FacetValue,
   type FilterClause,
   type FilterValue,
@@ -15,8 +16,10 @@ import type { RerankPort } from '@genai/port-rerank';
 import { detectFromRules } from './rules.js';
 import {
   accepts,
+  clauseType,
   mergeTyped,
   portFilters,
+  selectedOptions,
   toInput,
   toSet,
   type FilterInput,
@@ -26,15 +29,18 @@ import { retrievalConfig, strategyWeights, type RetrievalConfig } from './config
 import { dedupeHits, mergeStrategyLists, type MergedHit, type StrategyHit } from './merge.js';
 import {
   capPerDocument,
-  detectOrgFilter,
+  detectOrganisations,
   detectYears,
   fileDigestsOf,
   orgsOf,
   prioritize,
   relaxedCap,
   suppressDuplicateFiles,
+  collapseReportCopies,
   unionMerge,
   type Chunk,
+  type Detection,
+  type DetectionUse,
 } from './stages.js';
 import {
   bestContentWindows,
@@ -72,6 +78,7 @@ export interface RetrieveInput {
   facetCache?: FacetCache;
   model?: ModelPort;
   now?: () => number;
+  detectionUse?: 'boost' | 'hint';
 }
 
 export type SkipReason = 'no_text' | 'unsupported_type' | 'outside_access';
@@ -81,13 +88,14 @@ export interface SkippedDocument {
   reason: SkipReason;
 }
 
-export type RerankStatus = 'off' | 'unconfigured' | 'reranked' | 'empty' | 'degraded';
+export type RerankStatus = 'off' | 'reranked' | 'empty' | 'degraded';
 
 export interface PassTrace {
   queries: string[];
   hitsPerStrategy: Record<string, number>;
   merged: MergedHit[];
   detectedFilter?: Record<string, FilterInput>;
+  detections?: Detection[];
   effectiveFilter?: Record<string, FilterInput>;
   autoFilterFallback: boolean;
   autoFilterError?: string;
@@ -97,6 +105,8 @@ export interface PassTrace {
   chunksAfterDiversity: number;
   droppedByDiversity: number;
   droppedAsDuplicateFile: number;
+  /** Hits on a page another record of the same report also hit (issue 677). */
+  droppedAsReportCopy: number;
   rerank: { status: RerankStatus; candidates: number; ms: number; error?: string };
   warnings: string[];
   skipped?: SkippedDocument[];
@@ -105,7 +115,7 @@ export interface PassTrace {
 export interface RetrievalTrace {
   expansion: PassTrace;
   intent?: PassTrace;
-  union?: { mode: string; cap: number; rrfK: number };
+  union?: { mode: string; cap: number; rrfK: number; droppedAsReportCopy: number };
 }
 
 export interface RetrievalResult {
@@ -136,6 +146,13 @@ const unsupportedOr = async <T>(
   }
 };
 
+/** A search error carries what detection found, so a caller can still give it as a hint. */
+export const withDetections = (error: unknown, detections: Detection[]): unknown => {
+  if (detections.length > 0 && error instanceof Object && Object.isExtensible(error))
+    Object.assign(error, { detections });
+  return error;
+};
+
 const inBatches = async (
   knowledge: KnowledgePort,
   requests: SearchRequest[],
@@ -163,13 +180,26 @@ const inBatches = async (
   return results;
 };
 
+const timedOut = /statement timeout|timed out|took longer than/i;
+
+const headingPathOf = (value: unknown) =>
+  Array.isArray(value) && value.length > 0 && value.every((h) => typeof h === 'string')
+    ? (value as string[])
+    : undefined;
+
 const rerankText = (
   chunk: Chunk,
   content: string | undefined,
   query: string,
   config: RetrievalConfig['rerank'],
 ) => {
-  const headers = chunk.metadata === undefined ? undefined : formatMetadataHeaders(chunk.metadata);
+  // A parts chunk names its headings in headingPath, an older one in metadata (issue 1237).
+  const path = headingPathOf(chunk.fields.headingPath);
+  const headers = path
+    ? `${path.join(' > ')}\n\n`
+    : chunk.metadata === undefined
+      ? undefined
+      : formatMetadataHeaders(chunk.metadata);
   const prefix = `${chunk.title === undefined ? '' : `Title: ${chunk.title}\n\n`}${headers ?? ''}`;
   return config.windowing
     ? prefix +
@@ -264,22 +294,53 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
     );
   };
 
+  const use = input.detectionUse ?? 'boost';
   const detect = async (
     queries: string[],
     note: Note,
-  ): Promise<{ filter?: FilterSet; error?: string }> => {
-    if (!config.autoFilter.enabled || queries.length === 0) return {};
+  ): Promise<{
+    filter?: FilterSet;
+    detections: Detection[];
+    narrower: Map<string, string>;
+    error?: string;
+  }> => {
+    const detections: Detection[] = [];
+    // Per query, the organisations and years named in it alone: the words a timed-out metadata leg retries with.
+    const narrower = new Map<string, string>();
+    if (!config.autoFilter.enabled || queries.length === 0) return { detections, narrower };
     try {
-      const detected: FilterSet = {};
-      const add = (field: string, value: FilterClause) => {
+      const filter: FilterSet = {};
+      const offer = (
+        kind: Detection['kind'],
+        field: string,
+        value: FilterClause,
+        found: string[],
+      ) => {
+        const record = (as: DetectionUse) =>
+          detections.push({
+            kind,
+            field,
+            values: selectedOptions({ [field]: value }, field),
+            queries: found,
+            use: as,
+          });
+        if (use === 'boost' && kind !== 'rule') return record('boost');
+        if (
+          use === 'hint' &&
+          (clauseType(value) === 'not-in-set' || field in (input.filters ?? {}))
+        )
+          return;
         if (!filterable(field, value, note)) return;
+        if (use === 'hint') return record('hint');
+        record('filter');
         const normalised =
           info.filters[field] === 'select' && Array.isArray(value)
             ? (value[0] as FilterClause)
             : value;
-        detected[field] = [...(detected[field] ?? []), normalised];
+        filter[field] = [...(filter[field] ?? []), normalised];
       };
-      if (orgFields.length > 0 && capabilities.has('facets')) {
+      const orgsAndYears = use === 'hint' || config.queryAwareBoost;
+      if (orgsAndYears && orgFields.length > 0 && capabilities.has('facets')) {
         const facets = await unsupportedOr(
           () =>
             facetCache.get(
@@ -293,16 +354,46 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
             return {};
           },
         );
-        const org = detectOrgFilter(queries, facets, orgFields, config.autoFilter.minValueLength);
-        if (org) add(org.field, org.values);
+        const orgs = detectOrganisations(
+          queries,
+          facets,
+          orgFields,
+          config.autoFilter.minValueLength,
+          config.autoFilter.aliases,
+        );
+        for (const org of orgs) offer('organisation', org.field, org.values, org.queries);
+        for (const query of queries) {
+          const own = detectOrganisations(
+            [query],
+            facets,
+            orgFields,
+            config.autoFilter.minValueLength,
+            config.autoFilter.aliases,
+          ).flatMap((o) => o.values);
+          if (own.length > 0) narrower.set(query, [...new Set(own)].join(' '));
+        }
       }
-      const years = detectYears(queries);
-      if (years.length > 0) add(config.autoFilter.yearTitleField, { contains: years });
+      const years = orgsAndYears ? detectYears(queries) : [];
+      if (orgsAndYears)
+        for (const query of queries) {
+          const own = detectYears([query]);
+          if (own.length > 0)
+            narrower.set(query, [narrower.get(query), ...own].filter(Boolean).join(' '));
+        }
+      if (years.length > 0)
+        offer(
+          'year',
+          config.autoFilter.yearTitleField,
+          { contains: years },
+          queries.filter((q) => detectYears([q]).length > 0),
+        );
       const ruled = await detectFromRules(config.autoFilter.rules, queries, input.model);
-      for (const [field, value] of Object.entries(ruled)) add(field, value);
-      return Object.keys(detected).length > 0 ? { filter: detected } : {};
+      for (const [field, value] of Object.entries(ruled)) offer('rule', field, value, queries);
+      return Object.keys(filter).length > 0
+        ? { filter, detections, narrower }
+        : { detections, narrower };
     } catch (error) {
-      return { error: messageOf(error) };
+      return { detections, narrower, error: messageOf(error) };
     }
   };
 
@@ -310,6 +401,7 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
     queries: string[],
     filters: Record<string, FilterValue> | undefined,
     note: Note,
+    narrower: Map<string, string>,
   ) => {
     const base = (query: string, profile: string): SearchRequest => ({
       query,
@@ -329,7 +421,32 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
       config.batchSize,
       note,
     );
-    const warnings = results.flatMap((r) => (r.warning ? [r.warning] : []));
+    // A metadata search of many words can time out under load (issue 982): try it once with only the detected organisation and year.
+    const retries = plan.flatMap(({ request }, i) => {
+      const warning = results[i]?.warning;
+      if (request.profile !== knowledgeProfiles.metadata || !warning || !timedOut.test(warning))
+        return [];
+      const query = narrower.get(request.query);
+      return query && query !== request.query ? [{ i, request: { ...request, query } }] : [];
+    });
+    if (retries.length > 0) {
+      // Two queries naming the same organisation and year share one search; the legs share its filters and limit.
+      const unique = [...new Map(retries.map((r) => [r.request.query, r.request])).values()];
+      // An engine throws when every search in a batch fails; the first try's hits and warnings then stand.
+      const again = await inBatches(knowledge, unique, config.batchSize, note).catch(
+        (): SearchResult[] => [],
+      );
+      const byQuery = new Map(unique.map((r, j) => [r.query, again[j]]));
+      for (const { i, request } of retries) {
+        const result = byQuery.get(request.query);
+        if (result && !result.warning) results[i] = result;
+      }
+      note('retried a timed-out metadata leg once with the detected organisation and year');
+    }
+    const strategyOf = (i: number) => plan[i]?.group ?? 'doc-title';
+    const warnings = results.flatMap((r, i) =>
+      r.warning ? [`${strategyOf(i)} search: ${r.warning}`] : [],
+    );
     const seen = new Map<string, Hit>();
     const remember = (hits: Hit[]) => {
       for (const h of hits) if (!seen.has(h.id)) seen.set(h.id, h);
@@ -447,11 +564,9 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
     if (list.length === 0) return { chunks: list, trace };
     const candidates = list.slice(0, config.rerank.candidateK);
     const tail = list.slice(config.rerank.candidateK);
+    // Without a reranker, rerank is off: the search order stays and nothing claims a rerank.
+    if (!input.rerank) return { chunks: [...candidates.map(withSnippet), ...tail], trace };
     trace.candidates = candidates.length;
-    if (!input.rerank) {
-      trace.status = 'unconfigured';
-      return { chunks: [...candidates.map(withSnippet), ...tail], trace };
-    }
     const started = now();
     const response = await input.rerank.rerank({
       query,
@@ -487,6 +602,7 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
   ) => {
     const started = now();
     const errors: string[] = [];
+    const texts = new Map<string, string>();
     const outcomes = await Promise.all(
       lists
         .filter((l) => l.hits.length > 0)
@@ -507,6 +623,7 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
               const hit = byId.get(h.id);
               if (!hit) return [];
               content.set(hit.id, hit.text);
+              texts.set(hit.id, hit.text);
               return [
                 toChunk(hit, {
                   searchTypes: [],
@@ -538,15 +655,17 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
       const current = best.get(c.id);
       if (!current || (c.rerankScore ?? 0) >= (current.rerankScore ?? 0)) best.set(c.id, c);
     });
-    const merged = [...best.values()]
-      .sort(
-        (x, y) =>
-          (y.rerankScore ?? 0) - (x.rerankScore ?? 0) ||
-          (firstSeen.get(x.id) ?? 0) - (firstSeen.get(y.id) ?? 0),
-      )
-      .slice(0, config.rerank.finalCap);
+    const sorted = [...best.values()].sort(
+      (x, y) =>
+        (y.rerankScore ?? 0) - (x.rerankScore ?? 0) ||
+        (firstSeen.get(x.id) ?? 0) - (firstSeen.get(y.id) ?? 0),
+    );
+    // Each strategy's list is reranked on its own, so its records of one report meet here.
+    const collapsed = collapseReportCopies(sorted, (c) => texts.get(c.id) ?? c.text);
     return {
-      chunks: merged,
+      chunks: collapsed.slice(0, config.rerank.finalCap),
+      droppedAsReportCopy: sorted.length - collapsed.length,
+      texts,
       trace: {
         status: (errors.length > 0 ? 'degraded' : 'reranked') as RerankStatus,
         candidates: outcomes.reduce((n, o) => n + o.length, 0),
@@ -556,7 +675,9 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
     };
   };
 
-  const pass = async (queries: string[]): Promise<{ chunks: Chunk[]; trace: PassTrace }> => {
+  const pass = async (
+    queries: string[],
+  ): Promise<{ chunks: Chunk[]; texts: Map<string, string>; trace: PassTrace }> => {
     const notices = [...datasetNotices];
     const note: Note = (message) => {
       if (!notices.includes(message)) notices.push(message);
@@ -564,10 +685,17 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
     const detected = await detect(queries, note);
     const explicit = toSet(input.filters);
     const effective = toInput(mergeTyped(explicit, detected.filter ?? {}));
-    let result = await runStrategies(queries, portFilters(effective), note);
+    const strategies = async (filters: Record<string, FilterValue> | undefined) => {
+      try {
+        return await runStrategies(queries, filters, note, detected.narrower);
+      } catch (error) {
+        throw withDetections(error, detected.detections);
+      }
+    };
+    let result = await strategies(portFilters(effective));
     let fallback = false;
     if (detected.filter && effective && result.merged.length === 0) {
-      result = await runStrategies(queries, portFilters(toInput(explicit)), note);
+      result = await strategies(portFilters(toInput(explicit)));
       fallback = true;
     }
 
@@ -600,37 +728,53 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
           config.autoFilter.orgFields,
           config.boostWeights,
           useContent,
+          detected.detections.flatMap((d) =>
+            d.kind === 'organisation' && d.use === 'boost' ? d.values : [],
+          ),
         )
       : chunks;
+    // Before the cap and the file check, so neither keeps a copy in place of the agency's own record.
+    const collapsed = collapseReportCopies(boosted, (c) => content.get(c.id) ?? c.text);
+    let droppedAsReportCopy = boosted.length - collapsed.length;
     const maxPerDocument =
       config.maxPerDocument ??
-      relaxedCap(boosted, config.diversity.defaultMaxPerDocument, config.diversity);
-    const capped = capPerDocument(boosted, maxPerDocument);
+      relaxedCap(collapsed, config.diversity.defaultMaxPerDocument, config.diversity);
+    const capped = capPerDocument(collapsed, maxPerDocument);
     const final = config.duplicateFiles === 'never' ? capped : suppressDuplicateFiles(capped);
+    let texts = content;
 
     const query = queries[0] ?? '';
     const reranked = !config.rerank.enabled
       ? { chunks: final, trace: { status: 'off' as RerankStatus, candidates: 0, ms: 0 } }
-      : config.rerank.perStrategy
-        ? await perStrategyRerank(result.baseLists, query, result.seen, note)
+      : config.rerank.perStrategy && input.rerank
+        ? await perStrategyRerank(result.baseLists, query, result.seen, note).then(
+            ({ droppedAsReportCopy: dropped, texts: reranked, ...r }) => {
+              droppedAsReportCopy = dropped;
+              texts = reranked;
+              return r;
+            },
+          )
         : await rerankList(final, query, content);
 
     return {
       chunks: reranked.chunks,
+      texts,
       trace: {
         queries,
         hitsPerStrategy: result.hitsPerStrategy,
         merged: result.merged,
         ...(detected.filter ? { detectedFilter: toInput(detected.filter) ?? {} } : {}),
+        ...(detected.detections.length > 0 ? { detections: detected.detections } : {}),
         ...(effective ? { effectiveFilter: effective } : {}),
         autoFilterFallback: fallback,
         ...(detected.error ? { autoFilterError: detected.error } : {}),
         fetched: fetched.length,
         effectiveMaxPerDocument: maxPerDocument,
-        chunksBeforeDiversity: boosted.length,
+        chunksBeforeDiversity: collapsed.length,
         chunksAfterDiversity: final.length,
-        droppedByDiversity: Math.max(0, boosted.length - capped.length),
+        droppedByDiversity: Math.max(0, collapsed.length - capped.length),
         droppedAsDuplicateFile: Math.max(0, capped.length - final.length),
+        droppedAsReportCopy,
         rerank: reranked.trace,
         warnings: [...result.warnings, ...notices],
         ...(skipped.size > 0 ? { skipped: [...skipped.values()] } : {}),
@@ -645,12 +789,21 @@ export const retrieve = async (input: RetrieveInput): Promise<RetrievalResult> =
   const runUnion = union.enabled && intent && !(queries.length === 1 && queries[0] === intent);
   if (!runUnion) return { chunks: expansion.chunks, trace: { expansion: expansion.trace } };
   const intentPass = await pass([intent]);
+  const merged = unionMerge(intentPass.chunks, expansion.chunks, union.mode, union.cap, union.rrfK);
+  // Each pass collapses on its own, so one may hold the copy the other dropped.
+  const textOf = (c: Chunk) => intentPass.texts.get(c.id) ?? expansion.texts.get(c.id) ?? c.text;
+  const chunks = collapseReportCopies(merged, textOf);
   return {
-    chunks: unionMerge(intentPass.chunks, expansion.chunks, union.mode, union.cap, union.rrfK),
+    chunks,
     trace: {
       expansion: expansion.trace,
       intent: intentPass.trace,
-      union: { mode: union.mode, cap: union.cap, rrfK: union.rrfK },
+      union: {
+        mode: union.mode,
+        cap: union.cap,
+        rrfK: union.rrfK,
+        droppedAsReportCopy: merged.length - chunks.length,
+      },
     },
   };
 };

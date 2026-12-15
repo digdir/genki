@@ -5,8 +5,8 @@ export {
   type McpAppOptions,
   type McpConversations,
   type OpenedConversation,
-  type QuotaRefusal,
   type TurnChunk,
+  type TurnMarker,
 } from './app.js';
 export { progressTracker } from './progress.js';
 export {
@@ -23,6 +23,7 @@ export {
   defaultOutputSchema,
   readOverrides,
   SOURCES_MIME,
+  structuredContent,
   type Authenticator,
   type CapabilityEntry,
   type CapabilityResolver,

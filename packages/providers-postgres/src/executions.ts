@@ -21,6 +21,8 @@ export interface IngestionExecutionReport {
   vacuumSent?: number;
   /** Set when the build that attaches the run's standalone generation went as a `knowledge.build` job. */
   buildSent?: number;
+  /** A push run that sent no job: the queued push of the same file, in this earlier run, reads it. */
+  joined?: string;
 }
 
 export interface IngestionExecution {
@@ -45,6 +47,17 @@ export interface IngestionExecution {
   generation?: string;
   /** The engine switch that started the run, which no hold of that switch stops. Only the API sets it. */
   engineSwitch?: string;
+  /**
+   * The run that sent this replacement run (ADR 0042, "Conversion"): it converts that run's
+   * text-layer files again with Docling, is not its pipeline's open run, and carries the sender's
+   * admission until its files are converted.
+   */
+  replaces?: string;
+  /**
+   * A push run (issue 250): the documents of one upload request or file delete, written beside
+   * the pipeline's open run. It is not that open run, and ends without the full run's end steps.
+   */
+  push?: true;
 }
 
 export interface Row {
@@ -66,6 +79,8 @@ export interface Row {
   cancelled_by?: string | null;
   generation?: string | null;
   engine_switch?: string | null;
+  replaces?: string | null;
+  push?: boolean | null;
 }
 
 export const executionScope = (dataset: string) => /^(\d{9})\//.exec(dataset)?.[1] ?? 'platform';
@@ -88,6 +103,8 @@ export const toExecution = (row: Row): IngestionExecution => ({
   ...(row.cancelled_by ? { cancelledBy: row.cancelled_by } : {}),
   ...(row.generation ? { generation: row.generation } : {}),
   ...(row.engine_switch ? { engineSwitch: row.engine_switch } : {}),
+  ...(row.replaces ? { replaces: row.replaces } : {}),
+  ...(row.push ? { push: true as const } : {}),
 });
 
 export class PostgresIngestionExecutions {

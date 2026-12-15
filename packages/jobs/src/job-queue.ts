@@ -36,6 +36,11 @@ export interface Job<T extends JobData = JobData> {
   data: T;
   retryCount: number;
   signal: AbortSignal;
+  /**
+   * The key the job was sent with, kept through its retries, its dead letter and a redrive: a
+   * convert job ends the waits its key names, not a key rebuilt from today's settings (issue 945).
+   */
+  key?: string;
 }
 
 export type JobHandler<T extends JobData = JobData> = (job: Job<T>) => Promise<void>;
@@ -65,6 +70,13 @@ export interface QueueCounts {
   deadLetters: number;
 }
 
+export interface QueueBacklog {
+  queue: string;
+  queued: number;
+  /** How long the oldest job that may start now has waited; deferred jobs do not count. */
+  oldestQueuedSeconds: number;
+}
+
 export interface ScheduleOptions {
   tz: string;
   key?: string;
@@ -77,6 +89,16 @@ export interface JobReads {
 }
 
 export interface JobQueue extends JobReads {
+  /**
+   * Adds an organisation to the job waiting or running under a key, under `tenants`, so its dead
+   * letter is shown to that organisation too. A job that already serves it is left as it is.
+   */
+  serveAlso?(
+    queue: QueueDefinition,
+    key: string,
+    tenant: string,
+    options?: { transaction?: JobTransaction },
+  ): Promise<void>;
   send<T extends JobData>(
     queue: QueueDefinition<T>,
     data: T,
@@ -85,6 +107,7 @@ export interface JobQueue extends JobReads {
   work<T extends JobData>(
     queue: QueueDefinition<T>,
     handler: JobHandler<T>,
+    options?: WorkOptions,
   ): Promise<() => Promise<void>>;
   schedule<T extends JobData>(
     queue: QueueDefinition<T>,
@@ -100,12 +123,21 @@ export interface JobQueue extends JobReads {
   sendAgain<T extends JobData>(
     queue: QueueDefinition<T>,
     job: Job<T>,
-    options: { key?: string; startAfter: Date },
+    options: { key?: string; startAfter: Date; priority?: number },
   ): Promise<void>;
-  /** Moves the start of every job waiting in these queues, as when the night window changes. */
-  retime(queues: QueueDefinition[], startAfter: Date): Promise<number>;
+  /**
+   * Moves the start of every job waiting in these queues, as when the night window changes; with a
+   * priority, only the jobs sent at it, such as a replacement run's convert jobs.
+   */
+  retime(
+    queues: QueueDefinition[],
+    startAfter: Date,
+    options?: { priority?: number },
+  ): Promise<number>;
   cancel(queue: QueueDefinition, id: string): Promise<void>;
   redrive(queue: QueueDefinition, ids: string[]): Promise<number>;
+  /** Every queue on the server with jobs waiting, dead letters left out. */
+  backlog?(now?: Date): Promise<QueueBacklog[]>;
   stop(): Promise<void>;
 }
 
@@ -118,8 +150,33 @@ export interface RunJobs {
   open(run: string): Promise<number>;
   /** The run's dead letters, counted by the queue they failed in. */
   deadLetters(run: string): Promise<Record<string, number>>;
-  /** Cancels the run's jobs that have not started, except in the named queues. */
-  cancel(run: string, options?: { except?: string[] }): Promise<number>;
+  /** The stored error of the run's newest dead letter in a queue; the caller decides what to show. */
+  deadLetterError?(run: string, queue: string): Promise<Record<string, unknown> | undefined>;
+  /**
+   * Cancels the run's jobs that have not started, except in the named queues and those whose key
+   * is in `keep`, such as a conversion another run waits on.
+   */
+  cancel(run: string, options?: { except?: string[]; keep?: string[] }): Promise<number>;
+  /** How many jobs of a queue under these keys are waiting, retrying or running. */
+  openKeys?(queue: string, keys: string[]): Promise<number>;
+  /**
+   * A queue's dead letters for these files that another run sent, counted: only those that failed
+   * after the file's first wait began, for a file with no job waiting, retrying or running.
+   */
+  deadFiles?(queue: string, files: { sha256: string; since: Date }[], run: string): Promise<number>;
+  /** Cancels a queue's jobs under these keys that have not started, inside the caller's transaction. */
+  cancelKeys?(queue: string, keys: string[], transaction?: JobTransaction): Promise<number>;
+  /**
+   * Makes a job under a key serve another run's record: its run, organisation, dataset and record,
+   * inside the caller's transaction.
+   */
+  handOver?(
+    queue: string,
+    key: string,
+    from: string,
+    to: { run: string; tenant: string; dataset: string; record: string },
+    transaction?: JobTransaction,
+  ): Promise<void>;
   /** Sends the run's dead letters back to their queues. */
   redrive(run: string): Promise<number>;
   /** Every run with a job that is waiting, retrying or running. */
@@ -152,19 +209,28 @@ export const jobTenant = (data: JobData) =>
   typeof data.tenant === 'string' ? data.tenant : undefined;
 
 /** A queue with the handler that works it. */
+/** How a process works a queue. */
+export interface WorkOptions {
+  /** How many of the queue's jobs this process works at once; 1 when left out. */
+  concurrency?: number;
+}
+
 export interface QueueWork<T extends JobData = JobData> {
   queue: QueueDefinition<T>;
   handler(job: Job<T>): Promise<void>;
+  options?: WorkOptions;
 }
 
 /** Pairs a queue with its handler, so the handler gets the queue's payload type. */
 export const queueWork = <T extends JobData>(
   queue: QueueDefinition<T>,
   handler: JobHandler<T>,
-): QueueWork<T> => ({ queue, handler });
+  options?: WorkOptions,
+): QueueWork<T> => ({ queue, handler, ...(options ? { options } : {}) });
 
 export const workQueues = async (jobs: JobQueue, work: QueueWork[]) => {
-  for (const entry of work) await jobs.work(entry.queue, (job) => entry.handler(job));
+  for (const entry of work)
+    await jobs.work(entry.queue, (job) => entry.handler(job), entry.options);
 };
 
 const keyLike = /^[^\s]{1,128}$/;
@@ -210,7 +276,9 @@ interface StoredJob {
 interface Worker {
   queue: QueueDefinition;
   handler: JobHandler;
-  busy: boolean;
+  /** Jobs it works now, at most `concurrency`. */
+  running: number;
+  concurrency: number;
 }
 
 interface StoredSchedule {
@@ -301,10 +369,19 @@ export class InMemoryJobQueue implements JobQueue {
     return job.id;
   }
 
-  async work<T extends JobData>(queue: QueueDefinition<T>, handler: JobHandler<T>) {
+  async work<T extends JobData>(
+    queue: QueueDefinition<T>,
+    handler: JobHandler<T>,
+    options: WorkOptions = {},
+  ) {
     if (this.#workers.has(queue.name))
       throw new JobQueueError(`queue ${queue.name} already has a worker`);
-    this.#workers.set(queue.name, { queue, handler: handler as JobHandler, busy: false });
+    this.#workers.set(queue.name, {
+      queue,
+      handler: handler as JobHandler,
+      running: 0,
+      concurrency: options.concurrency ?? 1,
+    });
     void this.#tick();
     return async () => {
       this.#workers.delete(queue.name);
@@ -335,7 +412,7 @@ export class InMemoryJobQueue implements JobQueue {
   async sendAgain<T extends JobData>(
     queue: QueueDefinition<T>,
     job: Job<T>,
-    options: { key?: string; startAfter: Date },
+    options: { key?: string; startAfter: Date; priority?: number },
   ) {
     const stored = this.#jobs.get(job.id);
     if (!stored || stored.state !== 'active')
@@ -343,15 +420,20 @@ export class InMemoryJobQueue implements JobQueue {
     stored.state = 'completed';
     await this.send(queue, job.data, {
       ...(options.key === undefined ? {} : { key: options.key }),
+      ...(options.priority === undefined ? {} : { priority: options.priority }),
       startAfter: options.startAfter,
     });
   }
 
-  async retime(queues: QueueDefinition[], startAfter: Date) {
+  async retime(queues: QueueDefinition[], startAfter: Date, options: { priority?: number } = {}) {
     const names = new Set(queues.map((q) => q.name));
     let moved = 0;
     for (const job of this.#jobs.values())
-      if (names.has(job.queue) && queued(job)) {
+      if (
+        names.has(job.queue) &&
+        queued(job) &&
+        (options.priority === undefined || job.priority === options.priority)
+      ) {
         job.startAfter = startAfter.getTime();
         moved += 1;
       }
@@ -467,11 +549,11 @@ export class InMemoryJobQueue implements JobQueue {
   }
 
   // Like pg-boss, an attempt that outlives its expiry is failed and its signal aborted, and the
-  // worker takes nothing more until the handler returns.
+  // worker's slot stays taken until the handler returns.
   async #run(worker: Worker, job: StoredJob) {
     const { queue } = worker;
     const abort = new AbortController();
-    worker.busy = true;
+    worker.running += 1;
     job.state = 'active';
     job.abort = abort;
     const current = () => job.abort === abort && job.state === 'active';
@@ -490,6 +572,7 @@ export class InMemoryJobQueue implements JobQueue {
         data,
         retryCount: job.retryCount,
         signal: abort.signal,
+        ...(job.key === undefined ? {} : { key: job.key }),
       });
       if (current()) job.state = 'completed';
     } catch (error) {
@@ -497,7 +580,7 @@ export class InMemoryJobQueue implements JobQueue {
     } finally {
       clearTimeout(expiry);
       if (job.abort === abort) delete job.abort;
-      worker.busy = false;
+      worker.running -= 1;
       void this.#tick();
     }
   }
@@ -534,9 +617,11 @@ export class InMemoryJobQueue implements JobQueue {
     try {
       await this.#fireSchedules();
       for (const worker of this.#workers.values()) {
-        if (worker.busy) continue;
-        const job = this.#next(worker.queue);
-        if (job) void this.#run(worker, job);
+        while (worker.running < worker.concurrency) {
+          const job = this.#next(worker.queue);
+          if (!job) break;
+          void this.#run(worker, job);
+        }
       }
     } finally {
       this.#ticking = false;

@@ -5,6 +5,10 @@ param version string
 param skuName string
 param skuTier string
 param storageSizeGB int
+
+@description('The disk\'s performance tier, at least the size\'s own (P10 at 128 GB). Empty sends no tier, so Azure keeps or sets it as before.')
+@allowed(['', 'P1', 'P2', 'P3', 'P4', 'P6', 'P10', 'P15', 'P20', 'P30', 'P40', 'P50', 'P60', 'P70', 'P80'])
+param performanceTier string = ''
 param backupRetentionDays int
 param geoRedundantBackup string
 param highAvailability string
@@ -25,6 +29,16 @@ param extensions string = 'VECTOR'
 @description('shared_preload_libraries; empty leaves the server default. Static: it takes effect after a restart.')
 param sharedPreloadLibraries string = ''
 
+@description('max_connections; 0 leaves it. Azure keeps the first SKU\'s value through a resize. Static: it takes effect after a restart.')
+param maxConnections int = 0
+
+@description('ssl_min_protocol_version; empty leaves the current value (Azure\'s default is TLSv1.2), so set TLSv1.2 explicitly to go back.')
+@allowed(['', 'TLSv1.2', 'TLSv1.3'])
+param sslMinProtocolVersion string = ''
+
+@description('The maintenance window in UTC; the default is Azure\'s own choice of time.')
+param maintenanceWindow object = { customWindow: 'Disabled', dayOfWeek: 0, startHour: 0, startMinute: 0 }
+
 resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
   name: name
   location: location
@@ -32,7 +46,10 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
   sku: { name: skuName, tier: skuTier }
   properties: {
     version: version
-    storage: { storageSizeGB: storageSizeGB, autoGrow: 'Enabled' }
+    storage: union(
+      { storageSizeGB: storageSizeGB, autoGrow: 'Enabled' },
+      empty(performanceTier) ? {} : { tier: performanceTier }
+    )
     backup: { backupRetentionDays: backupRetentionDays, geoRedundantBackup: geoRedundantBackup }
     highAvailability: { mode: highAvailability }
     network: {
@@ -45,6 +62,7 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
       passwordAuth: 'Disabled'
       tenantId: subscription().tenantId
     }
+    maintenanceWindow: maintenanceWindow
   }
 }
 
@@ -61,12 +79,26 @@ resource preload 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2024-
   dependsOn: [extensionsConfig]
 }
 
+resource connections 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2024-08-01' = if (maxConnections > 0) {
+  parent: server
+  name: 'max_connections'
+  properties: { value: string(maxConnections), source: 'user-override' }
+  dependsOn: [extensionsConfig, preload]
+}
+
+resource tlsVersion 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2024-08-01' = if (!empty(sslMinProtocolVersion)) {
+  parent: server
+  name: 'ssl_min_protocol_version'
+  properties: { value: sslMinProtocolVersion, source: 'user-override' }
+  dependsOn: [extensionsConfig, preload, connections]
+}
+
 @batchSize(1)
 resource databases 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = [for database in databaseNames: {
   parent: server
   name: database
   properties: { charset: 'UTF8', collation: 'en_US.utf8' }
-  dependsOn: [extensionsConfig, preload]
+  dependsOn: [extensionsConfig, preload, connections, tlsVersion]
 }]
 
 resource groupAdmin 'Microsoft.DBforPostgreSQL/flexibleServers/administrators@2024-08-01' = {
@@ -92,6 +124,7 @@ resource admins 'Microsoft.DBforPostgreSQL/flexibleServers/administrators@2024-0
   dependsOn: [groupAdmin]
 }]
 
+output id string = server.id
 output name string = server.name
 output fqdn string = server.properties.fullyQualifiedDomainName
 output databaseName string = databaseNames[0]

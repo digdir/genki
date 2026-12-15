@@ -7,9 +7,7 @@ const nbFormat = createFormat('nb');
 const nbT = translator('nb');
 
 export const formatDateTime = (iso: string, f: Format = nbFormat) =>
-  f.locale === 'en'
-    ? f.dateTime(iso, 'medium')
-    : `${f.date(iso, 'medium')}, ${f.time(iso).replace('.', ':')}`;
+  f.locale === 'en' ? f.dateTime(iso, 'medium') : `${f.date(iso, 'medium')}, ${f.time(iso)}`;
 const oneDecimal = (f: Format, n: number) => f.number(n, { maximumFractionDigits: 1 });
 export const formatNumber = (n: number, f: Format = nbFormat) => f.number(n);
 export const formatSeconds = (s: number, f: Format = nbFormat, t: T = nbT) =>
@@ -17,6 +15,8 @@ export const formatSeconds = (s: number, f: Format = nbFormat, t: T = nbT) =>
 export const formatOre = (n: number, f: Format = nbFormat, t: T = nbT) =>
   t('common.ore', { value: oneDecimal(f, n) });
 export const formatDate = (iso: string, f: Format = nbFormat) => f.date(iso, 'medium');
+export const isTrialService = (id: string) => id.startsWith('platform/');
+
 export const serviceLabel = (id: string, title?: string) => {
   if (title) return title;
   const parts = id.split('/');
@@ -91,4 +91,10 @@ export const usePortalFormat = () => {
     }),
     [f, t],
   );
+};
+
+/** " (HTTP 404)" from what a server answered, or nothing when it gave no status. */
+export const httpStatusOf = (message: string) => {
+  const status = /HTTP \d{3}/.exec(message)?.[0];
+  return status ? ` (${status})` : '';
 };

@@ -1,6 +1,6 @@
 # Platform HTTP API
 
-Everything the portal, the console and the workspace do goes through this API. Your own systems can do the same.
+Everything the portal, the console and the hosted assistant do goes through this API. Your own systems can do the same.
 
 ## Where the reference is
 
@@ -14,11 +14,11 @@ Both are open to everyone and need no credential.
 
 Send one of these with every call.
 
-| Caller                | Header                                                | Notes                                                                                                                                      |
-| --------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| A person              | `Authorization: Bearer <Ansattporten access token>`   | Rights come from Altinn for each organisation (tenant). Add `GenAI-Acting-For: <org number>` to pick the organisation on `/v1` and `/api`. |
-| A system with a key   | `X-API-Key: <key>` (or `Authorization: Bearer <key>`) | Create keys in the portal or with `POST /tenants/{tenant}/api-keys`. A server serving end users adds `X-User-Id: <pseudonymous id>`.       |
-| A system with a token | `Authorization: Bearer <Maskinporten token>`          | Only when Maskinporten is configured and the client is registered with `POST /tenants/{tenant}/maskinporten-clients`.                      |
+| Caller                | Header                                                | Notes                                                                                                                                                                              |
+| --------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A person              | `Authorization: Bearer <Ansattporten access token>`   | Rights come from Altinn for each organisation (tenant). Add `GenAI-Acting-For: <org number>` to pick the organisation on `/v1` and `/api`.                                         |
+| A system with a key   | `X-API-Key: <key>` (or `Authorization: Bearer <key>`) | Create keys in the portal or with `POST /tenants/{tenant}/api-keys`. A server serving end users adds `X-User-Id: <pseudonymous id>`.                                               |
+| A system with a token | `Authorization: Bearer <Maskinporten token>`          | Only when Maskinporten is configured and the client is registered with `POST /tenants/{tenant}/maskinporten-clients`. It reaches the registered services, never the tenant routes. |
 
 **In local development** the API runs a mock Ansattporten. Get a token for a test person without the browser flow:
 
@@ -36,9 +36,9 @@ Tenant routes check two things, in order ([ADR 0027](../adr/0027-platform-rights
 1. May the caller act for this tenant at all? If not: `404`.
 2. Does the caller have the right for this action? If not: `403` with `errors: [{ "path": "right", "message": "<right>" }]`.
 
-Every tenant route follows this order, so a tenant the caller cannot reach never answers `403`. An operator without a support session cannot reach a tenant either, unless Altinn gives the operator rights in that organisation: then the operator acts there as an ordinary employee, with those rights only. A resource that does not exist (a client, a key, a pipeline, a run) answers `404`, not `400` or `403`.
+Every tenant route follows this order, so a tenant the caller cannot reach never answers `403`. An operator reaches every tenant as an operator, unless Altinn gives the operator rights in that organisation: then the operator acts there as an ordinary employee, with those rights only. A resource that does not exist (a client, a key, a pipeline, a run) answers `404`, not `400` or `403`.
 
-The five rights are `use-services`, `manage-services`, `manage-datasets`, `register-building-blocks` and `view-usage`. The summary or description of each operation names the right it needs. Operators have every right, but reach a tenant's data only inside a support session: send `support-session: <id>` (see [Operations](operations.md)). In an organisation where Altinn gives them rights, operators act as employees with exactly those rights. Rights count for the Altinn resource in `ALTINN_RESOURCE` (default `urn:altinn:resource:digdir-genai-platform`).
+The five rights are `use-services`, `manage-services`, `manage-datasets`, `register-building-blocks` and `view-usage`. The summary or description of each operation names the right it needs. Operators have every right in every tenant and change its configuration directly. A tenant's content (runs, documents, evaluations, people, and routes that make content leave, such as new keys or hooks) answers an operator `403` `urn:genai:problem:content-reason-required` with the tenant in `tenant` until the operator has given that day's reason with `POST /operator/tenants/{tenant}/content-reason` (see [Operations](operations.md) and [ADR 0072](../adr/0072-operators-own-the-platform.md)). In an organisation where Altinn gives them rights, operators act as employees with exactly those rights. Rights count for the Altinn resource in `ALTINN_RESOURCE` (default `urn:altinn:resource:digdir-genai-platform`).
 
 ## Changes: reason and audit
 
@@ -46,15 +46,15 @@ Every change is a platform task, and the audit log is the event log ([ADR 0010](
 
 - Every audited change requires `change-reason: <why>`, at least 10 characters. URL-encode it when it has characters outside ASCII (`æøå`). One check in front of all routes enforces it (`apps/api/src/change-reason.ts`), so no route stores a default text any more.
 - A missing or short reason answers `400` problem+json with `errors: [{ "path": "change-reason", ... }]`, before the route changes anything. A request without a valid credential still gets `401` first.
-- The header is not needed on writes that change nothing an administrator owns: runs and calls (`/v1`, `/api/mcp`, `/api/tools/call`, A2A, playground, assistant turns, test and eval runs), checks and previews, a person's own preferences and conversations, feedback, and an access application (`POST /onboarding/requests`, whose `purpose` is its reason). The list is `reasonFreeWrites` in `change-reason.ts`, and `/openapi.json` marks the header as required on every other write.
-- `POST /support-sessions` also accepts the reason as `reason` in the body, because the console sends it there and the session stores it. No other route reads a reason from the body.
+- The header is not needed on writes that change nothing an administrator owns: runs and calls (`/v1`, `/api/mcp`, `/api/tools/call`, A2A, playground, assistant turns, test and eval runs), checks and previews, a person's own preferences and conversations, feedback, an access application (`POST /onboarding/requests`, whose `purpose` is its reason), ending one's own Claude connections (`DELETE /tenants/{tenant}/design-connector/grants`, audited with the reason given or a fixed text), and saying where one is in a block's working draft (`PUT /tenants/{tenant}/blocks/{publisher}/{id}/draft/presence`). The list is `reasonFreeWrites` in `change-reason.ts`, and `/openapi.json` marks the header as required on every other write.
+- `POST /operator/tenants/{tenant}/content-reason` and `POST /tenants/{tenant}/clients/{client}/hostnames` also accept the reason as `reason` in the body. No other route reads a reason from the body.
 - Read the log with `GET /tenants/{tenant}/audit` and one entry with `GET /tenants/{tenant}/audit/{task}`. Each entry has actor, action, target, outcome and reason. Operators see all tenants with `GET /operator/audit`.
 
 ## Errors
 
-- Every error outside `/v1`, A2A and MCP answers `application/problem+json`: `{ "type", "title", "status", "detail"?, "errors"?: [{ "path", "message" }] }`. Some add a `code` or another member, such as `requirements`. A response that a route did not shape as a problem is turned into one in front of the client (`apps/api/src/problem-responses.ts`), keeping its members.
+- Every error outside `/v1`, A2A, MCP and the design connector's OAuth endpoints answers `application/problem+json`: `{ "type", "title", "status", "detail"?, "errors"?: [{ "path", "message" }] }`. Some add a `code` or another member, such as `requirements`. A response that a route did not shape as a problem is turned into one in front of the client (`apps/api/src/problem-responses.ts`), keeping its members.
 - `title`, `detail` and `errors[].message` come from the API's bokmål and English catalogues and follow `Accept-Language`.
-- `/v1/*` answers OpenAI's shape: `{ "error": { "message", "type", "code", "param" } }`, so OpenAI clients work unchanged. A2A and `/api/mcp` answer JSON-RPC errors.
+- `/v1/*` answers OpenAI's shape: `{ "error": { "message", "type", "code", "param" } }`, so OpenAI clients work unchanged. A2A, `/api/mcp` and the design connector's `/mcp/design` answer JSON-RPC errors; its OAuth endpoints under `/oauth/design` answer RFC 6749 errors (`{ "error", "error_description" }`).
 - `/api/*` (conversations, feedback, datasets, facets, tools) answers problem+json with a `code`. The body also keeps headless-rag's `error` member with the message text, for older clients ([ADR 0017](../adr/0017-parity-scope-and-intentional-divergences.md)).
 
 ## Lists
@@ -63,120 +63,21 @@ A list answers an object with the items in `data`: `{ "data": [...] }`, sometime
 
 ## API changes
 
-### 2026-11-04: media output from operations
+The public `/v1` routes are what other systems build on, so CI refuses a breaking change to them unless an entry in [changes/](changes/) announces it. [openapi-v1.json](openapi-v1.json) is the `/v1` part of `/openapi.json`, written by `apps/api/src/openapi/public-api.test.ts` (refresh it with `npx vitest run apps/api/src/openapi/public-api.test.ts -u`). `npm run api:compat` compares it with the copy on `origin/main`, or the base of the pull request in CI. These are breaking:
 
-- A descriptor marks an output field as media (`{ media: <type/subtype> }`). The gate counts its bytes (`mediaBytes` in `kernel.gate.call`), refuses it whole over the cap for its type (`refusal: "media"`), and keeps it as a blob of the run; the run result, later steps and the timeline hold a reference, never the bytes. Which types are kept and their caps are deployment configuration (`GENAI_MEDIA_OUTPUT_TYPES`, `GENAI_MEDIA_OUTPUT_MAX_BYTES`), see [Operations](operations.md).
-- `POST /v1/chat/completions` answers with `attachments: [{ type, id, mediaType, bytes, sha256, step?, url }]` next to `citations` when steps of the run made media; a stream sends them in one frame before `finish_reason: "stop"`. The field is additive; OpenAI clients ignore it.
-- `GET /v1/tasks/{task}/media/{id}` serves the bytes, with the media type as `content-type`, to a caller that may read the run (`404` otherwise, `401` without credentials). It is part of the `openai` channel.
-- A step-flow step notice carries `media: [{ id, mediaType, bytes }]`, and the task timeline lists media under the step and the answer.
+- a removed path or method;
+- a removed response field, a field that is no longer always present, or a removed success response;
+- a new required request field, parameter or body;
+- a narrowed type or enum: a request accepts less than before, or a response can send a type or value it could not before (such as `null`);
+- a changed auth requirement: an open operation that starts to need a credential, the reverse, or another security scheme.
 
-### 2026-11-04: trusted Entra logins create organisation-wide keys
+To announce one, add a file `changes/<date>-<slug>.md` that starts with `### <date>: <title>` and has a line naming the operation in backticks as the method and path, such as `` `POST /v1/chat/completions` ``. One file per change keeps pull requests from conflicting. Only lines added in the same change count. Changes outside `/v1` go in the same folder, but CI does not check them, nor path parameter schemas or `additionalProperties`. [changes/](changes/) holds every entry; `npm run api:changes` prints them newest first, the same day by file name.
 
-- `POST /tenants/{tenant}/api-keys` answers `201` for an operator who is also one of the organisation's own people, such as a trusted Entra login in the platform organisation ([ADR 0033](../adr/0033-locked-test-environment.md)), as `POST /tenants/{tenant}/services/{service}/api-keys` already did. It used to answer `403`. An operator in a support session still gets `403`, and other operators `404`.
+`npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
-### 2026-11-04: operators upload operation descriptors
+### Answers match the description
 
-- `PUT /operator/operation-descriptors/{id}` (operators, audited, `change-reason`): uploads a descriptor with 1 to 20 recorded fixtures, at most 512 KiB. The loader rules and `operation@1` run first; a failure answers `422` with every reason. It answers `201` (`step: "uploaded"`) or `200` (`step: "replaced"`, while still in review), and `409` for a bundled id or an upload that is already described.
-- `POST /operator/operation-descriptors/{id}/status` with `{ "status": "review" | "described" }` and `DELETE /operator/operation-descriptors/{id}` (operators, audited, `change-reason`).
-- `GET /operator/operation-descriptors` and `GET /operator/operation-descriptors/{id}`: bundled and uploaded descriptors with `source`, `status`, `fixtures` and `contract`.
-- An uploaded descriptor's kind counts as a known operation kind at once, in `PATCH /operator/models/{id}`, `GET /operator/operation-kinds` and the raw and described tiers, without a restart.
-
-### 2026-11-04: new operation kinds from a descriptor, and the last checks on call-operation
-
-- A catalogue model's `operations` may list `chat`, `decide` or any kind a registered descriptor defines; any other kind is refused in the catalogue and in `PATCH /operator/models/{id}` (`422`, `errors[0].path: "operations"`). `GET /models` lists every kind a model offers.
-- A service may name a model used only for an operation kind: `spec.model.operations: { <kind>: <model> }`. The model must offer the kind and lie within the service's residency; a `call-operation@1` step without `params.model` uses it for its descriptor's kind before the main model.
-- Publishing a service with a `call-operation` step answers `422` unless it has the `pii-before-model` guardrail, and when the descriptor's kind is `decide` (served only through `purpose-check`).
-- A draft (builder, playground, skill test, assistant) cannot run a `call-operation` step; the step fails as refused.
-- Image, audio and file input to a descriptor call is always refused. The processor record no longer has `acceptsUnmaskedInput` or `unmaskedInputReason`; a `PUT` with either answers `400`.
-- `GET /operator/operation-kinds` lists `chat` and `decide` always, with `builtIn: true` and `typed: "production"`, and says `governs: "descriptor-calls"`: maturity governs descriptor calls only.
-
-### 2026-11-03: the described tier, maturity per kind and processor records
-
-- A step flow may use the block `call-operation@1` with `params: { descriptor, model? }` and the descriptor's typed input as the step `input`; `model` is one of the service's models and defaults to its main model. The step answers `{ result }`. Publishing a service whose flow (or a subflow it reaches) has such a step answers `422` unless the descriptor is reviewed (`status` `described` or `typed`, not `review`), its operation kind is `production` in this environment, the model is one of the service's, within the service's residency, and its endpoint has a processor record. The same refusals hold when the step runs, so a kind moved back to test or a removed processor record stops the service at the next call; `kernel.gate.call` names `port: "described"` and the refusal (`maturity`, `processor`, `media`).
-- `GET /operator/operation-kinds` and `POST /operator/operation-kinds/{kind}/maturity` with `{ "maturity": "test" | "production" }` (operators, audited, `change-reason`): one operator moves a kind to production or back to test.
-- `GET /operator/processor-records`, and `GET`, `PUT` and `DELETE /operator/model-endpoints/{id}/processor-record` (operators, audited, `change-reason` on writes): `{ agreement, subProcessors: [{ name, location }], retention: { days, note? }, acceptsUnmaskedInput, unmaskedInputReason? }`. `acceptsUnmaskedInput: true` needs a reason and lets image, audio and file input through to a described operation on that endpoint; text is still masked. (Removed 2026-11-04.)
-- An operation descriptor may have `status: described`: reviewed, served to services through `call-operation@1`, without types of Genki's own.
-
-### 2026-11-03: operation descriptors
-
-- `POST /operator/operations/{descriptor}/try` (operators, test only, audited admin task with `change-reason`): calls a descriptor on a catalogue model with synthetic data, masked and metered. See [operations.md](operations.md).
-- A model in the model catalogue may take `descriptors: { "decide": "<descriptor id>" }`, and an embedder in the embedding catalogue `descriptors: { "embed": "<descriptor id>" }`, to run that operation through the descriptor executor instead of the hand-written adapter. `GET /operator/models` shows `descriptors` when set. A catalogue that names an unknown descriptor, one in review, or one for another operation or protocol is refused.
-
-### 2026-11-03: decisions on the governed gate
-
-- A service definition takes `spec.decidesAboutPeople` (boolean). With it, publishing and `POST /definitions/validate` answer `422` unless `spec.riskClass` is `high`, the `human-approval` guardrail is set, and `pii-out-of-log` is not set, so the model input is kept for review.
-- The guardrail `purpose-check` asks a decision model whether the input is within the service's purpose: `{ "model", "threshold"?: 0.8, "uncertain"?: "person" | "allow", "refusal"?: "person" | "allow", "message"? }`. Publishing answers `422` when the model does not offer the `decide` operation or runs outside the service's residency. A refusal or an answer below the threshold interrupts the run for a person (`id: "purpose-review"`, resume with `{ "within": true | false }`); it is never turned into a refusal.
-- `GET /operator/models` lists `operations` per model, and `PATCH /operator/models/{id}` takes `operations: ["chat", "decide"]`. Without a value a model offers `chat` only.
-- `GET /tenants/{tenant}/tasks/{task}/timeline` shows each decision as a step of type `decision`.
-
-### 2026-11-03: usage from an AI gateway
-
-Only when an AI gateway is configured (`GATEWAY_USAGE_URL` and `GATEWAY_USAGE_CREDENTIAL`, see [gateway.md](gateway.md)); without one every answer is as before.
-
-- `totals`, `daily[].usage` on `GET /tenants/{tenant}/usage`, `usageThisMonth` on `GET /tenants/{tenant}/overview` and each `usage` on `GET /operator/usage` are the sum of genki's own usage and the gateway's. Each gains `bySource: [{ "source": "genki", "usage" }, { "source": "gateway", "usage" }]`.
-- `byModel` rows gain `source`, `genki` or `gateway`. The gateway's rows also come as `bySubject`: the owner (`subject`, or `null` for a key without one), `usage` in kroner, the amount the gateway charged as `cost: { currency, micros }`, and the latest `rate` used with its `rateDay`. A gateway amount with no rate counts as unpriced, never as 0 kr.
-- `byService`, `byProject`, `testing`, `ingestion` and `daily[].byService`/`daily[].byModel` stay genki's own: the gateway cannot see services, projects or test runs.
-- `GET /operator/usage/unassigned` lists this month's gateway rows that belong to no tenant. Operators only.
-
-### 2026-10-26: rights stay within their scope
-
-- Saving or attaching an API key policy answers `403` when the policy's scopes need a right the person lacks: `admin` needs all five rights, `ingest` needs `manage-datasets`. API keys, machine clients and operators are unchanged.
-- `POST /tenants/{tenant}/import` needs `spec.riskConfirmation` for limited and high risk services, like `POST /definitions`, also on a dry run. The stored `by` and `at` are the importing person and the time of import.
-- `POST /tenants/{tenant}/tool-connections` stores `writes: false` unless an operator registers it. Write operations are switched on by an operator decision.
-- Token counts and cost are left out without `view-usage`:
-  - `GET /tenants/{tenant}/overview`: `usageThisMonth` and the `usage` of each recent task.
-  - `GET /tenants/{tenant}/tasks` and `GET /tenants/{tenant}/tasks/{task}`: `usage`.
-  - `GET /tenants/{tenant}/tasks/{task}/timeline`: `inputTokens`, `outputTokens`, `costOre`, `costMicroNok`, `priced`, the token and cost fields of `stats`, and the tokens of each step. The person who started the task still sees them.
-  - Batch runs (`GET /tenants/{tenant}/services/{id}/batch-runs`, a run and its export) and project runs: `tokens`, `costMicroNok`, `cap`, `perItem` and `costApproval`, and the token and cost columns of the export. The person who started the run still sees them.
-  - Project subscriptions: `spentThisMonth`.
-  - Eval runs: `cost` and `tokens`.
-  - Trigger runs: `usage` and `costMicroNok`.
-  - Pipeline executions: `report.usage`.
-
-### 2026-10-16: tenant secrets are bound to hosts
-
-- A tenant secret is used only for the hosts it is set for. `PUT /tenants/{tenant}/secrets/{name}` takes `allowedHosts`, required for a new secret. `PUT /tenants/{tenant}/secrets/{name}/hosts` changes them and needs `manage-services`. See [access.md](access.md#tenant-secrets).
-- `GET /tenants/{tenant}/building-blocks/secrets` lists `allowedHosts` for each secret.
-- Registering a tool connection whose secret is not set for its addresses answers `400`.
-
-### 2026-10-12: one consistent API
-
-Changes a client may notice. The rules behind them are in the sections above; tests in `apps/api/src/api-consistency.test.ts`, `admin-tasks.test.ts` and `openapi/coverage.test.ts` check every route against them.
-
-Change reason
-
-- Every audited write requires `change-reason` (at least 10 characters). These accepted none before and stored a fixed text: service drafts, batch-run start, cancel and retry, risk confirmations, skill create, save, copy, import, attachments and fixes, dataset uploads, enrichment apply and revert, connector sync and credentials, block register, adopt, approval request, withdraw and settings, engine-switch start, retry and cancel, test case candidates, plug-in contract-test reruns. Operator plug-in writes now need 10 characters, not just any text.
-- Proposal decisions, operator proposal decision and status, engine-switch activate and rollback, and operator block, skill-share and onboarding decisions read the reason from the header only. A `reason` in the body is ignored, except on `POST /support-sessions`.
-- Review edits and approve (`/tenants/{tenant}/tasks/{task}/review/*`), `POST /operator/quality/matrix/runs`, `POST /tenants/{tenant}/clients/{id}/webhook/test` and batch-run start, cancel and retry are audited admin tasks: they need `change-reason` and answer with a `genai-task` header. Without a reason, the webhook test sends nothing.
-- `/openapi.json` marks `change-reason` as a required header on every audited write.
-
-Status codes
-
-- A tenant the caller cannot reach answers `404`, never `403`, on every tenant route. This changed for proposals, skills, skill tools, building blocks, step-flow blocks, risk confirmations, the definition template, assistant turns, connectors, private networks, tool connections, tenant secrets, definitions, timeline, settings, pins, export, import and audit. An operator without a support session gets `404` too. Building-block rights are checked on the acting principal.
-- `404` instead of `400` or `403`: `DELETE /tenants/{tenant}/clients/{id}` for an unknown client; revoke or rotate of an unknown key, and rotate of a revoked key; execute and delete of an unknown pipeline.
-- A concurrent review edit answers `409`, not `500`. A refused risk confirmation answers `400` or `403` problem+json, not `500`. `POST /tenants/{tenant}/eval-runs` with missing fields answers `400`, not `500`. `POST /mock/dev-login` for an unknown person answers `404`, not `500`.
-- Creating a pipeline answers `201`, like creating a dataset.
-
-Error bodies
-
-- Every error outside `/v1`, A2A and MCP is `application/problem+json`. Changed: config routes (gates, guardrail rules, test sets, datasets, catalogue, pipelines) sent `application/json`; step-flow blocks 401 and 404; playground 502 (was `{ status: "unavailable" }`, now a problem with `type: urn:genai:problem:playground-unavailable`, `setup`, `code`); skill publish 422 (still carries `ok: false` and `requirements`); `/models` (was `{ error }`); `/api/tools/call` and `/api/tools/openapi.json` (one shape that keeps `error`, with a numeric `status` instead of `"error"`); unknown `/api/*` paths (still `error: "API endpoint not found"`).
-- Titles and details are translated by `Accept-Language` everywhere, including the tenant-gate refusals and engine-switch refusals.
-
-Lists
-
-- These answer `{ "data": [...] }` instead of a bare array: `GET /tenants/{tenant}/test-sets`, `/tenants/{tenant}/eval-runs`, `/tenants/{tenant}/feedback`, `/tenants/{tenant}/definitions`, `/tenants/{tenant}/audit`, `/operator/tenants`, `/settings`, `/settings/defaults`, `/settings/defaults/{key}/changelog`.
-
-Other
-
-- Service eval runs no longer show the lease fields `owner` and `heartbeatAt`.
-- `GET /tenants/{tenant}/eval-runs/{runId}` finds both kinds of run and tells them apart with `kind` (`service` or `kernel`); see [work.md](work.md).
-- `GET /eval-tasks/{task}` answers the same from every instance.
-- `GET /operator/tasks?status=` filters on every task status; an unknown status answers `400`.
-- `GET /operator/tracing` no longer has the always-empty `tenants` member.
-- Pipeline `/versions` marks the version that removed the pipeline with `deleted: true`.
-- `PUT /tenants/{tenant}/secrets/{name}` is open to `register-building-blocks` as well as `manage-services`, like the admin action.
-- `GET /tenants/{tenant}/datasets/{id}/uploads` needs only membership, like reading the dataset; changing uploads still needs `manage-datasets`.
-- The hooks reference matches the responses: the tenant hook `PUT` answers without `changedBy` and `changedAt`, a hook test includes `payload`, and built-ins include `description` and `configSchema`.
+`apps/api/src/openapi/described-fields.test.ts` boots the platform with a service, a dataset, a pipeline and a finished run, calls every tenant and operator GET, and checks each answer against its documented response with every object closed: a field, a status or a JSON content type the description leaves out fails, one line per gap naming the route, the field and what to change. Objects with `additionalProperties` stay open. Each route is also called without a credential and, on `/tenants`, as another organisation's person: it must refuse, with a status and body its description lists. Routes it cannot call with success yet are listed by name in the test, and the list must match what happened, so a route that starts answering comes off it. Request bodies, writes and `/v1` answers are not checked by it.
 
 ## Areas
 

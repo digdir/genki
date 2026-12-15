@@ -1,0 +1,116 @@
+{
+  "brief": "model-quality",
+  "model": "foundry-openai/gpt-5.6-terra",
+  "turns": [
+    {
+      "message": "Lag en kort film for operatører om hvordan en ny språkmodell testes før den slippes til virksomhetene. Vis Modeller, kvalitetsmatrisen med anslått kostnad og resultat per testsett, og hva som skjer når et testsett faller for mye. Avslutt med hvor operatøren finner kvaliteten for alle tjenester. Filmen bør vare omtrent 1 min.",
+      "reply": "Jeg har laget en kort film om å teste en ny språkmodell, fra valg under Modeller til kvalitetsmatrisen og samlet kvalitet. Filmen viser anslått kostnad, resultater per testsett og at modellen stoppes når et testsett faller for mye. Se særlig gjennom avslutningen og om ordlyden for terskelregelen samsvarer med det dere vil formidle.",
+      "inputTokens": 51920,
+      "outputTokens": 1720
+    },
+    {
+      "message": "Kjør validate og gå gjennom sjekklisten i arbeidsinstruksene. Rett det som mangler, og svar kort.",
+      "reply": "Jeg har validert filmen og rettet avslutningen slik at den gjentar problemet fra åpningen som et spørsmål. Jeg har også samlet resultatet og stoppregelen i én kort replikk, slik at kvalitetsmatrisen får riktig tempo. Valideringen er uten feil eller advarsler.",
+      "inputTokens": 45982,
+      "outputTokens": 820
+    }
+  ],
+  "costNok": 2.31,
+  "spec": {
+    "title": "Test en ny språkmodell før den slippes",
+    "description": "",
+    "audience": [],
+    "language": "nb-NO",
+    "voice": "nb-NO-PernilleNeural",
+    "app": "console",
+    "path": "/",
+    "music": "pulse",
+    "exampleData": true,
+    "style": "digdir",
+    "density": "default",
+    "steps": [
+      {
+        "id": "s2",
+        "say": "Før en ny språkmodell slippes, må dere vite hvordan den svarer på testene.",
+        "hold": 0.3,
+        "scene": {
+          "template": "title",
+          "title": "En modell må testes først",
+          "subtitle": "Se resultatet før modellen slippes"
+        }
+      },
+      {
+        "id": "s3",
+        "say": "Uten test kan en modell gi dårligere svar enn den forrige.",
+        "hold": 0.4,
+        "scene": {
+          "template": "title",
+          "title": "Dårligere svar kan slippe gjennom"
+        }
+      },
+      {
+        "id": "s4",
+        "say": "Under Modeller velger dere språkmodellen som skal vurderes.",
+        "chapter": "Test en ny språkmodell",
+        "focus": ["role", "heading", "Modeller"],
+        "scene": {
+          "template": "screen",
+          "title": "Modeller: velg modellen som vurderes"
+        },
+        "page": "/#/models"
+      },
+      {
+        "id": "s5",
+        "say": "Her ser dere modellens status før den prøves.",
+        "hold": 1
+      },
+      {
+        "id": "s6",
+        "say": "Men kan modellen tas i bruk?",
+        "hold": 0.4,
+        "scene": {
+          "template": "screen",
+          "title": "Kvalitetsmatrisen: test før modellen slippes",
+          "question": "Kan modellen tas i bruk?"
+        },
+        "page": "/#/quality-matrix"
+      },
+      {
+        "id": "s7",
+        "say": "Kvalitetsmatrisen kjører testsettene og viser anslått kostnad før dere starter.",
+        "focus": ["role", "heading", "Kjør kvalitetsmatrisen"]
+      },
+      {
+        "id": "s8",
+        "say": "Resultatet viser hvert testsett. Faller ett for mye, blir modellen stoppet.",
+        "hold": 1
+      },
+      {
+        "id": "s9",
+        "say": "Faller et testsett mer enn regelen tillater, kan modellen ikke slippes til virksomhetene.",
+        "hold": 1
+      },
+      {
+        "id": "s10",
+        "say": "Under Kvalitet samles statusen for alle tjenestene.",
+        "focus": ["role", "heading", "Kvalitet"],
+        "scene": {
+          "template": "screen",
+          "title": "Kvalitet: status for alle tjenester"
+        },
+        "page": "/#/quality"
+      },
+      {
+        "id": "s11",
+        "say": "Skal dere følge kvaliteten på tjenestene? Se under Kvalitet i konsollet.",
+        "hold": 1.5,
+        "scene": {
+          "template": "close",
+          "question": "Skal dere følge kvaliteten på tjenestene?",
+          "action": "Se under Kvalitet i",
+          "address": "konsollet"
+        }
+      }
+    ]
+  }
+}

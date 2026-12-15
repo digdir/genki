@@ -12,7 +12,9 @@ import {
 } from '@genai/kernel';
 import {
   agreementMap,
+  candidateData,
   anonymousFeedback,
+  nameRedactor,
   basicPiiRedactor,
   cli,
   cohensKappa,
@@ -37,6 +39,7 @@ import {
   reviewCandidate,
   withoutExpiredCases,
   type EvalRun,
+  type Evaluator,
   type FeedbackRecord,
   type JudgeLabel,
   type RunStatus,
@@ -115,9 +118,9 @@ const setOf = (version = 1): TestSet =>
     },
   });
 
-const boot = async () => {
+const boot = async (extra: Evaluator[] = []) => {
   const holder: { kernel?: Kernel } = {};
-  const evaluators = [contractAssertions(), retrievalRecall(3)];
+  const evaluators = [contractAssertions(), retrievalRecall(), ...extra];
   const evalCapability: Capability = {
     descriptor: descriptor('platform-eval'),
     strategy: { id: 'platform.eval.run', version: '1' },
@@ -130,6 +133,7 @@ const boot = async () => {
       evalRunStrategy({
         kernel: () => holder.kernel as Kernel,
         evaluators: new Map(evaluators.map((e) => [e.id, e])),
+        wait: { everyMs: 1 },
       }) as Strategy,
     ],
     capabilities: [
@@ -154,18 +158,22 @@ const boot = async () => {
 const settle = async (status: () => Promise<RunStatus>): Promise<RunStatus> => {
   for (let i = 0; i < 200; i += 1) {
     const current = await status();
-    if (current.state !== 'running') return current;
+    if (current.state !== 'running' && current.state !== 'waiting-for-scores') return current;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error('eval run did not finish');
 };
 
-const start = (service: Awaited<ReturnType<typeof boot>>['service'], subject: string) =>
+const start = (
+  service: Awaited<ReturnType<typeof boot>>['service'],
+  subject: string,
+  evaluators = ['contract', 'retrieval'],
+) =>
   service.startRun(kari, {
     tenant,
     capability: 'answer',
     testSet: { id: 'mini' },
-    evaluators: ['contract', 'retrieval'],
+    evaluators,
     provenance: { commit: 'abc', data: 'kudos@1' },
     service: 'kunnskapsassistenten',
     subject,
@@ -190,7 +198,7 @@ describe('eval service', () => {
     await expect(service.listTestSets(ola, tenant)).rejects.toBeInstanceOf(EvalAccessError);
   });
 
-  it('lets an operator read tenant test sets only inside a support session', async () => {
+  it('lets an operator read tenant test sets only once it acts in that tenant', async () => {
     const { service } = await boot();
 
     await expect(service.listTestSets(operator, tenant)).rejects.toBeInstanceOf(EvalAccessError);
@@ -236,6 +244,56 @@ describe('eval service', () => {
     await expect(elsewhere.status(kari, 'finnes-ikke')).rejects.toBeInstanceOf(EvalAccessError);
   });
 
+  it('answers that a run is waiting for scores, and for how many, while its judge has not delivered', async () => {
+    let release = () => {};
+    const delivered = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const self: Evaluator = {
+      id: 'judge:later',
+      version: '1',
+      kind: 'model',
+      evaluate: async () => [
+        {
+          evaluator: self.id,
+          version: self.version,
+          metric: 'judge.later',
+          value: null,
+          applicable: true,
+          state: 'pending',
+        },
+      ],
+      collect: async (pending) => {
+        await delivered;
+        return pending.map((item) => ({
+          case: item.case,
+          repeat: item.repeat,
+          score: { ...item.score, value: 1, state: 'scored' },
+        }));
+      },
+    };
+    const { service } = await boot([self]);
+
+    const started = await start(service, 'v4', ['contract', 'judge:later']);
+    let waiting: RunStatus = { state: 'running', task: started.task };
+    for (let i = 0; i < 200 && waiting.state === 'running'; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      waiting = await service.status(kari, started.task);
+    }
+    release();
+    const done = await settle(() => service.status(kari, started.task));
+
+    expect(waiting).toMatchObject({
+      state: 'waiting-for-scores',
+      task: started.task,
+      pending: 2,
+      until: expect.any(String),
+    });
+    expect(done.state).toBe('completed');
+    const runId = done.state === 'completed' ? done.run : '';
+    expect((await service.getRun(kari, runId)).metrics['judge.later']?.mean).toBe(1);
+  });
+
   it("compares two runs of the same test set and refuses another tenant's run", async () => {
     const { service } = await boot();
     const one = await start(service, 'v1');
@@ -244,13 +302,16 @@ describe('eval service', () => {
     const second = await settle(() => service.status(kari, two.task));
     const id = (s: RunStatus) => (s.state === 'completed' ? s.run : '');
 
-    const comparison = await service.compare(kari, id(first), id(second), 'answer-pattern', {
+    const comparison = await service.compare(kari, id(first), id(second), ['answer-pattern'], {
       allowDifferent: ['commit'],
     });
 
-    expect(comparison).toMatchObject({ n: 2, difference: 0 });
+    expect(comparison).toMatchObject({
+      allowedDifferent: ['commit'],
+      comparisons: [{ metric: 'answer-pattern', n: 2, difference: 0 }],
+    });
     await expect(
-      service.compare(ola, id(first), id(second), 'answer-pattern'),
+      service.compare(ola, id(first), id(second), ['answer-pattern']),
     ).rejects.toBeInstanceOf(EvalAccessError);
   });
 
@@ -285,12 +346,27 @@ const fakeRun = (id: string, subject: string, value: number, judges: string[] = 
     task: `t-${c}`,
     tags: [],
     scores: [
-      { evaluator: 'contract', version: '1', metric: 'answer-pattern', value, applicable: true },
-      { evaluator: 'judge', version: '1', metric: 'judge.correct', value, applicable: true },
+      {
+        evaluator: 'contract',
+        version: '1',
+        metric: 'answer-pattern',
+        value,
+        applicable: true,
+        state: 'scored' as const,
+      },
+      {
+        evaluator: 'judge',
+        version: '1',
+        metric: 'judge.correct',
+        value,
+        applicable: true,
+        state: 'scored' as const,
+      },
     ],
   })),
   metrics: {},
   byTag: {},
+  incomplete: [],
 });
 
 describe('publish gate', () => {
@@ -332,6 +408,58 @@ describe('publish gate', () => {
     expect(decision).toMatchObject({ allow: true, refused: [], advisory: [] });
   });
 
+  it('reads only completed runs: a newer run still running, failed or interrupted never hides the last completed one', async () => {
+    const unsettled = (id: string, status: 'running' | 'failed' | 'interrupted'): EvalRun => ({
+      ...fakeRun(id, 'v2', 0),
+      endedAt: '2026-10-06T10:09:00Z',
+      results: [],
+      metrics: {},
+      status,
+    });
+    const runs = await stored(
+      [fakeRun('r2', 'v2', 0.9), 'v2'],
+      [unsettled('r3', 'running'), 'v2'],
+      [unsettled('r4', 'failed'), 'v2'],
+      [unsettled('r5', 'interrupted'), 'v2'],
+    );
+
+    const decision = await publishGate({
+      tenant,
+      service: 'kunnskapsassistenten',
+      candidate: 'v2',
+      evaluation: { testSets: ['mini'], gates: ['pattern-floor'] },
+      runs,
+      registry,
+    });
+
+    expect(decision.allow).toBe(true);
+    expect(decision.results[0]?.reason).toBe('answer-pattern 0.900 >= 0.8');
+  });
+
+  it('a run that read a candidate generation feeds no publishing gate', async () => {
+    // The newer run, so a gate would read it if it counted.
+    const onCandidate = (run: EvalRun): EvalRun => ({
+      ...run,
+      startedAt: '2026-10-06T11:00:00Z',
+      endedAt: '2026-10-06T11:05:00Z',
+      provenance: { ...run.provenance, data: candidateData('digdir/kudos', 'g-20261210-a1b2c3') },
+    });
+    const decision = await publishGate({
+      tenant,
+      service: 'kunnskapsassistenten',
+      candidate: 'v2',
+      evaluation: { testSets: ['mini'], gates: ['pattern-floor'] },
+      runs: await stored(
+        [fakeRun('r1', 'v2', 0.9), 'v2'],
+        [onCandidate(fakeRun('r2', 'v2', 0.1)), 'v2'],
+      ),
+      registry,
+    });
+
+    expect(decision.runs).toEqual([{ testSet: 'mini', run: 'r1' }]);
+    expect(decision.allow).toBe(true);
+  });
+
   it('refuses a publish below a threshold or without a run, naming why', async () => {
     const low = await publishGate({
       tenant,
@@ -353,48 +481,6 @@ describe('publish gate', () => {
     expect(low.allow).toBe(false);
     expect(low.refused).toEqual(['pattern-floor on mini: answer-pattern 0.500 < 0.8']);
     expect(missing.refused).toEqual(['pattern-floor on mini: no eval run for test set mini']);
-  });
-
-  it('uses a fallback run only for a deterministic threshold gate the candidate has no eval run for', async () => {
-    const input = {
-      tenant,
-      service: 'kunnskapsassistenten',
-      candidate: 'v3',
-      evaluation: { testSets: ['mini'], gates: ['pattern-floor'] },
-      registry,
-    };
-
-    const fromFallback = await publishGate({
-      ...input,
-      runs: await stored([fakeRun('r2', 'v2', 0.5), 'v2']),
-      candidateFallback: {
-        runs: new Map([['mini', fakeRun('portal', 'v3', 0.9)]]),
-        metrics: ['answer-pattern'],
-      },
-    });
-    const storedWins = await publishGate({
-      ...input,
-      runs: await stored([fakeRun('r3', 'v3', 0.5), 'v3']),
-      candidateFallback: {
-        runs: new Map([['mini', fakeRun('portal', 'v3', 0.9)]]),
-        metrics: ['answer-pattern'],
-      },
-    });
-    const judgeGate = await publishGate({
-      ...input,
-      evaluation: { testSets: ['mini'], gates: ['no-judge-regression'] },
-      runs: await stored([fakeRun('r2', 'v2', 0.9), 'v2']),
-      candidateFallback: {
-        runs: new Map([['mini', fakeRun('portal', 'v3', 0.9)]]),
-        metrics: ['answer-pattern', 'judge.correct'],
-      },
-    });
-
-    expect(fromFallback.allow).toBe(true);
-    expect(judgeGate.refused).toEqual([
-      'no-judge-regression on mini: no eval run for test set mini',
-    ]);
-    expect(storedWins.refused).toEqual(['pattern-floor on mini: answer-pattern 0.500 < 0.8']);
   });
 
   it('lets a regression flagged by an uncalibrated judge advise but not block', async () => {
@@ -441,7 +527,7 @@ describe('publish gate', () => {
 });
 
 describe('feedback', () => {
-  it('records a thumbs rating as a feedback event on the task and keeps it for the tenant', async () => {
+  it('keeps a thumbs rating for the tenant without writing it to the run, so the run never shows who rated it', async () => {
     const { kernel } = await boot();
     const run = await kernel.invoke(kari, 'answer', {
       parts: [{ mime: 'text/plain', body: { kind: 'text', text: 'broker' } }],
@@ -457,11 +543,7 @@ describe('feedback', () => {
 
     const audit: Event[] = [];
     for await (const e of await kernel.events(kari, run.task, { audience: 'audit' })) audit.push(e);
-    expect(audit.find((e) => e.type === 'kernel.feedback')?.data).toMatchObject({
-      rating: 'down',
-      comment: 'Mangler kilde',
-      by: { kind: 'employee', id: 'test:kari' },
-    });
+    expect(audit.some((e) => e.type === 'kernel.feedback')).toBe(false);
     expect(record.tenant).toBe(tenant);
     expect(await store.list(tenant, { rating: 'down' })).toHaveLength(1);
   });
@@ -488,28 +570,41 @@ describe('feedback', () => {
     expect(JSON.stringify(audit)).not.toContain('912 34 567');
   });
 
-  it('shows comments only for ratings given at least five times, and never who gave them', () => {
-    const record = (i: number, rating: 'up' | 'down'): FeedbackRecord => ({
+  it('shows every comment whatever the count, without names and never who gave them', () => {
+    const records: FeedbackRecord[] = [1, 2].map((i) => ({
       task: `t${i}`,
-      rating,
-      comment: `kommentar ${i}`,
+      rating: 'down',
+      comment: `Kari Nordmann fikk feil svar ${i}`,
+      reasons: ['Mvh Per Hansen'],
       by: { kind: 'employee', id: `test:ansatt-${i}` },
       at: '2026-10-07T08:15:00.000Z',
       tenant,
-    });
-    const records = [...[1, 2, 3, 4, 5].map((i) => record(i, 'up')), record(6, 'down')];
+    }));
 
     const shown = anonymousFeedback(records);
 
-    expect(shown.filter((f) => f.rating === 'up')).toHaveLength(5);
-    expect(shown[0]).toEqual({
-      task: 't1',
-      rating: 'up',
-      at: '2026-10-07T08:15:00.000Z',
-      comment: 'kommentar 1',
-    });
-    expect(shown[5]).toEqual({ rating: 'down', at: '2026-10-07' });
+    expect(shown).toEqual(
+      [1, 2].map((i) => ({
+        rating: 'down',
+        at: '2026-10-07',
+        comment: `[name] fikk feil svar ${i}`,
+        reasons: ['Mvh [name]'],
+      })),
+    );
     expect(JSON.stringify(shown)).not.toContain('ansatt');
+  });
+
+  it('removes full names and a name after a greeting, signature or introduction', () => {
+    const redact = (text: string) => nameRedactor.redact(text).text;
+
+    expect(redact('Hei, jeg heter Kari og svaret var feil')).toBe(
+      'Hei, jeg heter [name] og svaret var feil',
+    );
+    expect(redact('Spurte om Anne-Lise Berg i går')).toBe('Spurte om [name] i går');
+    expect(redact('Mvh Per')).toBe('Mvh [name]');
+    expect(redact('Svaret om Altinn og NAV Oslo var feil')).toBe(
+      'Svaret om Altinn og NAV Oslo var feil',
+    );
   });
 
   it('refuses feedback on a task the caller cannot see', async () => {
@@ -525,6 +620,28 @@ describe('feedback', () => {
         rating: 'up',
       }),
     ).rejects.toThrow();
+  });
+
+  it('refuses a guest feedback on a run of someone else in the same organisation', async () => {
+    const { kernel } = await boot();
+    const run = await kernel.invoke(kari, 'answer', {
+      parts: [{ mime: 'text/plain', body: { kind: 'text', text: 'x' } }],
+    });
+    await run.result;
+    const guest: Principal = {
+      kind: 'guest',
+      issuer: 'test',
+      subject: 'guest-key',
+      tenant,
+      confinedTo: { tenant, service: 'answer', client: 'app' },
+    };
+
+    await expect(
+      recordFeedback({ kernel, store: new InMemoryFeedbackStore() }, guest, {
+        task: run.task,
+        rating: 'up',
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
   });
 });
 

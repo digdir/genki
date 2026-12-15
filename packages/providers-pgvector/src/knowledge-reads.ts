@@ -1,6 +1,10 @@
 import {
+  acceptedConverters,
   KnowledgeError,
+  settingsHash,
+  shortEnd,
   tombstoneHash,
+  type ConversionState,
   type CitationResolution,
   type CitationStatus,
   type DatasetConfig,
@@ -8,11 +12,45 @@ import {
   type FacetValue,
   type Hit,
   type KnowledgeConnection,
+  type PartKind,
+  type PartRegion,
+  type PartsRead,
   type SearchRequest,
   type SearchResult,
+  type UnitKind,
 } from '@genai/port-knowledge';
 import type { Pool, PoolClient } from 'pg';
-import { filterRows, notReadyCode } from './read-functions.js';
+import { filterRows, notReadyCode, queryRow } from './read-functions.js';
+
+/** How long counting a dataset's conversion state may take: Kudos has about 45,000 documents (issue 921). */
+export const conversionStateTimeoutMs = 10_000;
+
+/** SQLSTATE undefined_function: a knowledge server the worker has not yet migrated has no `kn_conversion_state`. */
+const undefinedFunction = '42883';
+
+/** The accepted converters as `kn_conversion_state` reads them: the replacement runs' own (`acceptedConverters`). */
+const acceptedJson = JSON.stringify(
+  acceptedConverters.map((a) => ({
+    converter: a.converter,
+    derivation: a.derivation.name,
+    derivation_version: a.derivation.version,
+    kept: a.kept,
+  })),
+);
+
+interface ConversionStateRow extends Omit<ConversionState, 'conversions'> {
+  conversions: {
+    converter: string;
+    version: string;
+    settingsHash: string;
+    settings: Record<string, unknown>;
+    derivation: string;
+    derivationVersion: number;
+    files: number;
+    refused: number;
+  }[];
+}
+import { candidatesFor, type SearchOne } from './hybrid.js';
 import type { Profile } from './sql.js';
 
 interface HitRow {
@@ -24,6 +62,12 @@ interface HitRow {
   title: string | null;
   url: string | null;
   fields: Record<string, unknown>;
+  // Undefined from read functions created before these columns, until the worker migrates.
+  page_from?: number | null;
+  page_to?: number | null;
+  file?: string | null;
+  file_sha256?: string | null;
+  heading_path?: string[] | null;
   score: number | null;
   total: number | null;
 }
@@ -40,6 +84,43 @@ interface CitationRow {
   withdrawn_on: string | null;
 }
 
+interface PartRow {
+  /** Null on the last row when the budget cut the read. */
+  seq: number | null;
+  kind: PartKind;
+  level: number | null;
+  heading_path: string[];
+  text: string;
+  start: number | null;
+  end: number | null;
+  regions: PartRegion[];
+  units: { unit: number; label: string | null; kind?: UnitKind | null }[];
+}
+
+const partsOf = (rows: PartRow[]): PartsRead => {
+  const parts = rows
+    .filter((r) => r.seq !== null)
+    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+    .map((r) => ({
+      seq: r.seq as number,
+      kind: r.kind,
+      level: r.level,
+      headingPath: r.heading_path,
+      text: r.text,
+      start: r.start,
+      end: r.end,
+      regions: r.regions,
+    }));
+  const units = new Map(rows.flatMap((r) => r.units ?? []).map((u) => [u.unit, u]));
+  return {
+    parts,
+    units: [...units]
+      .sort(([a], [b]) => a - b)
+      .map(([unit, u]) => ({ unit, label: u.label, ...(u.kind ? { kind: u.kind } : {}) })),
+    cut: rows.some((r) => r.seq === null),
+  };
+};
+
 interface Recipe {
   embedding?: DatasetEmbedding;
   textSearchConfig?: string;
@@ -52,16 +133,12 @@ export interface KnowledgeReadOptions<D> {
   timeoutMs: number;
   profilesOf(dataset: DatasetConfig<D>): [string, Profile][];
   rrfK(dataset: DatasetConfig<D>): number;
-  /** Plans and runs a batch of searches; the engine shares this with `connection: platform`. */
+  /** Plans and runs a batch of searches: the engine's, which embeds each query once. */
   searchBatch(
     dataset: DatasetConfig<D>,
     requests: SearchRequest[],
     signal: AbortSignal,
-    one: (
-      p: Profile,
-      request: SearchRequest,
-      vector: number[] | undefined,
-    ) => Promise<SearchResult>,
+    one: SearchOne,
   ): Promise<SearchResult[]>;
 }
 
@@ -80,6 +157,50 @@ const failIfAborted = (signal: AbortSignal) => {
   if (signal.aborted) throw signal.reason ?? new Error('aborted');
 };
 
+const isPdf = (file: Record<string, unknown>, url: URL) =>
+  typeof file.mimetype === 'string'
+    ? /^application\/pdf\s*(?:;|$)/i.test(file.mimetype)
+    : url.pathname.toLowerCase().endsWith('.pdf');
+
+/**
+ * The address the document's own record gives the chunk's file, matched by its sha256, without a
+ * fragment so `#page=N` can follow. Only an http(s) PDF: a page anchor opens nothing in other files.
+ */
+const fileUrlOf = (fields: Record<string, unknown>, sha256: string | null) => {
+  if (!sha256 || !Array.isArray(fields.files)) return undefined;
+  const file = (fields.files as unknown[]).find(
+    (f): f is Record<string, unknown> =>
+      typeof f === 'object' && f !== null && (f as { sha256?: unknown }).sha256 === sha256,
+  );
+  if (typeof file?.url !== 'string') return undefined;
+  let url: URL;
+  try {
+    url = new URL(file.url);
+  } catch {
+    return undefined;
+  }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !isPdf(file, url))
+    return undefined;
+  url.hash = '';
+  return url.href;
+};
+
+/** The chunk's page, file and heading path from its columns, over what its metadata says (ADR 0042). */
+const placeOf = (row: HitRow) => {
+  const fileUrl = fileUrlOf(row.fields, row.file_sha256 ?? null);
+  return {
+    ...(row.page_from == null
+      ? {}
+      : {
+          page: row.page_from,
+          ...(row.page_to != null && row.page_to !== row.page_from ? { pageEnd: row.page_to } : {}),
+        }),
+    ...(row.file == null ? {} : { file: row.file }),
+    ...(row.heading_path?.length ? { headingPath: row.heading_path } : {}),
+    ...(fileUrl ? { fileUrl } : {}),
+  };
+};
+
 const hitOf = (row: HitRow): Hit => ({
   id: row.id,
   score: row.score ?? 0,
@@ -88,7 +209,7 @@ const hitOf = (row: HitRow): Hit => ({
   ...(row.url === null ? {} : { url: row.url }),
   document: row.doc_id,
   position: row.position,
-  fields: { ...row.fields, ...row.metadata },
+  fields: { ...row.fields, ...row.metadata, ...placeOf(row) },
 });
 
 /** Reads a dataset on the knowledge server only through its read functions, as the reader. */
@@ -106,6 +227,7 @@ export const knowledgeReads = <D>(
     allowed: string[],
     vectors: boolean,
     run: (client: PoolClient) => Promise<T>,
+    timeoutMs: number,
   ) => {
     const client = await pool.connect();
     let broken: unknown;
@@ -113,7 +235,7 @@ export const knowledgeReads = <D>(
       await client.query('begin transaction read only');
       await client.query(
         `select set_config('statement_timeout', $1, true), set_config('app.datasets', $2, true)${vectors ? `, set_config('hnsw.iterative_scan', 'relaxed_order', true)` : ''}`,
-        [String(Math.max(1, Math.trunc(options.timeoutMs))), JSON.stringify(allowed)],
+        [String(Math.max(1, Math.trunc(timeoutMs))), JSON.stringify(allowed)],
       );
       const result = await run(client);
       await client.query('commit');
@@ -131,10 +253,18 @@ export const knowledgeReads = <D>(
   const skipReadMs = 30_000;
   let readSkippedUntil = 0;
 
-  const refused = (error: unknown, dataset: DatasetConfig<D>) =>
-    (error as { code?: string }).code === '42501'
-      ? new KnowledgeError('forbidden', `dataset ${dataset.id} is not allowed`)
-      : error;
+  const refused = (error: unknown, dataset: DatasetConfig<D>) => {
+    const code = (error as { code?: string }).code;
+    if (code === '42501')
+      return new KnowledgeError('forbidden', `dataset ${dataset.id} is not allowed`);
+    // 57014 is query_canceled: the statement_timeout set above stopped the read.
+    if (code === '57014')
+      return new KnowledgeError(
+        'timeout',
+        `reading ${dataset.id} was stopped by its statement timeout`,
+      );
+    return error;
+  };
 
   /** Read pool first; a server without the generation or one that does not answer sends the read to the primary, whose answer is final. */
   const reading = async <T>(
@@ -143,6 +273,7 @@ export const knowledgeReads = <D>(
     empty: T,
     run: (client: PoolClient, generation: string) => Promise<T>,
     vectors = false,
+    timeoutMs = options.timeoutMs,
   ): Promise<T> => {
     failIfAborted(signal);
     const allowed = dataset.allowed;
@@ -156,7 +287,7 @@ export const knowledgeReads = <D>(
     const go = (client: PoolClient) => run(client, generation);
     if (read && Date.now() >= readSkippedUntil) {
       try {
-        return await attempt(read, allowed, vectors, go);
+        return await attempt(read, allowed, vectors, go, timeoutMs);
       } catch (error) {
         failIfAborted(signal);
         if (unreachable(error)) readSkippedUntil = Date.now() + skipReadMs;
@@ -164,7 +295,7 @@ export const knowledgeReads = <D>(
       }
     }
     try {
-      return await attempt(primary, allowed, vectors, go);
+      return await attempt(primary, allowed, vectors, go, timeoutMs);
     } catch (error) {
       failIfAborted(signal);
       if (isNotReady(error)) return empty;
@@ -195,6 +326,7 @@ export const knowledgeReads = <D>(
     sql: string,
     values: (g: string) => unknown[],
     vectors = false,
+    timeoutMs = options.timeoutMs,
   ): Promise<R[]> => {
     const answer = await reading(
       dataset,
@@ -213,6 +345,7 @@ export const knowledgeReads = <D>(
         return { rows, version: version == null ? undefined : Number(version) };
       },
       vectors,
+      timeoutMs,
     );
     if (answer?.version !== undefined) answered.set(dataset, answer.version);
     return answer?.rows ?? [];
@@ -237,8 +370,8 @@ export const knowledgeReads = <D>(
         ...dataset,
         ...(built.embedding ? { embedding: built.embedding } : {}),
       };
-      return options.searchBatch(asBuilt, requests, signal, async (p, request, vector) => {
-        const limit = request.limit ?? 10;
+      return options.searchBatch(asBuilt, requests, signal, async (p, request, vector, half) => {
+        const limit = half?.candidates ?? request.limit ?? 10;
         const rows = await versioned<HitRow>(
           dataset,
           signal,
@@ -253,10 +386,11 @@ export const knowledgeReads = <D>(
             p.fields ?? null,
             JSON.stringify(filterRows(dataset, request.filters)),
             limit,
-            Math.max(limit * 4, 50),
+            half?.candidates ?? candidatesFor(limit),
             options.rrfK(dataset),
           ],
           vector !== undefined,
+          Math.min(options.timeoutMs, half?.timeoutMs ?? options.timeoutMs),
         );
         return { hits: hits(rows), found: rows[0]?.total ?? 0 };
       });
@@ -280,6 +414,15 @@ export const knowledgeReads = <D>(
           (g) => [dataset.id, g, document, from, to],
         ),
       ),
+    parts: async (dataset, chunkId, read, n, budget, signal) => {
+      const rows = await versioned<PartRow>(
+        dataset,
+        signal,
+        `select * from kn_parts($1, $2, $3, $4, $5, $6)`,
+        (g) => [dataset.id, g, chunkId, read, n, budget],
+      );
+      return partsOf(rows);
+    },
     facets: async (dataset, fields, filters, signal) => {
       const rows = await versioned<{ field: string; value: string; count: number }>(
         dataset,
@@ -306,7 +449,10 @@ export const knowledgeReads = <D>(
           dataset.id,
           g,
           request.ids ?? null,
-          JSON.stringify(filterRows(dataset, request.filters)),
+          JSON.stringify([
+            ...filterRows(dataset, request.filters),
+            ...(request.query ? [queryRow(dataset, request.query)] : []),
+          ]),
           request.limit ?? 100,
           request.offset ?? 0,
         ],
@@ -322,6 +468,60 @@ export const knowledgeReads = <D>(
             fields: r.fields,
           })),
         found: rows[0]?.total ?? 0,
+      };
+    },
+    conversionState: async (dataset, current, signal) => {
+      failIfAborted(signal);
+      const allowed = dataset.allowed;
+      if (!allowed?.includes(dataset.id))
+        throw new KnowledgeError(
+          'forbidden',
+          `dataset ${dataset.id} is read only through the knowledge router`,
+        );
+      // On the primary: the records and conversions are the worker's, and a read host may lag them.
+      const row = await attempt(
+        primary,
+        allowed,
+        false,
+        async (client) =>
+          (
+            await client.query<{ state: ConversionStateRow }>(
+              `select kn_conversion_state($1, $2::jsonb, $3, $4, $5, $6) as state`,
+              [
+                dataset.id,
+                acceptedJson,
+                shortEnd,
+                current.converter,
+                current.version,
+                settingsHash(current.settings),
+              ],
+            )
+          ).rows[0]?.state,
+        conversionStateTimeoutMs,
+      ).catch((error: unknown) => {
+        failIfAborted(signal);
+        if ((error as { code?: string }).code === undefinedFunction)
+          throw new KnowledgeError(
+            'unsupported',
+            `the knowledge server cannot count conversions of ${dataset.id} yet`,
+          );
+        throw refused(error, dataset);
+      });
+      if (!row) throw new KnowledgeError('unavailable', `no conversion state for ${dataset.id}`);
+      return {
+        conversions: row.conversions.map((c) => ({
+          converter: c.converter,
+          version: c.version,
+          settings: c.settings,
+          settingsHash: c.settingsHash,
+          derivation: { name: c.derivation, version: c.derivationVersion },
+          files: Number(c.files),
+          refused: Number(c.refused),
+        })),
+        textLayerOnly: Number(row.textLayerOnly),
+        short: Number(row.short),
+        unmeasured: Number(row.unmeasured),
+        failed: row.failed === null ? null : Number(row.failed),
       };
     },
     resolveCitations: async (dataset, ids, signal) => {

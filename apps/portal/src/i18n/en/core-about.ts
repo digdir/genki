@@ -2,7 +2,6 @@ import type { Translation } from '@genai/i18n';
 import type { about as source } from '../nb/core-about';
 
 export const about = {
-  previewSwitch: 'New start page (preview)',
   navLabel: 'About Genki',
   navTargetPicture: 'Target picture',
   navBlocks: 'Building blocks',
@@ -21,11 +20,12 @@ export const about = {
   toDark: 'Dark theme',
   toLight: 'Light theme',
   language: 'Norsk',
-  footerSource: 'Genki is open source from Digdir (MIT licence) and under development.',
+  footerSource:
+    'Genki is open source (MIT licence) and an exploration, not a service in production.',
   nbOnly: 'The documentation is only available in Norwegian for now.',
   heroTitle: 'Genki: generative AI for public agencies',
   heroLede:
-    'Genki is Digdir’s shared platform for generative AI. Your agency builds its own services that answer with sources, summarise, write drafts and extract information from documents. Digdir runs the platform and chooses which language models you can use.',
+    'An exploration (proof of concept), not a service in production. Intended as a joint national solution for central and local government, together with KS and KS Digital. Your agency builds its own services that answer with sources, summarise, write drafts and extract information from documents.',
   requestAccess: 'Request access',
   exploreBlocks: 'Explore building blocks',
   factsLabel: 'In short',
@@ -33,25 +33,24 @@ export const about = {
   factWho: 'State and municipal agencies. Each agency builds and controls its own services.',
   factWhereTitle: 'Where data is processed',
   factCostTitle: 'What it costs',
-  factCost: 'You pay for how much text the models read and write.',
+  factCost: 'Free during the trial. Use is measured by how much text the models read and write.',
   buildHeading: 'What you can build',
   buildLede: 'Use the shared services as they are, or build your own on the same building blocks.',
-  sharedHeading: 'Shared services, ready from day one',
+  sharedHeading: 'Shared services',
   examplesHeading: 'Three examples',
   layersLabel: 'The layers of Genki',
   architectureFigure: 'The target architecture',
   architectureCaption: 'Target architecture',
-  architectureHeading: 'How Genki is built',
+  architectureHeading: 'How Genki is meant to work',
   architectureSub: 'Choose a layer to read about its building blocks.',
   moreHeading: 'Price, terms and data',
-  notice:
-    'Genki is under development. Prices, terms, the data processing agreement and how long data is stored have not been decided yet.',
+  notice: 'The price, the terms and the data processing agreement have not been decided.',
   tilePriceTitle: 'Price and terms',
   tilePriceBody: 'What it costs, the monthly quota and the terms your agency accepts.',
   tileDataTitle: 'How data is handled',
   tileDataBody: 'What is stored and logged, and who can see it.',
   tileStatusTitle: 'Status',
-  tileStatusBody: 'What is built, and what is planned.',
+  tileStatusBody: 'What has been tried in test, and what is planned.',
   accessHeading: 'How to get access',
   stepsLabel: 'The steps',
   haveAccess: 'Already have access? <login>Sign in</login>',
@@ -61,9 +60,64 @@ export const about = {
   sourceLink: 'The source code on GitHub',
   adrLink: 'The architecture decisions',
   priceTitle: 'Price and terms',
-  priceLede:
-    'This is the draft of price and terms. What is not decided yet is marked «Not decided».',
-  priceDataLink: 'How data is handled',
+  priceLede: 'Use is free during the trial. Price and terms have not been decided.',
+  priceUsageHeading: 'How use is counted',
+  priceUsage1:
+    'Use is measured in tokens, about three quarters of a word. Every question, every answer and every document read uses tokens.',
+  priceUsage2:
+    'Under Statistics the organisation sees its use per service and per model, and what it would have cost in kroner. Test runs from the playground and the builder are included.',
+  priceFreeHeading: 'Free during the trial',
+  priceFree1: 'The organisation does not pay for its use.',
+  priceFree2:
+    'Each organisation has a monthly quota. When it is used up, the services answer with an error until next month.',
+  priceFree3: 'If you need more, you can ask for more quota from Statistics when signed in.',
+  priceTermsHeading: 'Terms',
+  priceTerms:
+    'The terms have not been decided. Until then, what is said about data, storage and sub-processors on <link>How data is handled</link> applies.',
+  residencyStatement:
+    'Everything genki stores is stored in the EU/EEA. Each model processes data where it is marked: in Norway, in the EU/EEA, or with global processing, which can be outside the EU/EEA. A service can be limited to models in the EU/EEA or in Norway.',
+  dhUpdated:
+    'Last updated 18 November 2026. This page is the source: other places in the portal use the same text.',
+  dhPdf: 'Download as PDF',
+  dhPdfHelp: 'Choose «Save as PDF» in the print window.',
+  dhModelsHeading: 'The models',
+  dhStoredByGenki:
+    'genki stores questions and answers in Azure, the Netherlands, for 90 days by default.',
+  dhModelsLabel: 'The models and where they process data',
+  dhModelsSignIn: 'Sign in to see each model you can use, and where it processes data.',
+  dhModelsLoading: 'Fetching the models',
+  dhModelsError: 'We could not fetch the list of models',
+  dhModelsErrorText: 'The summary above still applies. Try again to see each model.',
+  dhNoModels: 'No models are available to you yet.',
+  dhGlobalCount: {
+    one: '{count} of the {total} models you can use has global processing.',
+    other: '{count} of the {total} models you can use have global processing.',
+  },
+  dhColumnModel: 'Model',
+  dhColumnWhere: 'Where data is processed',
+  dhColumnOperator: 'Run by',
+  dhOperatorUnknown: 'Not stated',
+  dhWhereRegion: '{where} ({region})',
+  dhWhereNorway: 'Norway',
+  dhWhereEu: 'EU/EEA',
+  dhWhereGlobal: 'Global processing, can be outside the EU/EEA',
+  dhStoredHeading: 'What is stored, and for how long',
+  dhStoredLede:
+    'Questions, answers and the sources an answer is based on are stored in Azure in the Netherlands, so the organisation can see what its services answered and correct mistakes.',
+  dhStored1:
+    'The standard is 90 days. The organisation can choose 7 days or 1 year under Settings.',
+  dhStored2:
+    'High-risk services keep it for at least 183 days, limited-risk services for at least 30 days.',
+  dhStored3:
+    'The documents in document collections are kept until the organisation deletes the collection.',
+  dhSubprocessorsHeading: 'Sub-processors',
+  dhMicrosoft: 'Microsoft (Azure)',
+  dhMicrosoftText:
+    'Runs the platform and the models in Azure AI Foundry. Stores questions, answers and document collections in the Netherlands.',
+  dhMicrosoftRuns:
+    'Runs {models} in {regions}. Stores questions, answers and document collections in the Netherlands.',
+  dhGateway: 'The AI gateway in Norway',
+  dhGatewayText: 'Runs {models}. Data does not leave Norway.',
   siteName: 'Genki',
   errorTitle: 'Something went wrong',
   errorBody: 'The page could not be shown. Reload the page, or go to the front page.',

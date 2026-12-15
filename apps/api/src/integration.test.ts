@@ -16,12 +16,17 @@ import { apiKeyDigest } from '@genai/identity';
 import { envSecrets, type PortContext } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
-import { createAdmin } from './admin.js';
+import { createAdmin, type AuditEntry } from './admin.js';
 import { resolveCatalog } from './catalogs.js';
 import { confirmedAs } from './risk-confirmation.js';
+import { InMemoryConfigEntryStore, type ConfigEntryStore } from './config-store.js';
+import { serviceEnvironmentsKind } from './service-environments.js';
+import { serviceLock } from './service-lock.js';
 import { createPlatform, definitionSubject } from './composition.js';
+import { seededKnowledge, seedOnMemory } from '@genai/composition/memory-seed.test-utils';
 
 const tenant = '991825827';
+const other = '974761076';
 const config = join(import.meta.dirname, '..', 'config', 'local');
 const yaml = (file: string) =>
   parseYaml(readFileSync(join(config, file), 'utf8')) as Record<string, unknown>;
@@ -71,23 +76,22 @@ const completion = (content: string) => ({
   usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
 });
 
-const chunk = (id: string, index: number) => ({
-  id,
-  chunk_id: id,
-  doc_num: 'd1',
-  chunk_index: index,
-  content_markdown: `Tildelingsbrevet for 2025 sier ${id}.`,
-  content_length: 40,
-  metadata: '{"Header 1" "Tildelingsbrev 2025"}',
-  KUDOS_preprod_v4_documents_ab897fbdedfa: {
-    title: 'Tildelingsbrev 2025',
-    url: 'https://kudos.dfo.no/dokument/d1',
-    total_chunks: 2,
-  },
-});
-
-const boot = async () => {
-  const state = { answer: 'Svar uten kilde.', delayMs: 0 };
+const boot = async ({
+  auditFails = false,
+  configStore,
+  prices,
+  now,
+}: {
+  auditFails?: boolean;
+  configStore?: ConfigEntryStore;
+  prices?: Record<string, { inputPerThousand: number; outputPerThousand: number }>;
+  now?: () => number;
+} = {}) => {
+  const state: {
+    answer: string;
+    delayMs: number;
+    usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+  } = { answer: 'Svar uten kilde.', delayMs: 0 };
   const model = await fakeHttp((body) => {
     if (!body.messages)
       return {
@@ -123,6 +127,20 @@ const boot = async () => {
               choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
             },
           },
+          ...(state.usage
+            ? [
+                {
+                  data: {
+                    id: 'c1',
+                    object: 'chat.completion.chunk',
+                    created: 0,
+                    model: 'gpt-test',
+                    choices: [],
+                    usage: state.usage,
+                  },
+                },
+              ]
+            : []),
           { data: '[DONE]' },
         ],
       };
@@ -134,41 +152,10 @@ const boot = async () => {
       ),
     };
   });
-  const search = await fakeHttp((body) => ({
-    status: 200,
-    json: {
-      results: (body.searches as Record<string, unknown>[]).map((s) =>
-        s.facet_by
-          ? { facet_counts: [], hits: [] }
-          : String(s.collection).includes('phrases')
-            ? {
-                hits: ['c1', 'c2'].map((id) => ({
-                  document: { chunk_id: id, search_phrase: id, doc_num: 'd1' },
-                  hybrid_search_info: { rank_fusion_score: 0.8 },
-                })),
-              }
-            : {
-                hits: ['c1', 'c2'].map((id, i) => ({
-                  document: chunk(id, i),
-                  text_match_info: { score: '10' },
-                })),
-              },
-      ),
-    },
-  }));
-  const colbert = await fakeHttp((body) => ({
-    status: 200,
-    json: (body.documents as unknown[]).map((_, i) => ({
-      index: i,
-      score: 1 - i * 0.1,
-      rank: i + 1,
-    })),
-  }));
-  fakes.push(model, search, colbert);
+  const search = await seededKnowledge();
+  fakes.push(model);
   const env = {
     FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1`,
-    TYPESENSE_URL: search.url,
-    COLBERT_API_URL: colbert.url,
   };
   const blobs = new InMemoryBlobStore();
   const people: Record<string, Principal> = {
@@ -180,14 +167,44 @@ const boot = async () => {
       authorizedFor: [{ org: tenant }],
     } as Principal,
     ops: { kind: 'operator', issuer: 'test', subject: 'ops' },
+    per: {
+      kind: 'employee',
+      issuer: 'test',
+      subject: 'per',
+      tenant,
+      authorizedFor: [{ org: tenant, actions: ['use-services'] }],
+    } as Principal,
+    lise: {
+      kind: 'employee',
+      issuer: 'test',
+      subject: 'lise',
+      tenant,
+      authorizedFor: [{ org: tenant, actions: ['use-services', 'manage-services'] }],
+    } as Principal,
+    ola: {
+      kind: 'employee',
+      issuer: 'test',
+      subject: 'ola',
+      tenant: other,
+      authorizedFor: [{ org: other }],
+    } as Principal,
   };
+  const audits: AuditEntry[] = [];
   const platform = await createPlatform({
+    ...(configStore ? { configurables: { store: configStore } } : {}),
+    ...(prices ? { prices } : {}),
+    ...(now ? { now } : {}),
+    audit: async (entry) => {
+      if (auditFails) throw new Error('audit store down');
+      audits.push(entry);
+    },
     catalogs: {
       models: resolveCatalog(yaml('models.yaml'), 'models', env).catalog,
-      knowledge: resolveCatalog(yaml('knowledge.yaml'), 'datasets', env).catalog,
+      knowledge: resolveCatalog(seedOnMemory(yaml('knowledge.yaml')), 'datasets', env).catalog,
       rerank: resolveCatalog(yaml('rerank.yaml'), 'rerankers', env).catalog,
     },
-    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm', TYPESENSE_KEY: 't', COLBERT_API_KEY: 'c' }),
+    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
+    knowledgeEngines: [search.engine],
     definitions: (plugins) => new InMemoryDefinitionStore(plugins),
     policy: { decide: async () => ({ allow: true }) },
     authenticate: async (request) => {
@@ -219,7 +236,7 @@ const boot = async () => {
   });
   const app = new Hono();
   platform.mount(app, admin);
-  return { platform, app, model, blobs, state, admin };
+  return { platform, app, model, blobs, state, admin, audits };
 };
 
 const as = (who: string, extra: Record<string, string> = {}) => ({
@@ -245,6 +262,80 @@ const singleCall = (id: string, spec: Record<string, unknown> = {}) => ({
     ...spec,
   },
 });
+
+const shorter = {
+  strategy: { id: 'single-call', version: 1, config: { instructions: 'Svar svært kort.' } },
+};
+
+const evalRun = async (app: Hono, service: string, subject: string) => {
+  const started = await app.request(`/tenants/${tenant}/eval-runs`, {
+    method: 'POST',
+    headers: as('kari'),
+    body: JSON.stringify({
+      capability: `${tenant}/${service}/default`,
+      testSet: { id: 'mini' },
+      evaluators: ['contract'],
+      provenance: { commit: 'test', data: 'test' },
+      service,
+      subject,
+    }),
+  });
+  const { task } = (await started.json()) as { task: string };
+  for (let i = 0; i < 200; i += 1) {
+    const status = (await (
+      await app.request(`/eval-tasks/${task}`, { headers: as('kari') })
+    ).json()) as { state: string };
+    if (status.state !== 'running') {
+      expect(status.state).toBe('completed');
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('eval did not finish');
+};
+
+const gatedService = async (
+  platform: Awaited<ReturnType<typeof boot>>['platform'],
+  service: string,
+) => {
+  const evaluation = { testSets: ['mini'], gates: ['pattern-no-regression'] };
+  await platform.evalStores.testSets.put({
+    apiVersion: 'genai/v1',
+    kind: 'TestSet',
+    metadata: { tenant, id: 'mini', name: 'Mini', version: 1 },
+    spec: {
+      service,
+      cases: [
+        {
+          id: 'a',
+          split: 'validation',
+          input: 'status',
+          expected: { answerPattern: '(?i)publisert' },
+        },
+      ],
+    },
+  } as Parameters<typeof platform.evalStores.testSets.put>[0]);
+  const definition = (spec: Record<string, unknown>) =>
+    singleCall(service, { evaluation, ...spec });
+  return {
+    definition,
+    publish: (spec: Record<string, unknown>, files?: Record<string, string>) =>
+      platform.definitions.publish(definition(spec), 'test', 'test', files),
+    publishEvaluated: async (app: Hono, spec: Record<string, unknown>) => {
+      const refused = await platform.definitions.publish(definition(spec), 'test', 'test');
+      const subject =
+        /subject (spec:[0-9a-f]+)/.exec(
+          refused.ok ? '' : (refused.errors[0]?.message ?? ''),
+        )?.[1] ?? '';
+      await evalRun(app, service, subject);
+      expect((await platform.definitions.publish(definition(spec), 'test', 'test')).ok).toBe(true);
+    },
+    subjectOfLatest: async () =>
+      definitionSubject(
+        (await platform.definitions.get('Service', tenant, service))?.definition.spec,
+      ),
+  };
+};
 
 const chat = async (app: Hono, model: string, content: string) => {
   const res = await app.request('/v1/chat/completions', {
@@ -447,6 +538,358 @@ describe('the integrated platform', () => {
     expect(headers.at(-1)).toBe('Bearer tool-token');
   });
 
+  it('keeps the last failed sync of a tool connection, with its error and how long it has failed, until a sync succeeds', async () => {
+    const { platform, app } = await boot();
+    let failing = true;
+    const server = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c: Buffer) => (raw += c.toString()));
+      req.on('end', () => {
+        const body = JSON.parse(raw || '{}') as Record<string, unknown>;
+        if (failing) {
+          res.writeHead(503);
+          res.end();
+          return;
+        }
+        const reply = (result: unknown) => {
+          res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 's1' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }));
+        };
+        if (body.method === 'initialize')
+          return reply({ protocolVersion: '2025-06-18', capabilities: { tools: {} } });
+        if (body.method === 'tools/list') return reply({ tools: [] });
+        res.writeHead(202);
+        res.end();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    servers.push(server);
+    const port = (server.address() as AddressInfo).port;
+    await platform.connections.save({
+      connection: {
+        id: 'saker',
+        tenant,
+        name: 'Saksarkiv',
+        endpoint: `http://127.0.0.1:${port}/mcp`,
+        version: '1',
+        allow: [{ host: '127.0.0.1', port }],
+      },
+      tools: [],
+      pending: [],
+    } as Parameters<typeof platform.connections.save>[0]);
+    const sync = () =>
+      app.request(`/tenants/${tenant}/tool-connections/saker/sync`, {
+        method: 'POST',
+        headers: as('kari', { 'change-reason': 'test av endringen' }),
+      });
+    const lastSync = async () =>
+      (
+        (await (
+          await app.request(`/tenants/${tenant}/tool-connections`, { headers: as('kari') })
+        ).json()) as { data: { lastSync?: { at: string; ok: boolean; code?: string } }[] }
+      ).data[0]?.lastSync;
+
+    expect((await sync()).status).toBe(400);
+    const first = await lastSync();
+    expect(first).toEqual({
+      at: expect.any(String),
+      ok: false,
+      code: 'protocol_error',
+      message: 'verktøytjeneren svarte på en måte plattformen ikke forstår',
+      attempts: 1,
+      failingSince: first?.at,
+    });
+    expect((await sync()).status).toBe(400);
+    expect(await lastSync()).toMatchObject({ ok: false, attempts: 2, failingSince: first?.at });
+    failing = false;
+    expect((await sync()).status).toBe(200);
+    expect(await lastSync()).toEqual({ at: expect.any(String), ok: true });
+  });
+
+  describe('approving and revoking the tools of a connection', () => {
+    const toolServer = async (tools: () => { name: string; description: string }[]) => {
+      const server = createServer((req, res) => {
+        let raw = '';
+        req.on('data', (c: Buffer) => (raw += c.toString()));
+        req.on('end', () => {
+          const body = JSON.parse(raw || '{}') as Record<string, unknown>;
+          const reply = (result: unknown) => {
+            res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 's1' });
+            res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }));
+          };
+          if (body.method === 'initialize')
+            return reply({ protocolVersion: '2025-06-18', capabilities: { tools: {} } });
+          if (body.method === 'tools/list')
+            return reply({
+              tools: tools().map((t) => ({ ...t, inputSchema: { type: 'object' } })),
+            });
+          res.writeHead(202);
+          res.end();
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      servers.push(server);
+      return (server.address() as AddressInfo).port;
+    };
+    const toolCtx: PortContext = {
+      tenant,
+      principal: { kind: 'employee', issuer: 'test', subject: 'kari', tenant },
+      task: 't1',
+      signal: new AbortController().signal,
+      meter: async () => undefined,
+    };
+    const connected = async () => {
+      const booted = await boot();
+      let tools = [{ name: 'search_cases', description: 'Søk i saker' }];
+      const port = await toolServer(() => tools);
+      await booted.platform.connections.save({
+        connection: {
+          id: 'saker',
+          tenant,
+          name: 'Saksarkiv',
+          endpoint: `http://127.0.0.1:${port}/mcp`,
+          version: '1',
+          allow: [{ host: '127.0.0.1', port }],
+        },
+        tools: [],
+        pending: [],
+      } as Parameters<typeof booted.platform.connections.save>[0]);
+      const post = (path: string, who = 'kari', body: unknown = {}) =>
+        booted.app.request(`/tenants/${tenant}/tool-connections/saker${path}`, {
+          method: 'POST',
+          headers: as(who, { 'change-reason': 'test av endringen' }),
+          body: JSON.stringify(body),
+        });
+      const details = async (who = 'kari') =>
+        (
+          (await (
+            await booted.app.request(`/tenants/${tenant}/tool-connections`, { headers: as(who) })
+          ).json()) as { data: { toolDetails: Record<string, unknown>[] }[] }
+        ).data[0]?.toolDetails;
+      await post('/sync');
+      return {
+        ...booted,
+        post,
+        details,
+        offer: (next: typeof tools) => {
+          tools = next;
+        },
+      };
+    };
+
+    it('lists every tool with its approval, and a new tool as pending since the sync found it', async () => {
+      const { post, details, offer } = await connected();
+      offer([
+        { name: 'search_cases', description: 'Søk i saker' },
+        { name: 'get_case', description: 'Hent en sak' },
+      ]);
+      await post('/sync');
+
+      expect(await details()).toEqual([
+        {
+          name: 'saker.search_cases',
+          description: 'Søk i saker',
+          state: 'approved',
+          since: expect.any(String),
+          changes: false,
+        },
+        {
+          name: 'saker.get_case',
+          description: 'Hent en sak',
+          state: 'pending',
+          since: expect.any(String),
+          changes: false,
+        },
+      ]);
+    });
+
+    it('records when a connection was registered', async () => {
+      const { app } = await boot();
+
+      const registered = await app.request(`/tenants/${tenant}/tool-connections`, {
+        method: 'POST',
+        headers: as('kari', { 'change-reason': 'test av endringen' }),
+        body: JSON.stringify({
+          id: 'arkiv',
+          name: 'Arkiv',
+          endpoint: 'https://arkiv.example.no/mcp',
+          version: '1',
+          allow: [{ host: 'arkiv.example.no' }],
+        }),
+      });
+      const listed = (await (
+        await app.request(`/tenants/${tenant}/tool-connections`, { headers: as('per') })
+      ).json()) as { data: { id: string; connectedAt?: string; toolDetails: unknown[] }[] };
+
+      expect(registered.status).toBe(200);
+      expect(listed.data.find((c) => c.id === 'arkiv')).toMatchObject({
+        connectedAt: expect.any(String),
+        toolDetails: [],
+      });
+    });
+
+    it('records who approved a tool and when', async () => {
+      const { post, details, offer } = await connected();
+      offer([
+        { name: 'search_cases', description: 'Søk i saker' },
+        { name: 'get_case', description: 'Hent en sak' },
+      ]);
+      await post('/sync');
+
+      const approved = await post('/approve', 'kari', { tool: 'saker.get_case' });
+
+      expect(approved.status).toBe(200);
+      expect((await details())?.find((d) => d.name === 'saker.get_case')).toMatchObject({
+        state: 'approved',
+        since: expect.any(String),
+        approvedBy: 'employee:test:kari',
+      });
+    });
+
+    it('revokes an approved tool so services can no longer call it until it is approved again', async () => {
+      const { post, details, platform, admin } = await connected();
+
+      const revoked = await post('/revoke', 'kari', { tool: 'saker.search_cases' });
+
+      expect(revoked.status).toBe(200);
+      expect(await revoked.json()).toEqual({ revoked: 'saker.search_cases' });
+      expect(platform.mcp.resolve('saker.search_cases', '1', toolCtx, tenant)).toBeUndefined();
+      expect(await details()).toEqual([
+        expect.objectContaining({ name: 'saker.search_cases', state: 'pending' }),
+      ]);
+      expect(await admin.audit(tenant)).toContainEqual(
+        expect.objectContaining({ action: 'platform.tools.revoke', reason: 'test av endringen' }),
+      );
+      await post('/sync');
+      expect(await details()).toEqual([
+        expect.objectContaining({ name: 'saker.search_cases', state: 'pending' }),
+      ]);
+      expect((await post('/approve', 'kari', { tool: 'saker.search_cases' })).status).toBe(200);
+      expect(platform.mcp.resolve('saker.search_cases', '1', toolCtx, tenant)).toBeDefined();
+    });
+
+    it('keeps a tool revoked when the revoke lands while a sync records how it went', async () => {
+      const { post, details, platform } = await connected();
+      const connections = platform.connections;
+      const update = connections.update.bind(connections);
+      let writes = 0;
+      connections.update = async (...args) => {
+        writes += 1;
+        if (writes === 2) await post('/revoke', 'kari', { tool: 'saker.search_cases' });
+        return update(...args);
+      };
+
+      await post('/sync');
+
+      expect(await details()).toEqual([
+        expect.objectContaining({ name: 'saker.search_cases', state: 'pending' }),
+      ]);
+      expect((await connections.get(tenant, 'saker'))?.lastSync).toMatchObject({ ok: true });
+    });
+
+    it('answers tool-not-found for a tool the connection has not approved or does not offer', async () => {
+      const { post } = await connected();
+
+      const unknown = await post('/revoke', 'kari', { tool: 'saker.slett_alt' });
+      const notPending = await post('/approve', 'kari', { tool: 'saker.search_cases' });
+
+      for (const res of [unknown, notPending]) {
+        expect(res.status).toBe(404);
+        expect(await res.json()).toMatchObject({ type: 'urn:genai:problem:tool-not-found' });
+      }
+    });
+
+    it('lets only people with manage-services in the organisation revoke a tool, with a reason', async () => {
+      const { post, platform, app } = await connected();
+
+      const user = await post('/revoke', 'per', { tool: 'saker.search_cases' });
+      const outsider = await post('/revoke', 'ola', { tool: 'saker.search_cases' });
+      const noReason = await app.request(`/tenants/${tenant}/tool-connections/saker/revoke`, {
+        method: 'POST',
+        headers: as('kari'),
+        body: JSON.stringify({ tool: 'saker.search_cases' }),
+      });
+
+      expect(user.status).toBe(403);
+      expect(outsider.status).toBe(404);
+      expect(noReason.status).toBe(400);
+      expect(platform.mcp.resolve('saker.search_cases', '1', toolCtx, tenant)).toBeDefined();
+    });
+  });
+
+  it('keeps no trace of a tool server error that echoes the secret, plain, base64-encoded or split, and gives every member only the code', async () => {
+    const { platform, app, admin } = await boot();
+    const secret = 'tool-token-7f3a';
+    const encoded = Buffer.from(secret).toString('base64');
+    const server = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c: Buffer) => (raw += c.toString()));
+      req.on('end', () => {
+        const body = JSON.parse(raw || '{}') as Record<string, unknown>;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            error: {
+              code: -32000,
+              message: `refused ${req.headers.authorization}, ${encoded}, tool- token- 7f3a`,
+            },
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    servers.push(server);
+    const port = (server.address() as AddressInfo).port;
+    await app.request(`/tenants/${tenant}/secrets/case-api`, {
+      method: 'PUT',
+      headers: as('kari', { 'change-reason': 'test av endringen' }),
+      body: JSON.stringify({ value: secret, allowedHosts: [`http://127.0.0.1:${port}`] }),
+    });
+    await platform.connections.save({
+      connection: {
+        id: 'saker',
+        tenant,
+        name: 'Saksarkiv',
+        endpoint: `http://127.0.0.1:${port}/mcp`,
+        version: '1',
+        allow: [{ host: '127.0.0.1', port }],
+        auth: { kind: 'bearer', secret: `secret://tenant/${tenant}/case-api` },
+      },
+      tools: [],
+      pending: [],
+    } as Parameters<typeof platform.connections.save>[0]);
+
+    const sync = await app.request(`/tenants/${tenant}/tool-connections/saker/sync`, {
+      method: 'POST',
+      headers: as('kari', { 'change-reason': 'test av endringen' }),
+    });
+    const listed = async (who: string) =>
+      (await app.request(`/tenants/${tenant}/tool-connections`, { headers: as(who) })).text();
+    const seen = [
+      await sync.text(),
+      JSON.stringify(await platform.connections.get(tenant, 'saker')),
+      await listed('kari'),
+      await listed('per'),
+      JSON.stringify(await admin.audit(tenant)),
+    ];
+
+    expect(sync.status).toBe(400);
+    for (const text of seen) {
+      expect(text).not.toContain('7f3a');
+      expect(text).not.toContain('token');
+      expect(text).not.toContain(encoded);
+      expect(text).not.toContain('refused');
+    }
+    expect(
+      (await admin.audit(tenant)).filter((e) => e.action === 'platform.tools.sync'),
+    ).toMatchObject([{ outcome: 'rejected' }]);
+    expect(JSON.parse(await listed('per'))).toMatchObject({
+      data: [{ lastSync: { ok: false, code: 'protocol_error' } }],
+    });
+  });
+
   it('records feedback on an answer through the KA-compatible route', async () => {
     const { platform, app } = await boot();
     await platform.definitions.publish(singleCall('enkel'), 'test', 'test');
@@ -476,7 +919,12 @@ describe('the integrated platform', () => {
 
     expect(res.status).toBe(201);
     expect(((await listed.json()) as { data: unknown[] }).data).toEqual([
-      { rating: 'up', at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as unknown },
+      {
+        rating: 'up',
+        at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as unknown,
+        question: expect.any(String) as unknown,
+        comment: 'Bra svar',
+      },
     ]);
   });
 
@@ -577,6 +1025,582 @@ describe('the integrated platform', () => {
     expect(better.ok).toBe(true);
   });
 
+  it('a KA change that holds back more answers than the version in use is refused at publish', async () => {
+    const { platform, app, state } = await boot();
+    const ka = yaml('techniques/ka-agent.yaml') as {
+      spec: { technique: { testSets: string[]; gates: string[] } };
+    };
+    const simple = yaml('techniques/simple-answer.yaml') as {
+      metadata: Record<string, unknown>;
+      spec: { technique: Record<string, unknown> };
+    };
+    const technique = {
+      ...simple,
+      metadata: { ...simple.metadata, id: 'ka-like', name: 'KA-lik' },
+      spec: {
+        ...simple.spec,
+        technique: {
+          ...simple.spec.technique,
+          purpose: 'write',
+          testSets: ['mini-ka'],
+          gates: ka.spec.technique.gates,
+        },
+      },
+    };
+    expect((await platform.definitions.publish(technique, 'test', 'test')).ok).toBe(true);
+    const bound = (instructions?: string) =>
+      singleCall('ka-gated', {
+        strategy: {
+          id: 'step-flow',
+          version: 1,
+          config: {
+            flow: 'ka-like@1',
+            ...(instructions ? { serviceInstructions: instructions } : {}),
+          },
+        },
+        evaluation: { testSets: [], gates: [], fromTechnique: true },
+      });
+    expect((await platform.definitions.publish(bound(), 'test', 'test')).ok).toBe(true);
+    await platform.evalStores.testSets.put({
+      apiVersion: 'genai/v1',
+      kind: 'TestSet',
+      metadata: { tenant, id: 'mini-ka', name: 'Mini KA', version: 1 },
+      spec: {
+        service: 'ka-gated',
+        cases: ['status', 'abonnement'].map((input, i) => ({
+          id: `k${i}`,
+          split: 'validation',
+          input,
+          grounding: 'answer-only',
+          expected: { referenceAnswer: 'Den er publisert.' },
+        })),
+      },
+    } as Parameters<typeof platform.evalStores.testSets.put>[0]);
+    const evaluate = async (service: string, subject: string) => {
+      const started = await app.request(`/tenants/${tenant}/eval-runs`, {
+        method: 'POST',
+        headers: as('kari'),
+        body: JSON.stringify({
+          capability: `${tenant}/${service}/default`,
+          testSet: { id: 'mini-ka' },
+          evaluators: ['contract'],
+          provenance: { commit: 'test', data: 'test' },
+          service,
+          subject,
+        }),
+      });
+      const { task } = (await started.json()) as { task: string };
+      for (let i = 0; i < 200; i += 1) {
+        const status = (await (
+          await app.request(`/eval-tasks/${task}`, { headers: as('kari') })
+        ).json()) as { state: string };
+        if (status.state !== 'running') return status.state;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error('eval did not finish');
+    };
+
+    const current = await platform.definitions.get('Service', tenant, 'ka-gated');
+    state.answer = 'Den er publisert.';
+    expect(await evaluate('ka-gated', definitionSubject(current?.definition.spec))).toBe(
+      'completed',
+    );
+    const unevaluated = await platform.definitions.publish(bound('Svar strengt.'), 'test', 'test');
+    const candidate =
+      /subject (spec:[0-9a-f]+)/.exec(
+        unevaluated.ok ? '' : (unevaluated.errors[0]?.message ?? ''),
+      )?.[1] ?? '';
+    state.answer = 'Kildene i Kudos dekker ikke dette.';
+    await evaluate('ka-gated', candidate);
+    const heldBack = await platform.definitions.publish(bound('Svar strengt.'), 'test', 'test');
+    state.answer = 'Den er publisert.';
+    await evaluate('ka-gated', candidate);
+    const answered = await platform.definitions.publish(bound('Svar strengt.'), 'test', 'test');
+
+    expect(candidate).toMatch(/^spec:/);
+    expect(heldBack).toMatchObject({ ok: false, errors: [{ path: 'spec.evaluation' }] });
+    expect(heldBack.ok ? '' : heldBack.errors[0]?.message).toContain('answer-rate-no-decrease');
+    expect(answered.ok).toBe(true);
+  });
+
+  it("a service on a technique is not gated by the technique's test sets unless it opts in", async () => {
+    const { platform } = await boot();
+    const simple = yaml('techniques/simple-answer.yaml') as {
+      metadata: Record<string, unknown>;
+      spec: { technique: Record<string, unknown> };
+    };
+    await platform.definitions.publish(
+      {
+        ...simple,
+        metadata: { ...simple.metadata, id: 'gated-technique', name: 'Med krav' },
+        spec: {
+          ...simple.spec,
+          technique: {
+            ...simple.spec.technique,
+            testSets: ['finnes-ikke'],
+            gates: ['answer-rate-no-decrease'],
+          },
+        },
+      },
+      'test',
+      'test',
+    );
+    const bound = (evaluation?: Record<string, unknown>) =>
+      singleCall('arver', {
+        strategy: { id: 'step-flow', version: 1, config: { flow: 'gated-technique@1' } },
+        ...(evaluation ? { evaluation } : {}),
+      });
+    expect((await platform.definitions.publish(bound(), 'test', 'test')).ok).toBe(true);
+
+    expect(await platform.definitions.publish(bound(), 'test', 'test')).toMatchObject({ ok: true });
+    expect(
+      await platform.definitions.publish(
+        bound({ testSets: [], gates: [], fromTechnique: true }),
+        'test',
+        'test',
+      ),
+    ).toMatchObject({ ok: false, errors: [{ path: 'spec.evaluation' }] });
+    expect(
+      await platform.definitions.publish(
+        bound({
+          testSets: ['finnes-ikke'],
+          gates: ['claim-support-no-decrease'],
+          fromTechnique: true,
+        }),
+        'test',
+        'test',
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('needs a quality run for a channel change when the answers in use never passed today’s gates', async () => {
+    const { platform } = await boot();
+    const gated = await gatedService(platform, 'kanal-uten-maling');
+
+    expect((await gated.publish({})).ok).toBe(true);
+    expect(await gated.publish({ exposure: { openai: true, a2a: true } })).toMatchObject({
+      ok: false,
+      errors: [{ path: 'spec.evaluation' }],
+    });
+  });
+
+  it('publishes a channel change without a new run when the same answers passed today’s gates, and audits the skip with the matched version and runs whatever route publishes it', async () => {
+    const { platform, app, state, audits } = await boot();
+    const gated = await gatedService(platform, 'kanal');
+    expect((await gated.publish({})).ok).toBe(true);
+    state.answer = 'Den er publisert.';
+    await evalRun(app, 'kanal', await gated.subjectOfLatest());
+    const [run] = await platform.evalStores.runs.list({ tenant, service: 'kanal' });
+
+    const published = await gated.publish({ exposure: { openai: true, a2a: true } });
+
+    expect(published.ok).toBe(true);
+    expect(audits.find((a) => a.action === 'platform.service.publish.earlier-run')).toMatchObject({
+      tenant,
+      target: 'Service:kanal@2',
+      reason: expect.stringContaining(`same answers as version 1; runs ${run?.run.id} (mini)`),
+    });
+  });
+
+  it('needs a quality run to restore a version that never passed today’s gates', async () => {
+    const { platform } = await boot();
+    const service = (spec: Record<string, unknown>) =>
+      platform.definitions.publish(singleCall('gjenopprett', spec), 'test', 'test');
+    expect((await service({})).ok).toBe(true);
+    expect((await service(shorter)).ok).toBe(true);
+    const gated = await gatedService(platform, 'gjenopprett');
+
+    expect(await gated.publish({})).toMatchObject({
+      ok: false,
+      errors: [{ path: 'spec.evaluation' }],
+    });
+  });
+
+  it('needs a quality run to restore exactly a version that was rolled back, but not one that passed and stayed', async () => {
+    const { platform, app, state } = await boot();
+    const gated = await gatedService(platform, 'tilbake');
+    expect((await gated.publish({})).ok).toBe(true);
+    state.answer = 'Den er publisert.';
+    await evalRun(app, 'tilbake', await gated.subjectOfLatest());
+    const environments = `/tenants/${tenant}/services/tilbake/environments`;
+    const change = (path: string, body: unknown) =>
+      app.request(path, {
+        method: 'POST',
+        headers: as('kari', { 'change-reason': 'tester tilbakerulling' }),
+        body: JSON.stringify(body),
+      });
+    expect((await change(environments, { name: 'test' })).status).toBe(201);
+    await gated.publishEvaluated(app, shorter);
+    expect((await change(`${environments}/prod/promote`, {})).status).toBe(200);
+    expect((await change(`${environments}/prod/rollback`, {})).status).toBe(200);
+
+    const rolledBack = await gated.publish(shorter);
+    const stayed = await gated.publish({});
+
+    expect(rolledBack).toMatchObject({ ok: false, errors: [{ path: 'spec.evaluation' }] });
+    expect(stayed.ok).toBe(true);
+  });
+
+  it('needs a quality run to publish again the answers of a version a later publish went back from', async () => {
+    const { platform, app, state } = await boot();
+    const gated = await gatedService(platform, 'frem-og-tilbake');
+    expect((await gated.publish({})).ok).toBe(true);
+    state.answer = 'Den er publisert.';
+    await evalRun(app, 'frem-og-tilbake', await gated.subjectOfLatest());
+    await gated.publishEvaluated(app, shorter);
+    expect((await gated.publish({})).ok).toBe(true);
+
+    expect(await gated.publish(shorter)).toMatchObject({
+      ok: false,
+      errors: [{ path: 'spec.evaluation' }],
+    });
+  });
+
+  it('needs a quality run to restore exactly a version whose answers a later version was rolled back from, though that later version passed on the earlier run', async () => {
+    const { platform, app, state } = await boot();
+    const gated = await gatedService(platform, 'samme-svar');
+    expect((await gated.publish({})).ok).toBe(true);
+    state.answer = 'Den er publisert.';
+    await evalRun(app, 'samme-svar', await gated.subjectOfLatest());
+    const environments = `/tenants/${tenant}/services/samme-svar/environments`;
+    const change = (path: string, body: unknown) =>
+      app.request(path, {
+        method: 'POST',
+        headers: as('kari', { 'change-reason': 'tester tilbakerulling' }),
+        body: JSON.stringify(body),
+      });
+    expect((await change(environments, { name: 'test' })).status).toBe(201);
+    await gated.publishEvaluated(app, shorter);
+    expect((await change(`${environments}/prod/promote`, {})).status).toBe(200);
+    expect((await gated.publish({ ...shorter, exposure: { openai: true, a2a: true } })).ok).toBe(
+      true,
+    );
+    expect((await change(`${environments}/prod/promote`, {})).status).toBe(200);
+    expect((await change(`${environments}/prod/rollback`, {})).status).toBe(200);
+
+    expect(await gated.publish(shorter)).toMatchObject({
+      ok: false,
+      errors: [{ path: 'spec.evaluation' }],
+    });
+  });
+
+  it('shows the spend of a service in the answer to a cost cap change only to a member who may see usage', async () => {
+    const { platform, app } = await boot();
+    expect((await platform.definitions.publish(singleCall('takvis'), 'test', 'test')).ok).toBe(
+      true,
+    );
+
+    const set = await app.request(`/tenants/${tenant}/services/takvis/cost-cap`, {
+      method: 'PUT',
+      headers: as('lise', { 'change-reason': 'tester kostnadstak' }),
+      body: JSON.stringify({ krPerMonth: 50 }),
+    });
+
+    expect(set.status).toBe(200);
+    const body = (await set.json()) as Record<string, unknown>;
+    expect(body.krPerMonth).toBe(50);
+    expect(body).not.toHaveProperty('spentKr');
+  });
+
+  it('answers a refused cost cap change with a genki problem type', async () => {
+    const { platform, app } = await boot();
+    expect((await platform.definitions.publish(singleCall('taktype'), 'test', 'test')).ok).toBe(
+      true,
+    );
+    const put = (id: string, krPerMonth: unknown) =>
+      app.request(`/tenants/${tenant}/services/${id}/cost-cap`, {
+        method: 'PUT',
+        headers: as('kari', { 'change-reason': 'tester kostnadstak' }),
+        body: JSON.stringify({ krPerMonth }),
+      });
+
+    expect(await (await put('taktype', -1)).json()).toMatchObject({
+      type: 'urn:genai:problem:invalid-request',
+    });
+    expect(await (await put('finnes-ikke', 5)).json()).toMatchObject({
+      type: 'urn:genai:problem:not-found',
+    });
+  });
+
+  it('refuses a run of a service once it has spent its cost cap, set by its owner with a reason and audited', async () => {
+    const { platform, app, audits, admin, state } = await boot({
+      prices: { 'foundry-openai/gpt-4o-2m-tps': { inputPerThousand: 100, outputPerThousand: 100 } },
+      now: () => Date.parse('2026-01-15T10:00:00Z'),
+    });
+    expect((await platform.definitions.publish(singleCall('tak'), 'test', 'test')).ok).toBe(true);
+    const cap = (krPerMonth: unknown, headers: Record<string, string> = {}, who = 'kari') =>
+      app.request(`/tenants/${tenant}/services/tak/cost-cap`, {
+        method: 'PUT',
+        headers: as(who, headers),
+        body: JSON.stringify({ krPerMonth }),
+      });
+
+    expect((await cap(0.01)).status).toBe(400);
+    expect((await cap(-1, { 'change-reason': 'tester kostnadstak' })).status).toBe(400);
+    expect((await cap(0.004, { 'change-reason': 'tester kostnadstak' })).status).toBe(400);
+    expect((await cap(1_000_001, { 'change-reason': 'tester kostnadstak' })).status).toBe(400);
+    expect((await cap(0.01, { 'change-reason': 'tester kostnadstak' }, 'per')).status).toBe(403);
+    const set = await cap(0.01, { 'change-reason': 'tester kostnadstak' });
+    expect(set.status).toBe(200);
+    expect(await set.json()).toEqual({
+      krPerMonth: 0.01,
+      spentKr: 0,
+      since: '2026-01-01T00:00:00.000Z',
+    });
+    expect(
+      (await admin.audit(tenant)).find(
+        (a) => a.action === 'platform.service.cost-cap' && a.outcome === 'applied',
+      ),
+    ).toMatchObject({
+      outcome: 'applied',
+      reason: 'tester kostnadstak',
+    });
+
+    state.usage = { prompt_tokens: 1000, completion_tokens: 1000, total_tokens: 2000 };
+    expect(await chat(app, 'tak__default', 'hei')).toBeTruthy();
+    const refused = await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: as('kari'),
+      body: JSON.stringify({ model: 'tak__default', messages: [{ role: 'user', content: 'hei' }] }),
+    });
+    const shown = await app.request(`/tenants/${tenant}/services/tak/cost-cap`, {
+      headers: as('kari'),
+    });
+
+    expect(refused.status).toBe(429);
+    expect(JSON.stringify(await refused.json())).toContain('used its cost cap');
+    expect(audits.find((a) => a.action === 'platform.service.cost-cap.refused')).toMatchObject({
+      outcome: 'rejected',
+      target: `service:${tenant}/tak`,
+    });
+    expect(((await shown.json()) as { spentKr: number }).spentKr).toBeGreaterThan(0);
+    expect(
+      await (
+        await app.request(`/tenants/${tenant}/services/tak/cost-cap`, { headers: as('per') })
+      ).json(),
+    ).not.toHaveProperty('spentKr');
+  });
+
+  it('never counts a quality run on another model as the measurement for the model being published', async () => {
+    const { platform, app, state } = await boot();
+    const gated = await gatedService(platform, 'annen-modell');
+    expect((await gated.publish({})).ok).toBe(true);
+    state.answer = 'Den er publisert.';
+    await evalRun(app, 'annen-modell', await gated.subjectOfLatest());
+    const otherModel = { model: { primary: 'foundry-openai/gpt-5.6-terra', residency: 'global' } };
+    const refused = await gated.publish(otherModel);
+    const subject =
+      /subject (spec:[0-9a-f]+)/.exec(refused.ok ? '' : (refused.errors[0]?.message ?? ''))?.[1] ??
+      '';
+    await evalRun(app, 'annen-modell', subject);
+
+    expect(await gated.publish(otherModel)).toMatchObject({
+      ok: false,
+      errors: [{ path: 'spec.evaluation' }],
+    });
+  });
+
+  it('a rollback waits for a publish of the same service to finish', async () => {
+    const { platform, app } = await boot();
+    expect((await platform.definitions.publish(singleCall('laas'), 'test', 'test')).ok).toBe(true);
+    const environments = `/tenants/${tenant}/services/laas/environments`;
+    const change = (path: string, body: unknown) =>
+      app.request(path, {
+        method: 'POST',
+        headers: as('kari', { 'change-reason': 'tester laas' }),
+        body: JSON.stringify(body),
+      });
+    expect((await change(environments, { name: 'test' })).status).toBe(201);
+    expect(
+      (await platform.definitions.publish(singleCall('laas', shorter), 'test', 'test')).ok,
+    ).toBe(true);
+    expect((await change(`${environments}/prod/promote`, {})).status).toBe(200);
+    let release: () => void = () => undefined;
+    const held = serviceLock(platform.configEntries)(
+      tenant,
+      'laas',
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    let settled = false;
+    const rollback = Promise.resolve(change(`${environments}/prod/rollback`, {})).then((res) => {
+      settled = true;
+      return res;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(settled).toBe(false);
+    release();
+    await held;
+    expect((await rollback).status).toBe(200);
+    expect(settled).toBe(true);
+  });
+
+  it('a publish waits while an environment change of the same service holds its lock', async () => {
+    const { platform } = await boot();
+    let release: () => void = () => undefined;
+    const held = serviceLock(platform.configEntries)(
+      tenant,
+      'venter',
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    let settled = false;
+    const publish = platform.definitions
+      .publish(singleCall('venter'), 'test', 'test')
+      .then((result) => {
+        settled = true;
+        return result;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(settled).toBe(false);
+    release();
+    await held;
+    expect((await publish).ok).toBe(true);
+  });
+
+  const movingEnvironments = async (moves: (read: number) => boolean) => {
+    const inner = new InMemoryConfigEntryStore();
+    let armed = false;
+    let reads = 0;
+    const configStore: ConfigEntryStore = {
+      append: (entry) => inner.append(entry),
+      latest: (filter) => inner.latest(filter),
+      history: async (kind, scope, id) => {
+        const history = await inner.history(kind, scope, id);
+        const last = history.at(-1);
+        if (!armed || kind !== serviceEnvironmentsKind || !last) return history;
+        reads += 1;
+        if (!moves(reads)) return history;
+        await inner.append({ ...last, version: last.version + 1 });
+        return inner.history(kind, scope, id);
+      },
+    };
+    const { platform, app } = await boot({ configStore });
+    expect((await platform.definitions.publish(singleCall('flytter'), 'test', 'test')).ok).toBe(
+      true,
+    );
+    expect(
+      (
+        await app.request(`/tenants/${tenant}/services/flytter/environments`, {
+          method: 'POST',
+          headers: as('kari', { 'change-reason': 'tester flytting' }),
+          body: JSON.stringify({ name: 'test' }),
+        })
+      ).status,
+    ).toBe(201);
+    armed = true;
+    return platform.definitions.publish(singleCall('flytter', shorter), 'test', 'test');
+  };
+
+  it('a publish is refused as stale when the environments of the service keep changing while it is checked', async () => {
+    expect(await movingEnvironments(() => true)).toMatchObject({
+      ok: false,
+      stale: true,
+    });
+  });
+
+  it('a publish checks again and goes through when the environments of the service changed once while it was checked', async () => {
+    expect((await movingEnvironments((read) => read === 2)).ok).toBe(true);
+  });
+
+  it('needs a quality run to publish again the answers of a version an environment was promoted back from', async () => {
+    const { platform, app, state } = await boot();
+    const gated = await gatedService(platform, 'forfremmet-tilbake');
+    expect((await gated.publish({})).ok).toBe(true);
+    state.answer = 'Den er publisert.';
+    await evalRun(app, 'forfremmet-tilbake', await gated.subjectOfLatest());
+    const environments = `/tenants/${tenant}/services/forfremmet-tilbake/environments`;
+    const change = (path: string, body: unknown) =>
+      app.request(path, {
+        method: 'POST',
+        headers: as('kari', { 'change-reason': 'tester forfremming' }),
+        body: JSON.stringify(body),
+      });
+    expect((await change(environments, { name: 'test' })).status).toBe(201);
+    await gated.publishEvaluated(app, shorter);
+    expect((await change(`${environments}/test/promote`, { from: 'prod' })).status).toBe(200);
+
+    expect(await gated.publish(shorter)).toMatchObject({
+      ok: false,
+      errors: [{ path: 'spec.evaluation' }],
+    });
+  });
+
+  it('keeps a publish that skipped the quality run when its audit cannot be written, so a retry cannot publish it twice', async () => {
+    const { platform, app, state } = await boot({ auditFails: true });
+    const gated = await gatedService(platform, 'uten-logg');
+    expect((await gated.publish({})).ok).toBe(true);
+    state.answer = 'Den er publisert.';
+    await evalRun(app, 'uten-logg', await gated.subjectOfLatest());
+
+    const published = await gated.publish({ exposure: { openai: true, a2a: true } });
+
+    expect(published).toMatchObject({ ok: true, version: { version: 2 } });
+  });
+
+  describe('a service with prompt files', () => {
+    const files = { 'prompts/stil.md': 'Svar kort.' };
+    const fromFile = {
+      strategy: { id: 'single-call', version: 1, config: { instructions: 'prompts/stil.md' } },
+    };
+    const channel = { ...fromFile, exposure: { openai: true, a2a: true } };
+    const runOfPublished = async (app: Hono, service: string) => {
+      const started = await app.request(`/tenants/${tenant}/services/${service}/eval-runs`, {
+        method: 'POST',
+        headers: as('kari'),
+        body: JSON.stringify({ testSet: 'mini' }),
+      });
+      const { id } = (await started.json()) as { id: string };
+      for (let i = 0; i < 200; i += 1) {
+        const run = (await (
+          await app.request(`/tenants/${tenant}/eval-runs/${id}`, { headers: as('kari') })
+        ).json()) as { status: string };
+        if (run.status !== 'queued' && run.status !== 'running') {
+          expect(run.status).toBe('completed');
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error('the test run did not finish');
+    };
+
+    it('needs a quality run when only the prompt files change', async () => {
+      const { platform, app, state } = await boot();
+      const gated = await gatedService(platform, 'nye-filer');
+      expect((await gated.publish(fromFile, files)).ok).toBe(true);
+      state.answer = 'Den er publisert.';
+      await runOfPublished(app, 'nye-filer');
+
+      expect(await gated.publish(fromFile, { 'prompts/stil.md': 'Svar langt.' })).toMatchObject({
+        ok: false,
+        errors: [{ path: 'spec.evaluation' }],
+      });
+    });
+
+    it('publishes a channel change without a new run when a run recorded the same answers and files', async () => {
+      const { platform, app, state } = await boot();
+      const gated = await gatedService(platform, 'samme-filer');
+      expect((await gated.publish(fromFile, files)).ok).toBe(true);
+      state.answer = 'Den er publisert.';
+      await runOfPublished(app, 'samme-filer');
+
+      expect((await gated.publish(channel, files)).ok).toBe(true);
+    });
+
+    it('needs a quality run when the runs did not record which files they ran on', async () => {
+      const { platform, app, state } = await boot();
+      const gated = await gatedService(platform, 'ukjente-filer');
+      expect((await gated.publish(fromFile, files)).ok).toBe(true);
+      state.answer = 'Den er publisert.';
+      await evalRun(app, 'ukjente-filer', await gated.subjectOfLatest());
+
+      expect(await gated.publish(channel, files)).toMatchObject({
+        ok: false,
+        errors: [{ path: 'spec.evaluation' }],
+      });
+    });
+  });
+
   it('lets a portal test run of the draft unlock a gated publish once publishing stamps the risk confirmation', async () => {
     const { platform, app, state } = await boot();
     const evaluation = { testSets: ['referanse'], gates: ['nynorsk-chrf'] };
@@ -635,7 +1659,7 @@ describe('the integrated platform', () => {
       throw new Error('the test run did not finish');
     };
 
-    expect((await testRun('Noe helt annet.')).status).toBe('succeeded');
+    expect((await testRun('Noe helt annet.')).status).toBe('completed');
     const poorRun = await publish();
     await testRun('Viss du er usamd i vedtaket, kan du klage.');
     const goodRun = await publish();
@@ -676,22 +1700,15 @@ describe('the integrated platform', () => {
     expect(JSON.stringify(keys)).not.toContain(key);
   });
 
-  it('serves the console pages: sharing a service, ending a support session and cancelling a running task', async () => {
-    const { platform, app, admin, state } = await boot();
+  it('serves the console pages: sharing a service and cancelling a running task', async () => {
+    const { platform, app, state } = await boot();
     await platform.definitions.publish(singleCall('shared'), 'test', 'test');
     await chat(app, 'shared__default', 'Hei');
-    const ops: Principal = { kind: 'operator', issuer: 'test', subject: 'ops' };
 
     const shared = await app.request(`/operator/shared-services/${tenant}/shared`, {
       method: 'PUT',
       headers: as('ops', { 'change-reason': 'tilby alle virksomheter' }),
       body: JSON.stringify({ availableTo: '*' }),
-    });
-    const opened = await admin.openSupportSession(ops, tenant, 'feilsøking', 30);
-    const session = opened.ok ? (opened.value as { id: string }).id : '';
-    const ended = await app.request(`/operator/support-sessions/${session}/end`, {
-      method: 'POST',
-      headers: as('ops', { 'change-reason': 'ferdig med saken' }),
     });
     const finished = (await (
       await app.request(`/tenants/${tenant}/tasks`, { headers: as('kari') })
@@ -724,11 +1741,105 @@ describe('the integrated platform', () => {
 
     expect(shared.status).toBe(200);
     expect((await platform.definitions.get('Service', tenant, 'shared'))?.version).toBe(2);
-    expect(ended.status).toBe(200);
-    expect(admin.supportSession(session, ops, tenant)).toBeUndefined();
     expect(cancelFinished.status).toBe(404);
     expect(running.length).toBe(1);
     expect(cancelled.status).toBe(200);
     expect(refused.status).toBe(403);
+  });
+});
+
+describe('sharing a pinned older version', () => {
+  const pinnedVersionOne = async (app: Hono, id: string) => {
+    const res = await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: as('kari', { 'GenAI-Version': '1' }),
+      body: JSON.stringify({
+        model: `${id}__default`,
+        messages: [{ role: 'user', content: 'Hei' }],
+      }),
+    });
+    expect(res.headers.get('genai-service-version')).toBe('1');
+    return `${tenant}/${id}/default@1`;
+  };
+  const ola: Principal = {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'ola',
+    tenant: other,
+    authorizedFor: [{ org: other }],
+  } as Principal;
+
+  it('a pinned older version is shared with the organisations the latest version names', async () => {
+    const { platform, app } = await boot();
+    await platform.definitions.publish(singleCall('delt', { availableTo: [other] }), 'test', 't');
+    await platform.definitions.publish(singleCall('delt'), 'test', 't');
+    await platform.definitions.publish(singleCall('ny'), 'test', 't');
+    await platform.definitions.publish(singleCall('ny', { availableTo: [other] }), 'test', 't');
+    const unshared = await pinnedVersionOne(app, 'delt');
+    const shared = await pinnedVersionOne(app, 'ny');
+
+    const seen = (await platform.kernel.describe(ola)).map((d) => d.id);
+
+    expect(seen).not.toContain(unshared);
+    expect(seen).toContain(shared);
+    await expect(platform.kernel.invoke(ola, unshared, { parts: [] })).rejects.toThrow(
+      'not available',
+    );
+  });
+
+  it('an organisation unshared from a service cannot run a pinned older version through an eval run', async () => {
+    const { platform, app } = await boot();
+    await platform.definitions.publish(singleCall('delt', { availableTo: [other] }), 'test', 't');
+    await platform.definitions.publish(singleCall('delt'), 'test', 't');
+    const unshared = await pinnedVersionOne(app, 'delt');
+    await platform.evalStores.testSets.put({
+      apiVersion: 'genai/v1',
+      kind: 'TestSet',
+      metadata: { tenant: other, id: 'mini', name: 'Mini', version: 1 },
+      spec: { cases: [{ id: 'a', split: 'validation', input: 'hei', expected: {} }] },
+    } as Parameters<typeof platform.evalStores.testSets.put>[0]);
+    const evaluate = (capability: string) =>
+      app.request(`/tenants/${other}/eval-runs`, {
+        method: 'POST',
+        headers: as('ola'),
+        body: JSON.stringify({
+          capability,
+          testSet: { id: 'mini' },
+          evaluators: ['contract'],
+          provenance: { commit: 'test', data: 'test' },
+        }),
+      });
+
+    const pinned = await evaluate(unshared);
+    const latest = await evaluate(`${tenant}/delt/default`);
+
+    expect(pinned.status).toBe(404);
+    expect(latest.status).toBe(404);
+  });
+
+  it('runs an eval run of a pinned older version of a service shared with the organisation', async () => {
+    const { platform, app } = await boot();
+    await platform.definitions.publish(singleCall('delt'), 'test', 't');
+    await platform.definitions.publish(singleCall('delt', { availableTo: [other] }), 'test', 't');
+    const pinned = await pinnedVersionOne(app, 'delt');
+    await platform.evalStores.testSets.put({
+      apiVersion: 'genai/v1',
+      kind: 'TestSet',
+      metadata: { tenant: other, id: 'mini', name: 'Mini', version: 1 },
+      spec: { cases: [{ id: 'a', split: 'validation', input: 'hei', expected: {} }] },
+    } as Parameters<typeof platform.evalStores.testSets.put>[0]);
+
+    const started = await app.request(`/tenants/${other}/eval-runs`, {
+      method: 'POST',
+      headers: as('ola'),
+      body: JSON.stringify({
+        capability: pinned,
+        testSet: { id: 'mini' },
+        evaluators: ['contract'],
+        provenance: { commit: 'test', data: 'test' },
+      }),
+    });
+
+    expect(started.status).toBe(202);
   });
 });

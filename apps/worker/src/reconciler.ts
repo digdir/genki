@@ -13,6 +13,13 @@ export const failureBudgetMessage = (failed: number) =>
 export const listingFailedMessage =
   'listing the source failed after its retries; send the run back once the source answers';
 
+/** The most of a source refusal's message a run's error keeps. */
+export const refusalChars = 500;
+
+/** A failed run's error when the source refused its listing, with the source's message (issue 1408). */
+export const sourceRefusedMessage = (message: string) =>
+  `the source refused the listing, and sending the run back gets the same answer: ${Array.from(message).slice(0, refusalChars).join('')}`;
+
 export interface ReconcilerRecords {
   open(): Promise<IngestionExecution[]>;
   find(id: string): Promise<IngestionExecution | undefined>;
@@ -65,7 +72,20 @@ const documentFailures = (dead: Record<string, number>) =>
       .map(([, count]) => count),
   );
 
-const outcomeOf = (run: IngestionExecution, dead: Record<string, number>): RunOutcome => {
+/** A marked source refusal's message from the ingest dead letter; other errors stay hidden (issue 1408). */
+const refusalOf = async (servers: RunJobs[], run: string) => {
+  for (const server of servers) {
+    const stored = await server.deadLetterError?.(run, 'knowledge.ingest');
+    if (stored?.sourceRefusal === true && typeof stored.message === 'string') return stored.message;
+  }
+  return undefined;
+};
+
+const outcomeOf = (
+  run: IngestionExecution,
+  dead: Record<string, number>,
+  refusal?: string,
+): RunOutcome => {
   const failedDocuments = documentFailures(dead);
   if (run.cancelledBy === 'failure-budget')
     return {
@@ -75,7 +95,11 @@ const outcomeOf = (run: IngestionExecution, dead: Record<string, number>): RunOu
     };
   if (run.cancelRequestedAt) return { status: 'cancelled' };
   return dead['knowledge.ingest']
-    ? { status: 'failed', error: listingFailedMessage, report: { failedDocuments } }
+    ? {
+        status: 'failed',
+        error: refusal === undefined ? listingFailedMessage : sourceRefusedMessage(refusal),
+        report: { failedDocuments },
+      }
     : { status: 'succeeded', report: { failedDocuments } };
 };
 
@@ -141,13 +165,18 @@ export const reconcileKnowledgeRuns = async (deps: ReconcilerDeps): Promise<Reco
     let open = 0;
     for (const server of deps.servers) open += await server.open(run.id);
     if (open > 0) continue;
-    const finished = deps.finishing ? await deps.finishing(stopping) : true;
+    // A push run writes beside the open run and ends without its build or VACUUM (issue 250).
+    const finished = deps.finishing && !stopping.push ? await deps.finishing(stopping) : true;
     if (finished === false) continue;
     const dead: Record<string, number> = {};
     for (const server of deps.servers)
       for (const [queue, count] of Object.entries(await server.deadLetters(run.id)))
         dead[queue] = (dead[queue] ?? 0) + count;
-    const outcome = outcomeOf(stopping, dead);
+    const refusal =
+      dead['knowledge.ingest'] && !stopping.cancelRequestedAt
+        ? await refusalOf(deps.servers, run.id)
+        : undefined;
+    const outcome = outcomeOf(stopping, dead, refusal);
     const { ended, started } = await deps.records.end(
       stopping,
       finished !== true && outcome.status === 'succeeded'

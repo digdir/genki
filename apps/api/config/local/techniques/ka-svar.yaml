@@ -1,0 +1,67 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata: { tenant: '991825827', id: ka-svar, name: KA-svar }
+spec:
+  purpose: 'Svarer med kontrollerte kilder, slik Kunnskapsassistenten gjør.'
+  technique:
+    origin: agent@1
+    purpose: answer
+    trigger: question
+    output: answer
+    slots: [verifier, roundCheck, stopRule, context, afterTools]
+    presets:
+      - id: thorough
+        title: { nb: Grundig, en: Thorough }
+        default: true
+      - id: fast
+        title: { nb: Rask, en: Fast }
+        models: { primary: foundry-openai/gpt-5-mini }
+    limits:
+      maxTokens: 12000
+      citeBy: [document, excerpt]
+      sayWhenCut: true
+      budget: { searches: 100, reads: 50, readChars: 150000, seconds: 200 }
+    testSets: [ka-golden-kudos-til-2026]
+    ownOrganisationOnly: true
+  steps:
+    - id: research
+      block: agent@2
+      input: { query: '{{input.query}}', history: '{{input.history}}' }
+      params:
+        stop:
+          budget: { searches: 4, reads: 6, readChars: 24000 }
+        writer: { citeBy: excerpt }
+        advanced:
+          temperature: 0.3
+          noToolCallRetry: true
+          noAnswerText: Kildene i Kudos dekker ikke dette.
+          instructionsInAnswer: true
+          vocabulary:
+            metrics: [årsverk, ansatte, stillinger, employees, fte]
+            documentFamilies:
+              - { name: årsrapport, terms: [årsrapport, annual report] }
+              - { name: tildelingsbrev, terms: [tildelingsbrev, allocation letter] }
+            countedFamily: årsrapport
+            datedTerms: [årsrapport, annual report]
+            organisations: [digdir, digitaliseringsdirektoratet]
+            wholeOrganisationTerms: [konsern, group, hele virksomheten]
+            qualifiers: [utførte, avtalte, faste, midlertidige]
+            norwegianWords: [årsverk, ansatte, årsmelding, årsrapport]
+            expansions:
+              - {
+                  term: årsverk,
+                  alternatives: [utførte årsverk, antall ansatte, fte, full-time equivalents],
+                }
+              - { term: ansatte, alternatives: [bemanning, employees, staff] }
+              - { term: årsrapport, alternatives: [årsmelding, annual report] }
+              - { term: årsmelding, alternatives: [årsrapport, annual report] }
+              - { term: rapport, alternatives: [report] }
+              - { term: forskrift, alternatives: [regulation] }
+              - { term: veileder, alternatives: [guidance] }
+        serviceSettings: true
+      fills:
+        verifier: cascade-classic@1
+        roundCheck: cascade-classic@1
+        stopRule: model-answers@1
+        context: keep-all@1
+        afterTools: untrusted-note@1

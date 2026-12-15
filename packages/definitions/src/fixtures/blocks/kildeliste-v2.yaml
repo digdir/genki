@@ -1,0 +1,67 @@
+apiVersion: genai/v1
+kind: Block
+metadata: { tenant: '991825827', id: kildeliste-v2, name: Kildeliste med varianter }
+spec:
+  tier: declarative
+  title: { nb: Kildeliste med varianter, en: Source list with variants }
+  zones: [main]
+  sharing: organisation
+  events: [open-document]
+  states: [empty, loading, filled]
+  x-claude: { designedIn: claude.ai }
+  props:
+    type: object
+    properties:
+      max: { type: integer, default: 5, minimum: 1, maximum: 20, x-label: Antall }
+      emphasis: { type: string, enum: [plain, tinted], default: plain, x-label: Utseende }
+  texts:
+    nb: { title: Kilder, empty: Ingen kilder funnet, open: Åpne kilde }
+    en: { title: Sources, empty: No sources found, open: Open source }
+  template:
+    version: 1
+    tokens: { cardGap: size.3 }
+    variants:
+      emphasis:
+        values: [plain, tinted]
+        default: plain
+        apply:
+          tinted: { source-card: { variant: tinted, look: { shadow: shadow.sm } } }
+    slots:
+      footer: { allow: [tag, link, button], default: [] }
+    responsive:
+      narrow: { hide: [excerpt], gap: { list: sm } }
+      wide: { columns: { list: 2 } }
+    states:
+      loading: { type: skeleton, id: loading, rows: 3 }
+      empty: { type: alert, id: empty, color: info, text: { t: empty } }
+    root:
+      type: stack
+      id: list
+      look: { gap: cardGap }
+      children:
+        - { type: heading, id: title, level: 3, text: { t: title } }
+        - type: each
+          id: rows
+          of: sources
+          as: s
+          max: { prop: max }
+          children:
+            - type: card
+              id: source-card
+              look: { padding: size.4, radius: radius.md }
+              x-figma: { node: '12:34' }
+              children:
+                - { type: paragraph, id: source-title, text: { bind: s.title } }
+                - {
+                    type: paragraph,
+                    id: excerpt,
+                    size: sm,
+                    variant: subtle,
+                    text: { bind: s.excerpt },
+                  }
+                - type: button
+                  id: open
+                  variant: tertiary
+                  text: { t: open }
+                  event: { name: open-document, source: s.index }
+        - { type: slot, id: footer, name: footer }

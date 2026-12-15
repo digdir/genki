@@ -31,6 +31,7 @@ const open = async (
   options: BatchRunsMockOptions = {},
   who: { name: string; organisations: Organisation[] } = kari,
   more: Omit<MockExtras, 'features'> = {},
+  landsOn = 'Massekjøring',
 ) => {
   const calls: Call[] = [];
   const extras: MockExtras = {
@@ -54,7 +55,7 @@ const open = async (
   await auth.login();
   window.location.hash = base;
   render(<App auth={auth} fetch={fetch} live />);
-  await screen.findByRole('heading', { name: 'Samlet jobb' });
+  await screen.findByRole('heading', { name: landsOn }, { timeout: 12000 });
   return {
     writes: () => calls.filter((c) => c.method !== 'GET'),
     starts: () => calls.filter((c) => c.method === 'POST' && /\/batch-runs$/.test(c.path)),
@@ -63,7 +64,7 @@ const open = async (
 
 const chooseAnnualReports = async () => {
   fireEvent.click(
-    (await screen.findAllByRole('button', { name: 'Ny samlet jobb' }))[0] as HTMLElement,
+    (await screen.findAllByRole('button', { name: 'Ny massekjøring' }))[0] as HTMLElement,
   );
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Årsrapport' }));
   fireEvent.click(await screen.findByRole('checkbox', { name: '2024' }));
@@ -91,15 +92,18 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('Samlet jobb', () => {
-  it('is reachable from the service navigation and explains an empty list', async () => {
+describe('Massekjøring', () => {
+  it('belongs to the Kvalitet tab of the service and explains an empty list', async () => {
     await open();
-    const nav = screen.getByRole('navigation', { name: 'Tjenesten' });
-    expect(
-      within(nav).getByRole('link', { name: 'Samlet jobb' }).getAttribute('aria-current'),
-    ).toBe('page');
-    expect(await screen.findByRole('heading', { name: 'Ingen samlede jobber ennå' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/services/rapportassistenten/quality/batch');
+    expect(await screen.findByRole('heading', { name: 'Ingen massekjøringer ennå' })).toBeTruthy();
     expectAccessible();
+  });
+
+  it('offers one Ny massekjøring button when there are no jobs yet', async () => {
+    await open();
+    await screen.findByRole('heading', { name: 'Ingen massekjøringer ennå' });
+    expect(screen.getAllByRole('button', { name: 'Ny massekjøring' })).toHaveLength(1);
   });
 
   it('chooses documents, takes the inputs, measures the cost and starts with a stop limit', async () => {
@@ -132,7 +136,7 @@ describe('Samlet jobb', () => {
     );
     expect(writes().at(-1)).toMatchObject({
       body: { prompt: 'Hva sier rapporten om digitalisering?' },
-      reason: 'Målte kostnad for samlet jobb med prøvekjøring',
+      reason: 'Målte kostnad for massekjøring med prøvekjøring',
     });
     expect(screen.getByText('høyst 1 800 tokens')).toBeTruthy();
     expect(screen.getByText('Lengre svar blir avkortet')).toBeTruthy();
@@ -151,7 +155,7 @@ describe('Samlet jobb', () => {
     expect(progress.getAttribute('aria-valuetext')).toBe('100 prosent ferdig, 12 av 12');
     expect(starts().at(-1)).toMatchObject({
       body: { estimate: 'est-3', maxCostNok: 2.5 },
-      reason: 'Startet samlet jobb over 12 dokumenter',
+      reason: 'Startet massekjøring over 12 dokumenter',
     });
     expect(
       await screen.findByText(/^Jobben er ferdig\. 11 av 12 dokumenter er kjørt, 1 feilet\./),
@@ -168,7 +172,7 @@ describe('Samlet jobb', () => {
   it('says when no documents match', async () => {
     await open({ documents: [] });
     fireEvent.click(
-      (await screen.findAllByRole('button', { name: 'Ny samlet jobb' }))[0] as HTMLElement,
+      (await screen.findAllByRole('button', { name: 'Ny massekjøring' }))[0] as HTMLElement,
     );
     expect(await screen.findByText('Ingen dokumenter passer')).toBeTruthy();
     expect(screen.getByText(/^Ingen dokumenter passer filtrene\./)).toBeTruthy();
@@ -225,7 +229,7 @@ describe('Samlet jobb', () => {
     await screen.findByRole('progressbar', { name: 'Fremdrift' });
     expect(starts().at(-1)).toMatchObject({
       body: { maxTokens: expect.any(Number) },
-      reason: 'Startet samlet jobb over 12 dokumenter uten pris: Prismodellen kommer neste uke',
+      reason: 'Startet massekjøring over 12 dokumenter uten pris: Prismodellen kommer neste uke',
     });
   });
 
@@ -310,33 +314,52 @@ describe('Samlet jobb', () => {
     await waitFor(() =>
       expect(writes().at(-1)).toMatchObject({
         path: expect.stringMatching(/\/cancel$/),
-        reason: 'Avbrøt samlet jobb',
+        reason: 'Avbrøt massekjøring',
       }),
     );
     expect(await screen.findByText(/^Jobben ble avbrutt/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Tilbake til jobbene' }));
-    await screen.findByRole('heading', { name: 'Tidligere jobber' });
-    const table = await screen.findByRole('table');
+    const jobs = await screen.findByRole('region', { name: 'Massekjøringer' });
+    const table = within(jobs).getByRole('table');
     expect(within(table).getByText('Kudos: Årsrapport, 2024')).toBeTruthy();
-    expect(within(table).getByText('Kari Nordmann')).toBeTruthy();
     expect(within(table).getByText('Avbrutt')).toBeTruthy();
+    expect(
+      within(table).getByRole('link', { name: 'Se jobben: Kudos: Årsrapport, 2024' }),
+    ).toBeTruthy();
   });
 
-  it('shows jobs but not the setup to someone who cannot manage services', async () => {
+  it('names a job when it starts and lists it by that name', async () => {
+    const { starts } = await open({ stayRunning: true });
+    await chooseAnnualReports();
+    await toCost();
+    fireEvent.change(screen.getByLabelText('Navn på jobben (valgfritt)'), {
+      target: { value: ' Spørsmål fra HR-postkassen ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Neste' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start jobben' }));
+
+    await waitFor(() =>
+      expect(starts().at(-1)).toMatchObject({ body: { name: 'Spørsmål fra HR-postkassen' } }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Tilbake til jobbene' }));
+    const jobs = await screen.findByRole('region', { name: 'Massekjøringer' });
+    expect(within(jobs).getByText('Spørsmål fra HR-postkassen')).toBeTruthy();
+  });
+
+  it('shows someone who cannot manage services which right the service page needs, and no new batch run', async () => {
     await open(
       {},
       {
         name: 'Erik Larsen',
         organisations: [{ orgNumber: '999888777', name: 'Testetaten', actions: ['use-services'] }],
       },
+      {},
+      'Du har ikke tilgang',
     );
-    const section = screen
-      .getByRole('heading', { name: 'Samlet jobb' })
-      .closest('.batch') as HTMLElement;
     expect(
-      within(section).getByText('Du trenger rettigheten «Administrere tjenester».'),
+      await screen.findByText('Du trenger rettigheten «Administrere tjenester».'),
     ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Ny samlet jobb' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ny massekjøring' })).toBeNull();
   });
 });

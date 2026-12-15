@@ -1,26 +1,35 @@
-.page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 24px;
-}
-
-.page-head-text {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 700px;
-}
-
-.page-head-text h1 {
-  margin: 0;
-}
-
 .usage {
   display: flex;
   flex-direction: column;
   gap: 28px;
+}
+
+.usage > section,
+.usage-table-details,
+.usage-table-details .table-scroll {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.usage-table-details thead th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 5.5rem;
+  vertical-align: bottom;
+}
+
+.usage-table-details :is(thead, tbody) th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--ds-color-neutral-background-default);
+}
+
+.usage-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
 }
 
 .usage-skeletons {
@@ -286,10 +295,6 @@
   display: flex;
   align-items: flex-end;
   gap: 4px;
-}
-
-.usage-bars.monthly {
-  gap: 24px;
 }
 
 .usage-bars li {

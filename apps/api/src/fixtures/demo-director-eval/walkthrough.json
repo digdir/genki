@@ -1,0 +1,357 @@
+{
+  "brief": "walkthrough",
+  "model": "foundry-openai/gpt-5.6-terra",
+  "turns": [
+    {
+      "message": "Lag en film om genki for offentlige virksomheter som vurderer å lage en KI-tjeneste. Begynn med problemet: hver virksomhet bygger innlogging, logging, avtaler og drift på nytt. Vis plattformen i sin helhet med én eksempeltjeneste, Rapportassistenten: oversikt, oppsett, dokumenter, modeller, katalogen, prøveområdet, kvalitet før publisering, historikk, logg og hvor folk møter tjenesten. Avslutt med hvor langt plattformen har kommet, på en tavle med bygget, i test nå og på vei, og hvor de kommer i gang. Filmen bør vare omtrent 4 min.",
+      "reply": "Jeg har laget filmen med 48 scener, fire minutter anslått spilletid og eksempeldata. Den følger Rapportassistenten fra oversikt og oppsett, via dokumenter, modeller, utprøving, status, historikk og logg, til tilgjengeliggjøring for brukerne. Jeg har også lagt inn tavlen med status og en avslutning med hvor dere kommer i gang. Kostnadsanslaget er 4,56 USD, med godkjenningsgrense på 5 USD.",
+      "inputTokens": 156156,
+      "outputTokens": 4822
+    },
+    {
+      "message": "Kjør validate og gå gjennom sjekklisten i arbeidsinstruksene. Rett det som mangler, og svar kort.",
+      "reply": "Jeg kjørte validering før og etter oppryddingen, uten feil eller advarsler. Jeg fjernet 15 mellomreplikker som gjentok det skjermene allerede viste, slik at tempoet og lengden passer bedre for en film på rundt fire minutter. Fortellingen har fortsatt tre kapitler, spørsmålskort, ringer, status-tavle og korrekt avslutning.",
+      "inputTokens": 97482,
+      "outputTokens": 1293
+    }
+  ],
+  "costNok": 5.92,
+  "spec": {
+    "title": "Genki: fra idé til KI-tjeneste",
+    "description": "",
+    "audience": [],
+    "language": "nb-NO",
+    "voice": "nb-NO-PernilleNeural",
+    "app": "portal",
+    "path": "/#/overview",
+    "respell": {
+      "azure-speech": {
+        "KI": "kå-i",
+        "Genki": "Genn-ki",
+        "Digdirs": "Digg-dirs",
+        "genki.digdir.cloud": "Genn-ki punktum Digg-dir punktum cloud"
+      }
+    },
+    "music": "pulse",
+    "exampleData": true,
+    "style": "digdir",
+    "density": "default",
+    "steps": [
+      {
+        "id": "s2",
+        "say": "Hver virksomhet som lager en KI-tjeneste, bygger det samme på nytt. Innlogging, logging, avtaler og drift.",
+        "hold": 0.3,
+        "scene": {
+          "template": "title",
+          "title": "Hver KI-tjeneste bygger det samme",
+          "centre": "KI-tjeneste",
+          "items": [
+            {
+              "text": "Innlogging",
+              "cue": "innlogging"
+            },
+            {
+              "text": "Logging",
+              "cue": "logging"
+            },
+            {
+              "text": "Avtaler",
+              "cue": "avtaler"
+            },
+            {
+              "text": "Drift",
+              "cue": "drift"
+            }
+          ]
+        }
+      },
+      {
+        "id": "s3",
+        "say": "Når dette bygges hver gang, bruker dere tid på grunnarbeid framfor tjenesten brukerne trenger.",
+        "hold": 0.4,
+        "scene": {
+          "template": "title",
+          "title": "Grunnarbeid på nytt",
+          "subtitle": "Tid går til innlogging, logging, avtaler og drift"
+        }
+      },
+      {
+        "id": "s4",
+        "say": "Genki er Digdirs felles plattform. Her kan offentlige virksomheter lage og drifte egne KI-tjenester på samme grunnmur.",
+        "hold": 0.6,
+        "scene": {
+          "template": "title",
+          "logo": true,
+          "subtitle": "Digdirs felles plattform for KI-tjenester",
+          "base": "Felles grunnmur for innlogging, logging, avtaler og drift"
+        }
+      },
+      {
+        "id": "s5",
+        "say": "Oversikten samler virksomhetens tjenester på ett sted.",
+        "chapter": "Fra idé til tjeneste",
+        "scene": {
+          "template": "screen",
+          "title": "Oversikt: alle tjenester samlet"
+        },
+        "page": "/#/overview"
+      },
+      {
+        "id": "s6",
+        "say": "Vi følger Rapportassistenten, en eksempeltjeneste for saksbehandlere som arbeider med evalueringer.",
+        "hold": 1,
+        "focus": ["role", "heading", "Oversikt"]
+      },
+      {
+        "id": "s7",
+        "say": "Hvordan setter dere opp tjenesten?",
+        "hold": 0.4,
+        "scene": {
+          "template": "screen",
+          "title": "Tjenester: velg eksempeltjenesten",
+          "question": "Hvordan setter dere opp tjenesten?"
+        },
+        "page": "/#/services"
+      },
+      {
+        "id": "s8",
+        "say": "Under Tjenester velger dere Rapportassistenten og arbeider videre med oppsettet.",
+        "hold": 1,
+        "focus": ["role", "link", "Rapportassistenten"]
+      },
+      {
+        "id": "s9",
+        "say": "Oppsettet samler innstillingene dere trenger for å beskrive hvordan tjenesten skal brukes.",
+        "scene": {
+          "template": "screen",
+          "title": "Oppsett: tjenestens innstillinger"
+        },
+        "page": "/#/settings"
+      },
+      {
+        "id": "s10",
+        "say": "Dere kan endre innstillingene mens dere utvikler eksempeltjenesten.",
+        "hold": 1,
+        "focus": ["role", "link", "Innstillinger"]
+      },
+      {
+        "id": "s11",
+        "say": "Hva skal tjenesten svare fra?",
+        "hold": 0.4,
+        "scene": {
+          "template": "screen",
+          "title": "Dokumenter: kilder til svar",
+          "question": "Hva skal tjenesten svare fra?"
+        },
+        "page": "/#/datasets"
+      },
+      {
+        "id": "s12",
+        "say": "Under Datasett legger dere inn dokumentene tjenesten skal bruke som kilder.",
+        "focus": ["role", "link", "Datasett"]
+      },
+      {
+        "id": "s13",
+        "say": "Da kan dere holde kildene adskilt mellom ulike tjenester.",
+        "hold": 1
+      },
+      {
+        "id": "s14",
+        "say": "Modeller viser alternativene dere kan velge mellom.",
+        "scene": {
+          "template": "screen",
+          "title": "Modeller: velg etter behandling"
+        },
+        "page": "/#/building-blocks/models"
+      },
+      {
+        "id": "s15",
+        "say": "Dere velger modell etter hvor dataene behandles.",
+        "hold": 1,
+        "focus": ["text", "Hvor data behandles"]
+      },
+      {
+        "id": "s16",
+        "say": "Katalogen samler flere deler som tjenestene kan bruke.",
+        "scene": {
+          "template": "screen",
+          "title": "Katalogen: deler til tjenesten"
+        },
+        "page": "/#/building-blocks"
+      },
+      {
+        "id": "s17",
+        "say": "Her finner dere blant annet søk, verktøy og automatiske vurderinger.",
+        "hold": 1,
+        "focus": ["role", "heading", "Typer"]
+      },
+      {
+        "id": "s18",
+        "say": "Kan tjenesten prøves før den publiseres?",
+        "hold": 0.4,
+        "chapter": "Prøv, følg og publiser",
+        "scene": {
+          "template": "screen",
+          "title": "Prøveområdet: svar med kilder",
+          "question": "Kan tjenesten prøves før den publiseres?"
+        },
+        "page": "/#/playground"
+      },
+      {
+        "id": "s19",
+        "say": "I Prøveområdet stiller dere spørsmål og ser svaret sammen med kildene."
+      },
+      {
+        "id": "s20",
+        "say": "Slik kan dere vurdere eksempeltjenestens svar før dere deler den videre.",
+        "hold": 1,
+        "focus": ["role", "link", "Prøveområde"]
+      },
+      {
+        "id": "s21",
+        "say": "Før publisering ser dere tjenestens status.",
+        "scene": {
+          "template": "screen",
+          "title": "Status: før dere publiserer"
+        },
+        "page": "/#/developer/status"
+      },
+      {
+        "id": "s22",
+        "say": "Statusbildet gjør det mulig å følge med på tjenesten i arbeidet frem mot publisering.",
+        "focus": ["role", "link", "Status"]
+      },
+      {
+        "id": "s23",
+        "say": "Dere kan bruke denne kontrollen før dere åpner tjenesten for flere brukere.",
+        "hold": 1
+      },
+      {
+        "id": "s24",
+        "say": "Hva ble endret underveis?",
+        "hold": 0.4,
+        "scene": {
+          "template": "screen",
+          "title": "Historikk: endringer underveis",
+          "question": "Hva ble endret underveis?"
+        },
+        "page": "/#/log/changes"
+      },
+      {
+        "id": "s25",
+        "say": "Historikken samler endringene som er gjort i tjenesten.",
+        "hold": 1,
+        "focus": ["role", "link", "Historikk"]
+      },
+      {
+        "id": "s26",
+        "say": "Loggen viser kjøringene til Rapportassistenten.",
+        "scene": {
+          "template": "screen",
+          "title": "Logg: følg hver kjøring"
+        },
+        "page": "/#/log"
+      },
+      {
+        "id": "s27",
+        "say": "Dere kan se status, tid og kostnad for hver kjøring.",
+        "hold": 1,
+        "focus": ["role", "link", "Logg"]
+      },
+      {
+        "id": "s28",
+        "say": "Statistikken samler forbruk og kostnad per tjeneste.",
+        "scene": {
+          "template": "screen",
+          "title": "Statistikk: forbruk per tjeneste"
+        },
+        "page": "/#/statistics"
+      },
+      {
+        "id": "s29",
+        "say": "Det gir dere et bilde av bruken av Rapportassistenten.",
+        "hold": 1,
+        "focus": ["role", "link", "Statistikk"]
+      },
+      {
+        "id": "s30",
+        "say": "Hvor møter brukerne tjenesten?",
+        "hold": 0.4,
+        "scene": {
+          "template": "screen",
+          "title": "Grensesnitt: der brukerne møter tjenesten",
+          "question": "Hvor møter brukerne tjenesten?"
+        },
+        "page": "/#/developer/frontends"
+      },
+      {
+        "id": "s31",
+        "say": "Her ser dere hvor tjenesten kan gjøres tilgjengelig for brukerne."
+      },
+      {
+        "id": "s32",
+        "say": "Dere velger selv hvordan Rapportassistenten skal møte de ansatte.",
+        "hold": 1
+      },
+      {
+        "id": "s33",
+        "say": "Grunnmuren er bygget og testet. Tjenester med API, egne verktøy, tilgang, logg og kostnad.",
+        "chapter": "Hvor langt vi har kommet",
+        "scene": {
+          "template": "board",
+          "title": "Hvor langt vi har kommet",
+          "columns": [
+            {
+              "title": "Bygget og testet",
+              "mark": "done",
+              "items": [
+                {
+                  "text": "Tjenester med API",
+                  "cue": "tjenester"
+                },
+                {
+                  "text": "Egne verktøy",
+                  "cue": "egne"
+                },
+                {
+                  "text": "Tilgang, logg og kostnad",
+                  "cue": "tilgang"
+                }
+              ]
+            },
+            {
+              "title": "I test nå",
+              "mark": "now",
+              "items": ["Portalen og API-et", "Innlogging med Ansattporten", "Eksempeltjenester"]
+            },
+            {
+              "title": "På vei",
+              "mark": "next",
+              "items": ["Klar for produksjon", "Egne apper med eget utseende", "Flere kilder"]
+            }
+          ]
+        }
+      },
+      {
+        "id": "s34",
+        "say": "Portalen og API-et er i test nå, sammen med innlogging og eksempeltjenester."
+      },
+      {
+        "id": "s35",
+        "say": "På vei er produksjon, egne apper med eget utseende og flere kilder.",
+        "hold": 1
+      },
+      {
+        "id": "s36",
+        "say": "Skal dere lage en KI-tjeneste? Kom i gang på genki.digdir.cloud.",
+        "hold": 1.5,
+        "scene": {
+          "template": "close",
+          "question": "Skal dere lage en KI-tjeneste?",
+          "action": "Kom i gang på",
+          "address": "genki.digdir.cloud"
+        }
+      }
+    ]
+  }
+}

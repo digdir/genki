@@ -43,6 +43,11 @@ const setting = <T>(
   settableAt: platformAndTenant,
 });
 
+const limit = <T>(...args: Parameters<typeof setting<T>>): PlatformSetting<T> => ({
+  ...setting(...args),
+  operatorOnly: true,
+});
+
 export const nativeSettings: PlatformSetting[] = [
   setting(
     'knowledge.switchRetentionDays',
@@ -84,7 +89,7 @@ export const nativeSettings: PlatformSetting[] = [
     'assistant',
     'Offer the builder assistant in the service builder.',
   ),
-  setting(
+  limit(
     'assistant.dailyTokens',
     z.number().int().min(0).max(10_000_000),
     200_000,
@@ -105,6 +110,13 @@ export const nativeSettings: PlatformSetting[] = [
     'models',
     'Catalog model new services start with; empty picks the cheapest priced model the tenant may use.',
   ),
+  setting(
+    'models.recommended',
+    z.array(z.string().min(1).max(200)).max(20),
+    [],
+    'models',
+    'Catalog models marked as recommended where people pick a model; empty recommends the model new services start with.',
+  ),
   {
     ...setting(
       'answers.writtenStandard',
@@ -114,6 +126,23 @@ export const nativeSettings: PlatformSetting[] = [
       'Written standard for answers: user matches the question (nynorsk or bokmål), or always bokmal or nynorsk. A person who reads English gets English unless the service or call sets this. A service guardrail language wins.',
     ),
     settableAt: ['platform', 'tenant', 'service', 'call'],
+  },
+  setting(
+    'tracing.sampleRate',
+    z.union([z.literal(1), z.literal(0.25), z.literal(0.1)]),
+    1,
+    'tracing',
+    'The share of runs whose traces are sent to the tracing tool: 1, 0.25 or 0.1. Failed runs are always traced.',
+  ),
+  {
+    ...setting(
+      'answers.showSources',
+      z.boolean(),
+      true,
+      'answers',
+      'Whether answers come with the sources they are based on. Off leaves the sources and the source markers out of the answer the caller gets, streamed or not; the retrieval record of the run keeps them.',
+    ),
+    settableAt: ['platform', 'tenant', 'service'],
   },
   ...(
     [
@@ -171,14 +200,14 @@ export const nativeSettings: PlatformSetting[] = [
     'playground',
     'Offer the playground for trying services, skills and building blocks.',
   ),
-  setting(
+  limit(
     'usage.monthlyTokens',
     z.number().int().min(1),
     50_000_000,
     'usage',
     'Tokens a tenant may use per calendar month; the playground refuses runs once it is used up.',
   ),
-  setting(
+  limit(
     'batch.approvalLimitNok',
     z.number().min(0).max(1_000_000),
     150,
@@ -202,7 +231,16 @@ export const nativeSettings: PlatformSetting[] = [
     'retention',
     'Days the audit envelope of a task (ids, type, actor, usage, versions, times) is kept after it ends; never shorter than the content.',
   ),
-  setting(
+  // ADR 0077: 365 days is a proposal, not yet confirmed by the personvernombud; operators only until
+  // the upload policy (#36).
+  limit(
+    'uploads.keptIdleDays',
+    z.number().int().min(1).max(3650),
+    365,
+    'retention',
+    'Days a kept document («Dine dokumenter») lasts after it was last read into a turn or opened; the nightly retention job then deletes it.',
+  ),
+  limit(
     'usage.tenantCallsPerMinute',
     z.number().int().min(1),
     600,

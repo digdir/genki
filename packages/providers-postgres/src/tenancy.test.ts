@@ -4,6 +4,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { strategyKey, versionedRef, type PluginSchemas } from '@genai/definitions';
+import { UserProjectNotFoundError } from '@genai/conversations';
 import { apiKeyDigest, verifyApiKey } from '@genai/identity';
 import {
   ContentKeys,
@@ -22,8 +23,10 @@ import {
   PostgresTenants,
   PostgresTenantSecrets,
   PostgresTriggerRuns,
+  PostgresUserProjectStore,
   PostgresWebhookDeliveries,
   threadScope,
+  userProjectScope,
   withTenant,
 } from './index.js';
 import { stopPostgres } from './testing/index.js';
@@ -116,7 +119,7 @@ describe('postgres conversations', () => {
 
     expect(created).toMatchObject({ topic: 'Hemmelig tittel', tags: ['a', 'b'], userId: 'kari' });
     expect(messages?.map((m) => [m.role ?? null, m.text])).toEqual([
-      ['system', 'You are a helpful assistant.'],
+      ['system', 'Answer the questions in this conversation.'],
       [null, ''],
       ['user', 'Hva står i tildelingsbrevet?'],
       ['assistant', 'Det står [1]'],
@@ -136,15 +139,162 @@ describe('postgres conversations', () => {
     expect((await conversations.messages(kari, created.id))?.at(-1)?.task).toBe('task-7');
   });
 
+  it('appends an answer for a task only once', async () => {
+    const created = await store().create(kari, { agentId: AGENT, userId: 'kari' });
+    await store().append(kari, created.id, { role: 'user', text: 'Hva?', task: 'task-9' });
+    const answer = { role: 'assistant', text: 'Svaret', task: 'task-9' };
+
+    const both = await Promise.all([
+      store().appendAnswer(kari, created.id, answer),
+      store().appendAnswer(kari, created.id, answer),
+    ]);
+
+    expect(both.map((a) => a?.inserted).sort()).toEqual([false, true]);
+    expect(both[0]?.message.id).toBe(both[1]?.message.id);
+    expect(
+      (await store().messages(kari, created.id))?.filter((m) => m.task === 'task-9'),
+    ).toMatchObject([{ role: 'user' }, { role: 'assistant', text: 'Svaret' }]);
+  });
+
+  it('keeps the run that answers a question with the message', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    await conversations.append(kari, created.id, { role: 'user', text: 'Hva?', task: 'task-8' });
+
+    expect((await conversations.messages(kari, created.id))?.at(-1)?.task).toBe('task-8');
+  });
+
+  it('keeps an answer whose run was cancelled marked stopped, and no other answer', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    await conversations.append(kari, created.id, { role: 'assistant', text: 'Hele svaret' });
+    await conversations.append(kari, created.id, {
+      role: 'assistant',
+      text: 'Svaret begy',
+      task: 'task-8',
+      stopped: true,
+    });
+
+    const [whole, stopped] = ((await conversations.messages(kari, created.id)) ?? []).slice(-2);
+
+    expect(whole).not.toHaveProperty('stopped');
+    expect(stopped).toMatchObject({ text: 'Svaret begy', task: 'task-8', stopped: true });
+  });
+
+  it('a stored decline keeps its no-answer flag', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    await conversations.append(kari, created.id, { role: 'assistant', text: 'Hele svaret' });
+    await conversations.append(kari, created.id, {
+      role: 'assistant',
+      text: '',
+      task: 'task-9',
+      noAnswer: true,
+    });
+
+    const [whole, declined] = ((await conversations.messages(kari, created.id)) ?? []).slice(-2);
+
+    expect(whole).not.toHaveProperty('noAnswer');
+    expect(declined).toMatchObject({ text: '', task: 'task-9', noAnswer: true });
+  });
+
   it('keeps the sources of an answer with their index, title and url', async () => {
     const conversations = store();
     const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
     const sources = [
-      { index: 1, title: 'Rapport', url: 'https://x.no/d1', document_id: 'd1', excerpts: [] },
+      {
+        index: 1,
+        title: 'Rapport',
+        url: 'https://x.no/d1',
+        document_id: 'd1',
+        excerpts: [],
+        version: '3',
+        published_at: '2025-01-15',
+        publisher: 'Justis- og beredskapsdepartementet',
+        document_type: 'Årsrapport',
+      },
     ];
     await conversations.append(kari, created.id, { role: 'assistant', text: '[1]', sources });
 
     expect((await conversations.messages(kari, created.id))?.at(-1)?.sources).toEqual(sources);
+  });
+
+  it('keeps the markers of an answer that cites excerpts with the message', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    const markers = [
+      { marker: '1', chunk_id: 'c1', document: 'd1' },
+      {
+        marker: '2',
+        chunk_id: 'c2',
+        document: 'd1',
+        quote: { type: 'TextQuoteSelector' as const, exact: 'Andre', prefix: '', suffix: '' },
+      },
+    ];
+    const sources = [
+      {
+        index: 1,
+        title: 'Rapport',
+        document_id: 'd1',
+        excerpts: [
+          { chunk_id: 'c1', text: 'Første', markers: ['1'] },
+          { chunk_id: 'c2', text: 'Andre', markers: ['2'] },
+        ],
+        markers: ['1', '2'],
+      },
+    ];
+    await conversations.append(kari, created.id, {
+      role: 'assistant',
+      text: '[1] [2]',
+      sources,
+      markers,
+    });
+
+    const stored = (await conversations.messages(kari, created.id))?.at(-1);
+
+    expect(stored?.markers).toEqual(markers);
+    expect(stored?.sources).toEqual(sources);
+  });
+
+  it('keeps the follow-up questions of an answer with the message', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    const followUps = ['Hva med 2024?', 'Hvem har ansvaret?'];
+    await conversations.append(kari, created.id, { role: 'assistant', text: 'svar', followUps });
+
+    expect((await conversations.messages(kari, created.id))?.at(-1)?.followUps).toEqual(followUps);
+  });
+
+  it('keeps the figures of an answer with the message', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    const figures = [
+      {
+        title: { nb: 'Virksomheter under DFD', en: 'Units under DFD' },
+        table: {
+          columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }],
+          rows: [{ name: 'Digdir' }],
+        },
+        source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+      },
+    ];
+    await conversations.append(kari, created.id, { role: 'assistant', text: 'figur 1', figures });
+
+    expect((await conversations.messages(kari, created.id))?.at(-1)?.figures).toEqual(figures);
+  });
+
+  it('reads a message stored without markers as it was, with no markers field', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    const sources = [
+      { index: 1, title: 'Rapport', document_id: 'd1', excerpts: [{ chunk_id: 'c1', text: 'x' }] },
+    ];
+    await conversations.append(kari, created.id, { role: 'assistant', text: '[1]', sources });
+
+    const stored = (await conversations.messages(kari, created.id))?.at(-1);
+
+    expect(stored).not.toHaveProperty('markers');
+    expect(stored?.sources).toStrictEqual(sources);
   });
 
   it('pages newest first with tag filters, renames, and refuses other owners', async () => {
@@ -218,6 +368,91 @@ describe('postgres conversations', () => {
         deleted.id,
       ]),
     ).toMatchObject({ rowCount: 0 });
+  });
+});
+
+describe('postgres user projects', () => {
+  const kari = { tenant: ORG_A, user: 'https://ansattporten.no|kari' };
+  const ola = { tenant: ORG_A, user: 'https://ansattporten.no|ola' };
+
+  it('keeps a project\u2019s name and goal encrypted at rest and shows it only to its owner', async () => {
+    const projects = new PostgresUserProjectStore(runtime, new ContentKeys(runtime, wrapper));
+    const made = await projects.create(kari, { name: 'Saken om Ola', goal: 'Svar i punkter.' });
+    const raw = await admin.query<{ body: Buffer }>(
+      'select body from user_projects where id = $1',
+      [made.id],
+    );
+    expect(raw.rows[0]?.body.toString('latin1')).not.toMatch(/Saken om Ola|Svar i punkter/);
+    expect(await projects.get(kari, made.id)).toMatchObject({
+      name: 'Saken om Ola',
+      goal: 'Svar i punkter.',
+    });
+    expect((await projects.list(kari)).map((p) => p.id)).toContain(made.id);
+    expect(await projects.get(ola, made.id)).toBeUndefined();
+    expect(await projects.list(ola)).toEqual([]);
+    expect(await projects.update(ola, made.id, { goal: 'x' })).toBeUndefined();
+    expect(await projects.delete(ola, made.id)).toBe(false);
+    expect(await projects.get({ tenant: ORG_B, user: kari.user }, made.id)).toBeUndefined();
+    const changed = await projects.update(kari, made.id, { name: 'Ny', goal: 'Nytt mål.' });
+    expect(changed).toMatchObject({ name: 'Ny', goal: 'Nytt mål.' });
+    expect(await projects.get(kari, made.id)).toMatchObject({ name: 'Ny', goal: 'Nytt mål.' });
+  });
+
+  it('erases the project\u2019s key when it is deleted, and lets its threads go back to no project', async () => {
+    const keys = new ContentKeys(runtime, wrapper);
+    const projects = new PostgresUserProjectStore(runtime, keys);
+    const conversations = new PostgresConversationStore(runtime, keys);
+    const made = await projects.create(kari, { name: 'Prosjekt', goal: 'Mål.' });
+    const inside = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    const loose = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    expect(await conversations.update(kari, inside.id, { project: made.id })).toMatchObject({
+      project: made.id,
+    });
+    expect(await conversations.get(kari, inside.id)).toMatchObject({ project: made.id });
+    const page = { pageSize: 100, pageIndex: 0 };
+    const ids = async (project: string | null) =>
+      (await conversations.list(kari, { ...page, project })).conversations.map((c) => c.id);
+    expect(await ids(made.id)).toEqual([inside.id]);
+    expect(await ids(null)).toContain(loose.id);
+    expect(await ids(null)).not.toContain(inside.id);
+
+    expect(await projects.delete(kari, made.id)).toBe(true);
+    expect(await conversations.get(kari, inside.id)).not.toHaveProperty('project');
+    expect(await ids(null)).toContain(inside.id);
+    expect(
+      await admin.query('select 1 from content_keys where tenant = $1 and scope = $2', [
+        ORG_A,
+        userProjectScope(made.id),
+      ]),
+    ).toMatchObject({ rowCount: 0 });
+  });
+
+  it('never leaves a thread in a project deleted while the thread was moved into it', async () => {
+    const keys = new ContentKeys(runtime, wrapper);
+    const projects = new PostgresUserProjectStore(runtime, keys);
+    const conversations = new PostgresConversationStore(runtime, keys);
+    const made = await projects.create(kari, { name: 'Prosjekt', goal: 'Mål.' });
+    const thread = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+
+    // The delete has cleared the project's threads but not committed when the move writes.
+    const deleting = await admin.connect();
+    try {
+      await deleting.query('begin');
+      await deleting.query('delete from user_projects where id = $1', [made.id]);
+      await deleting.query('update conversations set project_id = null where project_id = $1', [
+        made.id,
+      ]);
+      const move = conversations.update(kari, thread.id, { project: made.id }).then(
+        () => 'moved',
+        (error: unknown) => error,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await deleting.query('commit');
+      expect(await move).toBeInstanceOf(UserProjectNotFoundError);
+    } finally {
+      deleting.release();
+    }
+    expect(await conversations.get(kari, thread.id)).not.toHaveProperty('project');
   });
 });
 
@@ -301,6 +536,7 @@ describe('API keys', () => {
       agents: [AGENT],
       prefix: 'hr_',
       lastFour: 'abcd',
+      createdAt: '2026-10-06T11:00:00.000Z',
     });
 
     const found = await keys.findByDigest(digest(1));
@@ -315,6 +551,9 @@ describe('API keys', () => {
       scopes: ['query'],
       datasets: [],
       agents: [AGENT],
+      prefix: 'hr_',
+      lastFour: 'abcd',
+      createdAt: '2026-10-06T11:00:00.000Z',
     });
     expect(await keys.usage(ORG_A, 'key-ka')).toEqual({
       count: 2,
@@ -349,6 +588,46 @@ describe('API keys', () => {
       service: 'kunnskapsassistenten',
     });
     expect(verified.grants.allowedOverrides).toEqual(['retrieval.*', 'answer.language']);
+  });
+
+  it('keeps the environments a service key may use, and confines the key to them', async () => {
+    const keys = new PostgresApiKeys(runtime);
+    await keys.add({
+      id: 'key-environments',
+      name: 'KA-server med test',
+      digest: apiKeyDigest('gp_environment_key'),
+      tenant: ORG_A,
+      scopes: ['query'],
+      datasets: [],
+      agents: [],
+      service: 'kunnskapsassistenten',
+      environments: ['prod', 'test'],
+    });
+    await keys.add({
+      id: 'key-no-environments',
+      name: 'KA-server',
+      digest: apiKeyDigest('gp_plain_key'),
+      tenant: ORG_A,
+      scopes: ['query'],
+      datasets: [],
+      agents: [],
+      service: 'kunnskapsassistenten',
+    });
+
+    expect((await keys.list(ORG_A)).find((k) => k.id === 'key-environments')).toMatchObject({
+      environments: ['prod', 'test'],
+    });
+    expect((await keys.list(ORG_A)).find((k) => k.id === 'key-no-environments')).not.toHaveProperty(
+      'environments',
+    );
+    expect((await verifyApiKey(keys, 'gp_environment_key')).principal.confinedTo).toEqual({
+      tenant: ORG_A,
+      service: 'kunnskapsassistenten',
+      environments: ['prod', 'test'],
+    });
+    expect(await keys.list(ORG_B)).not.toContainEqual(
+      expect.objectContaining({ id: 'key-environments' }),
+    );
   });
 
   it('keeps the calls per minute of a key', async () => {
@@ -610,6 +889,83 @@ describe('postgres definition store', () => {
     expect((await store.capabilities()).some((c) => c.service.id === 'klarsprak')).toBe(true);
   });
 
+  it('refuses a publish when a newer edition is published between the check and the publish', async () => {
+    const store = new PostgresDefinitionStore(runtime, plugins);
+    const block = {
+      apiVersion: 'genai/v1',
+      kind: 'Block',
+      metadata: { tenant: ORG_A, id: 'utgave-sjekk' },
+      spec: { tier: 'built-in', builtIn: 'chat', title: { nb: 'Chat' }, zones: ['main'] },
+    };
+    await store.publish(block, 'platform:seed', 'første utgave');
+    await store.publish(block, 'platform:seed', 'andre utgave');
+
+    const stale = await store.publish(
+      block,
+      'platform:seed',
+      'delt med alle',
+      {},
+      {
+        expectedLatest: 1,
+      },
+    );
+    const current = await store.publish(
+      block,
+      'platform:seed',
+      'delt med alle',
+      {},
+      {
+        expectedLatest: 2,
+      },
+    );
+
+    expect(stale).toMatchObject({ ok: false, stale: true });
+    expect(current.ok).toBe(true);
+    expect((await store.versions('Block', ORG_A, 'utgave-sjekk')).length).toBe(3);
+  });
+
+  it('keeps who made an edition, a person or Claude, with the edition', async () => {
+    const store = new PostgresDefinitionStore(runtime, plugins);
+    const block = {
+      apiVersion: 'genai/v1',
+      kind: 'Block',
+      metadata: { tenant: ORG_A, id: 'laget-av' },
+      spec: { tier: 'built-in', builtIn: 'chat', title: { nb: 'Chat' }, zones: ['main'] },
+    };
+    await store.publish(block, 'employee:test:kari', 'av en person');
+    await store.publish(block, 'employee:test:kari', 'med Claude', {}, { author: 'claude' });
+
+    const versions = await store.versions('Block', ORG_A, 'laget-av');
+
+    expect(versions.map((v) => v.author)).toEqual([undefined, 'claude']);
+    expect((await store.get('Block', ORG_A, 'laget-av'))?.author).toBe('claude');
+  });
+
+  it('lists the blocks of every tenant once each, and nothing of another kind', async () => {
+    const store = new PostgresDefinitionStore(runtime, plugins);
+    const block = (tenant: string, id: string) => ({
+      apiVersion: 'genai/v1',
+      kind: 'Block',
+      metadata: { tenant, id },
+      spec: { tier: 'built-in', builtIn: 'chat', title: { nb: 'Chat' }, zones: ['main'] },
+    });
+    for (const definition of [
+      block(ORG_A, 'liste-a'),
+      block(ORG_A, 'liste-a'),
+      block(ORG_B, 'liste-b'),
+      service(ORG_A, 'liste-tjeneste'),
+    ])
+      expect((await store.publish(definition, 'platform:seed', 'blokk')).ok).toBe(true);
+
+    const across = await store.listAcross('Block');
+
+    expect(across.filter((b) => b.id.startsWith('liste-'))).toEqual([
+      { tenant: ORG_B, id: 'liste-b' },
+      { tenant: ORG_A, id: 'liste-a' },
+    ]);
+    expect(across.some((b) => b.id === 'liste-tjeneste')).toBe(false);
+  });
+
   it('refuses a public name another tenant uses, a missing step flow, and an empty reason', async () => {
     const store = new PostgresDefinitionStore(runtime, plugins);
     await store.publish(
@@ -731,6 +1087,29 @@ describe('postgres definition store', () => {
       1, 2, 3, 4, 5, 6,
     ]);
   });
+
+  it('removes every version of the named definitions in one tenant and none in another', async () => {
+    const store = new PostgresDefinitionStore(runtime, plugins);
+    await store.publish(flow(ORG_A, 'slett-flyt'), 'a', 'r');
+    await store.publish(service(ORG_A, 'slett-meg'), 'a', 'r1');
+    await store.publish(service(ORG_A, 'slett-meg'), 'a', 'r2');
+    await store.publish(service(ORG_B, 'slett-meg-b'), 'b', 'r');
+
+    await store.remove(ORG_A, [
+      { kind: 'Service', id: 'slett-meg' },
+      { kind: 'StepFlow', id: 'slett-flyt' },
+    ]);
+    await store.remove(ORG_A, [{ kind: 'Service', id: 'slett-meg-b' }]);
+
+    expect(await store.versions('Service', ORG_A, 'slett-meg')).toEqual([]);
+    expect(await store.versions('StepFlow', ORG_A, 'slett-flyt')).toEqual([]);
+    expect((await store.capabilities()).some((c) => c.service.id === 'slett-meg')).toBe(false);
+    expect(await store.versions('Service', ORG_B, 'slett-meg-b')).toHaveLength(1);
+    expect(await store.publish(service(ORG_A, 'slett-meg'), 'a', 'igjen')).toMatchObject({
+      ok: true,
+    });
+    expect((await store.get('Service', ORG_A, 'slett-meg'))?.version).toBe(1);
+  });
 });
 
 describe('admin stores under row-level security', () => {
@@ -780,10 +1159,10 @@ describe('admin stores under row-level security', () => {
     expect(await secrets.list(ORG_B)).toEqual(['annen']);
   });
 
-  it('loads support sessions at startup and reads audit for every tenant through definer functions', async () => {
+  it('loads content reasons at startup and reads audit for every tenant through definer functions', async () => {
     const records = await PostgresAdminRecords.open(runtime);
-    await records.saveSession({
-      id: 'rls-session',
+    await records.saveContentReason({
+      id: 'rls-reason',
       operator: 'operator:x',
       tenant: ORG_B,
       reason: 'feilsøking',
@@ -793,17 +1172,17 @@ describe('admin stores under row-level security', () => {
     await records.appendAudit({
       task: 'rls-task',
       tenant: ORG_A,
-      action: 'platform.support.open',
+      action: 'platform.content.reason',
       actor: 'operator:x',
       at: '2026-10-07T08:00:00.000Z',
       outcome: 'applied',
-      target: 'support',
+      target: `content-reason:${ORG_A}`,
       reason: 'feilsøking',
     });
 
     const reopened = await PostgresAdminRecords.open(runtime);
 
-    expect(reopened.sessions().map((s) => s.id)).toContain('rls-session');
+    expect(reopened.contentReasons().map((r) => r.id)).toContain('rls-reason');
     expect((await reopened.audit(ORG_A)).map((a) => a.task)).toContain('rls-task');
     expect((await reopened.audit(ORG_B)).map((a) => a.task)).not.toContain('rls-task');
     expect((await reopened.audit()).map((a) => a.task)).toContain('rls-task');

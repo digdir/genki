@@ -1,5 +1,6 @@
 import {
   applySpec,
+  asServiceDefinition,
   renamed,
   type DatasetRef,
   type ExposureKey,
@@ -12,6 +13,7 @@ import {
   type Trigger,
   type VariantSpec,
 } from './service-definition';
+import type { Residency } from '../types';
 import { strategyEntry, takesOf } from './strategies';
 
 export type JobId =
@@ -185,9 +187,28 @@ export const languageModeOf = (spec: ServiceSpec): LanguageMode => {
   return mode === 'nb' || mode === 'nn' || mode === 'en' ? mode : 'same';
 };
 
+type LanguageGuard = Record<string, unknown>;
+
+export const languageGuardOf = (spec: ServiceSpec): LanguageGuard | undefined => {
+  const guard = spec.guardrails?.language;
+  return guard && typeof guard === 'object' ? (guard as LanguageGuard) : undefined;
+};
+
+export const fixedAnswerLanguageOf = (
+  spec: ServiceSpec,
+): Exclude<LanguageMode, 'same'> | undefined => {
+  const mode = languageGuardOf(spec)?.mode;
+  return mode === 'nb' || mode === 'nn' || mode === 'en' ? mode : undefined;
+};
+
 export const withLanguageMode = (spec: ServiceSpec, mode: LanguageMode): SpecPatch => ({
-  guardrails: { ...spec.guardrails, language: { mode } },
+  guardrails: { ...spec.guardrails, language: { ...languageGuardOf(spec), mode } },
 });
+
+export const withoutLanguageGuard = (spec: ServiceSpec, keepEmpty: boolean): SpecPatch => {
+  const rest = without(spec.guardrails, 'language');
+  return { guardrails: Object.keys(rest).length || keepEmpty ? rest : undefined };
+};
 
 export const withRisk = (risk: RiskClass): SpecPatch => ({
   riskClass: risk,
@@ -263,17 +284,49 @@ export const flowOf = (spec: ServiceSpec) => {
   return typeof flow === 'string' ? flow : undefined;
 };
 
-export const withModel = (spec: ServiceSpec, id: string, residency?: string): SpecPatch => ({
-  model: {
-    ...without(spec.model, 'residency'),
-    primary: id,
-    ...(residency ? { residency } : {}),
-  },
+export const withFlow = (spec: ServiceSpec, ref: string): SpecPatch => {
+  const strategy =
+    spec.strategy.id === 'step-flow'
+      ? spec.strategy
+      : (withStrategy(spec, 'step-flow').strategy ?? { id: 'step-flow', version: 1, config: {} });
+  return { strategy: { ...strategy, config: { ...strategy.config, flow: ref } } };
+};
+
+export const withModel = (spec: ServiceSpec, id: string): SpecPatch => ({
+  model: { ...spec.model, primary: id },
 });
+
+export const withResidency = (spec: ServiceSpec, residency: Residency): SpecPatch => ({
+  model: { ...spec.model, residency },
+});
+
+export const newServiceResidency = (model: Residency | undefined): Residency =>
+  model === 'global' ? 'global' : 'eu';
+
+const residencyOrder: readonly Residency[] = ['norway', 'eu', 'global'];
+
+export const neededResidency = (...places: (Residency | undefined)[]): Residency =>
+  places.reduce<Residency>(
+    (acc, r) => (r && residencyOrder.indexOf(r) > residencyOrder.indexOf(acc) ? r : acc),
+    'norway',
+  );
+
+export const stricterResidency = (required: Residency, needed: Residency) =>
+  residencyOrder.indexOf(required) < residencyOrder.indexOf(needed);
 
 export const withFallback = (spec: ServiceSpec, id: string): SpecPatch => ({
   model: id ? { ...spec.model, fallback: id } : without(spec.model, 'fallback'),
 });
+
+export const withOperationModel = (spec: ServiceSpec, kind: string, id: string): SpecPatch => {
+  const rest = without(spec.model.operations, kind);
+  const operations = id ? { ...rest, [kind]: id } : rest;
+  return {
+    model: Object.keys(operations).length
+      ? { ...spec.model, operations }
+      : without(spec.model, 'operations'),
+  };
+};
 
 export const datasetsOf = (spec: ServiceSpec): DatasetRef[] => spec.knowledge?.datasets ?? [];
 
@@ -286,9 +339,45 @@ export const filterText = (filters: Record<string, unknown> | undefined) =>
     .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
     .join(' · ');
 
-export const withRuntimeDocuments = (spec: ServiceSpec, on: boolean): SpecPatch => ({
-  knowledge: { ...spec.knowledge, runtimeDocuments: on },
+/**
+ * Files sent with a question (#1170): written as `uploads.conversation`, keeping what else `uploads`
+ * says. Turned off, an old definition's `knowledge.runtimeDocuments` goes off too, since it means
+ * the same and is read the same way.
+ */
+export const withConversationFiles = (
+  spec: Pick<ServiceSpec, 'uploads' | 'knowledge'>,
+  on: boolean,
+): SpecPatch => ({
+  uploads: { ...spec.uploads, conversation: on },
+  ...(!on && spec.knowledge?.runtimeDocuments === true
+    ? { knowledge: { ...spec.knowledge, runtimeDocuments: false } }
+    : {}),
 });
+
+/**
+ * The documents a person keeps (#1374): «Brukernes egne dokumenter» as `uploads.kept` and
+ * «Dokumenter i prosjekter» as `uploads.projectDocuments`. Both are written whenever either changes,
+ * so the draft says what it means; what else `uploads` says, `keptTurns` too, is kept.
+ */
+export const withKeptDocuments = (
+  spec: Pick<ServiceSpec, 'uploads'>,
+  next: { own: boolean; projects: boolean },
+): SpecPatch => ({
+  uploads: { ...spec.uploads, kept: next.own, projectDocuments: next.projects },
+});
+
+export const withMemory = (spec: Pick<ServiceSpec, 'memory'>, on: boolean): SpecPatch => ({
+  memory: on ? (spec.memory ?? {}) : undefined,
+});
+
+export const withMemoryRetention = (
+  spec: Pick<ServiceSpec, 'memory'>,
+  days: number | undefined,
+): SpecPatch => {
+  const rest = { ...spec.memory };
+  delete rest.retentionDays;
+  return { memory: days === undefined ? rest : { ...rest, retentionDays: days } };
+};
 
 export const toolRef = (tool: ToolRef) => (typeof tool === 'string' ? tool : tool.use);
 
@@ -335,8 +424,28 @@ export const slug = (t: string) =>
 
 export const autoPublicName = (name: string) => (slug(name) ? `${slug(name)}__default` : '');
 
+export const serviceFromTemplate = (
+  template: Record<string, unknown>,
+  name: string,
+): ServiceDefinition =>
+  renamed(
+    applySpec(asServiceDefinition(template), (d) => ({
+      purpose: '',
+      ...withPublicName(d.spec, autoPublicName(name)),
+    })),
+    name,
+  );
+
 export const datasetRef = (name: string, tenant: string) =>
   name.includes('/') ? name : `${tenant}/${slug(name)}`;
+
+/** Publishes under another id: an automatic public name, one taken from the name, follows the id, so it is not the address of the service that has the name. */
+export const withServiceId = (d: ServiceDefinition, id: string): ServiceDefinition => {
+  const head = variantsOf(d.spec)[0]?.publicName;
+  const auto = head !== undefined && head === autoPublicName(d.metadata.name ?? '');
+  const moved = { ...d, metadata: { ...d.metadata, id } };
+  return auto ? applySpec(moved, (cur) => withPublicName(cur.spec, `${id}__default`)) : moved;
+};
 
 export const renameService = (d: ServiceDefinition, name: string, published: boolean) => {
   const head = variantsOf(d.spec)[0]?.publicName;

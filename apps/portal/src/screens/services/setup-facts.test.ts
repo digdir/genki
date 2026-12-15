@@ -23,7 +23,7 @@ describe('setup summaries', () => {
 
   it('point to the step flow when a step flow service has no own instructions', () => {
     const c = definition({ strategy: { id: 'step-flow', config: { flow: 'flyt@1' } } });
-    expect(summaries(t, c).instructions).toBe('I stegene i stegflyten flyt@1');
+    expect(summaries(t, c).instructions).toBe('I stegene i arbeidsflyten flyt@1');
   });
 
   it('show written instructions as written', () => {
@@ -44,10 +44,21 @@ describe('setup summaries', () => {
   it('name the reranker the definition configures, in the language of the screen', () => {
     const c = definition({
       strategy: { id: 'agent-loop', config: {} },
-      knowledge: { datasets: [{ dataset: 'digdir/kudos' }], reranker: 'colbert' },
+      knowledge: { datasets: [{ dataset: 'digdir/kudos' }], reranker: 'digdir-omrangering' },
     });
-    expect(summaries(t, c).knowledge).toBe('digdir/kudos · omrangering med ColBERT');
-    expect(summaries(en, c).knowledge).toBe('digdir/kudos · reranked with ColBERT');
+    expect(summaries(t, c).knowledge).toBe('digdir/kudos · omrangering med digdir-omrangering');
+    expect(summaries(en, c).knowledge).toBe('digdir/kudos · reranked with digdir-omrangering');
+  });
+
+  it('show the ref of a live dataset without API names, never an example name', () => {
+    const c = definition({
+      strategy: { id: 'agent-loop', config: {} },
+      knowledge: { datasets: [{ dataset: 'digdir/kudos' }] },
+    });
+    expect(summaries(t, c).knowledge).toBe('digdir/kudos');
+    expect(summaries(t, c, undefined, new Map([['digdir/kudos', 'Kudos']])).knowledge).toBe(
+      'Kudos',
+    );
   });
 });
 
@@ -65,7 +76,7 @@ describe('who and numbers shown for versions', () => {
   it('writes the latest quality run in the language of the screen', () => {
     expect(latestRunFact([], en)).toBe('Not run');
     const run = {
-      status: 'succeeded',
+      status: 'completed',
       total: 4,
       passed: 3,
       startedAt: '2026-10-09T10:00:00Z',
@@ -77,23 +88,23 @@ describe('who and numbers shown for versions', () => {
     expect(defaultKeyCallsPerMinute).toBe(120);
   });
 
-  it('name the workspace as the workspace and list registered own frontends in the start summary', () => {
+  it("name the platform's chat and list registered own frontends in the start summary", () => {
     const c = applySpec(definition({}), { exposure: { chat: true } });
 
     expect(summaries(t, c, undefined, undefined, ['Kunnskapsassistenten']).start).toBe(
-      'KI-arbeidsflaten (plattformens chat), egne brukerflater: Kunnskapsassistenten',
+      'Plattformens chat, egne løsninger: Kunnskapsassistenten',
     );
     expect(summaries(en, c, undefined, undefined, ['Kunnskapsassistenten']).start).toBe(
-      "AI workspace (the platform's chat), own frontends: Kunnskapsassistenten",
+      "The platform's chat, own frontends: Kunnskapsassistenten",
     );
-    expect(summaries(t, c).start).toBe('KI-arbeidsflaten (plattformens chat)');
+    expect(summaries(t, c).start).toBe('Plattformens chat');
   });
 
   it('show a registered own frontend even when no start is ticked', () => {
     const c = definition({});
 
     expect(summaries(t, c, undefined, undefined, ['Kunnskapsassistenten']).start).toBe(
-      'egne brukerflater: Kunnskapsassistenten',
+      'egne løsninger: Kunnskapsassistenten',
     );
   });
 });

@@ -99,7 +99,7 @@ export const nodeProblem = (version: string, pinned: string | undefined): string
   return undefined;
 };
 
-const pinnedNode = (root: string) => {
+export const pinnedNode = (root: string) => {
   const mise = join(root, 'mise.toml');
   if (!existsSync(mise)) return undefined;
   return /^node\s*=\s*"([^"]+)"/m.exec(readFileSync(mise, 'utf8'))?.[1];
@@ -115,6 +115,10 @@ export const npmCommand = (
   execPath && /(^|[\\/])npm-cli\.js$/.test(execPath)
     ? { command: process.execPath, args: [execPath, ...args] }
     : { command: 'npm', args };
+
+/** The knowledge server setup, run through the same node as `npm install` (see npmCommand). */
+export const knowledgeSetupCommand = (execPath = process.env.npm_execpath) =>
+  npmCommand(['run', 'knowledge:setup', '--', '--local'], execPath);
 
 const run = (command: string, args: string[], cwd: string, quiet = false) => {
   const result = spawnSync(command, args, { cwd, stdio: quiet ? 'ignore' : 'inherit' });
@@ -156,6 +160,22 @@ const startPostgres = async (root: string) => {
   return true;
 };
 
+export const hooksPathArgs = ['config', 'core.hooksPath', '.githooks'];
+export const hooksPathWanted = (current: string | undefined) => !current || current === '.githooks';
+
+export const verifySetting = (args: string[]) =>
+  args.includes('--no-verify') ? 'off' : args.includes('--verify') ? 'on' : undefined;
+
+export const setVerify = (root: string, setting: 'on' | 'off') => {
+  const result = spawnSync('git', ['config', 'genki.verify', setting], { cwd: root });
+  return result.status === 0;
+};
+
+export const verifyMessage = (setting: 'on' | 'off') =>
+  setting === 'off'
+    ? 'Verify is off in this clone: the hooks no longer run npm run verify. CI still checks every pull request.'
+    : 'Verify is on in this clone: the hooks ask for npm run verify before a push.';
+
 export const knowledgeSetupWanted = (root: string) =>
   Boolean(parseEnv(readFileSync(join(root, '.env.local'), 'utf8')).KNOWLEDGE_DATABASE_URL);
 
@@ -165,9 +185,29 @@ const main = async () => {
   const root = (rootFlag >= 0 ? args[rootFlag + 1] : undefined) ?? repoRoot;
   const skipDocker = args.includes('--skip-docker');
 
+  const verify = verifySetting(args);
+  if (verify) {
+    if (!setVerify(root, verify)) process.exit(1);
+    console.log(verifyMessage(verify));
+    return;
+  }
+
   const problem = nodeProblem(process.versions.node, pinnedNode(root));
   if (problem) console.warn(problem);
   if (Number(process.versions.node.split('.')[0]) < 24) process.exit(1);
+
+  if (existsSync(join(root, '.git'))) {
+    const current = spawnSync('git', ['config', '--get', 'core.hooksPath'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    if (!hooksPathWanted(current.stdout.trim()))
+      console.warn(
+        `core.hooksPath is ${current.stdout.trim()}, so the pre-push hook in .githooks that runs npm run verify is not installed`,
+      );
+    else if (run('git', hooksPathArgs, root))
+      console.log('Git hooks: .githooks (pre-push runs npm run verify)');
+  }
 
   if (!existsSync(join(root, 'node_modules'))) {
     console.log('Installing dependencies');
@@ -196,16 +236,19 @@ const main = async () => {
       console.log(
         'KNOWLEDGE_DATABASE_URL is empty in .env.local, so the knowledge server is left out',
       );
-    else if (!run('npm', ['run', 'knowledge:setup', '--', '--local'], root)) process.exit(1);
+    else {
+      const knowledge = knowledgeSetupCommand();
+      if (!run(knowledge.command, knowledge.args, root)) process.exit(1);
+    }
   }
 
   console.log(`
 Next:
-  npm run dev:all     API :8080, portal :5173, console :5174, workspace :5176 (see docs/development.md for other ports)
-  npm run check       format, lint, types, boundaries and tests (needs Docker)
+  npm run dev:all     API :8080, worker :8081, portal :5173, console :5174 (see docs/development.md for other ports)
+  npm run verify      pull request CI's checks, for your change (needs Docker)
 
 Log in as a test person from apps/api/config/local/identity.yaml (Kari Testansatt has every right).
-Without Foundry settings, chat with "Lokal testchat" in the workspace: it echoes what you write.
+Without Foundry settings, try "Lokal testchat" in the portal's Prøveområdet: it echoes what you write.
 Your API keys for local clients are DEV_API_KEY and DEV_SERVICE_API_KEY in .env.local.`);
 };
 

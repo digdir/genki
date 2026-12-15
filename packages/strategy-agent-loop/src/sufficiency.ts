@@ -1,5 +1,14 @@
+import { untrustedData } from '@genai/port-model';
+import { questionWords } from './intent.js';
 import { sameLanguageRule } from './prompts.js';
-import { json, resolveAliasOrNormalize, structuredEvaluate, type Evaluator } from './structured.js';
+import {
+  json,
+  resolveAliasOrNormalize,
+  StructuredEvalError,
+  structuredEvaluate,
+  type Evaluator,
+  type JudgeSchema,
+} from './structured.js';
 import type { Chunk, ChunkRange, Workspace } from './workspace.js';
 
 export const maxSufficiencyRejections = 5;
@@ -12,12 +21,44 @@ export const evaluatorSystemPrompt =
   '- Scope alignment: the query asks about one entity or document family, the evidence is about another.\n' +
   '- Broad platform ambiguity: when the query can refer to multiple products, APIs, or workflows, prefer ask-clarification over guessing.\n' +
   '- Contradictions: sources disagree on the value or interpretation.\n' +
-  'Return JSON with keys: status, reasoning, missing_info, contradiction_detected, suggested_strategy.\n' +
-  'When suggested_strategy is ask-clarification, also return clarification_question, optional options, and context_summary.\n' +
-  'Allowed status values: sufficient, insufficient, conflicting, off-topic.\n' +
+  'Return JSON with keys: status, reasoning, missing_info, contradiction_detected, suggested_strategy, clarification_question, options, context_summary.\n' +
+  'Fill clarification_question, options and context_summary only when suggested_strategy is ask-clarification; otherwise leave them empty.\n' +
+  'When a draft answer is given, judge whether the evidence supports what the draft says. Use status unsure when you cannot tell from the evidence: the draft then stands.\n' +
+  'Allowed status values: sufficient, insufficient, conflicting, off-topic, unsure.\n' +
   'Allowed suggested_strategy values: re-search, read-more, ask-clarification, finalize.\n' +
   '\n' +
   `Reasoning / clarification-question language: ${sameLanguageRule}`;
+
+const judgeStatuses = ['sufficient', 'insufficient', 'conflicting', 'off-topic', 'unsure'];
+const judgeStrategies = ['re-search', 'read-more', 'ask-clarification', 'finalize'];
+
+export const sufficiencySchema: JudgeSchema = {
+  name: 'sufficiency',
+  schema: {
+    type: 'object',
+    properties: {
+      status: { type: 'string', enum: judgeStatuses },
+      reasoning: { type: 'string' },
+      missing_info: { type: 'array', items: { type: 'string' } },
+      contradiction_detected: { type: 'boolean' },
+      suggested_strategy: { type: 'string', enum: judgeStrategies },
+      clarification_question: { type: 'string' },
+      options: { type: 'array', items: { type: 'string' } },
+      context_summary: { type: 'string' },
+    },
+    required: [
+      'status',
+      'reasoning',
+      'missing_info',
+      'contradiction_detected',
+      'suggested_strategy',
+      'clarification_question',
+      'options',
+      'context_summary',
+    ],
+    additionalProperties: false,
+  },
+};
 
 export interface SufficiencyDecision {
   status: string;
@@ -111,23 +152,6 @@ const queryMetric = (query: string): string | null => {
   if (q.includes('fte')) return 'fte';
   return null;
 };
-
-const questionWords = new Set([
-  'Hva',
-  'Hvem',
-  'Hvor',
-  'Hvordan',
-  'Hvorfor',
-  'Når',
-  'What',
-  'Who',
-  'Where',
-  'How',
-  'Why',
-  'When',
-  'Compare',
-  'Sammenlign',
-]);
 
 const queryEntity = (query: string): string | null => {
   const tokens = (query.match(/[A-ZÆØÅ][A-Za-zÆØÅæøå0-9.-]+/g) ?? []).filter(
@@ -594,22 +618,44 @@ export const heuristicDecision = (query: string, s: EvidenceSummary): Sufficienc
   degradedReason: 'heuristic-fallback',
 });
 
-export const buildEvaluatorPrompt = (query: string, s: EvidenceSummary) =>
-  `User query:\n${query}\n\nEvidence summary JSON:\n${json(s)}\n\nReturn only JSON.`;
+export const buildEvaluatorPrompt = (query: string, s: EvidenceSummary, draft?: string) =>
+  `User query:\n${query}\n\nEvidence summary JSON:\n${json(s)}` +
+  (draft ? `\n\nDraft answer:\n${untrustedData('draft-answer', draft)}` : '') +
+  '\n\nReturn only JSON.';
+
+export const standsWhenUnsure = (d: SufficiencyDecision): SufficiencyDecision =>
+  d.status === 'unsure'
+    ? {
+        ...d,
+        status: 'sufficient',
+        suggestedStrategy: 'finalize',
+        reasoning: `${d.reasoning} The judge was unsure, so the draft stands.`,
+      }
+    : d;
+
+const judgedDecision = (parsed: Record<string, unknown>): SufficiencyDecision => {
+  const decision = normalizeDecision(parsed);
+  if (!judgeStatuses.includes(decision.status))
+    throw new StructuredEvalError('enum-validation', 'Invalid status');
+  return { ...decision, degraded: false };
+};
 
 export const evaluateSufficiency = (
   query: string,
   s: EvidenceSummary,
   llm: Evaluator | undefined,
   signal: AbortSignal,
-): Promise<SufficiencyDecision> =>
+  draft?: string,
+): Promise<SufficiencyDecision | undefined> =>
   llm
-    ? structuredEvaluate({
+    ? structuredEvaluate<SufficiencyDecision | undefined>({
         llm,
         system: evaluatorSystemPrompt,
-        user: buildEvaluatorPrompt(query, s),
-        normalize: (parsed) => ({ ...normalizeDecision(parsed), degraded: false }),
+        user: buildEvaluatorPrompt(query, s, draft),
+        schema: sufficiencySchema,
+        normalize: judgedDecision,
         fallback: () => heuristicDecision(query, s),
+        malformed: () => undefined,
         signal,
       })
     : Promise.resolve(heuristicDecision(query, s));
@@ -634,6 +680,7 @@ export const buildEvidenceSummary = (w: Workspace, query: string): EvidenceSumma
       'doc-num': c.document ?? null,
       'chunk-index': c.position ?? null,
       title: c.title ?? null,
+      publisher: c.publisher ?? null,
       metadata: c.headers?.length ? JSON.stringify(c.headers) : null,
       'content-preview': preview(c.content, 500),
       ...(c.matchedQuestions?.length ? { 'matched-questions': c.matchedQuestions } : {}),
@@ -642,6 +689,8 @@ export const buildEvidenceSummary = (w: Workspace, query: string): EvidenceSumma
   const readIds = new Set(w.reads.flatMap((r) => r.returnedChunkIds));
   const latestSummaries = latest?.summaries ?? [];
   const unread = latestSummaries.filter((s) => !readIds.has(s['chunk-id']));
+  // After a cut read, the part it left out is the range to read next.
+  const cutLeftOut = w.shadowDecisions.at(-1)?.leftOutRange;
   const rangeAnchor = unread.find(
     (s) =>
       s['doc-num'] !== null &&
@@ -653,6 +702,7 @@ export const buildEvidenceSummary = (w: Workspace, query: string): EvidenceSumma
     'doc-num': s['doc-num'],
     'chunk-index': s['chunk-index'],
     title: s.title,
+    publisher: s.publisher ?? null,
     headers: s.headers,
     'content-length': s['content-length'],
   });
@@ -693,21 +743,23 @@ export const buildEvidenceSummary = (w: Workspace, query: string): EvidenceSumma
     'latest-search-queries': latest?.queries ?? [],
     'latest-search-summaries': latestSummaries.map(pick),
     'unread-chunk-ids': unread.slice(0, 3).map((s) => s['chunk-id']),
-    'unread-range': rangeAnchor
-      ? {
-          'doc-num': rangeAnchor['doc-num'] as string,
-          'chunk-range': {
-            from: Math.max(0, (rangeAnchor['chunk-index'] as number) - 1),
-            to:
-              rangeAnchor['total-chunks'] === null
-                ? (rangeAnchor['chunk-index'] as number) + 1
-                : Math.min(
-                    rangeAnchor['total-chunks'] - 1,
-                    (rangeAnchor['chunk-index'] as number) + 1,
-                  ),
-          },
-        }
-      : null,
+    'unread-range': cutLeftOut
+      ? { 'doc-num': cutLeftOut.document, 'chunk-range': cutLeftOut.chunkRange }
+      : rangeAnchor
+        ? {
+            'doc-num': rangeAnchor['doc-num'] as string,
+            'chunk-range': {
+              from: Math.max(0, (rangeAnchor['chunk-index'] as number) - 1),
+              to:
+                rangeAnchor['total-chunks'] === null
+                  ? (rangeAnchor['chunk-index'] as number) + 1
+                  : Math.min(
+                      rangeAnchor['total-chunks'] - 1,
+                      (rangeAnchor['chunk-index'] as number) + 1,
+                    ),
+            },
+          }
+        : null,
   };
 };
 
@@ -827,15 +879,15 @@ export interface ClarificationRequest {
 }
 
 export const clarificationRequest = (d: SufficiencyDecision): ClarificationRequest => ({
-  question:
-    d.clarificationQuestion ??
-    (d.missingInfo[0] !== undefined
-      ? `I need one clarification before I continue: ${d.missingInfo[0]}`
-      : undefined) ??
-    (d.reasoning || 'Can you clarify what you mean?'),
+  question: d.clarificationQuestion?.trim() ?? '',
   options: d.options?.length ? d.options : null,
-  'context-summary': d.contextSummary ?? (d.reasoning || 'The current request is still ambiguous.'),
+  'context-summary': d.contextSummary?.trim() ?? '',
 });
+
+export const asksWithoutQuestion = (d: SufficiencyDecision): SufficiencyDecision =>
+  d.suggestedStrategy === 'ask-clarification' && !d.clarificationQuestion?.trim()
+    ? { ...d, suggestedStrategy: 're-search' }
+    : d;
 
 export const shadowGateDecision = (w: Workspace): SufficiencyDecision | undefined => {
   const d = w.shadowDecisions.at(-1);

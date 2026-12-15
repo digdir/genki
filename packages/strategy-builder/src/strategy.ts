@@ -66,6 +66,8 @@ export const builderTurnInput = z.object({
         description: z.string().optional(),
         dataLocation: residency.nullable().optional(),
         capabilities: z.array(z.string()).optional(),
+        strategies: z.array(z.string()).optional(),
+        needs: z.array(z.string()).optional(),
       }),
     ),
     refused: z.array(
@@ -95,6 +97,15 @@ export const builderTurnInput = z.object({
           summary: z.object({ nb: z.string(), en: z.string() }),
           purpose: z.string(),
           settings: z.unknown(),
+        }),
+      )
+      .optional(),
+    interfaceBlocks: z
+      .array(
+        z.object({
+          id: z.string(),
+          name: z.object({ nb: z.string(), en: z.string() }),
+          covers: z.array(z.object({ nb: z.string(), en: z.string() })),
         }),
       )
       .optional(),

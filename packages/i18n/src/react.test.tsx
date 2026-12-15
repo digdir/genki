@@ -8,6 +8,7 @@ import {
   inEnglish,
   LanguageChoice,
   LocaleProvider,
+  TextOverridesProvider,
   useFormat,
   useLocale,
 } from './react.js';
@@ -81,5 +82,39 @@ describe('React i18n', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Som nettleseren' }));
     expect(screen.getByTestId('locale').textContent).toBe('en');
     expect(chosen).toEqual(['nb', null]);
+  });
+
+  it('draws an overridden text in its language, with its params and tags, and the rest as before', () => {
+    render(
+      <TextOverridesProvider
+        texts={{ nb: { 'page.title': 'Hei, {name}', 'page.terms': 'Se <link>reglene</link>.' } }}
+      >
+        <Page />
+      </TextOverridesProvider>,
+    );
+    expect(screen.getByRole('heading').textContent).toBe('Hei, Kari');
+    expect(screen.getByRole('link', { name: 'reglene' }).getAttribute('href')).toBe('/terms');
+    cleanup();
+    render(
+      inEnglish(
+        <TextOverridesProvider texts={{ nb: { 'page.title': 'Hei, {name}' } }}>
+          <Page />
+        </TextOverridesProvider>,
+      ),
+    );
+    expect(screen.getByRole('heading').textContent).toBe('Welcome, Kari');
+  });
+
+  it('ignores an override for a key the catalogue does not have', () => {
+    const Unknown = () => {
+      const t = useT() as unknown as (key: string) => string;
+      return <p>{t('page.missing')}</p>;
+    };
+    render(
+      <TextOverridesProvider texts={{ nb: { 'page.missing': 'Sneket inn' } }}>
+        <Unknown />
+      </TextOverridesProvider>,
+    );
+    expect(screen.queryByText('Sneket inn')).toBeNull();
   });
 });

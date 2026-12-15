@@ -1,13 +1,44 @@
+import type { FlagState } from '@genai/contracts/flags';
+import type {
+  ColorScheme,
+  CardEffect,
+  DemoClaim,
+  DemoDensity,
+  DemoVoiceProvider,
+  FilmScene,
+  FilmStyle,
+  SectionMusic,
+  StepEffect,
+} from '@genai/contracts';
 import { translator, type Locale, type T } from './i18n';
+import { definitionKindSegments } from './definition-kinds';
+import type {
+  AuditFilter,
+  AuditPage,
+  AuditQuery,
+  FailedRun,
+  Incident,
+  NewIncident,
+  InboxItem,
+  PrivateNetworks,
+  QuotaDecision,
+  TenantFlag,
+  TenantHostname,
+  TenantOverview,
+  TenantPeople,
+  TenantUsage,
+} from './operator-types';
 import { tenantLabel } from './tenant-names';
+import { createResponseCache } from './response-cache';
 import type {
   AuditEntry,
+  DatasetSearchAnswer,
+  DatasetSearchRequest,
   ModelClassification,
   ModelPrice,
   OperatorModel,
   Problem,
   RefreshResult,
-  SupportSession,
   Tenant,
   DefaultVersion,
   Health,
@@ -20,43 +51,345 @@ import type {
   PluginSummary,
   QualityOverview,
   LabelItem,
+  SinkLabelBatch,
+  SinkLabels,
   MatrixEstimate,
   MatrixRun,
   MatrixRunDetail,
   TracingStatus,
-  SupportSessionRow,
   RunningTask,
   EffectiveSettings,
+  DescriptorDetail,
+  DescriptorStatus,
+  DescriptorUpload,
+  EndpointProcessorRecord,
+  Maturity,
+  OperationDescriptor,
   OperationKind,
+  OperationKinds,
   OperationsOverview,
+  OperationTryResult,
+  ProcessorRecord,
+  WireExchange,
   SettingOverrides,
-  SettingsGrid,
   TaskTimeline,
-  TraceSettings,
-  Availability,
   ConfigEntry,
   ConfigVersion,
   DefinitionVersion,
   IngestionBackend,
+  PipelineChunking,
+  PipelineRun,
   TenantDefinition,
   TenantDefinitionHistory,
   EndpointTestResult,
   KnowledgeEndpoint,
+  ConversionState,
+  DatasetEngine,
+  EngineSwitch,
+  SwitchEstimate,
   KnowledgeEndpointItem,
   KnowledgeEngine,
   StoredSecret,
+  FlagChange,
+  OperatorFlag,
+  PlatformSecret,
   AccessRequest,
   AnswerSource,
   BlockApprovalRequest,
   ChatTurn,
+  ModelApi,
   ModelEndpointInput,
   ModelSettings,
   PlatformProposal,
   QuarantinedDefinition,
+  KnowledgeOrphan,
   ServiceAnswer,
   SkillShareRequest,
   TenantKey,
+  QuotaRequestRow,
+  QuotaRequestState,
 } from './types';
+
+/** GET /operator/state-register: the register and how the state accounts differ (ADR 0058). */
+export interface StateRegisterView {
+  syncedAt: string | null;
+  lastGood: string | null;
+  failedNights: number;
+  units: number;
+  accountsPeriod: string | null;
+  same: number;
+  differences: {
+    orgnr: string;
+    name: string;
+    kind: 'mismatch' | 'budget-booking' | 'not-in-register';
+    registerMinistry?: string;
+    registerMinistryName?: string;
+    accountsMinistry?: string;
+    accountsMinistryName?: string;
+  }[];
+}
+
+export type DemoApp = 'portal' | 'console' | 'service-app';
+
+export interface DemoServiceApp {
+  service: string;
+  name: string | { nb: string; en: string };
+  hostname: string;
+  origin: string;
+  environment: string;
+}
+
+export interface DemoServiceApps {
+  tenant: string | null;
+  signIn: boolean;
+  data: DemoServiceApp[];
+}
+
+export type DemoServiceAppTarget =
+  { hostname: string; origin: string; environment: string } | { problem: string; message: string };
+export type DemoAudience = 'municipality' | 'state-agency' | 'internal';
+
+export type RecordingStatus = 'queued' | 'running' | 'recorded' | 'failed' | 'cancelled';
+export type RecorderMode = 'job' | 'scheduled' | 'workflow';
+
+export interface DemoRecording {
+  id: string;
+  demo: string;
+  demoVersion: number;
+  genkiVersion: string;
+  status: RecordingStatus;
+  steps: number;
+  narrated: boolean;
+  voice?: string;
+  startedAt: string;
+  finishedAt?: string;
+  seconds?: number;
+  files: { name: string; size: number; contentType: string }[];
+  failure?: { step: number; command?: string; message: string };
+  requestedBy?: string;
+  upTo?: number;
+  cancelledBy?: string;
+  editOf?: string;
+  instruction?: string;
+  costCapUsd?: number;
+  costUsd?: number;
+  lines?: DemoLineScore[];
+  sound?: { voice?: number; music?: number; mix: number; peak: number };
+  retakeOf?: string;
+  retakeSteps?: number[];
+  changedSteps?: number[];
+}
+
+export interface DemoLineScore {
+  step: number;
+  takes: number;
+  score: number;
+  missing: string[];
+  extra: string[];
+  keyTermsMissing: string[];
+  wordsPerSecond?: number;
+}
+
+export interface DemoStep {
+  id?: string;
+  version?: string;
+  say: string;
+  do?: string[][];
+  hold?: number;
+  chapter?: string;
+  focus?: string[];
+  spoken?: Partial<Record<DemoVoiceProvider, string>>;
+  scene?: FilmScene;
+  page?: string;
+  still?: true;
+  music?: SectionMusic;
+  effect?: StepEffect;
+  cardEffect?: CardEffect;
+}
+
+export interface DemoCard {
+  title: string;
+  subtitle?: string;
+  presenter?: string;
+}
+
+export interface DemoSpec {
+  title: string;
+  description: string;
+  audience: DemoAudience[];
+  language: string;
+  voice: string;
+  viewport?: [number, number];
+  app: DemoApp;
+  service?: string;
+  path: string;
+  signedIn?: boolean;
+  ready?: string;
+  intro?: DemoCard;
+  outro?: DemoCard;
+  respell?: Partial<Record<DemoVoiceProvider, Record<string, string>>>;
+  music?: 'pulse';
+  exampleData?: boolean;
+  scrub?: string[];
+  colorScheme?: ColorScheme;
+  style?: FilmStyle;
+  density?: DemoDensity;
+  claims?: DemoClaim[];
+  steps: DemoStep[];
+}
+
+export interface Demo extends DemoSpec {
+  id: string;
+  version: number;
+  storyboard?: DemoStoryboard;
+  updatedBy?: string;
+  updatedAt: string;
+  latest?: DemoRecording;
+  recorded?: DemoRecording;
+  open?: DemoRecording;
+  editions?: number;
+}
+
+export interface DemoLibrary {
+  genkiVersion: string | null;
+  recorder?: RecorderMode;
+  data: Demo[];
+}
+
+export interface DemoStoryboard {
+  approved: boolean;
+  ownDraft: boolean;
+  approvedVersion?: number;
+  approvedBy?: string;
+  approvedAt?: string;
+}
+
+export interface DemoDetail extends Demo {
+  sceneTags?: Record<string, string>;
+  serviceApp?: DemoServiceAppTarget;
+  genkiVersion: string | null;
+  recorder?: RecorderMode;
+  storyboard?: DemoStoryboard;
+  recordings: DemoRecording[];
+}
+
+export interface DemoSettings {
+  voice: string;
+  viewport: [number, number];
+  tenant: string | null;
+  login: string;
+  retentionDays: number;
+  writerDailyTokens: number;
+}
+
+export interface DemoSettingsView extends DemoSettings {
+  version: number;
+  updatedBy?: string;
+  updatedAt?: string;
+  recorder: RecorderMode;
+  sample?: { recording: string; file: string };
+}
+
+export interface DemoDraft {
+  drafter: 'model' | 'rules';
+  spec: DemoSpec;
+  model?: string;
+  usage?: { tokens: number; costNok: number; budgetLeftToday: number; dailyBudget: number };
+}
+
+export interface DirectorChange {
+  id: string;
+  sceneId: string | null;
+  field: string;
+  before: unknown;
+  after: unknown;
+  position?: number;
+  afterScene?: string | null;
+}
+
+export interface DirectorProposal {
+  kind: 'recording' | 'retake';
+  silent?: boolean;
+  sceneIds?: string[];
+  estimateUsd: number;
+  capUsd: number;
+  reason: string;
+}
+
+export interface DirectorReply {
+  threadId: string;
+  reply: string;
+  changes: DirectorChange[];
+  skipped: DirectorChange[];
+  proposals: DirectorProposal[];
+  refused?: { path: string; message: string }[];
+  runId: string;
+  usage: { inputTokens: number; outputTokens: number };
+  costUsd: number | null;
+  costNok: number;
+  demoVersion: number;
+}
+
+export interface DirectorMessage {
+  id: string;
+  role: 'user' | 'director';
+  text: string;
+  at: string;
+  by?: string;
+  sceneId?: string;
+  runId?: string;
+  costNok?: number;
+  costUsd?: number | null;
+  changes?: DirectorChange[];
+  proposals?: DirectorProposal[];
+  undone?: boolean;
+}
+
+export interface DirectorThread {
+  threadId: string | null;
+  demoVersion: number;
+  sceneTags: Record<string, string>;
+  messages: DirectorMessage[];
+}
+
+export interface SceneSaved {
+  scene: DemoStep & { id: string };
+  etag: string;
+  changes: DirectorChange[];
+  demoVersion: number;
+}
+
+export interface ChangesUndone {
+  undone: string[];
+  demoVersion: number;
+  sceneTags: Record<string, string>;
+}
+
+export interface LinePreview {
+  id: string;
+  voice: string;
+  text: string;
+  status: 'queued' | 'ready' | 'failed';
+  needsApproval: boolean;
+  costCapUsd?: number;
+  costUsd?: number;
+  failure?: string;
+  audio?: string;
+}
+
+export interface DemoVoiceSample {
+  voice: string;
+  status: 'none' | 'queued' | 'ready' | 'failed';
+  needsApproval: boolean;
+  costCapUsd?: number;
+  costUsd?: number;
+  failure?: string;
+}
+
+export interface DemoVoiceSamples {
+  recorder: RecorderMode;
+  data: DemoVoiceSample[];
+}
 
 export class ApiError extends Error {
   constructor(
@@ -74,7 +407,6 @@ export interface ApiClientOptions {
   token: () => string | undefined;
   actorName?: () => string | undefined;
   locale?: () => Locale;
-  settingsGrid?: boolean;
 }
 
 interface MonthUsage {
@@ -91,6 +423,11 @@ export interface OrganizationLookup {
 export type ApiClient = ReturnType<typeof createApiClient>;
 
 const usageFreshMs = 30_000;
+const tenantScoped = /\/tenants\/[^/?]+/;
+const liveStatus =
+  /^\/(health|operator\/(operations|incidents|running-tasks|tasks|demo-line-previews))(\/|\?|$)/;
+/** A pipeline's run list moves while a run is open, so it is never served from the cache. */
+const runList = /\/pipelines\/[^/]+\/executions$/;
 
 const encodeReason = (headers: Record<string, string>) =>
   headers['change-reason'] === undefined
@@ -110,6 +447,24 @@ export const localizedEngine = (engine: KnowledgeEngine, t: T): KnowledgeEngine 
 };
 
 export const lockedEnvironmentType = 'urn:genai:problem:locked-environment';
+export const contentReasonRequiredType = 'urn:genai:problem:content-reason-required';
+
+export type ContentReasonHandler = (tenant: string) => Promise<void>;
+
+export interface GivenContentReason {
+  tenant: string;
+  reason: string;
+  day: string;
+  expiresAt: string;
+}
+
+const contentReasonTenant = (error: ApiError, path: string) => {
+  if (error.status !== 403 || error.problem?.type !== contentReasonRequiredType) return undefined;
+  const named = (error.problem as { tenant?: unknown }).tenant;
+  if (typeof named === 'string' && named) return named;
+  const fromPath = /^\/tenants\/([^/?]+)/.exec(path)?.[1];
+  return fromPath ? decodeURIComponent(fromPath) : undefined;
+};
 
 async function* sseData(body: ReadableStream<Uint8Array>) {
   const reader = body.getReader();
@@ -162,17 +517,12 @@ export const createApiClient = ({
   token,
   actorName,
   locale,
-  settingsGrid = true,
 }: ApiClientOptions) => {
   const say = () => translator(locale?.() ?? 'nb');
-  const held = new Map<string, string>();
-  const supportHeader = (path: string, headers: Record<string, string>) => {
-    if ('support-session' in headers) return headers;
-    const tenant = /^\/tenants\/([^/?]+)/.exec(path)?.[1];
-    const session = tenant ? held.get(decodeURIComponent(tenant)) : undefined;
-    return session ? { ...headers, 'support-session': session } : headers;
-  };
-  const call = async <T>(
+  let askContentReason: ContentReasonHandler | undefined;
+  const givingReason = new Map<string, Promise<void>>();
+  const givenReasons = new Map<string, GivenContentReason>();
+  const request = async <T>(
     method: string,
     path: string,
     {
@@ -187,8 +537,9 @@ export const createApiClient = ({
       method,
       headers: {
         accept: 'application/json',
+        'genai-csrf': '1',
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        ...encodeReason(supportHeader(path, headers)),
+        ...encodeReason(headers),
         ...(name ? { 'actor-name': encodeURIComponent(name) } : {}),
         ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
       },
@@ -201,6 +552,62 @@ export const createApiClient = ({
     }
     const text = await response.text();
     return (text ? JSON.parse(text) : undefined) as T;
+  };
+  const giveReasonFor = (tenant: string, refused: ApiError, ask: ContentReasonHandler) => {
+    const pending = givingReason.get(tenant);
+    if (pending) return pending;
+    const giving = ask(tenant)
+      .catch(() => {
+        throw refused;
+      })
+      .finally(() => givingReason.delete(tenant));
+    givingReason.set(tenant, giving);
+    return giving;
+  };
+  const reasoned = async <T>(
+    method: string,
+    path: string,
+    options?: Parameters<typeof request>[2],
+  ): Promise<T> => {
+    try {
+      return await request<T>(method, path, options);
+    } catch (e) {
+      const tenant = e instanceof ApiError ? contentReasonTenant(e, path) : undefined;
+      const ask = askContentReason;
+      if (!tenant || !ask) throw e;
+      await giveReasonFor(tenant, e as ApiError, ask);
+      return request<T>(method, path, options);
+    }
+  };
+  const cache = createResponseCache();
+  const call = async <T>(
+    method: string,
+    path: string,
+    options?: Parameters<typeof request>[2],
+  ): Promise<T> => {
+    if (
+      method === 'GET' &&
+      !tenantScoped.test(path) &&
+      !liveStatus.test(path) &&
+      !runList.test(path)
+    )
+      return cache.load(
+        [
+          actorName?.() ?? '',
+          locale?.() ?? '',
+          options?.headers?.['accept-language'] ?? '',
+          path,
+        ].join('\u0000'),
+        (signal) => reasoned<T>(method, path, { ...options, signal }),
+        options?.signal,
+      );
+    if (method === 'GET') return reasoned<T>(method, path, options);
+    cache.clear();
+    try {
+      return await reasoned<T>(method, path, options);
+    } finally {
+      cache.clear();
+    }
   };
   let usageCache: { key: string; at: number; data: Map<string, MonthUsage['usage']> } | undefined;
   const fetchUsage = async (orgNumbers: string[], signal?: AbortSignal) => {
@@ -228,22 +635,21 @@ export const createApiClient = ({
       headers: { 'change-reason': reason },
     });
   return {
+    forgetResponses: () => cache.clear(),
     getJson: (path: string, signal?: AbortSignal, language?: Locale) =>
       call<unknown>('GET', path, {
         signal,
         ...(language ? { headers: { 'accept-language': language } } : {}),
       }),
-    hasSettingsGrid: settingsGrid,
-    settingsGrid: (signal?: AbortSignal) =>
-      call<SettingsGrid>('GET', '/operator/settings/grid', { signal }),
-    holdSupport: (tenant: string, session: string | undefined) => {
-      if (session) held.set(tenant, session);
-      else held.delete(tenant);
-    },
-    supportHeld: (tenant: string) => held.has(tenant),
     actor: () => actorName?.(),
     listTenants: async (signal?: AbortSignal, options: { usage?: boolean } = {}) => {
-      const tenants = (await call<{ data: Tenant[] }>('GET', '/operator/tenants', { signal })).data;
+      const tenants = (
+        await call<{ data: (Tenant & { usedTokens?: number; monthlyTokens?: number })[] }>(
+          'GET',
+          '/operator/tenants',
+          { signal },
+        )
+      ).data;
       const usage =
         options.usage && tenants.length
           ? await monthUsage(
@@ -251,7 +657,7 @@ export const createApiClient = ({
               signal,
             )
           : new Map<string, MonthUsage['usage']>();
-      return tenants.map((t) => {
+      return tenants.map(({ usedTokens, monthlyTokens, ...t }): Tenant => {
         const used = usage.get(t.orgNumber);
         return {
           ...t,
@@ -262,6 +668,8 @@ export const createApiClient = ({
                 costNok: used.costMicroNok === null ? null : used.costMicroNok / 1_000_000,
               }
             : {}),
+          ...(usedTokens === undefined ? {} : { tokensMillions: usedTokens / 1_000_000 }),
+          ...(monthlyTokens === undefined ? {} : { quotaMillions: monthlyTokens / 1_000_000 }),
         };
       });
     },
@@ -269,6 +677,75 @@ export const createApiClient = ({
       (await call<{ data: OperatorModel[] }>('GET', '/operator/models', { signal })).data,
     operationKinds: async (signal?: AbortSignal) =>
       (await call<{ data: OperationKind[] }>('GET', '/operator/operation-kinds', { signal })).data,
+    operationKindsOverview: (signal?: AbortSignal) =>
+      call<OperationKinds>('GET', '/operator/operation-kinds', { signal }),
+    setKindMaturity: (kind: string, maturity: Maturity, reason: string) =>
+      call<OperationKind>(
+        'POST',
+        `/operator/operation-kinds/${encodeURIComponent(kind)}/maturity`,
+        {
+          body: { maturity },
+          headers: { 'change-reason': reason },
+        },
+      ),
+    deleteKind: (kind: string, reason: string) =>
+      call<unknown>('DELETE', `/operator/operation-kinds/${encodeURIComponent(kind)}`, {
+        headers: { 'change-reason': reason },
+      }),
+    operationDescriptors: async (signal?: AbortSignal) =>
+      (
+        await call<{ data: OperationDescriptor[] }>('GET', '/operator/operation-descriptors', {
+          signal,
+        })
+      ).data,
+    operationDescriptor: (id: string, signal?: AbortSignal) =>
+      call<DescriptorDetail>('GET', `/operator/operation-descriptors/${id}`, { signal }),
+    uploadDescriptor: (id: string, upload: DescriptorUpload, reason: string) =>
+      call<OperationDescriptor>('PUT', `/operator/operation-descriptors/${id}`, {
+        body: upload,
+        headers: { 'change-reason': reason },
+      }),
+    setDescriptorStatus: (id: string, status: Exclude<DescriptorStatus, 'typed'>, reason: string) =>
+      call<OperationDescriptor>('POST', `/operator/operation-descriptors/${id}/status`, {
+        body: { status },
+        headers: { 'change-reason': reason },
+      }),
+    withdrawDescriptor: (id: string, reason: string) =>
+      call<unknown>('DELETE', `/operator/operation-descriptors/${id}`, {
+        headers: { 'change-reason': reason },
+      }),
+    tryOperation: (id: string, model: string, input: unknown, reason: string) =>
+      call<OperationTryResult>('POST', `/operator/operations/${id}/try`, {
+        body: { model, input, synthetic: true },
+        headers: { 'change-reason': reason },
+      }),
+    recordFixture: (
+      id: string,
+      fixture: { task: string; name: string; exchange: WireExchange },
+      reason: string,
+    ) =>
+      call<OperationDescriptor>('POST', `/operator/operation-descriptors/${id}/fixtures`, {
+        body: fixture,
+        headers: { 'change-reason': reason },
+      }),
+    processorRecords: async (signal?: AbortSignal) =>
+      (
+        await call<{ data: EndpointProcessorRecord[] }>('GET', '/operator/processor-records', {
+          signal,
+        })
+      ).data,
+    saveProcessorRecord: (endpoint: string, record: ProcessorRecord, reason: string) =>
+      call<EndpointProcessorRecord>(
+        'PUT',
+        `/operator/model-endpoints/${encodeURIComponent(endpoint)}/processor-record`,
+        { body: record, headers: { 'change-reason': reason } },
+      ),
+    removeProcessorRecord: (endpoint: string, reason: string) =>
+      call<unknown>(
+        'DELETE',
+        `/operator/model-endpoints/${encodeURIComponent(endpoint)}/processor-record`,
+        { headers: { 'change-reason': reason } },
+      ),
     refreshModels: (reason: string) =>
       call<RefreshResult>('POST', '/operator/models/refresh', {
         headers: { 'change-reason': reason },
@@ -294,6 +771,7 @@ export const createApiClient = ({
         headers: {
           accept: 'text/event-stream',
           'content-type': 'application/json',
+          'genai-csrf': '1',
           'accept-language': locale?.() ?? 'nb',
           ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
         },
@@ -357,26 +835,201 @@ export const createApiClient = ({
         `/settings/defaults/${encodeURIComponent(key)}`,
         { body: { value }, headers: { 'change-reason': reason } },
       ),
-    exportTenant: (tenant: string, session: string, signal?: AbortSignal) =>
+    exportTenant: (tenant: string, signal?: AbortSignal) =>
       call<Record<string, unknown>>('GET', `/tenants/${encodeURIComponent(tenant)}/export`, {
         signal,
-        headers: { 'support-session': session },
       }),
     importTenant: (
       tenant: string,
       bundle: Record<string, unknown>,
-      options: { dryRun: boolean; reason: string; session: string },
+      options: { dryRun: boolean; reason: string },
     ) =>
       call<ImportResult>(
         'POST',
         `/tenants/${encodeURIComponent(tenant)}/import?dryRun=${options.dryRun}`,
         {
           body: bundle,
-          headers: { 'change-reason': options.reason, 'support-session': options.session },
+          headers: { 'change-reason': options.reason },
         },
       ),
-    openSupportSession: (tenant: string, reason: string, minutes = 30) =>
-      call<SupportSession>('POST', '/support-sessions', { body: { tenant, reason, minutes } }),
+    onContentReason: (handler: ContentReasonHandler | undefined) => {
+      askContentReason = handler;
+    },
+    giveContentReason: async (tenant: string, reason: string) => {
+      const given = await call<GivenContentReason>(
+        'POST',
+        `/operator/tenants/${encodeURIComponent(tenant)}/content-reason`,
+        { body: { reason } },
+      );
+      givenReasons.set(tenant, given);
+      return given;
+    },
+    demos: (signal?: AbortSignal) => call<DemoLibrary>('GET', '/operator/demos', { signal }),
+    demo: (id: string, signal?: AbortSignal) =>
+      call<DemoDetail>('GET', `/operator/demos/${encodeURIComponent(id)}`, { signal }),
+    saveDemo: (id: string, spec: DemoSpec, reason: string, version?: number) =>
+      call<Demo>('PUT', `/operator/demos/${encodeURIComponent(id)}`, {
+        body: spec,
+        headers: {
+          'change-reason': reason,
+          ...(version === undefined ? {} : { 'if-match': String(version) }),
+        },
+      }),
+    deleteDemo: (id: string, reason: string, version: number) =>
+      call<unknown>('DELETE', `/operator/demos/${encodeURIComponent(id)}`, {
+        headers: { 'change-reason': reason, 'if-match': String(version) },
+      }),
+    approveStoryboard: (id: string, reason: string, version: number) =>
+      call<DemoStoryboard>('POST', `/operator/demos/${encodeURIComponent(id)}/storyboard`, {
+        headers: { 'change-reason': reason, 'if-match': String(version) },
+      }),
+    requestRecording: (id: string, reason: string, upTo?: number, costCapUsd?: number) =>
+      call<DemoRecording>('POST', `/operator/demos/${encodeURIComponent(id)}/recordings`, {
+        body: {
+          ...(upTo === undefined ? {} : { upTo }),
+          ...(costCapUsd === undefined ? {} : { costCapUsd }),
+        },
+        headers: { 'change-reason': reason },
+      }),
+    requestEdit: (
+      id: string,
+      reason: string,
+      editOf: string,
+      instruction: string,
+      costCapUsd: number,
+    ) =>
+      call<DemoRecording>('POST', `/operator/demos/${encodeURIComponent(id)}/recordings`, {
+        body: { editOf, instruction, costCapUsd },
+        headers: { 'change-reason': reason },
+      }),
+    requestRetake: (
+      id: string,
+      reason: string,
+      retakeOf: string,
+      retakeSteps: number[],
+      costCapUsd?: number,
+    ) =>
+      call<DemoRecording>('POST', `/operator/demos/${encodeURIComponent(id)}/recordings`, {
+        body: { retakeOf, retakeSteps, ...(costCapUsd === undefined ? {} : { costCapUsd }) },
+        headers: { 'change-reason': reason },
+      }),
+    directorThread: (id: string, signal?: AbortSignal) =>
+      call<DirectorThread>('GET', `/operator/demos/${encodeURIComponent(id)}/director`, { signal }),
+    askDirector: (id: string, message: string, reason: string, sceneId?: string) =>
+      call<DirectorReply>('POST', `/operator/demos/${encodeURIComponent(id)}/director`, {
+        body: sceneId === undefined ? { message } : { message, sceneId },
+        headers: { 'change-reason': reason },
+      }),
+    saveScene: (
+      id: string,
+      sceneId: string,
+      fields: Record<string, unknown>,
+      reason: string,
+      tag: string,
+    ) =>
+      call<SceneSaved>(
+        'PATCH',
+        `/operator/demos/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}`,
+        { body: fields, headers: { 'change-reason': reason, 'if-match': tag } },
+      ),
+    undoChange: (id: string, changeId: string, reason: string) =>
+      call<ChangesUndone>(
+        'POST',
+        `/operator/demos/${encodeURIComponent(id)}/changes/${encodeURIComponent(changeId)}/undo`,
+        { headers: { 'change-reason': reason } },
+      ),
+    previewLine: (id: string, sceneId: string, say: string, reason: string, costCapUsd?: number) =>
+      call<LinePreview>(
+        'POST',
+        `/operator/demos/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/preview-line`,
+        {
+          body: costCapUsd === undefined ? { say } : { say, costCapUsd },
+          headers: { 'change-reason': reason },
+        },
+      ),
+    linePreview: (previewId: string, signal?: AbortSignal) =>
+      call<LinePreview>('GET', `/operator/demo-line-previews/${encodeURIComponent(previewId)}`, {
+        signal,
+      }),
+    draftDemo: (
+      description: string,
+      options: { demo?: string; app?: DemoApp; service?: string; minutes?: number } = {},
+    ) =>
+      call<DemoDraft>('POST', '/operator/demo-drafts', {
+        body: { description, ...options },
+      }),
+    demoServiceApps: (signal?: AbortSignal) =>
+      call<DemoServiceApps>('GET', '/operator/demo-service-apps', { signal }),
+    demoVoices: (signal?: AbortSignal) =>
+      call<DemoVoiceSamples>('GET', '/operator/demo-voices', { signal }),
+    requestVoiceSample: (voice: string, reason: string, costCapUsd?: number) =>
+      call<DemoVoiceSample>('POST', `/operator/demo-voices/${encodeURIComponent(voice)}/sample`, {
+        body: costCapUsd === undefined ? {} : { costCapUsd },
+        headers: { 'change-reason': reason },
+      }),
+    recording: (id: string, signal?: AbortSignal) =>
+      call<DemoRecording>('GET', `/operator/recordings/${encodeURIComponent(id)}`, { signal }),
+    cancelRecording: (id: string, reason: string) =>
+      call<DemoRecording>('POST', `/operator/recordings/${encodeURIComponent(id)}/cancel`, {
+        headers: { 'change-reason': reason },
+      }),
+    demoSettings: (signal?: AbortSignal) =>
+      call<DemoSettingsView>('GET', '/operator/demo-settings', { signal }),
+    saveDemoSettings: (settings: DemoSettings, reason: string, version: number) =>
+      call<DemoSettingsView>('PUT', '/operator/demo-settings', {
+        body: settings,
+        headers: { 'change-reason': reason, 'if-match': String(version) },
+      }),
+    voiceSample: async (voice: string, signal?: AbortSignal) => {
+      const bearer = token();
+      const response = await send(
+        `${baseUrl}/operator/demo-voices/${encodeURIComponent(voice)}/sample`,
+        {
+          headers: { 'genai-csrf': '1', ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+          ...(signal ? { signal } : {}),
+        },
+      );
+      if (!response.ok)
+        throw new ApiError(
+          response.status,
+          (await response.json().catch(() => undefined)) as Problem | undefined,
+        );
+      return response.blob();
+    },
+    linePreviewAudio: async (previewId: string, signal?: AbortSignal) => {
+      const bearer = token();
+      const response = await send(
+        `${baseUrl}/operator/demo-line-previews/${encodeURIComponent(previewId)}/audio`,
+        {
+          headers: { 'genai-csrf': '1', ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+          ...(signal ? { signal } : {}),
+        },
+      );
+      if (!response.ok)
+        throw new ApiError(
+          response.status,
+          (await response.json().catch(() => undefined)) as Problem | undefined,
+        );
+      return response.blob();
+    },
+    demoFile: async (recording: string, name: string, signal?: AbortSignal) => {
+      const bearer = token();
+      const response = await send(
+        `${baseUrl}/operator/recordings/${encodeURIComponent(recording)}/files/${encodeURIComponent(name)}`,
+        {
+          headers: { 'genai-csrf': '1', ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+          ...(signal ? { signal } : {}),
+        },
+      );
+      if (!response.ok)
+        throw new ApiError(
+          response.status,
+          (await response.json().catch(() => undefined)) as Problem | undefined,
+        );
+      return response.blob();
+    },
+    stateRegister: (signal?: AbortSignal) =>
+      call<StateRegisterView>('GET', '/operator/state-register', { signal }),
     sharedServices: async (signal?: AbortSignal) =>
       (await call<{ data: SharedService[] }>('GET', '/operator/shared-services', { signal })).data,
     shareService: (
@@ -412,14 +1065,31 @@ export const createApiClient = ({
         body: { item: item.item, judge: item.judge, judgeLabel: item.judgeLabel, humanLabel },
         headers: { 'change-reason': reason },
       }),
+    sinkLabels: (signal?: AbortSignal) =>
+      call<SinkLabels>('GET', '/operator/quality/sink-labels', { signal }),
+    fetchSinkLabels: (tenant: string, connection: string) =>
+      call<{ pending: number; shared?: { name: string; rules: string[] }[] }>(
+        'POST',
+        '/operator/quality/sink-labels/fetch',
+        {
+          body: { tenant, connection },
+        },
+      ),
+    decideSinkLabels: (batch: SinkLabelBatch, decision: 'accept' | 'reject', reason: string) =>
+      call<{ accepted?: number; rejected?: number }>(
+        'POST',
+        `/operator/quality/sink-labels/${decision}`,
+        {
+          body: {
+            tenant: batch.tenant,
+            connection: batch.connection,
+            judge: batch.judge,
+            labels: batch.labels.map((l) => ({ id: l.id, revision: l.revision })),
+          },
+          headers: { 'change-reason': reason },
+        },
+      ),
     tracing: (signal?: AbortSignal) => call<TracingStatus>('GET', '/operator/tracing', { signal }),
-    supportSessions: async (signal?: AbortSignal) =>
-      (await call<{ data: SupportSessionRow[] }>('GET', '/operator/support-sessions', { signal }))
-        .data,
-    endSupportSession: (id: string, reason: string) =>
-      call<SupportSessionRow>('POST', `/operator/support-sessions/${encodeURIComponent(id)}/end`, {
-        headers: { 'change-reason': reason },
-      }),
     runningTasks: async (filter: { tenant?: string; service?: string }, signal?: AbortSignal) => {
       const query = new URLSearchParams(
         Object.entries(filter).filter((e): e is [string, string] => Boolean(e[1])),
@@ -434,6 +1104,14 @@ export const createApiClient = ({
         )
       ).data;
     },
+    tasks: async (status: string, signal?: AbortSignal) =>
+      (
+        await call<{ data: RunningTask[] }>(
+          'GET',
+          `/operator/tasks?${new URLSearchParams({ status }).toString()}`,
+          { signal },
+        )
+      ).data,
     cancelTask: (task: string, reason: string) =>
       call<{ task: string; cancelled: boolean }>(
         'POST',
@@ -442,16 +1120,10 @@ export const createApiClient = ({
           headers: { 'change-reason': reason },
         },
       ),
-    operatorAudit: async (signal?: AbortSignal) =>
-      (await call<{ data: AuditEntry[] }>('GET', '/operator/audit', { signal })).data,
     logAuditExport: (count: number) =>
       call<unknown>('POST', '/operator/audit/exports', {
         body: { count },
         headers: { 'change-reason': say()('api.exportReason') },
-      }),
-    remindOnboarding: (orgNumber: string) =>
-      call<unknown>('POST', `/operator/onboarding/${encodeURIComponent(orgNumber)}/reminders`, {
-        headers: { 'change-reason': say()('api.reminderReason') },
       }),
     lookupOrganization: (orgNumber: string, signal?: AbortSignal) =>
       call<OrganizationLookup>('GET', `/operator/organizations/${encodeURIComponent(orgNumber)}`, {
@@ -464,40 +1136,48 @@ export const createApiClient = ({
       }),
     settingOverrides: (signal?: AbortSignal) =>
       call<SettingOverrides>('GET', '/operator/settings/overrides', { signal }),
-    effective: (tenant: string, service: string, session: string, signal?: AbortSignal) =>
+    effective: (tenant: string, service: string, signal?: AbortSignal) =>
       call<EffectiveSettings>(
         'GET',
         `/tenants/${encodeURIComponent(tenant)}/settings/effective?service=${encodeURIComponent(service)}`,
-        { signal, headers: { 'support-session': session } },
+        { signal },
       ),
-    timeline: (tenant: string, task: string, session: string, signal?: AbortSignal) =>
+    timeline: (tenant: string, task: string, signal?: AbortSignal) =>
       call<TaskTimeline>(
         'GET',
         `/tenants/${encodeURIComponent(tenant)}/tasks/${encodeURIComponent(task)}/timeline`,
-        { signal, headers: { 'support-session': session } },
+        { signal },
       ),
     operations: (signal?: AbortSignal) =>
       call<OperationsOverview>('GET', '/operator/operations', { signal }),
-    setBlockAvailability: (
-      id: string,
-      availability: Availability,
-      agencies: string[],
-      reason: string,
-    ) =>
-      call<unknown>('PUT', `/operator/building-blocks/${encodeURIComponent(id)}/availability`, {
-        body: { availability, agencies },
+    incidents: async (signal?: AbortSignal) =>
+      (await call<{ data: Incident[] }>('GET', '/operator/incidents', { signal })).data,
+    createIncident: (incident: NewIncident, reason: string) =>
+      call<Incident>('POST', '/operator/incidents', {
+        body: incident,
         headers: { 'change-reason': reason },
       }),
-    releaseBlockVersion: (id: string, version: string, reason: string) =>
-      call<unknown>(
-        'POST',
-        `/operator/building-blocks/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/release`,
-        { headers: { 'change-reason': reason } },
-      ),
-    disableBlock: (id: string, reason: string) =>
-      call<unknown>('POST', `/operator/building-blocks/${encodeURIComponent(id)}/disable`, {
+    resolveIncident: (id: string, reason: string) =>
+      call<Incident>('POST', `/operator/incidents/${encodeURIComponent(id)}/resolve`, {
         headers: { 'change-reason': reason },
       }),
+    auditPage: async (query: AuditQuery, signal?: AbortSignal): Promise<AuditPage> => {
+      const params = new URLSearchParams(
+        Object.entries(query).flatMap(([k, v]) =>
+          v === undefined || v === '' ? [] : [[k, String(v)]],
+        ),
+      ).toString();
+      const page = await call<{ data: AuditEntry[]; total?: number }>(
+        'GET',
+        `/operator/audit${params ? `?${params}` : ''}`,
+        { signal },
+      );
+      return { data: page.data, total: page.total ?? page.data.length };
+    },
+    knownContentReason: (tenant: string, now = new Date()) => {
+      const given = givenReasons.get(tenant);
+      return given && Date.parse(given.expiresAt) > now.getTime() ? given.reason : undefined;
+    },
     rerunContractTests: (id: string, reason: string) =>
       call<Partial<ContractRun>>(
         'POST',
@@ -508,43 +1188,19 @@ export const createApiClient = ({
       call<MatrixEstimate>('POST', '/operator/quality/matrix/estimate', {
         body: { model, current },
       }),
-    startMatrix: (model: string, current: string, confirmedCostNok: number, reason?: string) =>
+    startMatrix: (model: string, current: string, confirmedCostNok: number, reason: string) =>
       call<MatrixRun>('POST', '/operator/quality/matrix/runs', {
         body: { model, current, confirmedCostNok },
-        headers: { 'change-reason': reason ?? `Kvalitetsmatrisen for ${model} mot ${current}` },
+        headers: { 'change-reason': reason },
       }),
     matrixRun: (id: string, signal?: AbortSignal) =>
       call<MatrixRunDetail>('GET', `/operator/quality/matrix/runs/${encodeURIComponent(id)}`, {
         signal,
       }),
-    registerPlugin: (manifest: Record<string, unknown>) =>
-      call<unknown>('POST', '/operator/plugins', {
-        body: { manifest },
-        headers: {
-          'change-reason':
-            `Registrerte ekstern byggekloss ${typeof manifest.id === 'string' ? manifest.id : ''}`.trim(),
-        },
-      }),
-    releaseMatrixColumn: (kind: 'models' | 'blocks', name: string, reason?: string) =>
+    releaseMatrixColumn: (kind: 'models' | 'blocks', name: string, reason: string) =>
       call<unknown>('POST', '/operator/quality/matrix/release', {
         body: { kind, name },
-        headers: {
-          'change-reason': reason ?? `Gjort tilgjengelig fra kvalitetsmatrisen: ${name}`,
-        },
-      }),
-    saveTracing: (tool: string, settings: TraceSettings) =>
-      call<unknown>('PUT', `/operator/tracing/${encodeURIComponent(tool)}`, {
-        body: settings,
-        headers: { 'change-reason': say()('api.tracingReason') },
-      }),
-    testTracing: (tool: string) =>
-      call<{ delivered: boolean; seconds?: number; code?: string }>(
-        'POST',
-        `/operator/tracing/${encodeURIComponent(tool)}/test`,
-      ),
-    disconnectTracing: (tool: string) =>
-      call<unknown>('DELETE', `/operator/tracing/${encodeURIComponent(tool)}`, {
-        headers: { 'change-reason': 'Koblet fra sporing' },
+        headers: { 'change-reason': reason },
       }),
     tenantDefinitions: async (tenant: string, signal?: AbortSignal) =>
       (
@@ -562,7 +1218,7 @@ export const createApiClient = ({
     ) =>
       call<TenantDefinitionHistory>(
         'GET',
-        `/operator/tenants/${encodeURIComponent(tenant)}/definitions/${kind === 'Service' ? 'services' : 'step-flows'}/${encodeURIComponent(id)}`,
+        `/operator/tenants/${encodeURIComponent(tenant)}/definitions/${definitionKindSegments[kind]}/${encodeURIComponent(id)}`,
         { signal },
       ),
     tenantDefinitionVersion: (
@@ -574,7 +1230,7 @@ export const createApiClient = ({
     ) =>
       call<DefinitionVersion>(
         'GET',
-        `/operator/tenants/${encodeURIComponent(tenant)}/definitions/${kind === 'Service' ? 'services' : 'step-flows'}/${encodeURIComponent(id)}/versions/${version}`,
+        `/operator/tenants/${encodeURIComponent(tenant)}/definitions/${definitionKindSegments[kind]}/${encodeURIComponent(id)}/versions/${version}`,
         { signal },
       ),
     configList: (path: string, signal?: AbortSignal) =>
@@ -583,6 +1239,7 @@ export const createApiClient = ({
         kinds?: string[];
         tenantKinds?: string[];
         backend?: IngestionBackend;
+        chunking?: PipelineChunking;
       }>('GET', path, {
         signal,
       }),
@@ -602,6 +1259,8 @@ export const createApiClient = ({
       }),
     configDelete: (path: string, reason: string) =>
       call<unknown>('DELETE', path, { headers: { 'change-reason': reason } }),
+    pipelineRuns: async (path: string, signal?: AbortSignal) =>
+      (await call<{ data: PipelineRun[] }>('GET', path, { signal })).data,
     configPost: (path: string, reason: string) =>
       call<unknown>('POST', path, { body: {}, headers: { 'change-reason': reason } }),
     knowledgeEngines: async (signal?: AbortSignal) =>
@@ -614,6 +1273,49 @@ export const createApiClient = ({
           signal,
         })
       ).data,
+    /** Searches a dataset directly, as a service's search does; `base` is the dataset's path. */
+    datasetSearch: (base: string, body: DatasetSearchRequest, signal?: AbortSignal) =>
+      call<DatasetSearchAnswer>('POST', `${base}/search`, { body, signal }),
+    /** `base` is a dataset's path: `/operator/datasets/{id}` or `/tenants/{org}/datasets/{id}`. */
+    datasetConversions: (base: string, signal?: AbortSignal) =>
+      call<ConversionState>('GET', `${base}/conversions`, { signal }),
+    datasetEngine: (base: string, signal?: AbortSignal) =>
+      call<DatasetEngine>('GET', `${base}/engine`, { signal }),
+    engineSwitchEstimate: (base: string, to: string, signal?: AbortSignal, model?: string) =>
+      call<SwitchEstimate>(
+        'GET',
+        `${base}/engine-switches/estimate?to=${encodeURIComponent(to)}&method=reingest${
+          model ? `&model=${encodeURIComponent(model)}` : ''
+        }`,
+        { signal },
+      ),
+    engineSwitch: (base: string, sid: string, signal?: AbortSignal) =>
+      call<EngineSwitch>('GET', `${base}/engine-switches/${encodeURIComponent(sid)}`, { signal }),
+    startEngineSwitch: (
+      base: string,
+      body: {
+        to: string;
+        method: 'copy' | 'reingest';
+        embedding?: { model: string; dimensions: number };
+        /** Source ids for a copy of named documents. */
+        documents?: string[];
+      },
+      reason: string,
+    ) =>
+      call<EngineSwitch>('POST', `${base}/engine-switches`, {
+        body,
+        headers: { 'change-reason': reason },
+      }),
+    engineSwitchAction: (
+      base: string,
+      sid: string,
+      action: 'retry' | 'cancel' | 'activate' | 'rollback' | 'readmit',
+      reason: string,
+    ) =>
+      call<EngineSwitch>('POST', `${base}/engine-switches/${encodeURIComponent(sid)}/${action}`, {
+        body: {},
+        headers: { 'change-reason': reason },
+      }),
     knowledgeSecrets: async (signal?: AbortSignal) =>
       (await call<{ data: StoredSecret[] }>('GET', '/operator/knowledge/secrets', { signal })).data,
     testKnowledgeEndpoint: (spec: Record<string, unknown>) =>
@@ -669,40 +1371,27 @@ export const createApiClient = ({
         body: { status, reason },
         headers: { 'change-reason': reason },
       }),
-    extendSupportSession: (id: string, minutes: number, reason: string) =>
-      call<SupportSession>('POST', `/operator/support-sessions/${encodeURIComponent(id)}/extend`, {
-        body: { minutes },
-        headers: { 'change-reason': reason },
-      }),
-    tenantKeys: async (tenant: string, session: string, signal?: AbortSignal) =>
+    tenantKeys: async (tenant: string, signal?: AbortSignal) =>
       (
         await call<{ keys: TenantKey[] }>('GET', `/tenants/${encodeURIComponent(tenant)}/access`, {
           signal,
-          headers: { 'support-session': session },
         })
       ).keys,
-    revokeTenantKey: (tenant: string, id: string, reason: string, session: string) =>
+    revokeTenantKey: (tenant: string, id: string, reason: string) =>
       call<TenantKey>(
         'POST',
         `/tenants/${encodeURIComponent(tenant)}/api-keys/${encodeURIComponent(id)}/revoke`,
-        { body: {}, headers: { 'change-reason': reason, 'support-session': session } },
+        { body: {}, headers: { 'change-reason': reason } },
       ),
-    tenantSettings: (tenant: string, session: string, signal?: AbortSignal) =>
+    tenantSettings: (tenant: string, signal?: AbortSignal) =>
       call<EffectiveSettings>('GET', `/tenants/${encodeURIComponent(tenant)}/settings/effective`, {
         signal,
-        headers: { 'support-session': session },
       }),
-    setTenantSetting: (
-      tenant: string,
-      key: string,
-      value: unknown,
-      reason: string,
-      session: string,
-    ) =>
+    setTenantSetting: (tenant: string, key: string, value: unknown, reason: string) =>
       call<unknown>(
         'PUT',
         `/tenants/${encodeURIComponent(tenant)}/settings/${encodeURIComponent(key)}`,
-        { body: { value }, headers: { 'change-reason': reason, 'support-session': session } },
+        { body: { value }, headers: { 'change-reason': reason } },
       ),
     accessRequests: async (signal?: AbortSignal) =>
       (await call<{ data: AccessRequest[] }>('GET', '/operator/onboarding/requests', { signal }))
@@ -715,6 +1404,12 @@ export const createApiClient = ({
           signal,
         })
       ).data,
+    knowledgeOrphans: async (signal?: AbortSignal) =>
+      (
+        await call<{ data: KnowledgeOrphan[] }>('GET', '/operator/knowledge/orphans', {
+          signal,
+        })
+      ).data,
     modelEndpoints: async (signal?: AbortSignal) =>
       (
         await call<{ data: ConfigEntry[] }>(
@@ -723,11 +1418,18 @@ export const createApiClient = ({
           { signal },
         )
       ).data.filter((e) => !e.scope || e.scope === 'platform'),
-    addModelEndpoint: (endpoint: ModelEndpointInput, reason: string) =>
+    addModelEndpoint: (id: string, endpoint: ModelEndpointInput, reason: string) =>
       call<unknown>('POST', '/operator/model-endpoints', {
+        body: { id, ...endpoint },
+        headers: { 'change-reason': reason },
+      }),
+    updateModelEndpoint: (id: string, endpoint: ModelEndpointInput, reason: string) =>
+      call<unknown>('PUT', `/operator/model-endpoints/${encodeURIComponent(id)}`, {
         body: endpoint,
         headers: { 'change-reason': reason },
       }),
+    modelApis: async (signal?: AbortSignal) =>
+      (await call<{ data: ModelApi[] }>('GET', '/operator/apis', { signal })).data,
     deleteModelEndpoint: (id: string, reason: string) =>
       call<unknown>('DELETE', `/operator/model-endpoints/${encodeURIComponent(id)}`, {
         headers: { 'change-reason': reason },
@@ -742,15 +1444,110 @@ export const createApiClient = ({
         body: price,
         headers: { 'change-reason': reason },
       }),
+    flags: async (signal?: AbortSignal) =>
+      (await call<{ data: OperatorFlag[] }>('GET', '/operator/flags', { signal })).data,
+    myFlags: async (signal?: AbortSignal) =>
+      (await call<{ data: FlagState[] }>('GET', '/me/flags', { signal })).data,
+    setFlag: (key: string, change: FlagChange, reason: string) =>
+      call<FlagState>('PUT', `/operator/flags/${encodeURIComponent(key)}`, {
+        body: change,
+        headers: { 'change-reason': reason },
+      }),
+    platformSecrets: async (signal?: AbortSignal) =>
+      (await call<{ data: PlatformSecret[] }>('GET', '/operator/secrets', { signal })).data,
     saveSecret: (name: string, value: string, reason: string) =>
       call<unknown>('PUT', `/operator/secrets/${encodeURIComponent(name)}`, {
         body: { value },
         headers: { 'change-reason': reason },
       }),
-    audit: (tenant: string, session: string, signal?: AbortSignal) =>
-      call<AuditEntry[]>('GET', `/tenants/${encodeURIComponent(tenant)}/audit`, {
-        signal,
-        headers: { 'support-session': session },
+    deleteSecret: (name: string, reason: string) =>
+      call<unknown>('DELETE', `/operator/secrets/${encodeURIComponent(name)}`, {
+        headers: { 'change-reason': reason },
       }),
+    quotaRequests: async (signal?: AbortSignal, state?: QuotaRequestState) =>
+      (
+        await call<{ data: QuotaRequestRow[] }>(
+          'GET',
+          `/operator/quota-requests${state ? `?state=${state}` : ''}`,
+          { signal },
+        )
+      ).data,
+    decideQuotaRequest: (
+      tenant: string,
+      id: string,
+      decision: Exclude<QuotaRequestState, 'pending'>,
+      reason: string,
+    ) =>
+      call<QuotaRequestRow>(
+        'POST',
+        `/operator/quota-requests/${encodeURIComponent(tenant)}/${encodeURIComponent(id)}/decision`,
+        { body: { decision }, headers: { 'change-reason': reason } },
+      ),
+    tenantAudit: (tenant: string, filter: AuditFilter, signal?: AbortSignal) => {
+      const query = new URLSearchParams(
+        Object.entries(filter).filter(
+          (e): e is [string, string] => typeof e[1] === 'string' && e[1] !== '',
+        ),
+      ).toString();
+      return call<{ data: AuditEntry[] }>(
+        'GET',
+        `/tenants/${encodeURIComponent(tenant)}/audit${query ? `?${query}` : ''}`,
+        { signal },
+      ).then((r) => r.data);
+    },
+    inbox: async (signal?: AbortSignal) =>
+      (await call<{ data: InboxItem[] }>('GET', '/operator/inbox', { signal })).data,
+    tenantOverview: (tenant: string, signal?: AbortSignal) =>
+      call<TenantOverview>('GET', `/operator/tenants/${encodeURIComponent(tenant)}`, { signal }),
+    tenantUsage: (tenant: string, days: number, signal?: AbortSignal) =>
+      call<TenantUsage>('GET', `/tenants/${encodeURIComponent(tenant)}/usage?days=${days}`, {
+        signal,
+      }),
+    tenantFlags: async (tenant: string, signal?: AbortSignal) =>
+      (
+        await call<{ data: TenantFlag[] }>(
+          'GET',
+          `/operator/tenants/${encodeURIComponent(tenant)}/flags`,
+          { signal },
+        )
+      ).data,
+    tenantHostnames: async (tenant: string, signal?: AbortSignal) =>
+      (
+        await call<{ data: TenantHostname[] }>(
+          'GET',
+          `/operator/tenants/${encodeURIComponent(tenant)}/hostnames`,
+          { signal },
+        )
+      ).data,
+    tenantPrivateNetworks: (tenant: string, signal?: AbortSignal) =>
+      call<PrivateNetworks>(
+        'GET',
+        `/operator/tenants/${encodeURIComponent(tenant)}/private-networks`,
+        { signal },
+      ),
+    tenantPeople: (tenant: string, signal?: AbortSignal) =>
+      call<TenantPeople>('GET', `/tenants/${encodeURIComponent(tenant)}/access/people`, {
+        signal,
+      }),
+    failedRuns: async (from: string | undefined, signal?: AbortSignal) =>
+      (
+        await call<{ data: FailedRun[] }>(
+          'GET',
+          `/operator/failed-runs${from ? `?${new URLSearchParams({ from }).toString()}` : ''}`,
+          { signal },
+        )
+      ).data,
+    decideServiceRequest: (tenant: string, id: string, approve: boolean, reason: string) =>
+      call<unknown>(
+        'POST',
+        `/operator/service-requests/${encodeURIComponent(tenant)}/${encodeURIComponent(id)}/${approve ? 'approve' : 'decline'}`,
+        { headers: { 'change-reason': reason } },
+      ),
+    decideQuota: (tenant: string, id: string, decision: QuotaDecision, reason: string) =>
+      call<QuotaRequestRow>(
+        'POST',
+        `/operator/quota-requests/${encodeURIComponent(tenant)}/${encodeURIComponent(id)}/decision`,
+        { body: decision, headers: { 'change-reason': reason } },
+      ),
   };
 };

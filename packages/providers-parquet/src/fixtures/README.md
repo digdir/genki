@@ -16,3 +16,7 @@ They hold `id`, `jurisdiction`, `country`, `region` and the list column `safety_
 records the definitions refer to, from `data/records.parquet` of the same dataset (data version
 1.18, CC-BY-4.0). US-04 is left out so that its five definitions have no match; the duplicate files
 repeat KR-02 with the same values and EU-03 with a different jurisdiction.
+
+`codec-snappy.parquet`, `codec-gzip.parquet`, `codec-brotli.parquet`, `codec-zstd.parquet` and
+`codec-lz4.parquet` hold the lookup records under each compression codec, from the same script.
+The reader refuses the LZ4 file, which pyarrow writes as LZ4_RAW.

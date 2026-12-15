@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { Ref } from '@genai/contracts';
+import type { Principal, Ref } from '@genai/contracts';
+import { INTERNAL_GRANT_PREFIX } from '@genai/identity';
 import type { PortContext } from '@genai/kernel';
-import { KnowledgeRouter, type KnowledgePort } from '@genai/port-knowledge';
+import { KnowledgeRouter, type DatasetEmbedding, type KnowledgePort } from '@genai/port-knowledge';
 
 export const portContexts = new AsyncLocalStorage<PortContext>();
 
@@ -10,6 +11,7 @@ const withinContext = (port: KnowledgePort, ctx: PortContext): KnowledgePort => 
     <A extends unknown[], R>(run: (...args: A) => Promise<R>) =>
     (...args: A) =>
       portContexts.run(ctx, () => run(...args));
+  const parts = port.parts ? within(port.parts.bind(port)) : undefined;
   return {
     info: () => port.info(),
     search: within((request) => port.search(request)),
@@ -17,6 +19,7 @@ const withinContext = (port: KnowledgePort, ctx: PortContext): KnowledgePort => 
     fetch: within((ids) => port.fetch(ids)),
     range: within((document, from, to) => port.range(document, from, to)),
     facets: within((fields, filters) => port.facets(fields, filters)),
+    ...(parts ? { parts } : {}),
     ...(port.documents
       ? {
           documents: within(
@@ -24,12 +27,69 @@ const withinContext = (port: KnowledgePort, ctx: PortContext): KnowledgePort => 
           ),
         }
       : {}),
+    ...(port.conversionState ? { conversionState: within(port.conversionState.bind(port)) } : {}),
     ...(port.export ? { export: port.export } : {}),
   };
 };
 
+/** A generation a run reads in place of the active one, with its embedding (ADR 0042). */
+export interface GenerationRead {
+  dataset: string;
+  /** The endpoint the generation is on, such as an engine switch's; the dataset's own when left out. */
+  endpoint?: string;
+  generation: string;
+  embedding?: DatasetEmbedding;
+  options?: Record<string, unknown>;
+}
+
+const generationReadPrefix = `${INTERNAL_GRANT_PREFIX}read-generation:`;
+
+/** Grants reading a generation; tokens and API keys never carry `grant:` scopes. */
+export const withGenerationRead = (principal: Principal, read: GenerationRead): Principal => ({
+  ...principal,
+  scopes: [
+    ...(principal.scopes ?? []),
+    `${generationReadPrefix}${Buffer.from(JSON.stringify(read)).toString('base64url')}`,
+  ],
+});
+
+const isRead = (value: unknown): value is GenerationRead => {
+  const read = value as Partial<GenerationRead> | null;
+  return (
+    typeof read === 'object' &&
+    read !== null &&
+    typeof read.dataset === 'string' &&
+    typeof read.generation === 'string' &&
+    read.generation.length > 0
+  );
+};
+
+/** The generations a principal's grants name, in the order granted; a malformed grant names none. */
+export const generationReadsOf = (principal: Principal): GenerationRead[] =>
+  (principal.scopes ?? []).flatMap((scope) => {
+    if (!scope.startsWith(generationReadPrefix)) return [];
+    try {
+      const read: unknown = JSON.parse(
+        Buffer.from(scope.slice(generationReadPrefix.length), 'base64url').toString(),
+      );
+      return isRead(read) ? [read] : [];
+    } catch {
+      return [];
+    }
+  });
+
 export class ContextualKnowledgeRouter extends KnowledgeRouter {
   override open(ref: Ref, ctx: PortContext): KnowledgePort {
+    const id = this.resolve(ref.id) ?? ref.id;
+    const read = generationReadsOf(ctx.principal).find((r) => r.dataset === id);
+    const endpoint =
+      read && (read.endpoint ?? this.datasetConfigs().find((d) => d.config.id === id)?.endpoint);
+    if (read && endpoint)
+      return this.openAt(ref, endpoint, ctx, {
+        generation: read.generation,
+        ...(read.embedding ? { embedding: read.embedding } : {}),
+        ...(read.options ? { datasetOptions: read.options } : {}),
+      });
     return withinContext(super.open(ref, ctx), ctx);
   }
 
@@ -69,27 +129,19 @@ const withoutEndpoints = (
   };
 };
 
-export const withoutEngines = (
-  catalog: unknown,
-  engines: string[],
-  warn?: (message: string) => void,
-) =>
-  withoutEndpoints(
-    catalog,
-    (e) => engines.includes(String(e.engine)),
-    'knowledge endpoints skipped, their engine needs a database',
-    warn,
-  );
+/** Every pgvector endpoint is on the knowledge server: `connection` takes only `knowledge` (issue 151). */
+export const onKnowledgeServer = (endpoint: { engine?: unknown } | undefined) =>
+  endpoint?.engine === 'pgvector';
 
 export const knowledgeServerEndpoints = (catalog: unknown) =>
   Object.entries((catalog as RawCatalog | undefined)?.endpoints ?? {})
-    .filter(([, e]) => e.options?.connection === 'knowledge')
+    .filter(([, e]) => onKnowledgeServer(e))
     .map(([name]) => name);
 
 export const withoutKnowledgeServer = (catalog: unknown, warn?: (message: string) => void) =>
   withoutEndpoints(
     catalog,
-    (e) => e.options?.connection === 'knowledge',
+    (e) => onKnowledgeServer(e),
     'knowledge endpoints skipped, no knowledge server is configured',
     warn,
   );

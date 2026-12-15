@@ -11,6 +11,7 @@ import {
   type Hit,
   type KnowledgeCapability,
   type KnowledgePort,
+  type PartRead,
   type SearchRequest,
   type SearchResult,
 } from './port.js';
@@ -19,13 +20,17 @@ const separator = '::';
 
 const rrf = (rank: number) => 1 / (60 + rank);
 
+/** The id one port's document has in `combineKnowledge(ports)`. */
+export const combinedDocument = (ports: Record<string, unknown>, port: string, document: string) =>
+  Object.keys(ports).length > 1 ? `${port}${separator}${document}` : document;
+
 export const combineKnowledge = (ports: Record<string, KnowledgePort>): KnowledgePort => {
   const entries = Object.entries(ports);
   const only = entries.length === 1 ? entries[0]?.[1] : undefined;
   if (only) return only;
   if (entries.length === 0) throw new Error('no datasets to combine');
 
-  const tag = (dataset: string, value: string) => `${dataset}${separator}${value}`;
+  const tag = (dataset: string, value: string) => combinedDocument(ports, dataset, value);
   const untag = (value: string): [string, string] | undefined => {
     const at = value.indexOf(separator);
     return at < 0 ? undefined : [value.slice(0, at), value.slice(at + separator.length)];
@@ -111,8 +116,21 @@ export const combineKnowledge = (ports: Record<string, KnowledgePort>): Knowledg
     return groups;
   };
 
+  const anyParts = entries.some(([, port]) => port.parts);
   return {
     info,
+    ...(anyParts
+      ? {
+          // A dataset that does not declare parts answers a read around its hit with none.
+          parts: async (chunkId: string, read: PartRead, n: number, budget: number) => {
+            const tagged = untag(chunkId);
+            const port = tagged ? ports[tagged[0]] : undefined;
+            if (!tagged || !port?.parts || !capabilitiesOf(port.info()).includes('parts'))
+              return { parts: [], units: [], cut: false };
+            return port.parts(tagged[1], read, n, budget);
+          },
+        }
+      : {}),
     search: async (request) => (await searchMany([request]))[0] ?? { hits: [] },
     searchMany,
     fetch: async (ids) => {

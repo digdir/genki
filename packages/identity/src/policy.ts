@@ -2,7 +2,7 @@ import type { Principal, Ref } from '@genai/contracts';
 import type { Decision, PolicyAction, PolicyDecisionPoint } from '@genai/kernel';
 import type { AltinnAuthorization, AltinnDecisionRequest } from './altinn.js';
 import { capabilityModes, grantsOf, keyReaches, keyReachesMode } from './api-keys.js';
-import { lockdownUserScope, trustedEntraScope } from './claims.js';
+import { serviceEntraScope, memberEntraScope, trustedEntraScope } from './claims.js';
 import type { VerifiedIdentity } from './verify.js';
 
 export interface IdentityLookup {
@@ -48,7 +48,8 @@ export const altinnPolicy = (options: AltinnPolicyOptions): PolicyDecisionPoint 
   ): Promise<AltinnDecisionRequest['subject'] | Decision> => {
     if (
       principal.scopes?.includes(trustedEntraScope) ||
-      principal.scopes?.includes(lockdownUserScope)
+      principal.scopes?.includes(memberEntraScope) ||
+      principal.scopes?.includes(serviceEntraScope)
     )
       return principal.authorizedFor?.some(
         (a) => a.org === tenant && a.actions?.includes(requirement.action),
@@ -130,5 +131,21 @@ export const keyGrantPolicy = (
         return deny('the API key is not granted this mode');
     }
     return inner.decide(principal, action, resource);
+  },
+});
+
+/** A guest invokes only the one service its app draws, and needs no Altinn right for it. */
+export const guestPolicy = (inner: PolicyDecisionPoint): PolicyDecisionPoint => ({
+  decide: async (principal, action, resource) => {
+    if (principal.kind !== 'guest') return inner.decide(principal, action, resource);
+    const confined = principal.confinedTo;
+    if (!confined?.service || !confined.client || principal.tenant !== confined.tenant)
+      return deny('a guest acts only through its app');
+    if (action === 'read-audit') return deny('a guest reads no audit');
+    if (action !== 'invoke') return inner.decide(principal, action, resource);
+    const [owner, service] = resource.id.split('/');
+    if (resource.kind !== 'capability' || owner !== confined.tenant || service !== confined.service)
+      return deny(`a guest only reaches the service ${confined.service}`);
+    return { allow: true };
   },
 });

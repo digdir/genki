@@ -5,8 +5,13 @@ const real = {
   ANSATTPORTEN_ISSUER: 'https://ansattporten.no',
   DATABASE_URL: 'postgres://db/genai',
   ALTINN_PDP_URL: 'https://platform.altinn.no',
+  EMPLOYEE_CLIENT_IDS: 'genki-portal,genki-console',
 };
 const dev = { GENAI_DEV_MODE: 'true' };
+const platformLogin = {
+  PLATFORM_LOGIN_CLIENT_ID: 'c0e4a5af-b2e1-4bba-9324-4caf55be8db5',
+  PLATFORM_APP_ORIGINS: 'https://portal.genki.digdir.cloud',
+};
 
 describe('booting the API', () => {
   it('refuses to start without an identity provider unless dev mode is on', () => {
@@ -19,18 +24,75 @@ describe('booting the API', () => {
   });
 
   it('uses the mock Altinn rights only in dev mode', () => {
-    const rest = { ANSATTPORTEN_ISSUER: real.ANSATTPORTEN_ISSUER, DATABASE_URL: real.DATABASE_URL };
+    const rest = {
+      ANSATTPORTEN_ISSUER: real.ANSATTPORTEN_ISSUER,
+      EMPLOYEE_CLIENT_IDS: real.EMPLOYEE_CLIENT_IDS,
+      DATABASE_URL: real.DATABASE_URL,
+    };
     expect(bootProblems(rest)).toEqual([expect.stringContaining('ALTINN_PDP_URL')]);
     expect(bootProblems({ ...dev, ...rest })).toEqual([]);
+  });
+
+  it('refuses Altinn from another environment than its Maskinporten, also in dev mode', () => {
+    const mixed = { ...real, MASKINPORTEN_ISSUER: 'https://test.maskinporten.no/' };
+    expect(bootProblems(mixed)).toEqual([expect.stringContaining('MASKINPORTEN_ISSUER')]);
+    expect(bootProblems({ ...dev, ...mixed })).toEqual([
+      expect.stringContaining('MASKINPORTEN_ISSUER'),
+    ]);
+  });
+
+  it('startup refuses GENAI_MOCK_RIGHTS outside dev mode', () => {
+    expect(bootProblems({ ...real, GENAI_MOCK_RIGHTS: 'true' })).toEqual([
+      expect.stringContaining('GENAI_MOCK_RIGHTS'),
+    ]);
+    expect(bootProblems({ ...dev, ...real, GENAI_MOCK_RIGHTS: 'true' })).toEqual([]);
+  });
+
+  it('refuses GENAI_FLAGS outside dev mode, so no flag is on for everyone in a shared environment', () => {
+    expect(bootProblems({ ...real, GENAI_FLAGS: 'blockStudio' })).toEqual([
+      expect.stringContaining('GENAI_FLAGS'),
+    ]);
+    expect(bootProblems({ ...real, GENAI_ENV: 'test', GENAI_FLAGS: 'blockStudio' })).toEqual([
+      expect.stringContaining('GENAI_FLAGS'),
+    ]);
+    expect(bootProblems({ ...dev, ...real, GENAI_FLAGS: 'blockStudio' })).toEqual([]);
+  });
+
+  it('refuses a GENAI_FLAGS key that is not registered, also in dev mode', () => {
+    expect(bootProblems({ ...dev, ...real, GENAI_FLAGS: 'blockStudio,blokkStudio' })).toEqual([
+      expect.stringContaining('blokkStudio'),
+    ]);
   });
 
   it('refuses to start without a database unless dev mode is on', () => {
     const rest = {
       ANSATTPORTEN_ISSUER: real.ANSATTPORTEN_ISSUER,
+      EMPLOYEE_CLIENT_IDS: real.EMPLOYEE_CLIENT_IDS,
       ALTINN_PDP_URL: real.ALTINN_PDP_URL,
     };
     expect(bootProblems(rest)).toEqual([expect.stringContaining('DATABASE_URL')]);
     expect(bootProblems({ ...dev, ...rest })).toEqual([]);
+  });
+
+  it('refuses to start outside dev mode with Ansattporten configured and no trusted employee clients', () => {
+    const untrusted = { ...real, EMPLOYEE_CLIENT_IDS: undefined };
+    expect(bootProblems(untrusted)).toEqual([expect.stringContaining('EMPLOYEE_CLIENT_IDS')]);
+    expect(bootProblems({ ...untrusted, EMPLOYEE_CLIENT_IDS: ' , ' })).toEqual([
+      expect.stringContaining('EMPLOYEE_CLIENT_IDS'),
+    ]);
+    expect(bootProblems(real)).toEqual([]);
+    expect(bootProblems(dev)).toEqual([]);
+  });
+
+  it('starts without EMPLOYEE_CLIENT_IDS when the portal and console sign in through the platform login', () => {
+    const untrusted = { ...real, EMPLOYEE_CLIENT_IDS: undefined };
+    expect(
+      bootProblems({
+        ...untrusted,
+        PLATFORM_LOGIN_CLIENT_ID: 'genki-platform-login',
+        PLATFORM_APP_ORIGINS: 'portal=https://portal.example.no',
+      }),
+    ).toEqual([]);
   });
 
   it('refuses to start with a malformed PLATFORM_TENANT, also in dev mode', () => {
@@ -43,52 +105,67 @@ describe('booting the API', () => {
     expect(bootProblems({ ...real, PLATFORM_TENANT: '213192752' })).toEqual([]);
   });
 
-  it('refuses to start when LOCKDOWN_ENTRA_GROUPS lists something that is not a group id', () => {
-    const groups = '0f0e0d0c-0b0a-4908-8706-050403020100, Digdir-ansatte';
+  it('starts without Altinn when member or operator groups give the rights', () => {
+    const withoutAltinn = { ...real, ...platformLogin, ALTINN_PDP_URL: '' };
 
-    expect(bootProblems({ ...real, LOCKDOWN_ENTRA_GROUPS: groups })).toEqual([
-      expect.stringContaining('Digdir-ansatte'),
-    ]);
     expect(
-      bootProblems({ ...real, LOCKDOWN_ENTRA_GROUPS: '0f0e0d0c-0b0a-4908-8706-050403020100' }),
+      bootProblems({
+        ...withoutAltinn,
+        MEMBER_ENTRA_GROUPS: '789b5488-39ec-47b3-9217-840e5cd957fd',
+      }),
     ).toEqual([]);
-    expect(bootProblems({ ...real, LOCKDOWN_ENTRA_EMAIL_DOMAIN: 'not a domain' })).toEqual([
-      expect.stringContaining('LOCKDOWN_ENTRA_EMAIL_DOMAIN'),
-    ]);
+    expect(
+      bootProblems({
+        ...withoutAltinn,
+        OPERATOR_ENTRA_GROUPS: '76d10637-d517-413c-a10b-84675a3ed64b',
+      }),
+    ).toEqual([]);
   });
 
-  it('startup refuses lockdown Entra groups without a client allowlist', () => {
-    const locked = {
-      ...real,
-      GENAI_LOCKDOWN: 'true',
-      LOCKDOWN_ENTRA_GROUPS: '0f0e0d0c-0b0a-4908-8706-050403020100',
-    };
-
-    expect(bootProblems(locked)).toEqual([expect.stringContaining('OPERATOR_CLIENT_IDS')]);
-    expect(bootProblems({ ...locked, GENAI_DEV_MODE: 'true' })).toEqual([
-      expect.stringContaining('OPERATOR_CLIENT_IDS'),
-    ]);
-    expect(bootProblems({ ...locked, OPERATOR_CLIENT_IDS: 'console,portal' })).toEqual([]);
-  });
-
-  it('refuses to start when LOCKDOWN_USER_GROUPS lists something that is not a group id', () => {
-    const userGroup = '789b5488-39ec-47b3-9217-840e5cd957fd';
+  it('refuses to start without Altinn when only the service group is set', () => {
+    const withoutAltinn = { ...real, ALTINN_PDP_URL: '' };
 
     expect(
-      bootProblems({ ...real, LOCKDOWN_USER_GROUPS: `${userGroup}, genki-test-users` }),
-    ).toEqual([expect.stringContaining('genki-test-users')]);
-    expect(bootProblems({ ...real, LOCKDOWN_USER_GROUPS: userGroup })).toEqual([]);
+      bootProblems({
+        ...withoutAltinn,
+        SERVICE_ENTRA_GROUPS: '30a76637-d1ff-4040-bc1f-fb9b8ccd749c',
+      }),
+    ).toEqual([expect.stringContaining('MEMBER_ENTRA_GROUPS')]);
   });
 
-  it('startup refuses lockdown user groups without a client allowlist', () => {
-    const locked = {
-      ...real,
-      GENAI_LOCKDOWN: 'true',
-      LOCKDOWN_USER_GROUPS: '789b5488-39ec-47b3-9217-840e5cd957fd',
-    };
+  it('refuses to start with a LOCKDOWN_ group setting, naming the setting it became', () => {
+    expect(
+      bootProblems({ ...real, LOCKDOWN_ENTRA_GROUPS: '76d10637-d517-413c-a10b-84675a3ed64b' }),
+    ).toEqual(['LOCKDOWN_ENTRA_GROUPS is now OPERATOR_ENTRA_GROUPS; rename it']);
+  });
 
-    expect(bootProblems(locked)).toEqual([expect.stringContaining('OPERATOR_CLIENT_IDS')]);
-    expect(bootProblems({ ...locked, OPERATOR_CLIENT_IDS: 'console,portal' })).toEqual([]);
+  it('refuses to start when a group setting lists something that is not a group id', () => {
+    expect(
+      bootProblems({
+        ...real,
+        ...platformLogin,
+        MEMBER_ENTRA_GROUPS: '789b5488-39ec-47b3-9217-840e5cd957fd, genki-test-users',
+      }),
+    ).toEqual([expect.stringContaining('genki-test-users')]);
+    expect(bootProblems({ ...real, ENTRA_EMAIL_DOMAIN: 'not a domain' })).toEqual([
+      expect.stringContaining('ENTRA_EMAIL_DOMAIN'),
+    ]);
+  });
+
+  it('starts with the service group and no service client list, since hosted clients admit them', () => {
+    expect(
+      bootProblems({ ...real, SERVICE_ENTRA_GROUPS: '2a2b2c2d-3e3f-4a4b-8c8d-9e9f0a0b0c0d' }),
+    ).toEqual([]);
+  });
+
+  it('startup refuses a platform client in the service client list', () => {
+    expect(
+      bootProblems({
+        ...real,
+        OPERATOR_CLIENT_IDS: 'genki-console',
+        SERVICE_ENTRA_CLIENT_IDS: 'ka-web,genki-portal,genki-console',
+      }),
+    ).toEqual([expect.stringContaining('genki-portal, genki-console')]);
   });
 
   it('startup refuses bare OPERATOR_SUBJECTS outside dev mode', () => {

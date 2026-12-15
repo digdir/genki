@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { inEnglish } from '@genai/i18n/react';
 import { App } from './App';
 import { mockEntra, operatorRole } from './auth';
 
@@ -90,26 +91,28 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('live platform settings', () => {
-  it('shows the current default, tenant and service values with Norwegian names', async () => {
+  it('shows the current default and the organisations with their own value, by Norwegian name', async () => {
     await open(platform().fetch);
 
-    const label = await screen.findByRole('button', { name: 'Treff som hentes (top-k)' });
-    const row = label.closest('tr') as HTMLElement;
-    expect(within(row).getAllByText('20').length).toBeGreaterThan(0);
-    expect((screen.getByRole('combobox', { name: 'Virksomhet' }) as HTMLSelectElement).value).toBe(
-      '991825827',
+    const table = await screen.findByRole('region', { name: 'Standardverdier' });
+    const row = within(table).getByText('Treff som hentes (top-k)').closest('tr') as HTMLElement;
+    expect(within(row).getByText('80')).toBeTruthy();
+    fireEvent.click(
+      within(row).getByRole('button', {
+        name: '1 virksomhet har egen verdi for treff som hentes (top-k)',
+      }),
     );
-    expect(screen.queryByText(/viser bare plattformstandardene/)).toBeNull();
+    expect(await screen.findByRole('dialog', { name: 'Treff som hentes (top-k)' })).toBeTruthy();
   });
 
   it('changes a default with a reason and shows the changelog', async () => {
     const { calls, fetch } = platform();
     await open(fetch);
-    fireEvent.click(await screen.findByRole('button', { name: 'Treff som hentes (top-k)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre treff som hentes (top-k)' }));
 
     expect(await screen.findByText('Færre treff gir raskere svar')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Verdi'), { target: { value: '60' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Forhåndsvis endring' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sjekk endringen' }));
     await screen.findByText('Lagres i revisjonsloggen.');
     const saved = () =>
       calls.find(
@@ -130,6 +133,61 @@ describe('live platform settings', () => {
     );
     expect(put?.body).toEqual({ value: 60 });
     expect(put?.reason).toBe('Raskere svar for alle');
+  });
+
+  it('previews a platform default with a preview reason the API accepts, then asks for the saving reason', async () => {
+    const { fetch: base } = platform();
+    const saved: string[] = [];
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/settings')
+        return json({
+          data: [
+            {
+              key: 'usage.monthlyTokens',
+              description: 'Tokens per month',
+              category: 'usage',
+              axis: 'service',
+              sensitivity: 'normal',
+              default: 100000000,
+              settableAt: ['platform'],
+              schema: { type: 'integer', minimum: 1 },
+            },
+          ],
+        });
+      if (path === '/settings/defaults')
+        return json({ data: [{ key: 'usage.monthlyTokens', version: 1, value: 100000000 }] });
+      if (path === '/settings/defaults/usage.monthlyTokens/changelog') return json({ data: [] });
+      if (path === '/settings/defaults/usage.monthlyTokens' && init?.method === 'PUT') {
+        const reason = decodeURIComponent(new Headers(init.headers).get('change-reason') ?? '');
+        if (reason.trim().length < 10) return json({ title: 'Invalid request', status: 400 }, 400);
+        if (url.search.includes('dryRun')) return json({ dryRun: true, services: [] });
+        saved.push(reason);
+        return json({ task: 't1', value: {} });
+      }
+      return base(input, init);
+    };
+    const auth = mockEntra({ name: 'Ola Drift', roles: [operatorRole] });
+    await auth.login();
+    window.location.hash = '#/settings';
+    render(inEnglish(<App auth={auth} fetch={fetch} />));
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Change tokens per month/i }));
+    fireEvent.change(await screen.findByLabelText('Value'), { target: { value: '150000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check the change' }));
+
+    await waitFor(() => expect(document.getElementById('grunn')).toBeTruthy());
+    expect(screen.queryByText(/Write a reason of at least/)).toBeNull();
+    await waitFor(() => {
+      if (!saved.length) {
+        fireEvent.change(document.getElementById('grunn') as HTMLElement, {
+          target: { value: 'More headroom for the pilots' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      }
+      expect(saved).toEqual(['More headroom for the pilots']);
+    });
   });
 
   it('edits a house style in a multi-line field and a short text in a single line', async () => {
@@ -157,11 +215,13 @@ describe('live platform settings', () => {
       return base(input, init);
     };
     await open(fetch);
-    fireEvent.click(await screen.findByRole('button', { name: 'Husstil for svar på bokmål' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Endre husstil for svar på bokmål' }),
+    );
 
     const field = await screen.findByLabelText('Verdi');
     expect(field.tagName).toBe('TEXTAREA');
-    fireEvent.click(await screen.findByRole('button', { name: 'Målform i svar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre målform i svar' }));
     expect((await screen.findByLabelText('Verdi')).tagName).toBe('INPUT');
   });
 
@@ -201,9 +261,9 @@ describe('live platform settings', () => {
       return base(input, init);
     };
     await open(fetch);
-    fireEvent.click(await screen.findByRole('button', { name: 'Treff som hentes (top-k)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre treff som hentes (top-k)' }));
     fireEvent.change(screen.getByLabelText('Verdi'), { target: { value: '60' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Forhåndsvis endring' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sjekk endringen' }));
 
     expect(await screen.findByText('rapportassistenten · Testetaten')).toBeTruthy();
     expect(screen.getByText('kunnskapsassistenten · Digdir: 20')).toBeTruthy();

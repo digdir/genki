@@ -1,10 +1,11 @@
 import { Button, Heading, Paragraph, Radio, Tag } from '@digdir/designsystemet-react';
 import { useLocale } from '@genai/i18n/react';
 import { defaultsOf, SchemaForm, type Value } from '@genai/schema-forms';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { ApiClient } from '../../api';
 import type { Recipe } from '../../api/recipes';
 import type { StrategyRef } from '../../data/service-definition';
+import { strategiesFor } from '../../data/strategies';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { RecipeDiagram } from './WayDiagram';
@@ -77,14 +78,14 @@ export const RecipeWay = ({
         : Promise.resolve(undefined),
     [api, tenant, pin?.id, pin?.version],
   );
-  const [mode, setMode] = useState<'recipe' | 'custom'>();
   if (state.status === 'loading') return <p className="meta">{t('setup.recipeLoading')}</p>;
   const recipes = state.status === 'ready' ? state.data : [];
   const latest = pin ? recipes.find((r) => r.id === pin.id) : undefined;
   const pinned = pinnedState.status === 'ready' ? pinnedState.data : undefined;
   const chosen = pinned ?? (latest && latest.version === pin?.version ? latest : undefined);
-  const fresh = Object.keys(strategy.config).length === 0;
-  const current = mode ?? (chosen || latest || (fresh && recipes.length > 0) ? 'recipe' : 'custom');
+  const builtins = strategiesFor(t);
+  const onRecipe =
+    strategy.id === 'step-flow' && pin !== undefined && (chosen ?? latest) !== undefined;
   const settings = settingsOf(strategy);
   const pick = (recipe: Recipe) =>
     onChange({
@@ -110,47 +111,35 @@ export const RecipeWay = ({
   return (
     <div className="stack-sm">
       {state.status === 'error' ? <p className="meta">{t('setup.recipeFailed')}</p> : null}
-      {recipes.length === 0 && state.status === 'ready' ? (
-        <p className="meta">{t('setup.recipeNone')}</p>
-      ) : null}
-      {recipes.length > 0 ? (
-        <fieldset className="plain-fieldset stack-xs">
-          <legend className="ds-label">{t('setup.variantWayHow')}</legend>
+      <fieldset className="plain-fieldset stack-xs">
+        <legend className="ds-label">{t('setup.recipePick', { name })}</legend>
+        {recipes.map((r) => (
           <Radio
-            name={`${prefix}-how`}
-            label={t('setup.variantWayRecipe')}
-            description={t('setup.variantWayRecipeDesc')}
-            checked={current === 'recipe'}
-            onChange={() => setMode('recipe')}
+            key={r.ref}
+            name={`${prefix}-recipe`}
+            label={r.title[locale]}
+            description={
+              r.origin === 'shared'
+                ? `${r.summary[locale]} ${t('setup.recipeSharedByDigdir')}`
+                : r.summary[locale]
+            }
+            checked={onRecipe && pin?.id === r.id}
+            onChange={() => pick(r)}
           />
+        ))}
+        {builtins.map((b) => (
           <Radio
-            name={`${prefix}-how`}
-            label={t('setup.variantWayCustom')}
-            description={t('setup.variantWayCustomDesc')}
-            checked={current === 'custom'}
-            onChange={() => setMode('custom')}
+            key={b.id}
+            name={`${prefix}-recipe`}
+            label={b.name}
+            description={b.description}
+            checked={strategy.id === b.id && !onRecipe}
+            onChange={() => onChange({ id: b.id, version: 1, config: {} })}
           />
-        </fieldset>
-      ) : null}
-      {current === 'recipe' && recipes.length > 0 ? (
+        ))}
+      </fieldset>
+      {onRecipe ? (
         <>
-          <fieldset className="plain-fieldset stack-xs">
-            <legend className="ds-label">{t('setup.recipePick', { name })}</legend>
-            {recipes.map((r) => (
-              <Radio
-                key={r.ref}
-                name={`${prefix}-recipe`}
-                label={r.title[locale]}
-                description={
-                  r.origin === 'shared'
-                    ? `${r.summary[locale]} ${t('setup.recipeSharedByDigdir')}`
-                    : r.summary[locale]
-                }
-                checked={pin?.id === r.id}
-                onChange={() => pick(r)}
-              />
-            ))}
-          </fieldset>
           {pin && (chosen || latest) ? (
             <div className="row-wrap">
               <Tag data-size="sm" data-color="neutral">

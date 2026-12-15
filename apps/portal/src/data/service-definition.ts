@@ -79,6 +79,7 @@ export interface RiskConfirmation {
   at?: string;
   reasons?: string[];
   riskClass?: RiskClass;
+  unmaskedInput?: { mediaType: string; reason: string }[];
 }
 
 export interface ServiceSpec {
@@ -101,16 +102,30 @@ export interface ServiceSpec {
   strategy: StrategyRef;
   knowledge?: {
     datasets?: DatasetRef[];
+    /** Read as `uploads.conversation`, which replaces it (#1170); never written on. */
     runtimeDocuments?: boolean;
     retrieval?: Record<string, unknown>;
     reranker?: string;
   };
+  /** Where a person's uploads go (ADR 0077). */
+  uploads?: {
+    /** Takes files sent with a question, kept for the conversation (#1170). */
+    conversation?: boolean;
+    /** Each person keeps their own documents, «Dine dokumenter». */
+    kept?: boolean;
+    /** Documents in a person's projects; left out, it follows `kept` (#1374). */
+    projectDocuments?: boolean;
+    keptTurns?: 'hidden' | 'visible';
+  };
+  /** Memory across conversations (ADR 0088); absent means off. */
+  memory?: { about?: boolean; learn?: boolean; retentionDays?: number; model?: string };
   tools?: ToolRef[];
   skills?: string[];
   model: {
     primary: string;
     fallback?: string;
     roles?: Record<string, string>;
+    operations?: Record<string, string>;
     residency?: string;
   };
   guardrails?: Record<string, unknown>;
@@ -122,6 +137,7 @@ export interface ServiceSpec {
   batch?: { enabled: boolean };
   evaluation?: { testSets?: string[]; gates?: string[] };
   improve?: { allow?: string[] };
+  interface?: { layout?: unknown };
 }
 
 export interface ServiceDefinition {
@@ -141,6 +157,14 @@ const tree = (v: unknown): Tree =>
 
 const withoutUndefined = <T extends object>(o: T): T =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+
+export const keepSharing = (
+  next: ServiceDefinition,
+  current: ServiceDefinition,
+): ServiceDefinition => ({
+  ...next,
+  spec: withoutUndefined({ ...next.spec, availableTo: current.spec.availableTo }) as ServiceSpec,
+});
 
 export const asServiceDefinition = (raw: Record<string, unknown>): ServiceDefinition => {
   const metadata = tree(raw.metadata);

@@ -19,8 +19,8 @@ export const services = defineNamespace({
   platformStrategyOnly: 'Bare plattformen kan publisere tjenester med denne strategien.',
   rightUseServices: 'Bruke tjenester',
   rightManageServices: 'Administrere tjenester',
-  rightManageDatasets: 'Administrere datasett',
-  rightRegisterBuildingBlocks: 'Registrere byggeklosser',
+  rightManageDatasets: 'Administrere dokumentsamlinger',
+  rightRegisterBuildingBlocks: 'Legge til i katalogen',
   rightViewUsage: 'Se forbruk og kostnad',
   blockNeedsApproval: '«{name}» krever godkjenning før den kan brukes hos virksomheten.',
   notAllowedHere: '{id} er ikke tillatt hos dere.',
@@ -61,10 +61,56 @@ export const services = defineNamespace({
   connectorName: 'Kobling for {service}',
   seedReason: 'Lastet fra den lokale konfigurasjonen',
   archivedByTenant: 'Tjenesten er arkivert og kan ikke kjøres.',
+  archiveBeforeDelete: 'Bare en arkivert tjeneste kan slettes. Arkiver tjenesten først.',
+  archivedReadOnly: 'Tjenesten er arkivert og kan bare leses. Gjenopprett den for å endre den.',
+  reactivateOutdated:
+    'Den siste versjonen er ikke lenger gyldig: {problems}. Sett tjenesten på pause, publiser en versjon som retter dette, og aktiver den så.',
   pausedByTenant: 'Tjenesten er satt på pause. Begrunnelse: {reason}',
   variantAnswer: 'Svar med kilder',
   variantDefault: 'Standard',
   variantRetrieveOnly: 'Bare søk',
   boundOutside: 'API-nøkkelen er knyttet til tjenesten {service} og kan ikke bruke {name}.',
   devLoginUnknownPerson: 'Fant ikke testpersonen',
+  environmentInvalid:
+    '`GenAI-Environment` må være et miljønavn med små bokstaver, sifre og bindestrek, for eksempel test.',
+  environmentNotAllowed: 'Nøkkelen eller frontenden har ikke tilgang til miljøet {environment}.',
+  environmentMissing: 'Tjenesten {service} har ikke miljøet {environment}.',
+  environmentName:
+    'Miljønavnet må ha små bokstaver, sifre og bindestrek og begynne med en bokstav.',
+  environmentExists: 'Tjenesten har allerede miljøet {environment}.',
+  environmentDescription: 'Beskrivelsen er tekst på høyst {max} tegn.',
+  environmentProdFixed: 'Utgaven i bruk finnes alltid og kan ikke legges til eller fjernes.',
+  environmentTooMany: 'En tjeneste kan ha høyst {max} miljøer.',
+  environmentSame: 'Et miljø kan ikke fremmes til seg selv.',
+  environmentMoved:
+    'Miljøet {environment} kjører nå versjon {version}, ikke versjon {expected}. Sjekk versjonene og prøv igjen.',
+  environmentNoVersion: 'Tjenesten har ingen publisert versjon {version}.',
+  environmentNoEarlier: 'Miljøet {environment} har ingen tidligere versjon å rulle tilbake til.',
+  environmentProdBehind:
+    'I bruk er utgave {version}, ikke den nyeste. Publiser den nyeste utgaven før du fjerner den siste testutgaven.',
+  environmentNotPublished: 'Tjenesten er ikke publisert.',
+  environmentOnlyProd:
+    'Tjenesten har bare utgaven i bruk. Publiser en tidligere utgave på nytt i stedet for å publisere fra testutgaven eller angre publisering.',
+  notForGuests: 'Gjester kan ikke bruke denne tjenesten.',
+  environmentPinNotAllowed:
+    'Versjon {version} kjører ikke i noe miljø denne nøkkelen eller frontenden kan bruke.',
+  environmentBlockUnknown:
+    'Fant ikke designelementet {block} i den utgaven, eller organisasjonen kan ikke bruke det.',
+  environmentBlockNotPlaced:
+    'Versjonen miljøet {environment} kjører, bruker ikke designelementet {block}.',
+  environmentBlockSame: 'Miljøet {environment} bruker allerede utgave {edition} av {block}.',
+  environmentBlockNoEarlier:
+    'Miljøet {environment} har ingen tidligere utgave av {block} å rulle tilbake til.',
+  environmentBlockEdition: 'Oppgi utgaven av designelementet som et positivt heltall.',
+  publishNeedsReason: 'Skriv hva som er endret, og hvorfor, før du publiserer.',
+  environmentBlockKeepsLatest:
+    'Samme som versjon {version}, siden {block} bare ble byttet i miljøet {environment}: {reason}',
+  environmentBlockRollbackLive: 'Bare utgaven i bruk kan gå tilbake. Testutgaven blir der den er.',
+  environmentBlockEnvironmentVersion: 'Oppgi versjonen miljøet kjører, som et positivt heltall.',
+  environmentBlockLatestMoved:
+    'Den nyeste versjonen er nå versjon {version}, og miljøene som fulgte publiseringer, er låst der de var. Publiser testutgaven på nytt.',
+  environmentBlockDraftFollowed: 'Fulgte publisert versjon {version}: {reason}',
+  environmentPublishedMeanwhile:
+    'Tjenesten ble publisert mens endringen ble laget. Last inn versjonene og prøv igjen.',
+  costBasisRecentRuns: 'snittet av kjøringene hos eieren de siste 30 dagene, avrundet',
 });

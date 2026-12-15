@@ -1,0 +1,26 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata:
+  tenant: '991825827'
+  id: t-research-assistant
+  name: Oversikt over kildene
+spec:
+  purpose: 'Søker bredt og samler det kildene sier, for spørsmål som trenger en oversikt.'
+  technique:
+    origin: research-assistant@1
+    purpose: answer
+    presets:
+      - id: standard
+        default: true
+  steps:
+    - id: agent
+      block: agent@1
+      input:
+        query: '{{input.query}}'
+        history: '{{input.history}}'
+      params:
+        variant: "{{vars.variant ?? 'faithful'}}"
+        retrieval:
+          retrieveTopK: 150
+          rerank:
+            candidateK: 60

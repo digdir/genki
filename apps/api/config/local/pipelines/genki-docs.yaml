@@ -9,7 +9,6 @@ spec:
     include:
       - README.md
       - CONTRIBUTING.md
-      - SECURITY.md
       - docs/**/*.md
       - docs/architecture/modules/*.yaml
       - packages/*/README.md
@@ -21,3 +20,6 @@ spec:
     keepExtension: true
     titleFrom: heading
     extensions: [.md, .yaml]
+  chunking:
+    strategy:
+      kind: header-based

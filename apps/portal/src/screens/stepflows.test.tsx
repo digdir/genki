@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exampleFlows } from '../data/stepflows';
-import { mockFetch } from '../mock';
+import { exampleStepFlow, mockFetch } from '../mock';
 import { expectAccessible, failingFetch, renderAt } from '../test-utils';
 import { parseYaml, toYaml } from '../yaml';
 import { platformStepBlocks } from '../mock/step-blocks';
@@ -30,7 +30,7 @@ const asWritten = (value: unknown): unknown =>
       : value;
 
 const flows = Object.fromEntries(exampleFlows.map((f) => [f.id, f]));
-const base = '#/step-flows/svar-med-kilder';
+const base = '#/developer/step-flows/svar-med-kilder';
 
 type Call = { url: string; method: string; body: unknown; headers: Headers };
 
@@ -52,16 +52,25 @@ const recording = () => {
 
 const openService = async (query = '', fetch?: typeof globalThis.fetch) => {
   await renderAt(`${base}${query}`, fetch);
-  await screen.findByRole('heading', { level: 1, name: 'Arbeidsmåte' });
+  await screen.findByRole('tab', { name: /^Diagram/ });
 };
 
-const openLibrary = async (fetch?: typeof globalThis.fetch) => {
-  await renderAt('#/step-flows', fetch);
-  await screen.findByRole('heading', { level: 1, name: 'Stegflyter' });
+const openHome = async (fetch?: typeof globalThis.fetch) => {
+  await renderAt('#/developer/step-flows', fetch);
+  await screen.findByRole('heading', { level: 2, name: 'Arbeidsflyter' });
 };
 
-const picker = () => screen.getByRole('combobox', { name: 'Stegflyt' }) as HTMLSelectElement;
-const yamlBox = () => screen.getByLabelText('Stegflyt som YAML') as HTMLTextAreaElement;
+const choose = (input: HTMLElement, value: string, label: string) => {
+  const item = document.createElement('data');
+  item.value = value;
+  item.textContent = label;
+  act(() => {
+    input
+      .closest('ds-suggestion')
+      ?.dispatchEvent(new CustomEvent('comboboxbeforeselect', { detail: item, cancelable: true }));
+  });
+};
+const yamlBox = () => screen.getByLabelText('Arbeidsflyt som YAML') as HTMLTextAreaElement;
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
@@ -82,10 +91,10 @@ const pickBlock = (name: RegExp) => {
 };
 
 const pasteYaml = async (text: string) => {
-  fireEvent.click(screen.getByRole('tab', { name: 'YAML' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Teknisk tekst' }));
   fireEvent.change(yamlBox(), { target: { value: text } });
   fireEvent.click(screen.getByRole('button', { name: 'Bruk endringene' }));
-  await screen.findByText('YAML er brukt. Diagrammet er oppdatert.');
+  await screen.findByText('Den tekniske teksten er brukt. Diagrammet er oppdatert.');
   fireEvent.click(screen.getByRole('tab', { name: 'Diagram' }));
 };
 afterEach(() => {
@@ -93,21 +102,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('Arbeidsmåte in the step flow editor', () => {
-  it('shows tabs, crumbs, the strategy chooser and the default flow diagram', async () => {
+describe('the step flow editor', () => {
+  it('opens on the flow itself with a back link to Arbeidsflyter and its diagram, with no strategy chooser and no library tab', async () => {
     await openService();
-    expect(screen.getByRole('tab', { name: 'I tjenesten' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-    expect(screen.getByRole('tab', { name: 'Bibliotek: Stegflyter' })).toBeTruthy();
-    const crumbs = screen.getByRole('navigation', { name: 'Brødsmuler' });
-    expect(within(crumbs).getByRole('link', { name: 'Rapportassistenten' })).toBeTruthy();
-    const group = screen.getByRole('radiogroup', { name: 'Arbeidsmåte' });
-    expect(within(group).getAllByRole('radio')).toHaveLength(5);
+    expect(screen.queryByRole('tab', { name: 'Bibliotek: Arbeidsflyter' })).toBeNull();
     expect(
-      (within(group).getByRole('radio', { name: 'Fast stegflyt' }) as HTMLInputElement).checked,
-    ).toBe(true);
-    expect(picker().value).toBe('svar-med-kilder');
+      within(screen.getByRole('main'))
+        .getByRole('link', { name: 'Arbeidsflyter' })
+        .getAttribute('href'),
+    ).toBe('#/developer/step-flows');
+    expect(screen.getByRole('heading', { level: 1, name: 'Svar med kilder' })).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'Teknikk' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Arbeidsflyt' })).toBeNull();
     expect(screen.getByText(/Brukes også av Spør veilederen, Intern spørsmålsbank/)).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Stegene i flyten' })).toBeTruthy();
     expect(
@@ -118,54 +124,13 @@ describe('Arbeidsmåte in the step flow editor', () => {
   });
 
   it.each([
-    ['ett', 'Ett steg'],
-    ['agent', 'Agent (søker selv)'],
-    ['auto', 'La assistenten velge'],
-    ['debatt', 'Flere modeller drøfter'],
-  ])('renders the %s strategy from its schema', async (id, name) => {
-    await openService(`?strategi=${id}`);
-    expect(screen.getByRole('heading', { level: 2, name })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Slik kjører den' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Innstillinger' })).toBeTruthy();
-    expect(screen.queryByRole('list', { name: 'Stegene i flyten' })).toBeNull();
-    expectAccessible();
-  });
-
-  it('shows agent tools with versioned references and validates numbers', async () => {
-    await openService('?strategi=agent');
-    expect(
-      screen.getByRole('checkbox', { name: /Klarspråk · digdir\.klarsprak@2\.3/ }),
-    ).toBeTruthy();
-    expect(screen.getByText(/Ny versjon @2\.4 er tilgjengelig/)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Siste testkjøring' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/Maks antall steg/), { target: { value: '999' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lagre' }));
-    expect(await screen.findByText('Rett feilene i innstillingene før du lagrer.')).toBeTruthy();
-    expectAccessible();
-  });
-
-  it('switches strategy with the chooser', async () => {
-    await openService();
-    fireEvent.click(screen.getByRole('radio', { name: 'Ett steg' }));
-    expect(screen.getByRole('heading', { level: 2, name: 'Ett steg' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Lagre' }));
-    expect(await screen.findByText(/Ett steg er lagret/)).toBeTruthy();
-  });
-
-  it.each([
-    ['svar', 'svar-med-kilder'],
-    ['sak', 'saksforberedelse'],
-    ['post', 'sorter-post'],
-  ])('picks flyt=%s from the query', async (q, id) => {
+    ['svar', 'Svar med kilder'],
+    ['sak', 'Saksforberedelse'],
+    ['post', 'Sorter post'],
+  ])('picks flyt=%s from the query', async (q, name) => {
     await openService(`?flyt=${q}`);
-    expect(picker().value).toBe(id);
+    expect(screen.getByRole('heading', { level: 1, name })).toBeTruthy();
     expectAccessible();
-  });
-
-  it('changes flow with the picker', async () => {
-    await openService();
-    fireEvent.change(picker(), { target: { value: 'saksforberedelse' } });
-    expect(picker().value).toBe('saksforberedelse');
   });
 
   it('shows Gjenta, For hver, Velg and Delflyt controls', async () => {
@@ -261,7 +226,7 @@ describe('live validation and step editor', () => {
     ])
       expect(labels).toContain(label);
     fireEvent.change(picker, { target: { value: 'documents' } });
-    expect(within(panel).getByText(/Lister dokumenter fra datasettene/)).toBeTruthy();
+    expect(within(panel).getByText(/Lister dokumenter fra dokumentsamlingene/)).toBeTruthy();
     expectAccessible();
   });
 
@@ -312,7 +277,7 @@ describe('editing real building blocks', () => {
     });
     await waitFor(() => expectAccessible());
     fireEvent.click(within(panel).getByRole('button', { name: 'Bruk' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'YAML' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Teknisk tekst' }));
 
     const text = yamlBox().value;
     expect(text).toContain('block: table@1');
@@ -331,7 +296,7 @@ describe('new step flow fields', () => {
     expect(within(dialog).getByText('table@1')).toBeTruthy();
     expectAccessible();
     fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Søk' }), {
-      target: { value: 'tabell' },
+      target: { value: 'tabell med kilder' },
     });
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
     fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Søk' }), {
@@ -411,7 +376,7 @@ describe('new step flow fields', () => {
     });
     await waitFor(() => expectAccessible());
     fireEvent.click(within(panel).getByRole('button', { name: 'Bruk' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'YAML' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Teknisk tekst' }));
     expect(yamlBox().value).toMatch(
       /- key: goal\s+label: Mål\s+from: goal\s+- key: document\s+label: Dokument\s+from: document\.title/,
     );
@@ -431,7 +396,7 @@ describe('new step flow fields', () => {
     expect(within(group).getByText(/står i resultatet med grunnen/)).toBeTruthy();
     fireEvent.click(within(group).getByRole('radio', { name: /Stopp flyten/ }));
     fireEvent.click(within(panel).getByRole('button', { name: 'Bruk' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'YAML' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Teknisk tekst' }));
     expect(yamlBox().value).not.toContain('onError: skip');
   });
 
@@ -451,7 +416,7 @@ describe('new step flow fields', () => {
     expect(within(panel).getByText('x_reasoning_effort')).toBeTruthy();
     expect(within(panel).getByText('["###"]')).toBeTruthy();
     fireEvent.click(within(panel).getByRole('button', { name: 'Bruk' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'YAML' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Teknisk tekst' }));
     expect(yamlBox().value).toContain('x_reasoning_effort: low');
   });
 });
@@ -477,7 +442,9 @@ describe('YAML tab', () => {
     });
     expect(screen.getByText('Ulagrede endringer')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Bruk endringene' }));
-    expect(await screen.findByText('YAML er brukt. Diagrammet er oppdatert.')).toBeTruthy();
+    expect(
+      await screen.findByText('Den tekniske teksten er brukt. Diagrammet er oppdatert.'),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Diagram' }));
     expect(screen.getByRole('button', { name: 'Endre steget Planlegg søket' })).toBeTruthy();
   });
@@ -488,7 +455,9 @@ describe('YAML tab', () => {
       await openService('?visning=yaml');
       fireEvent.change(yamlBox(), { target: { value: text } });
       fireEvent.click(screen.getByRole('button', { name: 'Bruk endringene' }));
-      expect(await screen.findByText('YAML er brukt. Diagrammet er oppdatert.')).toBeTruthy();
+      expect(
+        await screen.findByText('Den tekniske teksten er brukt. Diagrammet er oppdatert.'),
+      ).toBeTruthy();
       const original = parseYaml(text) as { metadata: { name: string }; spec: { steps: unknown } };
       const written = parseYaml(yamlBox().value) as typeof original;
       expect(written.metadata.name).toBe(original.metadata.name);
@@ -632,56 +601,368 @@ describe('YAML model', () => {
   });
 });
 
-describe('library', () => {
-  it('lists cards for design flows and live StepFlow definitions', async () => {
-    const { calls, fetch } = recording();
-    await openLibrary(fetch);
+describe('Arbeidsflyter in Integrasjoner', () => {
+  it('lists the step flows in a table with their version and the services that use them', async () => {
+    await openHome();
+    expect(screen.getByRole('heading', { level: 1, name: 'For utviklere' })).toBeTruthy();
+    const table = await screen.findByRole('table', { name: 'Arbeidsflyter' });
+    const postruting = within(table).getByRole('link', { name: 'Postruting' });
+    expect(postruting.getAttribute('href')).toBe('#/developer/step-flows/postruting');
+    expect(within(table).getByRole('link', { name: 'Høringsoppsummering' })).toBeTruthy();
     expect(
-      screen.getByRole('tab', { name: 'Bibliotek: Stegflyter' }).getAttribute('aria-selected'),
+      within(table)
+        .getAllByRole('columnheader')
+        .map((c) => c.textContent),
+    ).toEqual(['Arbeidsflyt', 'Gjeldende utgave', 'Brukes av']);
+    expect(screen.getByRole('link', { name: 'Ny arbeidsflyt' }).getAttribute('href')).toBe(
+      '#/developer/step-flows/new',
+    );
+    expectAccessible();
+  });
+
+  it('filters the step flows by who made them', async () => {
+    await openHome();
+    const table = await screen.findByRole('table', { name: 'Arbeidsflyter' });
+    const own = screen.getByRole('button', { name: /^Våre/ });
+    fireEvent.click(own);
+    expect(own.getAttribute('aria-pressed')).toBe('true');
+    expect(own.closest('.sf-chips')).toBeTruthy();
+    expect(within(table).getByRole('link', { name: 'Postruting' })).toBeTruthy();
+    expect(within(table).queryByRole('link', { name: 'Høringsoppsummering' })).toBeNull();
+  });
+
+  it('shows the Fra andre filter only when another organisation has shared a step flow', async () => {
+    await openHome();
+    await screen.findByRole('table', { name: 'Arbeidsflyter' });
+    expect(screen.getByRole('button', { name: /^Fra andre \d+$/ })).toBeTruthy();
+    cleanup();
+
+    const inner = mockFetch();
+    const ownOnly: typeof globalThis.fetch = async (input, init) => {
+      const response = await inner(input, init);
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!url.includes('step_flow')) return response;
+      const body = (await response.json()) as { data: { publisher: { type: string } }[] };
+      body.data = body.data.filter((flow) => flow.publisher.type !== 'shared');
+      return new Response(JSON.stringify(body), {
+        status: response.status,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    await openHome(ownOnly);
+    await screen.findByRole('table', { name: 'Arbeidsflyter' });
+    expect(screen.queryByRole('button', { name: /^Fra andre/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Våre/ })).toBeTruthy();
+  });
+
+  const archiving = (status: number) => {
+    const { calls, fetch } = recording();
+    const answered: typeof globalThis.fetch = async (input, init) => {
+      if (init?.method === 'DELETE') {
+        calls.push({
+          url: String(input),
+          method: 'DELETE',
+          body: undefined,
+          headers: new Headers(init.headers),
+        });
+        return new Response(
+          JSON.stringify(
+            status === 200
+              ? { id: 'x', archived: true, version: 1 }
+              : { type: 'urn:genai:problem:step-flow-in-use', status, errors: [], usedBy: [] },
+          ),
+          { status, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      const response = await fetch(input, init);
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!url.includes('kind=step_flow')) return response;
+      const body = (await response.json()) as {
+        data: { publisher: { type: string }; usedBy: unknown[] }[];
+      };
+      const own = body.data.find((flow) => flow.publisher.type === 'own');
+      if (own) own.usedBy = [];
+      return new Response(JSON.stringify(body), {
+        status: response.status,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    return { calls, fetch: answered };
+  };
+
+  const archiveFirst = async () => {
+    const table = await screen.findByRole('table', { name: 'Arbeidsflyter' });
+    const button = within(table).getByRole('button', { name: /^Arkiver / });
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Begrunnelse/), {
+      target: { value: 'Rydder bort en testflyt' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Arkiver' }));
+    return { button };
+  };
+
+  it('archives an unused step flow of our own with a reason and says so', async () => {
+    const { calls, fetch } = archiving(200);
+    await openHome(fetch);
+
+    const { button } = await archiveFirst();
+
+    expect(await screen.findByText(/er arkivert\.$/)).toBeTruthy();
+    const sent = calls.find((c) => c.method === 'DELETE');
+    expect(sent?.url).toMatch(/\/step-flows\/[^/]+$/);
+    expect(decodeURIComponent(sent?.headers.get('change-reason') ?? '')).toBe(
+      'Rydder bort en testflyt',
+    );
+    expect(button.getAttribute('aria-label')).toMatch(/^Arkiver /);
+  });
+
+  it('explains that a step flow a service uses cannot be archived', async () => {
+    const { fetch } = archiving(409);
+    await openHome(fetch);
+
+    await archiveFirst();
+
+    expect(
+      await screen.findByText('En tjeneste bruker arbeidsflyten, så den kan ikke arkiveres.'),
+    ).toBeTruthy();
+  });
+
+  it('offers to archive only our own step flows that no service uses', async () => {
+    await openHome(archiving(200).fetch);
+    const table = await screen.findByRole('table', { name: 'Arbeidsflyter' });
+    const row = within(table)
+      .getByRole('button', { name: /^Arkiver / })
+      .closest('tr') as HTMLElement;
+    expect(within(row).getByText('Ingen tjenester ennå')).toBeTruthy();
+    expect(within(row).queryByText(/^Fra /)).toBeNull();
+  });
+
+  it('sends the old step flow addresses to Integrasjoner, keeping the flow and the query', async () => {
+    await renderAt('#/step-flows/postruting?flyt=sak');
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/developer/step-flows/postruting?flyt=sak'),
+    );
+    cleanup();
+    await renderAt('#/step-flows');
+    await waitFor(() => expect(window.location.hash).toBe('#/developer/step-flows'));
+  });
+
+  it('opens the editor at #/developer/step-flows/:id', async () => {
+    await renderAt('#/developer/step-flows/postruting');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Postruting' })).toBeTruthy();
+  });
+
+  it('says a save makes a new version of the step flow, not of a service, when one service uses it', async () => {
+    await renderAt('#/developer/step-flows/postruting');
+    expect(
+      await screen.findByText('Endringer lagres som en ny utgave av arbeidsflyten.'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/ny versjon av tjenesten/)).toBeNull();
+  });
+
+  it('lists the published versions of a flow under Historikk in the editor', async () => {
+    await renderAt('#/developer/step-flows/postruting');
+    expect(await screen.findByRole('tab', { name: 'Historikk' })).toBeTruthy();
+    const versions = await screen.findByRole('region', {
+      name: 'Historikk for Postruting',
+      hidden: true,
+    });
+    expect(await within(versions).findByText('v2')).toBeTruthy();
+    expect(within(versions).getByText('Klager går til klageenheten.')).toBeTruthy();
+    expect(within(versions).getByText('v1')).toBeTruthy();
+  });
+
+  it('offers to pin the flow to the service it was opened from, with a way back to that service', async () => {
+    await renderAt(`${base}?service=rapportassistent`);
+    await screen.findByRole('tab', { name: /^Diagram/ });
+    expect(
+      within(screen.getByRole('main'))
+        .getByRole('link', { name: /^Tilbake til/ })
+        .getAttribute('href'),
+    ).toBe('#/services/rapportassistent');
+    expect(screen.getByRole('button', { name: 'Fest denne utgaven i tjenesten' })).toBeTruthy();
+  });
+
+  it('pins the current version of a flow to a chosen service through its draft', async () => {
+    const { calls, fetch } = recording();
+    await renderAt('#/developer/step-flows/saksforberedelse', fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Saksforberedelse' });
+    fireEvent.click(screen.getByRole('button', { name: 'Bruk i en tjeneste' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Bruk Saksforberedelse i en tjeneste',
+    });
+    const input = within(dialog).getByRole('combobox', { name: 'Tjeneste' });
+    const options = () =>
+      [...dialog.querySelectorAll<HTMLOptionElement>('u-option, option')].filter((o) => o.value);
+    await waitFor(() => expect(options().length).toBeGreaterThan(0));
+    const option = options()[0] as HTMLOptionElement;
+    choose(input, option.value, option.label);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Koble til tjenesten' }));
+
+    expect(await within(dialog).findByText(/er koblet til .+ i et utkast/)).toBeTruthy();
+    const saved = calls.find(
+      (c) => c.method === 'PUT' && c.url.endsWith(`/services/${option.value}/draft`),
+    );
+    const version = flows.saksforberedelse?.version;
+    expect(
+      (saved?.body as { definition: { spec: { strategy: unknown } } }).definition.spec.strategy,
+    ).toMatchObject({ id: 'step-flow', config: { flow: `saksforberedelse@${version}` } });
+    expect(saved?.headers.get('change-reason')).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/definitions'))).toBe(false);
+  });
+
+  it('lets an unsaved edit with errors leave the published version free to connect', async () => {
+    await openService();
+    fireEvent.click(screen.getByRole('button', { name: 'Endre steget Søk i rapportene' }));
+    const panel = screen.getByRole('dialog', { name: 'Søk i rapportene' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Slett steget' }));
+    expect(await screen.findByRole('heading', { level: 2, name: /feil i flyten/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Bruk i en tjeneste' }));
+    const dialog = await screen.findByRole('dialog', { name: /^Bruk .+ i en tjeneste$/ });
+    expect(within(dialog).queryByText(/Arbeidsflyten har \d+ feil/)).toBeNull();
+    expect(
+      within(dialog)
+        .getByRole('button', { name: 'Koble til tjenesten' })
+        .getAttribute('aria-disabled'),
+    ).toBeNull();
+  });
+
+  it('connects a published flow when the list of step types cannot be loaded', async () => {
+    const definition = {
+      ...exampleStepFlow.latest.definition,
+      metadata: { id: 'sf-hoering', name: 'Høringsoppsummering', version: 3 },
+    };
+    await renderAt(
+      '#/developer/step-flows/sf-hoering',
+      failingFetch(
+        /\/step-flows\/blocks$/,
+        503,
+        mockFetch(undefined, undefined, undefined, undefined, {
+          features: {
+            blocks: {
+              flowDefinitions: {
+                'sf-hoering': {
+                  id: 'sf-hoering',
+                  owner: 'digdir',
+                  version: 3,
+                  publishedAt: '2026-10-01T10:00:00Z',
+                  yaml: '',
+                  definition,
+                },
+              },
+            },
+          },
+        }),
+      ),
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Høringsoppsummering' });
+    fireEvent.click(screen.getByRole('button', { name: 'Bruk i en tjeneste' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Bruk Høringsoppsummering i en tjeneste',
+    });
+    const connect = within(dialog).getByRole('button', { name: 'Koble til tjenesten' });
+    await waitFor(() => expect(connect.getAttribute('aria-disabled')).toBeNull());
+    expect(within(dialog).queryByText(/Arbeidsflyten har \d+ feil/)).toBeNull();
+  });
+
+  it('refuses to connect a published flow whose steps have errors', async () => {
+    const definition = {
+      ...exampleStepFlow.latest.definition,
+      metadata: { id: 'sf-hoering', name: 'Høringsoppsummering', version: 3 },
+      spec: { steps: [{ id: 'a', name: 'A', block: '', input: {} }] },
+    };
+    await renderAt(
+      '#/developer/step-flows/sf-hoering',
+      mockFetch(undefined, undefined, undefined, undefined, {
+        features: {
+          flags: { tenant: {} },
+          blocks: {
+            flowDefinitions: {
+              'sf-hoering': {
+                id: 'sf-hoering',
+                owner: 'digdir',
+                version: 3,
+                publishedAt: '2026-10-01T10:00:00Z',
+                yaml: '',
+                definition,
+              },
+            },
+          },
+        },
+      }),
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Høringsoppsummering' });
+    fireEvent.click(screen.getByRole('button', { name: 'Bruk i en tjeneste' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Bruk Høringsoppsummering i en tjeneste',
+    });
+    expect(await within(dialog).findByText(/Arbeidsflyten har \d+ feil/)).toBeTruthy();
+    const options = () =>
+      [...dialog.querySelectorAll<HTMLOptionElement>('u-option, option')].filter((o) => o.value);
+    await waitFor(() => expect(options().length).toBeGreaterThan(0));
+    const option = options()[0] as HTMLOptionElement;
+    choose(within(dialog).getByRole('combobox', { name: 'Tjeneste' }), option.value, option.label);
+    const connect = within(dialog).getByRole('button', { name: 'Koble til tjenesten' });
+    expect(connect.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(connect);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(within(dialog).queryByText(/er koblet til/)).toBeNull();
+  });
+
+  it('shows a flow from Digdir read-only, with Diagram and YAML and no editor', async () => {
+    const definition = {
+      ...exampleStepFlow.latest.definition,
+      metadata: { id: 'sf-hoering', name: 'Høringsoppsummering', version: 3 },
+    };
+    await renderAt(
+      '#/developer/step-flows/sf-hoering',
+      mockFetch(undefined, undefined, undefined, undefined, {
+        features: {
+          blocks: {
+            flowDefinitions: {
+              'sf-hoering': {
+                id: 'sf-hoering',
+                owner: 'digdir',
+                version: 3,
+                publishedAt: '2026-10-01T10:00:00Z',
+                yaml: 'kind: StepFlow\nmetadata:\n  id: sf-hoering # as published\n',
+                definition,
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Høringsoppsummering' }),
+    ).toBeTruthy();
+    expect(
+      (await screen.findByRole('tab', { name: 'Diagram' })).getAttribute('aria-selected'),
     ).toBe('true');
-    expect(calls.some((c) => /\/definitions$/.test(c.url) && c.method === 'GET')).toBe(true);
-    expect(calls.some((c) => /\/definitions\/step-flows\/postruting$/.test(c.url))).toBe(true);
-    for (const name of [
-      'Svar med kilder',
-      'Saksforberedelse',
-      'Sorter post',
-      'Hent dokumentene i en sak',
-      'Postruting',
-    ])
-      expect(screen.getByRole('heading', { level: 2, name })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Åpne Postruting' })).toBeTruthy();
-    expect(screen.getAllByText('Delflyt').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/med feil|Gyldig/).length).toBe(5);
-    expectAccessible();
+    expect((await screen.findAllByText('Klassifiser')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('radiogroup', { name: 'Teknikk' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Lagre som v/ })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Teknisk tekst' }));
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/developer/step-flows/sf-hoering/yaml'),
+    );
+    expect(
+      (await screen.findByRole('region', { name: 'Arbeidsflyten som YAML' })).textContent,
+    ).toContain('id: sf-hoering # as published');
   });
 
-  it('opens a flow from a card and offers to use it in a service', async () => {
-    await openLibrary();
-    fireEvent.click(screen.getByRole('button', { name: 'Bruk Saksforberedelse i en tjeneste' }));
-    expect(await screen.findByText(/Flyten Saksforberedelse v\d/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Åpne Postruting' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Arbeidsmåte' })).toBeTruthy();
-    expect(picker().value).toBe('postruting');
-    expect(screen.getByRole('heading', { level: 2, name: /feil i flyten/ })).toBeTruthy();
-    expectAccessible();
+  it('says the flow is not shown, without blaming the publisher, when the API has no definition', async () => {
+    await renderAt('#/developer/step-flows/sf-hoering');
+    await screen.findByRole('heading', { level: 1, name: 'Høringsoppsummering' });
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Diagram' })).toBeNull());
+    expect(screen.queryByText(/Utgiveren har ikke delt/)).toBeNull();
   });
 
-  it('opens visning=bibliotek from the editor', async () => {
-    await renderAt(`${base}?visning=bibliotek`);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Stegflyter' })).toBeTruthy();
-  });
-
-  it('opens the editor at #/step-flows/:id', async () => {
-    await renderAt('#/step-flows/postruting');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Arbeidsmåte' })).toBeTruthy();
-    expect(picker().value).toBe('postruting');
-  });
-
-  it('shows an error with retry when the live list fails, keeping the design flows', async () => {
-    await openLibrary(failingFetch(/\/definitions$/));
-    expect(screen.getByRole('heading', { name: 'Kunne ikke hente dataene' })).toBeTruthy();
+  it('shows an error with retry when the step flows cannot be loaded', async () => {
+    await openHome(failingFetch(/\/building-blocks/));
+    expect(await screen.findByRole('heading', { name: 'Kunne ikke hente dataene' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Prøv igjen' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Svar med kilder' })).toBeTruthy();
     expectAccessible();
   });
 });
@@ -704,7 +985,7 @@ describe('saving', () => {
       target: { value: 'Kortere navn på planleggingen' },
     });
     fireEvent.click(save);
-    expect(await screen.findByText(/Stegflyten er lagret som v\d+\./)).toBeTruthy();
+    expect(await screen.findByText(/Arbeidsflyten er lagret som v\d+\./)).toBeTruthy();
     const validate = calls.find((c) => c.url.endsWith('/definitions/validate'));
     const publish = calls.find((c) => c.url.endsWith('/definitions') && c.method === 'POST');
     expect((validate?.body as { definition: { kind: string } }).definition.kind).toBe('StepFlow');
@@ -717,13 +998,50 @@ describe('saving', () => {
     ).toBe('Planlegg');
   });
 
-  it('shows server validation errors for an empty new flow', async () => {
-    await openLibrary();
-    fireEvent.click(screen.getByRole('button', { name: 'Ny stegflyt' }));
-    await screen.findByRole('heading', { level: 1, name: 'Arbeidsmåte' });
+  it('asks a new flow for a name before its first save and derives the id from it', async () => {
+    const { calls, fetch } = recording();
+    await renderAt('#/developer/step-flows/new', fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Ny arbeidsflyt' });
     fireEvent.click(screen.getByRole('button', { name: /Legg til (et )?steg/ }));
     pickBlock(/^Klassifiser/);
     fireEvent.click(screen.getByRole('button', { name: 'Slett steget' }));
+    fireEvent.change(screen.getByLabelText(/Hva flyten gjør/), {
+      target: { value: 'Sorterer brev' },
+    });
+    fireEvent.change(screen.getByLabelText(/Hva er endret, og hvorfor\?/), {
+      target: { value: 'Første versjon' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Lagre som v/ }));
+    expect(screen.getByText('Gi flyten et navn.')).toBeTruthy();
+    expect(calls.some((c) => c.url.endsWith('/definitions/validate'))).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('Navn på flyten'), {
+      target: { value: 'Brev til arkiv' },
+    });
+    expect(screen.getByText(/Id: brev-til-arkiv\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Lagre som v/ }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.url.endsWith('/definitions/validate'))).toBe(true),
+    );
+    const validate = calls.find((c) => c.url.endsWith('/definitions/validate'));
+    expect(
+      (validate?.body as { definition: { metadata: { id: string; name: string } } }).definition
+        .metadata,
+    ).toMatchObject({ id: 'brev-til-arkiv', name: 'Brev til arkiv' });
+  });
+
+  it('shows server validation errors for an empty new flow', async () => {
+    await renderAt('#/developer/step-flows/new');
+    await screen.findByRole('heading', { level: 1, name: 'Ny arbeidsflyt' });
+    fireEvent.click(screen.getByRole('button', { name: /Legg til (et )?steg/ }));
+    pickBlock(/^Klassifiser/);
+    fireEvent.click(screen.getByRole('button', { name: 'Slett steget' }));
+    fireEvent.change(screen.getByLabelText('Navn på flyten'), {
+      target: { value: 'Brevsortering' },
+    });
+    fireEvent.change(screen.getByLabelText(/Hva flyten gjør/), {
+      target: { value: 'Sorterer brev' },
+    });
     fireEvent.change(screen.getByLabelText(/Hva er endret, og hvorfor\?/), {
       target: { value: 'Første versjon' },
     });
@@ -737,13 +1055,12 @@ describe('saving', () => {
 
   it('reports a failed publish', async () => {
     await openService('', failingFetch(/\/definitions$/, 500));
-    await waitFor(() => expect(picker()).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Endre steget Planlegg søk' }));
     fireEvent.click(screen.getByRole('button', { name: 'Bruk' }));
     fireEvent.change(screen.getByLabelText(/Hva er endret, og hvorfor\?/), {
       target: { value: 'Prøver å lagre' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Lagre som v/ }));
-    expect(await screen.findByText('Kunne ikke lagre stegflyten. Prøv igjen.')).toBeTruthy();
+    expect(await screen.findByText('Kunne ikke lagre arbeidsflyten. Prøv igjen.')).toBeTruthy();
   });
 });

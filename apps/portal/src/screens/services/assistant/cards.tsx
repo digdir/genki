@@ -6,7 +6,6 @@ import {
   Link,
   Paragraph,
   Radio,
-  Spinner,
   Table,
   TableBody,
   TableCell,
@@ -16,6 +15,7 @@ import {
   Tag,
   Textfield,
 } from '@digdir/designsystemet-react';
+import { isBlockId, nameKey } from '@genai/ui-blocks/builder';
 import { Fragment, useId, useState } from 'react';
 import type {
   AssistantPolicy,
@@ -136,6 +136,8 @@ export const AssistantBanner = ({
   );
 };
 
+const keepAsIs = /^behold som nå\.?$/i;
+
 export const Questions = ({
   entry,
   onSend,
@@ -145,7 +147,13 @@ export const Questions = ({
 }) => {
   const t = useT();
   const id = useId();
-  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [chosen, setPicked] = useState<Record<string, string>>({});
+  const picked = Object.fromEntries(
+    entry.questions.flatMap((q) => {
+      const choice = chosen[q.id] ?? q.options.find((o) => keepAsIs.test(o.trim()));
+      return choice ? [[q.id, choice]] : [];
+    }),
+  );
   const [other, setOther] = useState<Record<string, string>>({});
   const done = !!entry.answered;
   const answers = Object.fromEntries(
@@ -170,8 +178,8 @@ export const Questions = ({
           const label = `${id}-q${i}`;
           return (
             <li key={q.id}>
-              <Fieldset>
-                <Fieldset.Legend className="ax-question-label">
+              <Fieldset data-size="sm">
+                <Fieldset.Legend>
                   {i + 1}. {q.label}
                 </Fieldset.Legend>
                 {[...q.options, ...(q.allowOther ? [otherKey] : [])].map((o) => (
@@ -244,7 +252,6 @@ export const RejectedCard = ({
       </dl>
       {retrying ? (
         <span role="status" className="ax-spinner-line">
-          <Spinner aria-hidden data-size="xs" />
           {t('assistant.rejectedRetrying')}
         </span>
       ) : null}
@@ -385,6 +392,13 @@ export const ChangeProposalCard = ({
             ids: proposal.flows
               .map((f) => String((f.metadata as { id?: unknown } | undefined)?.id ?? ''))
               .join(', '),
+          })}
+        </span>
+      ) : null}
+      {proposal.blocks?.length ? (
+        <span className="meta">
+          {t('assistant.interfaceBlocks', {
+            names: proposal.blocks.map((id) => (isBlockId(id) ? t(nameKey(id)) : id)).join(', '),
           })}
         </span>
       ) : null}

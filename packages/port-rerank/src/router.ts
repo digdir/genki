@@ -1,4 +1,4 @@
-import type { Ref } from '@genai/contracts';
+import { pricedUsage, type Ref, type UnitPrices } from '@genai/contracts';
 import {
   createGate,
   credentialFor,
@@ -10,28 +10,42 @@ import {
   type PortContext,
   type PortProvider,
   type SecretResolver,
+  type FederatedTokens,
   type TokenProviders,
 } from '@genai/kernel';
+import {
+  describedSend,
+  type DescribedEndpoint,
+  type Descriptor,
+  type DescriptorRegistry,
+} from '@genai/operations';
 import type { RerankAdapter, RerankConnection, RerankerConfig } from './adapter.js';
 import { parseRerankCatalog, type CatalogReranker } from './catalog.js';
+import { parseModelRerankers } from './models.js';
 import { RerankError, type Ranked, type RerankPort, type Residency } from './port.js';
 
 export interface RerankRouterOptions {
   catalog: unknown;
+  /** The model catalogue; its models that bind `rerank` are rerankers too. */
+  models?: unknown;
   adapters: RerankAdapter[];
   secrets: SecretResolver;
   tokenProviders?: TokenProviders;
+  federatedTokens?: FederatedTokens;
   maxResidency?: Residency;
   timeoutMs?: number;
   maxDocuments?: number;
   onWarning?: (message: string) => void;
   gate?: Gate;
+  descriptors?: DescriptorRegistry;
+  priceOf?: (id: string) => UnitPrices | undefined;
 }
 
 interface Route {
   reranker: CatalogReranker;
   config: RerankerConfig;
-  connection: RerankConnection;
+  connection?: RerankConnection;
+  described?: { descriptor: Descriptor; endpoint: DescribedEndpoint; deployment: string };
 }
 
 const refusalCodes: Record<GateRefusal, RerankError['code']> = {
@@ -43,11 +57,25 @@ const refusalCodes: Record<GateRefusal, RerankError['code']> = {
   processor: 'forbidden',
   media: 'bad_request',
   shape: 'bad_request',
+  quota: 'forbidden',
 };
 
-const rerankPayload: GatePayload<Ranked[]> = {
+const rerankPayload = (prices: UnitPrices | undefined): GatePayload<Ranked[]> => ({
   shape: rerankShape,
-  usage: () => ({ requests: 1 }),
+  usage: () => pricedUsage({ requests: 1 }, prices),
+});
+
+/** A fixed message per status: the provider's text can echo the query or documents. */
+const rerankErrorFromStatus = (status: number | undefined): RerankError => {
+  if (status === 429) return new RerankError('rate_limited', 'the reranker is rate limited');
+  if (status === 401 || status === 403)
+    return new RerankError('unauthorized', 'the reranker refused the key');
+  if (status !== undefined && status >= 400 && status < 500)
+    return new RerankError('bad_request', `the reranker refused the request with HTTP ${status}`);
+  return new RerankError(
+    'unavailable',
+    status === undefined ? 'the reranker is unavailable' : `the reranker answered HTTP ${status}`,
+  );
 };
 
 const valid = (ranking: Ranked[], count: number) =>
@@ -55,12 +83,107 @@ const valid = (ranking: Ranked[], count: number) =>
 
 export class RerankRouter implements PortProvider<RerankPort> {
   readonly #routes = new Map<string, Route>();
+  #engineRoutes = new Map<string, Route>();
+  #modelRoutes = new Map<string, Route>();
   readonly #warned = new Set<string>();
   readonly #gate: Gate;
 
   constructor(private readonly options: RerankRouterOptions) {
     this.#gate = options.gate ?? createGate();
     this.reload(options.catalog);
+    if (options.models !== undefined) this.reloadModels(options.models);
+  }
+
+  #publish() {
+    this.#routes.clear();
+    for (const [k, v] of [...this.#engineRoutes, ...this.#modelRoutes]) this.#routes.set(k, v);
+  }
+
+  /** What keeps the rerankers of a model catalogue from running. */
+  problems(models: unknown): { path: string; message: string }[] {
+    const result = parseModelRerankers(models, this.options.adapters, this.options.descriptors);
+    return result.ok ? [] : result.errors;
+  }
+
+  reloadModels(models: unknown) {
+    const result = parseModelRerankers(models, this.options.adapters, this.options.descriptors);
+    if (!result.ok)
+      throw new Error(
+        `invalid rerank models: ${result.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`,
+      );
+    const options = this.options;
+    const routes = new Map<string, Route>();
+    for (const m of result.rerankers) {
+      const credential = credentialFor(
+        m.auth,
+        options.secrets,
+        options.tokenProviders,
+        m.baseURL,
+        options.federatedTokens,
+      );
+      const fetch = this.#gate.egress(m.endpoint, { tenantHeader: m.gateway });
+      const timeoutMs = options.timeoutMs ?? 10_000;
+      const reranker: CatalogReranker = {
+        id: m.id,
+        endpoint: m.endpoint,
+        residency: m.residency,
+        onFailure: m.onFailure,
+        ...(m.tenants ? { tenants: m.tenants } : {}),
+        options: m.options,
+      };
+      const descriptor = m.described ? options.descriptors?.get(m.api) : undefined;
+      if (descriptor) {
+        routes.set(m.id, {
+          reranker,
+          config: { id: m.id, options: {} },
+          described: {
+            descriptor,
+            endpoint: {
+              baseURL: m.baseURL,
+              credential,
+              fetch,
+              timeoutMs,
+              connection: m.endpoint,
+              ...(options.descriptors?.module
+                ? { modules: (sha: string) => options.descriptors?.module?.(sha) }
+                : {}),
+              ...(m.settings ? { settings: m.settings } : {}),
+              ...(m.keys
+                ? {
+                    keys: Object.fromEntries(
+                      Object.entries(m.keys).map(([name, ref]) => {
+                        const named = credentialFor(
+                          { kind: 'api-key', secret: ref },
+                          options.secrets,
+                          options.tokenProviders,
+                          m.baseURL,
+                        );
+                        return [name, named.kind === 'api-key' ? named.key : named.token];
+                      }),
+                    ),
+                  }
+                : {}),
+            },
+            deployment: m.deployment as string,
+          },
+        });
+        continue;
+      }
+      const adapter = options.adapters.find((a) => a.api?.id === m.api) as RerankAdapter;
+      routes.set(m.id, {
+        reranker,
+        config: { id: m.id, options: adapter.rerankerOptions.parse(m.options) },
+        connection: adapter.connect({
+          baseURL: m.baseURL,
+          credential,
+          options: adapter.endpointOptions.parse({}),
+          timeoutMs,
+          fetch,
+        }),
+      });
+    }
+    this.#modelRoutes = routes;
+    this.#publish();
   }
 
   reload(catalog: unknown) {
@@ -101,8 +224,8 @@ export class RerankRouter implements PortProvider<RerankPort> {
         connection: connections.get(reranker.endpoint) as RerankConnection,
       });
     }
-    this.#routes.clear();
-    for (const [k, v] of routes) this.#routes.set(k, v);
+    this.#engineRoutes = routes;
+    this.#publish();
   }
 
   rerankers(): string[] {
@@ -122,7 +245,7 @@ export class RerankRouter implements PortProvider<RerankPort> {
   open(ref: Ref, ctx: PortContext): RerankPort {
     const route = this.#routes.get(ref.id);
     if (!route) throw new RerankError('bad_request', `no reranker ${ref.id} in the catalog`);
-    const { reranker, config, connection } = route;
+    const { reranker, config, connection, described } = route;
     const max = this.options.maxResidency;
     const maxDocuments = this.options.maxDocuments ?? 200;
     const refusals = new WeakSet<RerankError>();
@@ -131,6 +254,7 @@ export class RerankRouter implements PortProvider<RerankPort> {
       operation: 'rerank',
       model: { kind: 'reranker', id: reranker.id },
       endpoint: reranker.endpoint,
+      ...(described ? { descriptor: described.descriptor.id } : {}),
       residency: reranker.residency,
       admission: 'admitted',
       ...(reranker.tenants ? { tenants: reranker.tenants } : {}),
@@ -154,8 +278,27 @@ export class RerankRouter implements PortProvider<RerankPort> {
           throw new RerankError('bad_request', `at most ${maxDocuments} documents per rerank`);
         if (request.documents.length === 0) return { ranking: [] };
         try {
-          const ranking = await this.#gate.call(ctx, target, rerankPayload, request, (sent) =>
-            connection.rerank(config, sent, ctx.signal),
+          const ranking = await this.#gate.call(
+            ctx,
+            target,
+            rerankPayload(this.options.priceOf?.(reranker.id)),
+            request,
+            (sent) =>
+              described
+                ? describedSend<Ranked[]>(
+                    described.descriptor,
+                    described.endpoint,
+                    described.deployment,
+                    sent,
+                    { signal: ctx.signal, fail: (status) => rerankErrorFromStatus(status) },
+                  ).then(
+                    (answer) => answer.result,
+                    (error: unknown) => {
+                      if (error instanceof RerankError || ctx.signal.aborted) throw error;
+                      throw new RerankError('unavailable', 'the reranker is unavailable');
+                    },
+                  )
+                : (connection as RerankConnection).rerank(config, sent, ctx.signal),
           );
           return { ranking: valid(ranking, request.documents.length) };
         } catch (error) {

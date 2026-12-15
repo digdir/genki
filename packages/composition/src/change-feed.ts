@@ -29,25 +29,25 @@ export class LocalChangeFeed implements ChangeFeed {
 
 export interface ChangeFollowers {
   settings: { reload(): Promise<void> };
-  supportSessions: { reload(): Promise<void> };
+  contentReasons: { reload(): Promise<void> };
   catalog: { refresh(): Promise<void> };
   descriptors?: { refresh(): Promise<void> };
   definitions: { sync(): Promise<void> };
-  models: { refresh(): Promise<unknown> };
+  models: { loadDiscovered(): Promise<unknown> };
   toolConnections: { reload(): Promise<void> };
 }
 
 export const followChanges = (feed: ChangeFeed, followers: ChangeFollowers): (() => void) => {
   const actions: Record<ChangeTopic, () => Promise<void>> = {
     settings: () => followers.settings.reload(),
-    'support-sessions': () => followers.supportSessions.reload(),
+    'support-sessions': () => followers.contentReasons.reload(),
     'config-entries': async () => {
       await followers.descriptors?.refresh();
       await followers.catalog.refresh();
     },
     definitions: () => followers.definitions.sync(),
     'model-classifications': async () => {
-      await followers.models.refresh();
+      await followers.models.loadDiscovered();
     },
     'tool-connections': () => followers.toolConnections.reload(),
   };
@@ -55,4 +55,16 @@ export const followChanges = (feed: ChangeFeed, followers: ChangeFollowers): (()
   return () => {
     for (const stop of stops) stop();
   };
+};
+
+export const refreshEverywhere = async <R>(
+  discovery: { refresh(): Promise<R> },
+  feed: { announce(topic: ChangeTopic): Promise<void> } | undefined,
+  onError: (error: unknown) => void = () => undefined,
+): Promise<R> => {
+  try {
+    return await discovery.refresh();
+  } finally {
+    await feed?.announce('model-classifications').catch(onError);
+  }
 };

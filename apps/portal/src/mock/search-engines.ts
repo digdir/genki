@@ -11,7 +11,15 @@ import type { MockHandler } from '../mock';
 import { reasonProblem } from '../components/ReasonField';
 
 export type EngineScenario =
-  'builtin' | 'typesense' | 'no-facets' | 'switching' | 'worse' | 'failed' | 'no-test-set';
+  | 'builtin'
+  | 'elasticsearch'
+  | 'no-facets'
+  | 'switching'
+  | 'worse'
+  | 'failed'
+  | 'no-test-set'
+  /** A ready rebuild of the dataset by section on its own engine, compared as better. */
+  | 'rebuild';
 
 export interface SearchEnginesMockOptions {
   scenario?: EngineScenario;
@@ -24,6 +32,8 @@ export interface SearchEnginesMockOptions {
   refresh?: boolean;
   /** Documents of the fill whose jobs ended as dead letters. */
   failedDocuments?: number;
+  /** In lockdown: when the running switch's admission runs out; admitting again moves it 24 hours on. */
+  admissionRunsOutAt?: string;
 }
 
 export const exampleDefaultEmbedding: DefaultEmbedding = {
@@ -63,7 +73,7 @@ const endpoint = (
 
 export const exampleEndpoints: KnowledgeEndpointView[] = [
   endpoint({
-    id: 'platform-pg',
+    id: 'kunnskapsserveren',
     engine: 'pgvector',
     title: 'Innebygd søk',
     tech: 'Postgres med pgvector',
@@ -76,12 +86,12 @@ export const exampleEndpoints: KnowledgeEndpointView[] = [
     datasetCount: 184,
   }),
   endpoint({
-    id: 'typesense-digdir',
-    engine: 'typesense',
-    title: 'Typesense',
-    tech: 'Typesense 28',
+    id: 'elastic-digdir',
+    engine: 'elasticsearch',
+    title: 'Elasticsearch',
+    tech: 'Elasticsearch 9',
     builtin: false,
-    runsAt: 'typesense.ki.digdir.example.no',
+    runsAt: 'elastic.ki.digdir.example.no',
     dataLocation: 'norway',
     embeddingModel: norbert,
     writeKeyRequired: true,
@@ -116,8 +126,8 @@ export const exampleEndpoints: KnowledgeEndpointView[] = [
 ];
 
 const latency: Record<string, number> = {
-  'platform-pg': 180,
-  'typesense-digdir': 90,
+  kunnskapsserveren: 180,
+  'elastic-digdir': 90,
   'azure-sverige': 210,
   'opensearch-sev': 120,
 };
@@ -200,8 +210,8 @@ interface DatasetState {
   count: number;
 }
 
-const usedByOf = (dataset: string) =>
-  dataset === 'digdir/kudos'
+const usedByOf = (dataset: string, target: string) =>
+  dataset === target
     ? [{ tenant: '991825827', id: 'rapportassistenten', name: 'Rapportassistenten' }]
     : [];
 
@@ -266,17 +276,18 @@ export const searchEnginesMock = (options: SearchEnginesMockOptions = {}): MockH
     if (found) return found;
     const endpoint =
       dataset === '999888777/nettsider'
-        ? 'typesense-digdir'
-        : dataset === target && options.scenario === 'typesense'
-          ? 'typesense-digdir'
+        ? 'elastic-digdir'
+        : dataset === target && options.scenario === 'elasticsearch'
+          ? 'elastic-digdir'
           : dataset === target && options.scenario === 'no-facets'
             ? 'opensearch-sev'
-            : 'platform-pg';
+            : 'kunnskapsserveren';
     const fresh: DatasetState = { endpoint, count: 0 };
     if (dataset === target) {
       if (options.scenario === 'switching')
         fresh.switch = newSwitch(dataset, fresh, 'opensearch-sev', 'copy', {
           progress: { percent: 40, documents: 19325, total: 48312 },
+          ...(options.admissionRunsOutAt ? { admissionRunsOutAt: options.admissionRunsOutAt } : {}),
         });
       if (options.scenario === 'worse')
         fresh.switch = newSwitch(dataset, fresh, 'azure-sverige', 'reingest', {
@@ -284,6 +295,13 @@ export const searchEnginesMock = (options: SearchEnginesMockOptions = {}): MockH
           state: 'ready',
           comparison: exampleComparisons.worse,
           minimumReasonLength: 20,
+        });
+      if (options.scenario === 'rebuild')
+        fresh.switch = newSwitch(dataset, fresh, fresh.endpoint, 'reingest', {
+          progress: { percent: 100, documents: 48312, total: 48312 },
+          state: 'ready',
+          comparison: exampleComparisons.better,
+          chunking: { strategy: { kind: 'parts-section', splitMaxLength: 4000 } },
         });
       if (options.scenario === 'failed')
         fresh.switch = newSwitch(dataset, fresh, 'opensearch-sev', 'copy', {
@@ -313,7 +331,7 @@ export const searchEnginesMock = (options: SearchEnginesMockOptions = {}): MockH
       embedding,
       capabilities: e.capabilities,
       latencyMs: latency[e.id] ?? 150,
-      usedBy: usedByOf(dataset),
+      usedBy: usedByOf(dataset, target),
       canSwitch: !/^\d{9}\//.test(dataset) || dataset.startsWith(`${tenant}/`),
       retentionDays,
       ...(s.switch ? { activeSwitch: s.switch } : {}),
@@ -463,6 +481,12 @@ export const searchEnginesMock = (options: SearchEnginesMockOptions = {}): MockH
       sw.progress = { percent: 0, documents: 0, total: sw.progress.total ?? 0 };
       delete sw.error;
       return request.json(sw, 202);
+    }
+    if (action === 'readmit' && sw) {
+      if (!sw.admissionRunsOutAt) return problem(409, 'Byttet har ingen åpne kjøringer.', 'state');
+      if (!reasonOf()) return problem(400, 'Begrunnelse mangler', 'reason');
+      sw.admissionRunsOutAt = new Date(Date.now() + 24 * 3_600_000).toISOString();
+      return request.json(sw);
     }
     if (action === 'cancel' && sw) {
       sw.state = 'cancelled';

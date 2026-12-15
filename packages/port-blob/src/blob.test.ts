@@ -17,6 +17,7 @@ import {
   limited,
   observable,
   partText,
+  pathIn,
   pollFolder,
   sha256,
   type BlobStore,
@@ -92,26 +93,30 @@ describe.each(stores)('%s blob store', (_name, make) => {
 });
 
 describe('file system listing', () => {
-  it('a blob listing that cannot read its folder fails instead of listing nothing', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'blob-list-'));
-    dirs.push(dir);
-    const store = new FileSystemBlobStore(dir);
-    await store.put(
-      { tenant, path: 'datasets/docs/uploads/a.md' },
-      encoder.encode('a'),
-      'text/markdown',
-    );
-    expect(await store.list(tenant, 'datasets/docs/uploads/')).toHaveLength(1);
-    expect(await store.list(tenant, 'datasets/none/')).toEqual([]);
-    const { chmod } = await import('node:fs/promises');
-    const folder = join(dir, tenant, 'meta', 'datasets', 'docs');
-    await chmod(folder, 0o000);
-    try {
-      await expect(store.list(tenant, 'datasets/docs/uploads/')).rejects.toThrow();
-    } finally {
-      await chmod(folder, 0o755);
-    }
-  });
+  // chmod cannot make a folder unreadable on Windows, so the failure cannot be provoked there.
+  it.skipIf(process.platform === 'win32')(
+    'a blob listing that cannot read its folder fails instead of listing nothing',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'blob-list-'));
+      dirs.push(dir);
+      const store = new FileSystemBlobStore(dir);
+      await store.put(
+        { tenant, path: 'datasets/docs/uploads/a.md' },
+        encoder.encode('a'),
+        'text/markdown',
+      );
+      expect(await store.list(tenant, 'datasets/docs/uploads/')).toHaveLength(1);
+      expect(await store.list(tenant, 'datasets/none/')).toEqual([]);
+      const { chmod } = await import('node:fs/promises');
+      const folder = join(dir, tenant, 'meta', 'datasets', 'docs');
+      await chmod(folder, 0o000);
+      try {
+        await expect(store.list(tenant, 'datasets/docs/uploads/')).rejects.toThrow();
+      } finally {
+        await chmod(folder, 0o755);
+      }
+    },
+  );
 });
 
 describe('limits', () => {
@@ -131,6 +136,26 @@ describe('limits', () => {
     await expect(
       store.put({ tenant, path: 'a.txt' }, encoder.encode('1234'), 'text/plain; charset=utf-8'),
     ).resolves.toBeDefined();
+  });
+
+  it('the limited store passes deleteFolder through', async () => {
+    const inner = new InMemoryBlobStore();
+    const store = limited(inner, { maxBytes: 4 });
+    await store.put({ tenant, path: 'mappe/a.txt' }, encoder.encode('1'), 'text/plain');
+
+    await store.deleteFolder(tenant, 'mappe/');
+
+    expect(await inner.list(tenant)).toEqual([]);
+  });
+
+  it('the watched store passes deleteFolder through', async () => {
+    const inner = new InMemoryBlobStore();
+    const store = observable(inner);
+    await store.put({ tenant, path: 'mappe/a.txt' }, encoder.encode('1'), 'text/plain');
+
+    await store.deleteFolder(tenant, 'mappe/');
+
+    expect(await inner.list(tenant)).toEqual([]);
   });
 });
 
@@ -156,6 +181,29 @@ describe('blob port', () => {
     expect((await port.list()).map((i) => i.path)).toEqual(['innboks/brev.txt']);
     expect(await store.head({ tenant, path: 'klarsprak/innboks/brev.txt' })).toBeDefined();
     await expect(port.get('../hemmelig/notat.txt')).rejects.toBeInstanceOf(BlobError);
+  });
+});
+
+describe('a path named inside a folder', () => {
+  it('lies inside a folder only when it starts with that folder', () => {
+    expect(pathIn('playground/brev.txt', 'playground')).toBe(true);
+    expect(pathIn('playgroundx/brev.txt', 'playground')).toBe(false);
+    expect(pathIn('users/kari/brev.txt', 'playground')).toBe(false);
+    expect(pathIn(42, 'playground')).toBe(false);
+  });
+
+  it('refuses a path that climbs out of its folder', () => {
+    expect(pathIn('playground/../users/x', 'playground')).toBe(false);
+    expect(pathIn('playground/./brev.txt', 'playground')).toBe(false);
+  });
+
+  it('refuses a path with an empty part', () => {
+    expect(pathIn('skills//a/b', 'skills')).toBe(false);
+    expect(pathIn('skills/a/', 'skills')).toBe(false);
+  });
+
+  it('refuses a percent-encoded part instead of decoding it', () => {
+    expect(pathIn('skills/a/%2e%2e/b', 'skills')).toBe(false);
   });
 });
 
@@ -244,4 +292,33 @@ describe('watching a folder', () => {
 
     expect(seen).toEqual(['innboks/a.txt', 'innboks/a.txt']);
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'lists one folder without reading the rest of the tenant',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'blob-list-'));
+      dirs.push(dir);
+      const store = new FileSystemBlobStore(dir);
+      await store.put(
+        { tenant, path: 'datasets/docs/uploads/a.md' },
+        encoder.encode('a'),
+        'text/markdown',
+      );
+      await store.put(
+        { tenant, path: 'datasets/other/uploads/b.md' },
+        encoder.encode('b'),
+        'text/markdown',
+      );
+      const { chmod } = await import('node:fs/promises');
+      const elsewhere = join(dir, tenant, 'meta', 'datasets', 'other');
+      await chmod(elsewhere, 0o000);
+      try {
+        expect((await store.list(tenant, 'datasets/docs/uploads/')).map((i) => i.path)).toEqual([
+          'datasets/docs/uploads/a.md',
+        ]);
+      } finally {
+        await chmod(elsewhere, 0o755);
+      }
+    },
+  );
 });

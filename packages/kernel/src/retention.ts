@@ -54,6 +54,13 @@ export interface RetentionCutoff extends RetentionGroup {
 export interface PurgeCount {
   payloads: number;
   envelopes: number;
+  /** The tasks whose content or envelope this purge removed. */
+  tasks: string[];
+  /**
+   * Traces in a trace sink that the purge itself marked for deletion, in the same transaction, so
+   * a purge never commits without them. Left out by a store that does not mark them.
+   */
+  traceDeletes?: number;
 }
 
 export interface RetentionStore {
@@ -80,6 +87,8 @@ export interface ThreadCutoff {
   tenant: string;
   agent: string;
   before: Date;
+  /** Called with the ids of the conversations purged, so what belongs to them goes too (#1170). */
+  onRemoved?(ids: string[]): Promise<void>;
 }
 
 export interface ThreadRetentionStore {
@@ -89,6 +98,24 @@ export interface ThreadRetentionStore {
 
 export interface ThreadErasure {
   erase(tenant: string, thread: string): Promise<number>;
+}
+
+export interface TaskContentErasure {
+  erase(tenant: string, task: string): Promise<void>;
+}
+
+export class InMemoryTaskContentErasure implements TaskContentErasure {
+  constructor(
+    private readonly log: InMemoryEventLog,
+    private readonly tasks: InMemoryTaskStore,
+  ) {}
+
+  async erase(tenant: string, task: string): Promise<void> {
+    if (this.tasks.all().some((t) => t.task.id === task && t.task.tenant === tenant)) {
+      this.log.dropPayloads(task);
+      this.tasks.dropContent(task, 'erased');
+    }
+  }
 }
 
 export class InMemoryThreadErasure implements ThreadErasure {
@@ -128,7 +155,7 @@ export class InMemoryRetentionStore implements RetentionStore {
   }
 
   async purge(cutoff: RetentionCutoff): Promise<PurgeCount> {
-    const count = { payloads: 0, envelopes: 0 };
+    const count: PurgeCount = { payloads: 0, envelopes: 0, tasks: [] };
     for (const { task } of this.tasks.all()) {
       if (
         !task.endedAt ||
@@ -142,11 +169,13 @@ export class InMemoryRetentionStore implements RetentionStore {
         this.tasks.delete(task.id);
         this.#purged.delete(task.id);
         count.envelopes += 1;
+        count.tasks.push(task.id);
       } else if (ended < cutoff.payloadBefore.getTime() && !this.#purged.has(task.id)) {
         this.log.dropPayloads(task.id);
         this.tasks.dropContent(task.id, 'retention');
         this.#purged.add(task.id);
         count.payloads += 1;
+        count.tasks.push(task.id);
       }
     }
     return count;

@@ -10,9 +10,10 @@ import {
   TableRow,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
+import { useMemo } from 'react';
 import { useT } from '../../i18n';
 import type { Bar, Category } from './model';
-import { capitalise, money, nb, short, tokensIn } from './model';
+import { capitalise, chartSeries, money, nb, short, tokensIn, usedOnDay } from './model';
 
 interface Props {
   bars: Bar[];
@@ -23,23 +24,23 @@ interface Props {
   refLine?: { value: number; label: string };
   label: string;
   ticks: string[];
-  monthly: boolean;
 }
 
 export const UsageChart = ({
-  bars,
-  cats,
+  bars: allBars,
+  cats: allCats,
   selected,
   onSelect,
   max,
   refLine,
   label,
   ticks,
-  monthly,
 }: Props) => {
   const t = useT();
   const f = useFormat();
-  const sel = bars[selected];
+  const { bars, cats } = useMemo(() => chartSeries(allBars, allCats, t), [allBars, allCats, t]);
+  const sel = allBars[selected];
+  const used = sel ? usedOnDay(sel, allCats) : [];
   return (
     <>
       <ul aria-label={t('usage.legend')} className="usage-legend">
@@ -66,7 +67,7 @@ export const UsageChart = ({
               <span>{refLine.label}</span>
             </div>
           ) : null}
-          <ol aria-label={label} className={monthly ? 'usage-bars monthly' : 'usage-bars'}>
+          <ol aria-label={label} className="usage-bars">
             {bars.map((b, i) => {
               const on = i === selected;
               const segs = cats
@@ -117,23 +118,27 @@ export const UsageChart = ({
             <span className="numeric">
               {t('usage.selectedTotal', {
                 tokens: short(f, t, sel.total),
-                cost: money(f, t, sel.cost),
+                cost: money(f, t, sel.cost, sel.costAtLeast),
               })}
             </span>
           </div>
-          <ul>
-            {cats.map((c) => (
-              <li key={c.id}>
-                <span aria-hidden="true" className="swatch" style={{ background: c.color }} />
-                <span className="grow">{c.label}</span>
-                <span className="numeric">{short(f, t, tokensIn(sel.values, c.id))}</span>
-              </li>
-            ))}
-          </ul>
+          {used.length ? (
+            <ul>
+              {used.map(({ c, tokens }) => (
+                <li key={c.id}>
+                  <span aria-hidden="true" className="swatch" style={{ background: c.color }} />
+                  <span className="grow">{c.label}</span>
+                  <span className="numeric">{short(f, t, tokens)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="meta-xs">{t('usage.noUsageDay')}</span>
+          )}
           <span className="meta-xs">{t('usage.selectBar')}</span>
         </div>
       ) : null}
-      <Details>
+      <Details className="usage-table-details">
         <DetailsSummary>{t('usage.showTable')}</DetailsSummary>
         <DetailsContent>
           <div
@@ -146,9 +151,7 @@ export const UsageChart = ({
               <caption className="visually-hidden">{label}</caption>
               <TableHead>
                 <TableRow>
-                  <TableHeaderCell scope="col">
-                    {monthly ? t('usage.month') : t('usage.day')}
-                  </TableHeaderCell>
+                  <TableHeaderCell scope="col">{t('usage.day')}</TableHeaderCell>
                   {cats.map((c) => (
                     <TableHeaderCell key={c.id} scope="col" className="num">
                       {c.label}

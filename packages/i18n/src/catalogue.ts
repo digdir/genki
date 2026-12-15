@@ -107,11 +107,16 @@ export interface Translator<C extends Catalogue> {
 export const createTranslator = <C extends Catalogue>(
   catalogues: Catalogues<C>,
   locale: Locale,
+  overrides: Readonly<Record<string, string>> = {},
 ): Translator<C> => {
   const own = catalogues[locale] as Catalogue;
   const fallback = catalogues[defaultLocale] as Catalogue;
   const template = (key: string, params?: Record<string, unknown>) => {
-    const message = lookup(own, key) ?? lookup(fallback, key);
+    const base = lookup(fallback, key);
+    const message =
+      base !== undefined && Object.hasOwn(overrides, key)
+        ? overrides[key]
+        : (lookup(own, key) ?? base);
     if (message === undefined) return key;
     return selectVariant(message, locale, params?.count);
   };

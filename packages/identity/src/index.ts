@@ -1,6 +1,7 @@
 export * from './altinn.js';
 export * from './claims.js';
 export * from './keys.js';
+export * from './signing-algorithms.js';
 export * from './mock-ansattporten.js';
 export * from './mock-maskinporten.js';
 export * from './platform-rights.js';
@@ -13,3 +14,5 @@ export * from './cache.js';
 export * from './clients.js';
 export * from './maskinporten-client.js';
 export * from './altinn-actions.js';
+export * from './altinn-people.js';
+export * from './service-access.js';

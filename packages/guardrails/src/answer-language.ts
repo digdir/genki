@@ -1,3 +1,4 @@
+import { webDigest } from '@genai/crypto-policy';
 import { answerLanguages } from '@genai/port-model';
 import {
   defaultServiceLanguages,
@@ -121,7 +122,7 @@ export const defaultHouseStyle = (language: Language): HouseStyle => ({
 
 export const textHash = async (texts: (string | undefined)[]) => {
   const bytes = new TextEncoder().encode(JSON.stringify(texts));
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const digest = await webDigest('content', bytes);
   return [...new Uint8Array(digest)]
     .slice(0, 8)
     .map((b) => b.toString(16).padStart(2, '0'))

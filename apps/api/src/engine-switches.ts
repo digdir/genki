@@ -6,12 +6,21 @@ import {
   type RetrievalComparison,
   type RetrievalRun,
 } from '@genai/eval';
-import { embedIndexDocument, knowledgeSourceRefusal } from '@genai/ingest';
-import type { PortContext } from '@genai/kernel';
+import {
+  copyOwner,
+  embedIndexDocument,
+  isPartsStrategy,
+  knowledgeSourceRefusal,
+  pipelineSpec,
+  type PipelineSpec,
+} from '@genai/ingest';
+import { onKnowledgeServer } from '@genai/composition';
+import { residencyAllows, type PortContext } from '@genai/kernel';
 import {
   KnowledgeError,
   type DatasetEmbedding,
   type DatasetOverrides,
+  type Hit,
   type IndexDocument,
   type IndexWriterRoute,
   type IndexWriterRouter,
@@ -23,7 +32,7 @@ import { AdminRefused, engineSwitchPublisher, refusedBy, routeOnlyActions } from
 import type { CatalogItem } from './catalog-registry.js';
 import { appendVersion, platformScope, type ConfigEntry } from './config-store.js';
 import { indexIngestionBackend } from './index-ingestion.js';
-import type { Execution } from './ingestion.js';
+import type { Execution, Pipeline } from './ingestion.js';
 import {
   engineOf,
   problem,
@@ -33,7 +42,6 @@ import {
   type CapabilitySummary,
   type SearchModuleExtras,
 } from './knowledge-endpoints.js';
-import { writeKeyEngines } from './knowledge-engines.js';
 import type { MountDeps, ModuleDeps, PlatformModule } from './platform-modules.js';
 import { enterTenant } from './access.js';
 import { t, translateMessage } from './i18n/index.js';
@@ -74,10 +82,13 @@ export interface SwitchEstimate {
   from: string;
   to: string;
   estimate: true;
-  basis: { documents: number; counted: boolean };
+  /** For a copy, also the chunks and tokens scaled from the first documents the export hands over. */
+  basis: { documents: number; counted: boolean; chunks?: number; tokens?: number };
   method?: SwitchMethod;
   copy: MethodEstimate;
   reingest: MethodEstimate;
+  /** The embedding models the platform serves, for a switch of a dataset that has none. */
+  embeddings?: { model: string; dimensions: number }[];
 }
 
 export interface SwitchProgress {
@@ -111,6 +122,10 @@ export interface EngineSwitchSpec {
   reason?: string;
   embedding?: DatasetEmbedding;
   options?: Record<string, unknown>;
+  /** A rebuild's chunking, saved on the pipelines when it is activated (issue 1237). */
+  chunking?: PipelineSpec['chunking'];
+  /** A rebuild: each pipeline's chunking when it started, which rolling back saves again. */
+  replacedChunking?: { pipeline: string; chunking: PipelineSpec['chunking'] }[];
   estimate: { costNok: Range; durationMinutes: Range };
   progress: SwitchProgress;
   attempt: number;
@@ -140,6 +155,12 @@ export interface EngineSwitchSpec {
   filled?: boolean;
   /** Documents of its fill whose jobs ended as dead letters; the refresh writes them again. */
   failedDocuments?: number;
+  /** A copy into the knowledge database: how its documents are named, and the ones it copies (#366). */
+  copy?: { ids?: 'kudos'; documents?: string[] };
+  /** A copy's documents once its fill has ended: copied, skipped by reason and failed. */
+  copied?: CopyCounts;
+  /** Fill runs a retry left behind, so a copy's counts keep what they wrote. */
+  earlierRuns?: string[];
 }
 
 export interface EngineSwitchView {
@@ -153,6 +174,8 @@ export interface EngineSwitchView {
   state: SwitchState;
   reason?: string;
   embedding?: DatasetEmbedding;
+  /** A rebuild on the dataset's own endpoint: the chunking its new generation is filled with. */
+  chunking?: PipelineSpec['chunking'];
   estimate: { costNok: Range; durationMinutes: Range };
   progress: SwitchProgress;
   attempt: number;
@@ -164,11 +187,33 @@ export interface EngineSwitchView {
   comparisonNote?: string;
   generation: string;
   failedDocuments?: number;
+  /** A copy's documents: copied, skipped by reason and failed (#366). */
+  copy?: CopyCounts;
+  /** A copy of named documents: how many it names; it compares but is never activated. */
+  subset?: number;
   minimumReasonLength: number;
   previousKeptUntil?: string;
   canRollback: boolean;
   decision?: SwitchDecision;
+  /** In lockdown, when the first of its open runs' admission runs out (ADR 0033). */
+  admissionRunsOutAt?: string;
 }
+
+export interface CopyCounts {
+  copied: number;
+  skipped: Record<string, number>;
+  failed: number;
+}
+
+/** Equal counts in any key order, since a spec read back from jsonb has its keys reordered. */
+const sameCopyCounts = (a?: CopyCounts, b?: CopyCounts) =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    a.copied === b.copied &&
+    a.failed === b.failed &&
+    Object.keys(a.skipped).length === Object.keys(b.skipped).length &&
+    Object.entries(a.skipped).every(([reason, n]) => b.skipped[reason] === n));
 
 export interface ServiceUse {
   tenant: string;
@@ -217,11 +262,12 @@ export const engineSwitchActions = [
   'platform.engine-switch.retry',
   'platform.engine-switch.cancel',
   'platform.engine-switch.activate',
+  'platform.engine-switch.readmit',
 ] as const;
 
 class Refusal extends Error {
   constructor(
-    readonly status: 400 | 404 | 409,
+    readonly status: 400 | 403 | 404 | 409,
     message: string,
     readonly path = 'to',
     readonly detail?: string,
@@ -253,9 +299,24 @@ const range = (value: number, unit: number): Range => ({
 });
 
 const chunksPerDocument = 8;
+/** Characters per token for Norwegian text, for a copy's estimate. */
+const charactersPerToken = 3.5;
+/** The documents a copy's estimate reads to scale chunks and characters to the dataset. */
+const estimateSample = 100;
+const maxCopyDocuments = 1000;
+const copiedChunksPerMinute = 80;
 const tokensPerChunk = 300;
 const defaultEmbeddingNokPerThousand = 0.0013;
 const defaultModelPrice = { inputPerThousand: 0.025, outputPerThousand: 0.1 };
+
+/** A hit's pages, which an engine with pages keeps in its fields, so a comparison holds it to them. */
+const pagesOf = (hit: Hit) => {
+  const { page, pageEnd } = (hit.fields as Record<string, unknown> | undefined) ?? {};
+  return {
+    ...(typeof page === 'number' ? { page } : {}),
+    ...(typeof pageEnd === 'number' ? { pageEnd } : {}),
+  };
+};
 
 const hasVectors = (doc: IndexDocument, dimensions: number) =>
   [...doc.chunks, ...doc.phrases].every((t) => t.vector?.length === dimensions);
@@ -321,6 +382,12 @@ export const createEngineSwitchesModule =
             (i.id === catalog.qualify(tenant, ref) || i.id === ref),
         );
 
+    /**
+     * Whether a switch can go back to its previous endpoint: it is still in the catalog (platform-pg
+     * went with issue 151) and still shared with the dataset's organisation.
+     */
+    const previousExists = (scope: string, from: string) => Boolean(endpointFor(scope, from));
+
     const ownDataset = (tenant: string, id: string) => {
       const item = catalog.get('dataset', catalog.qualify(tenant, id));
       return item?.scope === tenant ? item : undefined;
@@ -339,16 +406,9 @@ export const createEngineSwitchesModule =
 
     const sourceEngine = (item: CatalogItem) =>
       catalog.get('knowledge-endpoint', String(item.spec.endpoint))?.spec.engine;
-    // pgvector on the platform database and on the knowledge server is one engine with two stores.
-    const connectionOf = (spec: Record<string, unknown> | undefined) =>
-      (spec?.options as { connection?: unknown } | undefined)?.connection ?? 'platform';
-    const sharesStorage = (item: CatalogItem, target: CatalogItem) =>
-      connectionOf(catalog.get('knowledge-endpoint', String(item.spec.endpoint))?.spec) ===
-      connectionOf(target.spec);
-
     /** A switch into the knowledge database fills its generation through ingestion runs (ADR 0025). */
     const onKnowledge = (endpoint: string) =>
-      connectionOf(catalog.get('knowledge-endpoint', endpoint)?.spec) === 'knowledge';
+      onKnowledgeServer(catalog.get('knowledge-endpoint', endpoint)?.spec);
     const intoKnowledge = (spec: Pick<EngineSwitchSpec, 'to'>) => onKnowledge(spec.to);
     const sameRun = (a: EngineSwitchSpec, b: EngineSwitchSpec) =>
       a.generation === b.generation && a.attempt === b.attempt;
@@ -367,6 +427,23 @@ export const createEngineSwitchesModule =
           return t('operations.switchKnowledgePhrases', { pipeline: pipeline.id });
       }
       return undefined;
+    };
+
+    /**
+     * What keeps a pipeline from filling a dataset off the knowledge database: a parts chunking reads
+     * conversion parts only it stores (issue 635), and a cellar source fills only it (issue 1376).
+     */
+    const offKnowledgeProblem = (pipelines: { id: string; spec: PipelineSpec }[]) => {
+      const parts = pipelines.find((p) => isPartsStrategy(p.spec.chunking.strategy));
+      if (parts) return t('operations.switchPartsPipeline', { pipeline: parts.id });
+      // A cellar source fills only a dataset on the knowledge database (issue 1376).
+      const cellar = pipelines.find((p) => p.spec.source.kind === 'cellar');
+      if (cellar) return t('operations.switchCellarPipeline', { pipeline: cellar.id });
+      // So does a stortinget source (issue 1322).
+      const stortinget = pipelines.find((p) => p.spec.source.kind === 'stortinget');
+      return stortinget
+        ? t('operations.switchStortingetPipeline', { pipeline: stortinget.id })
+        : undefined;
     };
 
     const exporterOf = (item: CatalogItem, signal: AbortSignal) => {
@@ -403,6 +480,51 @@ export const createEngineSwitchesModule =
       }
     };
 
+    /** The embedding models a dataset may be embedded with: none wider than its residency. */
+    const modelsFor = (item: CatalogItem) => {
+      const residency = item.spec.residency as Residency | undefined;
+      return (extras.embedders?.models?.() ?? []).filter(
+        (m) => !residency || !m.residency || residencyAllows(residency, m.residency),
+      );
+    };
+    const modelAllowed = (item: CatalogItem, model: string) => {
+      const known = extras.embedders?.models?.().find((m) => m.model === model);
+      return !known || modelsFor(item).some((m) => m.model === model);
+    };
+
+    /** A copy into the knowledge database reads each document again in its index job (#366). */
+    const copyable = (item: CatalogItem) => {
+      const exporter = exporterOf(item, AbortSignal.timeout(1000));
+      return Boolean(exporter?.list && exporter.document);
+    };
+
+    /** The first documents the export hands over: their chunks and characters, per document. */
+    const sampleOf = async (item: CatalogItem) => {
+      const exporter = exporterOf(item, AbortSignal.timeout(60_000));
+      if (!exporter) return undefined;
+      let documents = 0;
+      let chunks = 0;
+      let characters = 0;
+      const iterator = exporter.documents()[Symbol.asyncIterator]();
+      try {
+        while (documents < estimateSample) {
+          const next = await iterator.next();
+          if (next.done) break;
+          documents++;
+          chunks += next.value.chunks.length;
+          characters += next.value.chunks.reduce((n, c) => n + c.text.length, 0);
+        }
+      } finally {
+        await iterator.return?.();
+      }
+      return documents === 0
+        ? undefined
+        : {
+            chunksPerDocument: chunks / documents,
+            charactersPerChunk: characters / Math.max(1, chunks),
+          };
+    };
+
     const exportedWithoutVectors = (item: CatalogItem) =>
       exporterOf(item, AbortSignal.timeout(1000))?.vectors === false;
 
@@ -426,23 +548,21 @@ export const createEngineSwitchesModule =
       tenant: string,
       item: CatalogItem,
       to: string,
-      body: { embedding?: DatasetEmbedding },
+      body: { embedding?: DatasetEmbedding; chunking?: PipelineSpec['chunking'] },
     ): Promise<Plan> => {
       if (!to) throw new Refusal(400, t('operations.switchChooseEngine'));
       const target = endpointFor(tenant, to);
       if (!target) throw new Refusal(404, t('operations.switchUnknownEngine', { to }));
-      if (target.id === item.spec.endpoint)
-        throw new Refusal(409, t('operations.switchSameEngine'));
+      const own = target.id === item.spec.endpoint;
+      // A rebuild stays on its own endpoint on the knowledge database (issue 1237).
+      if (body.chunking && !(own && onKnowledge(target.id)))
+        throw new Refusal(409, t('operations.switchChunkingOwnEngine'), 'to');
+      if (own && !body.chunking) throw new Refusal(409, t('operations.switchSameEngine'));
       const engine = String(target.spec.engine);
-      if (writeKeyEngines.has(engine))
-        throw new Refusal(409, t('operations.switchWriteKeyRequired'));
       if (!deps.writers.engines().includes(engine))
         throw new Refusal(409, t('operations.switchCannotWrite'));
-      if (
-        engine === sourceEngine(item) &&
-        engineOf(deps, engine)?.builtin &&
-        sharesStorage(item, target)
-      )
+      // A built-in engine keeps one store: two pgvector endpoints share the knowledge server.
+      if (!own && engine === sourceEngine(item) && engineOf(deps, engine)?.builtin)
         throw new Refusal(409, t('operations.switchSharedStorage'));
       const description = engineOf(deps, engine);
       const needsVectors = description?.writer?.needsVectors ?? false;
@@ -453,25 +573,38 @@ export const createEngineSwitchesModule =
           ? t('operations.switchMissingModel', { model: embedding.model })
           : undefined;
       const knowledge = onKnowledge(target.id);
-      const copyProblem = knowledge
-        ? t('operations.switchKnowledgeCopy')
-        : (missingModel ??
-          (current && embedding && current.model !== embedding.model
-            ? t('operations.switchCopyNeedsSameModel', {
-                current: current.model,
-                wanted: embedding.model,
-              })
-            : !readable(item)
-              ? t('operations.switchCannotRead')
-              : undefined));
       const pipelines = (await deps.ingestion.list(tenant, item.id)).filter((p) => p.spec.enabled);
+      // A parts pipeline reads parts only the knowledge database has: neither a copy nor a
+      // re-ingestion off it leaves a dataset its pipeline can fill (issue 635).
+      const parts = knowledge ? undefined : offKnowledgeProblem(pipelines);
+      const copyProblem = body.chunking
+        ? t('operations.switchChunkingByPipeline')
+        : knowledge
+          ? (missingModel ??
+            (embedding && !modelAllowed(item, embedding.model)
+              ? t('operations.switchModelResidency', { model: embedding.model })
+              : undefined) ??
+            (!embedding && extras.embedders?.models && modelsFor(item).length === 0
+              ? t('operations.switchNoModelForResidency')
+              : undefined) ??
+            (!copyable(item) ? t('operations.switchKnowledgeCopyExport') : undefined))
+          : (missingModel ??
+            parts ??
+            (current && embedding && current.model !== embedding.model
+              ? t('operations.switchCopyNeedsSameModel', {
+                  current: current.model,
+                  wanted: embedding.model,
+                })
+              : !readable(item)
+                ? t('operations.switchCannotRead')
+                : undefined));
       const reingestProblem =
         missingModel ??
         (pipelines.length === 0
           ? t('operations.switchNoPipeline')
           : knowledge
             ? await knowledgeProblem(tenant, item)
-            : undefined);
+            : parts);
       return {
         target,
         engine,
@@ -486,21 +619,41 @@ export const createEngineSwitchesModule =
       tenant: string,
       item: CatalogItem,
       plan: Plan,
+      model?: string,
     ): Promise<Omit<SwitchEstimate, 'method'>> => {
       const { documents, counted } = await countDocuments(item, 20_000).then(
         (found) => ({ documents: found, counted: true }),
         () => ({ documents: 1000, counted: false }),
       );
       const chunks = documents * chunksPerDocument;
-      const embeddingPrice = plan.embedding
-        ? (deps.prices[plan.embedding.model]?.inputPerThousand ?? defaultEmbeddingNokPerThousand)
+      const priced = model ?? plan.embedding?.model;
+      const embeddingPrice = priced
+        ? (deps.prices[priced]?.inputPerThousand ?? defaultEmbeddingNokPerThousand)
         : 0;
       const sourceHasVectors = !exportedWithoutVectors(item) && Boolean(item.spec.embedding);
-      const reembeds = plan.needsVectors && Boolean(plan.embedding) && !sourceHasVectors;
+      const reembeds = plan.needsVectors && Boolean(priced) && !sourceHasVectors;
       const embedCost =
-        plan.needsVectors && plan.embedding ? (chunks * tokensPerChunk * embeddingPrice) / 1000 : 0;
-      const copyCost = reembeds ? embedCost : 0;
-      const copyMinutes = 2 + documents * (reembeds ? 0.01 : 0.002);
+        plan.needsVectors && priced ? (chunks * tokensPerChunk * embeddingPrice) / 1000 : 0;
+      // A copy into the knowledge database embeds the source's own chunks, scaled from a sample.
+      const sample =
+        onKnowledge(plan.target.id) && !plan.copyProblem
+          ? await sampleOf(item).catch(() => undefined)
+          : undefined;
+      const copied = sample
+        ? {
+            chunks: Math.round(documents * sample.chunksPerDocument),
+            tokens: Math.round(
+              (documents * sample.chunksPerDocument * sample.charactersPerChunk) /
+                charactersPerToken,
+            ),
+          }
+        : undefined;
+      const copyCost = copied ? (copied.tokens * embeddingPrice) / 1000 : reembeds ? embedCost : 0;
+      // A copy into the knowledge database runs at about 80 chunks a minute (a local copy of
+      // digdir/public-docs: 5,766 chunks in 73 minutes), bounded by its index jobs' embedding.
+      const copyMinutes = copied
+        ? 2 + copied.chunks / copiedChunksPerMinute
+        : 2 + documents * (reembeds ? 0.01 : 0.002);
       const pipelines = (await deps.ingestion.list(tenant, item.id)).filter((p) => p.spec.enabled);
       const phraseCost = pipelines.reduce((sum, p) => {
         if (!p.spec.phrases) return sum;
@@ -527,7 +680,7 @@ export const createEngineSwitchesModule =
         from: String(item.spec.endpoint),
         to: plan.target.id,
         estimate: true,
-        basis: { documents, counted },
+        basis: { documents, counted, ...(copied ?? {}) },
         copy: method(plan.copyProblem, copyCost, copyMinutes),
         reingest: method(plan.reingestProblem, embedCost + phraseCost, reingestMinutes),
       };
@@ -551,6 +704,7 @@ export const createEngineSwitchesModule =
         state: spec.state,
         ...(spec.reason ? { reason: spec.reason } : {}),
         ...(spec.embedding ? { embedding: spec.embedding } : {}),
+        ...(spec.chunking ? { chunking: spec.chunking } : {}),
         estimate: spec.estimate,
         progress: spec.progress,
         attempt: spec.attempt,
@@ -562,14 +716,34 @@ export const createEngineSwitchesModule =
         ...(spec.comparisonNote ? { comparisonNote: spec.comparisonNote } : {}),
         generation: spec.generation,
         ...(spec.failedDocuments ? { failedDocuments: spec.failedDocuments } : {}),
+        ...(spec.copied ? { copy: spec.copied } : {}),
+        ...(spec.copy?.documents ? { subset: spec.copy.documents.length } : {}),
         minimumReasonLength: minimumReason(spec),
         ...(keptUntil ? { previousKeptUntil: keptUntil } : {}),
         canRollback:
           spec.state === 'active' &&
           keptUntil !== undefined &&
-          new Date(keptUntil).getTime() > now().getTime(),
+          new Date(keptUntil).getTime() > now().getTime() &&
+          previousExists(entry.scope, spec.from),
         ...(decision ? { decision } : {}),
       };
+    };
+
+    /** The switch's open runs, as the API shows them: in lockdown with when admission runs out. */
+    const openRunsOf = async (spec: EngineSwitchSpec) =>
+      (await Promise.all((spec.runs ?? []).map((id) => deps.ingestion.execution(id))))
+        .filter(
+          (r): r is Execution =>
+            (r?.status === 'queued' || r?.status === 'running') && !r.cancelRequestedAt,
+        )
+        .map((r) => deps.ingestion.admission(r));
+
+    const withAdmission = async (entry: ConfigEntry<unknown>): Promise<EngineSwitchView> => {
+      const view = viewOf(entry);
+      const [first] = (await openRunsOf(entry.spec as EngineSwitchSpec))
+        .flatMap((r) => (r.admissionRunsOutAt ? [r.admissionRunsOutAt] : []))
+        .sort();
+      return first ? { ...view, admissionRunsOutAt: first } : view;
     };
 
     const switchesOf = async (tenant: string, dataset: string) =>
@@ -625,6 +799,7 @@ export const createEngineSwitchesModule =
             chunkId: hit.id,
             ...(hit.document !== undefined ? { document: hit.document } : {}),
             ...(hit.position !== undefined ? { position: hit.position } : {}),
+            ...pagesOf(hit),
             ...(hit.title !== undefined ? { title: hit.title } : {}),
           })),
           latencyMs: performance.now() - started,
@@ -645,7 +820,8 @@ export const createEngineSwitchesModule =
       signal: AbortSignal,
     ) => {
       const short = shortOf(scope, item.id);
-      const sets = (await deps.evalStores.testSets.list(scope)).filter(
+      // A platform dataset's test sets are the platform organisation's, as the seed stores them.
+      const sets = (await deps.evalStores.testSets.list(tenantOf(scope))).filter(
         (s) => s.spec.corpus === short || s.spec.corpus === item.id,
       );
       const cases: RetrievalCase[] = sets.flatMap((s) =>
@@ -918,15 +1094,17 @@ export const createEngineSwitchesModule =
       const entry = (await store.history(kind, scope, id)).at(-1);
       if (!entry) return;
       const spec = entry.spec as EngineSwitchSpec;
-      const pipelines = (await deps.ingestion.list(scope, spec.dataset)).filter(
-        (p) => p.spec.enabled,
-      );
+      // A copy fills and refreshes with one run of its own, which no pipeline config names (#366).
+      const pipelines: Pick<Pipeline, 'dataset' | 'id' | 'version'>[] =
+        spec.method === 'copy'
+          ? [{ dataset: spec.dataset, id: copyOwner, version: 0 }]
+          : (await deps.ingestion.list(scope, spec.dataset)).filter((p) => p.spec.enabled);
       const runs: string[] = [];
       let refused: string | undefined;
       for (const pipeline of pipelines) {
         const started = await deps.ingestion
           .startSwitchRun({
-            pipeline,
+            pipeline: pipeline as Pipeline,
             generation: spec.generation,
             engineSwitch: id,
             by,
@@ -971,6 +1149,62 @@ export const createEngineSwitchesModule =
       runs.reduce((sum, r) => sum + keys.reduce((n, k) => n + (r.report?.[k] ?? 0), 0), 0);
 
     /**
+     * A copy's documents from its runs' reports: stored ones are copied, the index jobs' skips have
+     * no text, and the listing's skips are reported as `skipped.<reason>` (#366).
+     */
+    const copyCountsOf = (runs: Execution[], earlier: Execution[] = []): CopyCounts => {
+      const skipped: Record<string, number> = {};
+      const add = (reason: string, n: number) => {
+        if (n > 0) skipped[reason] = (skipped[reason] ?? 0) + n;
+      };
+      // Documents are copied once, by whichever run wrote them; the last listing says what it
+      // skipped and the last runs which documents still failed.
+      for (const r of [...earlier, ...runs])
+        add('no_text', typeof r.report?.skipped === 'number' ? r.report.skipped : 0);
+      for (const r of runs) {
+        const report = (r.report ?? {}) as unknown as Record<string, unknown>;
+        for (const [key, value] of Object.entries(report))
+          if (key.startsWith('skipped.') && typeof value === 'number') add(key.slice(8), value);
+      }
+      return {
+        copied: countOfReports([...earlier, ...runs], ['stored']),
+        skipped,
+        failed: countOfReports(runs, ['failedDocuments']),
+      };
+    };
+
+    /** Saves each pipeline with the chunking its active generation keeps (issue 1237). */
+    const rechunk = async (
+      scope: string,
+      spec: EngineSwitchSpec,
+      chunkings: { pipeline: string; chunking: PipelineSpec['chunking'] }[],
+      reason: string,
+    ) => {
+      for (const { pipeline, chunking } of chunkings) {
+        const found = await deps.ingestion.get(scope, spec.dataset, pipeline);
+        if (!found || JSON.stringify(found.spec.chunking) === JSON.stringify(chunking)) continue;
+        const saved = await deps.ingestion.save({
+          scope,
+          dataset: spec.dataset,
+          id: pipeline,
+          spec: { ...found.spec, chunking },
+          by: systemActor,
+          reason,
+          ifVersion: found.version,
+          rechunk: true,
+        });
+        if (!saved.ok) throw new Error(saved.errors.map((e) => e.message).join('; '));
+      }
+    };
+    const rebuiltChunkings = (spec: EngineSwitchSpec) =>
+      spec.chunking
+        ? (spec.replacedChunking ?? []).map((r) => ({
+            pipeline: r.pipeline,
+            chunking: spec.chunking as PipelineSpec['chunking'],
+          }))
+        : [];
+
+    /**
      * Publishes the catalog version that names the switch's generation, as the platform with the
      * reason of the person who activated it, once the refresh has run (ADR 0025).
      */
@@ -980,8 +1214,10 @@ export const createEngineSwitchesModule =
       const decision = spec.decisions.findLast((d) => d.action === 'activate');
       const item = catalog.get('dataset', spec.dataset);
       if (!item || !decision) return;
-      const activated = (published: CatalogItem, before: Record<string, unknown>) =>
-        update(
+      const activated = async (published: CatalogItem, before: Record<string, unknown>) => {
+        // Before the switch is active, so a save that fails is tried again by the next follow.
+        await rechunk(scope, spec, rebuiltChunkings(spec), decision.reason);
+        return update(
           scope,
           entry.id,
           (s) =>
@@ -1003,6 +1239,7 @@ export const createEngineSwitchesModule =
           systemActor,
           decision.reason,
         );
+      };
       // Another instance, or one that stopped after publishing, may have published already: the
       // stored catalog, not this instance's copy, says whether it names the generation.
       const publishedBefore = async () => {
@@ -1069,9 +1306,16 @@ export const createEngineSwitchesModule =
       for (const entry of await store.latest({ kind })) {
         if (entry.deleted) continue;
         const spec = entry.spec as EngineSwitchSpec;
-        if (!holdingStates.includes(spec.state) || !intoKnowledge(spec)) continue;
+        // A ready switch whose runs are still its fill's is followed to count a sent-back run.
+        const filledReady =
+          spec.state === 'ready' && !spec.decisions.some((d) => d.action === 'activate');
+        if (!(holdingStates.includes(spec.state) || filledReady) || !intoKnowledge(spec)) continue;
         const scope = entry.scope;
         const ids = spec.runs ?? [];
+        if (spec.state === 'ready') {
+          await recount(entry, spec).catch(() => undefined);
+          continue;
+        }
         if (ids.length === 0) {
           // Runs that never started: the instance stopped between saving the switch and starting them.
           if (now().getTime() - new Date(spec.updatedAt).getTime() > staleAfterMs)
@@ -1116,6 +1360,17 @@ export const createEngineSwitchesModule =
           }
           const failedDocuments = countOfReports(runs, ['failedDocuments']);
           const written = countOfReports(runs, ['stored', 'skipped', 'failedDocuments']);
+          const copied =
+            spec.method === 'copy'
+              ? copyCountsOf(
+                  runs,
+                  (
+                    await Promise.all(
+                      (spec.earlierRuns ?? []).map((id) => deps.ingestion.execution(id)),
+                    )
+                  ).filter((r) => r !== undefined),
+                )
+              : undefined;
           const listed = countOfReports(runs, ['new', 'changed', 'unchanged', 'deleted']);
           const comparing = await update(
             scope,
@@ -1133,6 +1388,7 @@ export const createEngineSwitchesModule =
                       ...(listed > 0 ? { total: listed } : {}),
                     },
                     ...(failedDocuments > 0 ? { failedDocuments } : {}),
+                    ...(copied ? { copied } : {}),
                   }
                 : undefined,
             systemActor,
@@ -1158,6 +1414,49 @@ export const createEngineSwitchesModule =
           `${percent} prosent overført`,
         ).catch(() => undefined);
       }
+    };
+
+    /** A ready switch's counts once its fill runs have all succeeded again after a send-back. */
+    const recount = async (entry: { scope: string; id: string }, spec: EngineSwitchSpec) => {
+      const ids = spec.runs ?? [];
+      const runs = (await Promise.all(ids.map((id) => deps.ingestion.execution(id)))).filter(
+        (r) => r !== undefined,
+      );
+      if (ids.length === 0 || runs.length < ids.length) return;
+      if (!runs.every((r) => r.status === 'succeeded')) return;
+      const failedDocuments = countOfReports(runs, ['failedDocuments']);
+      const documents = countOfReports(runs, ['stored', 'skipped', 'failedDocuments']);
+      const copied =
+        spec.method === 'copy'
+          ? copyCountsOf(
+              runs,
+              (
+                await Promise.all(
+                  (spec.earlierRuns ?? []).map((id) => deps.ingestion.execution(id)),
+                )
+              ).filter((r) => r !== undefined),
+            )
+          : undefined;
+      if (
+        documents === spec.progress.documents &&
+        failedDocuments === (spec.failedDocuments ?? 0) &&
+        sameCopyCounts(copied, spec.copied)
+      )
+        return;
+      await update(
+        entry.scope,
+        entry.id,
+        (s) => {
+          if (s.state !== 'ready' || !sameRun(s, spec) || s.runs?.join() !== ids.join())
+            return undefined;
+          const counted = { ...s, progress: { ...s.progress, documents } };
+          delete counted.failedDocuments;
+          if (copied) counted.copied = copied;
+          return failedDocuments > 0 ? { ...counted, failedDocuments } : counted;
+        },
+        systemActor,
+        'Overføringen er telt på nytt',
+      );
     };
 
     /** The minute timer: switches that stopped answering, then the runs of switches into the knowledge database. */
@@ -1223,8 +1522,7 @@ export const createEngineSwitchesModule =
       const engine = String(catalog.get('knowledge-endpoint', endpoint)?.spec.engine ?? '');
       return (
         catalog.get('dataset', spec.dataset)?.spec.endpoint !== endpoint &&
-        deps.writers.engines().includes(engine) &&
-        !writeKeyEngines.has(engine)
+        deps.writers.engines().includes(engine)
       );
     };
 
@@ -1257,6 +1555,18 @@ export const createEngineSwitchesModule =
       }
     };
 
+    /** A rebuild's replaced generation, on the same endpoint, once it is no longer kept (issue 1237). */
+    const dropReplaced = async (scope: string, spec: EngineSwitchSpec) => {
+      const generation = spec.previous?.spec.generation;
+      // Never the generation the catalog names, as after a rollback that did not finish.
+      const named = catalog.get('dataset', spec.dataset)?.spec.generation;
+      return typeof generation === 'string' &&
+        generation !== spec.generation &&
+        generation !== named
+        ? drop(scope, spec, { endpoint: spec.from, generation })
+        : undefined;
+    };
+
     const sweep = async () => {
       const stalled = await markStalled();
       if (!(await takeLease())) return { ran: false, stalled, dropped: 0, expired: 0 };
@@ -1273,7 +1583,11 @@ export const createEngineSwitchesModule =
           new Date(spec.previous.keptUntil).getTime() <= now().getTime();
         if (pending.length === 0 && !lapsed) continue;
         const done = await Promise.all(pending.map((c) => drop(entry.scope, spec, c)));
-        const released = lapsed ? await dropPrevious(spec) : undefined;
+        const released = lapsed
+          ? spec.chunking
+            ? await dropReplaced(entry.scope, spec)
+            : await dropPrevious(spec)
+          : undefined;
         dropped += [...done, ...(released ? [released] : [])].filter(
           (c) => c.dropped || c.sent,
         ).length;
@@ -1423,8 +1737,13 @@ export const createEngineSwitchesModule =
         usedBy: await usedBy(item),
         canSwitch: item.scope === tenant,
         retentionDays: retentionDays(tenant),
-        ...(open ? { activeSwitch: viewOf(open) } : {}),
-        ...(last && lastSpec && keptUntil && new Date(keptUntil).getTime() > now().getTime()
+        ...(open ? { activeSwitch: await withAdmission(open) } : {}),
+        // A previous engine whose endpoint is gone, such as platform-pg (issue 151), has nothing to roll back to.
+        ...(last &&
+        lastSpec &&
+        keptUntil &&
+        new Date(keptUntil).getTime() > now().getTime() &&
+        previousExists(tenant, lastSpec.from)
           ? {
               previous: {
                 endpoint: lastSpec.from,
@@ -1456,6 +1775,17 @@ export const createEngineSwitchesModule =
         ? { model: value.model, dimensions: value.dimensions as number }
         : undefined;
     };
+
+    deps.ingestion.refuseSendBackWith(async (run) => {
+      if (!run.engineSwitch || !run.generation) return undefined;
+      for (const entry of await store.latest({ kind })) {
+        const spec = entry.spec as EngineSwitchSpec;
+        if (entry.id !== run.engineSwitch || spec.dataset !== run.dataset) continue;
+        if (spec.cleanup.some((c) => c.generation === run.generation))
+          return 'Kjøringen skrev til en generasjon byttet har forkastet.';
+      }
+      return undefined;
+    });
 
     deps.ingestion.holdWith(async (dataset) => {
       for (const entry of await store.latest({ kind })) {
@@ -1507,7 +1837,8 @@ export const createEngineSwitchesModule =
             if ('response' in g) return g.response;
             const item = ownDataset(g.tenant, c.req.param('id') ?? '');
             if (!item) return problem(c, 404, 'Not found');
-            return c.json({ data: (await switchesOf(g.tenant, item.id)).map(viewOf).reverse() });
+            const switches = await switchesOf(g.tenant, item.id);
+            return c.json({ data: (await Promise.all(switches.map(withAdmission))).reverse() });
           });
 
           app.get(`${base}/engine-switches/estimate`, async (c) => {
@@ -1522,10 +1853,13 @@ export const createEngineSwitchesModule =
               ]);
             try {
               const plan = await planFor(g.tenant, item, c.req.query('to') ?? '', {});
-              const estimate = await estimateFor(g.tenant, item, plan);
+              const model = c.req.query('model') || undefined;
+              const estimate = await estimateFor(g.tenant, item, plan, model);
               return c.json({
                 ...estimate,
                 ...(method ? { method } : {}),
+                // The models a switch may embed with, for a dataset that has none of its own.
+                embeddings: modelsFor(item).map(({ model, dimensions }) => ({ model, dimensions })),
               } satisfies SwitchEstimate);
             } catch (error) {
               return refusalResponse(c, error);
@@ -1545,9 +1879,42 @@ export const createEngineSwitchesModule =
               ]);
             const embedding = embeddingFrom(input.embedding);
             const datasetOptions = input.options === undefined ? undefined : record(input.options);
+            const named = input.documents;
+            const documents =
+              Array.isArray(named) &&
+              named.length > 0 &&
+              named.length <= maxCopyDocuments &&
+              named.every((d) => typeof d === 'string' && d.length > 0)
+                ? (named as string[])
+                : undefined;
+            if (named !== undefined && (!documents || method !== 'copy'))
+              return problem(c, 400, 'Invalid request', [
+                { path: 'documents', message: t('operations.switchCopyDocuments') },
+              ]);
+            const parsedChunking =
+              input.chunking === undefined
+                ? undefined
+                : pipelineSpec.shape.chunking.safeParse(input.chunking);
+            if (parsedChunking && !parsedChunking.success)
+              return problem(
+                c,
+                400,
+                'Invalid request',
+                parsedChunking.error.issues.map((i) => ({
+                  path: ['chunking', ...i.path.map(String)].join('.'),
+                  message: i.message,
+                })),
+              );
+            const chunking = parsedChunking?.data;
+            // A copy keeps the chunks its engine holds: only the pipelines chunk anew.
+            if (chunking && method !== 'reingest')
+              return problem(c, 400, 'Invalid request', [
+                { path: 'method', message: t('operations.switchChunkingByPipeline') },
+              ]);
             try {
               const plan = await planFor(g.tenant, item, String(input.to ?? ''), {
                 ...(embedding ? { embedding } : {}),
+                ...(chunking ? { chunking } : {}),
               });
               const problemText = method === 'copy' ? plan.copyProblem : plan.reingestProblem;
               if (problemText) throw new Refusal(409, problemText, 'method');
@@ -1558,6 +1925,24 @@ export const createEngineSwitchesModule =
               if (busy)
                 throw new Refusal(409, t('operations.switchBusy', { id: busy.id }), 'dataset');
               const knowledge = onKnowledge(plan.target.id);
+              if (documents && !knowledge)
+                throw new Refusal(400, t('operations.switchCopyDocuments'), 'documents');
+              if (knowledge && method === 'copy' && !plan.embedding)
+                throw new Refusal(409, t('operations.switchKnowledgeNeedsModel'), 'embedding');
+              // A dataset a Kudos pipeline fills is named as that pipeline names it, on or off (#366).
+              const kudos =
+                knowledge &&
+                method === 'copy' &&
+                (await deps.ingestion.list(g.tenant, item.id)).some(
+                  (p) => p.spec.source.kind === 'kudos',
+                );
+              const copy =
+                knowledge && method === 'copy'
+                  ? {
+                      ...(kudos ? { ids: 'kudos' as const } : {}),
+                      ...(documents ? { documents } : {}),
+                    }
+                  : undefined;
               const overrides = {
                 ...(plan.embedding ? { embedding: plan.embedding } : {}),
                 ...(datasetOptions ? { datasetOptions } : {}),
@@ -1582,6 +1967,18 @@ export const createEngineSwitchesModule =
                 throw new Refusal(409, error instanceof Error ? error.message : String(error));
               }
               const estimate = await estimateFor(g.tenant, item, plan);
+              const replacedChunking = chunking
+                ? (await deps.ingestion.list(g.tenant, item.id))
+                    .filter((p) => p.spec.enabled)
+                    .map((p) => ({ pipeline: p.id, chunking: p.spec.chunking }))
+                : undefined;
+              // A rebuild with the chunking every pipeline already has would build the same chunks.
+              if (
+                replacedChunking?.every(
+                  (r) => JSON.stringify(r.chunking) === JSON.stringify(chunking),
+                )
+              )
+                throw new Refusal(409, t('operations.switchSameChunking'), 'chunking');
               const n =
                 existing.reduce((max, e) => Math.max(max, Number(e.id.split(':').pop()) || 0), 0) +
                 1;
@@ -1597,6 +1994,8 @@ export const createEngineSwitchesModule =
                 reason,
                 ...(plan.embedding ? { embedding: plan.embedding } : {}),
                 ...(datasetOptions ? { options: datasetOptions } : {}),
+                ...(chunking && replacedChunking ? { chunking, replacedChunking } : {}),
+                ...(copy ? { copy } : {}),
                 estimate: {
                   costNok: estimate[method].costNok,
                   durationMinutes: estimate[method].durationMinutes,
@@ -1669,7 +2068,51 @@ export const createEngineSwitchesModule =
           app.get(`${base}/engine-switches/:sid`, async (c) => {
             const g = await withSwitch(c);
             if ('response' in g) return g.response;
-            return c.json(viewOf(g.entry));
+            return c.json(await withAdmission(g.entry));
+          });
+
+          // Admits the switch's open runs again from now, so a fill longer than a day goes on (ADR 0033).
+          app.post(`${base}/engine-switches/:sid/readmit`, async (c) => {
+            const g = await withSwitch(c, 'manage-datasets');
+            if ('response' in g) return g.response;
+            const reason = reasonFrom(c);
+            if (!isReasonLongEnough(reason))
+              return problem(c, 400, 'Begrunnelsen er for kort', [
+                { path: 'change-reason', message: reasonTooShort },
+              ]);
+            const by = actor(g.principal.actor ?? g.principal);
+            const state = (g.entry.spec as EngineSwitchSpec).state;
+            const done = await inTask(
+              c,
+              g.principal,
+              g.tenant,
+              'platform.engine-switch.readmit',
+              `engine-switch:${g.entry.id}`,
+              reason,
+              async () => {
+                const open = await openRunsOf(g.entry.spec as EngineSwitchSpec);
+                if (open.length === 0)
+                  throw new Refusal(409, 'Byttet har ingen åpne kjøringer.', 'state', state);
+                for (const run of open) {
+                  const admitted = await deps.ingestion.readmit({
+                    dataset: g.item.id,
+                    execution: run.id,
+                    by,
+                    principal: g.principal,
+                  });
+                  if (!admitted.ok)
+                    throw new Refusal(
+                      admitted.errors.some((e) => e.path === 'principal') ? 403 : 409,
+                      admitted.errors[0]?.message ?? 'Kjøringen kunne ikke slippes inn igjen.',
+                      'state',
+                      state,
+                    );
+                }
+                return g.entry;
+              },
+            ).catch((error: unknown) => refusalResponse(c, error));
+            if (done instanceof Response) return done;
+            return c.json(await withAdmission(done));
           });
 
           app.post(`${base}/engine-switches/:sid/retry`, async (c) => {
@@ -1702,7 +2145,11 @@ export const createEngineSwitchesModule =
                         attempt,
                         ...(s.filled
                           ? { state: 'comparing', heartbeatAt: now().toISOString() }
-                          : { state: 'running', runs: [] }),
+                          : {
+                              state: 'running',
+                              runs: [],
+                              earlierRuns: [...(s.earlierRuns ?? []), ...(s.runs ?? [])],
+                            }),
                       };
                     return {
                       ...rest,
@@ -1803,13 +2250,27 @@ export const createEngineSwitchesModule =
               return problem(c, 400, 'Begrunnelsen er for kort', [
                 { path: 'change-reason', message: `Begrunnelsen må ha minst ${minimum} tegn.` },
               ]);
+            // A sent-back fill run still open would be forgotten by activating (issue 598).
+            const runs = await Promise.all(
+              (spec.runs ?? []).map((id) => deps.ingestion.execution(id)),
+            );
+            if (runs.some((r) => r?.status === 'queued' || r?.status === 'running'))
+              return problem(c, 409, 'En kjøring i byttet går fortsatt.', [
+                { path: 'runs', message: 'En kjøring i byttet går fortsatt.' },
+              ]);
             if (g.item.version !== spec.datasetVersion)
               return problem(c, 409, 'Datasettet er endret siden byttet startet.', [
                 { path: 'dataset', message: `version ${g.item.version}` },
               ]);
             if (intoKnowledge(spec)) {
-              // What the start refused, such as a second pipeline, is refused again before the refresh.
-              const refused = await knowledgeProblem(g.tenant, g.item);
+              if (spec.copy?.documents)
+                return problem(c, 409, t('operations.switchCopySubset'), [
+                  { path: 'documents', message: t('operations.switchCopySubset') },
+                ]);
+              // What the start refused, such as a second pipeline, is refused again before the
+              // refresh; a copy's refresh is a copy again, so the dataset's pipelines do not run.
+              const refused =
+                spec.method === 'copy' ? undefined : await knowledgeProblem(g.tenant, g.item);
               if (refused) return problem(c, 409, refused, [{ path: 'method', message: refused }]);
               const by = actor(g.principal.actor ?? g.principal);
               const saved = await inTask(
@@ -1938,6 +2399,10 @@ export const createEngineSwitchesModule =
               return problem(c, 409, 'Den forrige søkemotoren er ikke lenger beholdt.', [
                 { path: 'keptUntil', message: spec.previous.keptUntil },
               ]);
+            if (!previousExists(g.tenant, spec.from))
+              return problem(c, 409, 'Den forrige søkemotoren finnes ikke lenger.', [
+                { path: 'from', message: spec.from },
+              ]);
             if (!isReasonLongEnough(reason))
               return problem(c, 400, 'Begrunnelsen er for kort', [
                 { path: 'change-reason', message: reasonTooShort },
@@ -1951,6 +2416,20 @@ export const createEngineSwitchesModule =
               (history.find((v) => v.version === spec.previous?.catalogVersion)?.spec as
                 Record<string, unknown> | undefined) ?? spec.previous.spec;
             const by = actor(g.principal.actor ?? g.principal);
+            // Pipelines first: a failed save leaves the rebuild active, to roll back again.
+            const rechunked = await rechunk(
+              g.tenant,
+              spec,
+              spec.replacedChunking ?? [],
+              reason,
+            ).then(
+              () => undefined,
+              (error: unknown) => (error instanceof Error ? error.message : String(error)),
+            );
+            if (rechunked !== undefined)
+              return problem(c, 409, t('operations.switchRechunkFailed'), [
+                { path: 'pipelines', message: rechunked },
+              ]);
             let saved: ConfigEntry<unknown> | undefined;
             const result = await publish(
               g.principal,
@@ -1978,13 +2457,16 @@ export const createEngineSwitchesModule =
               },
             );
             c.header('genai-task', result.task);
-            if (!result.ok)
+            if (!result.ok) {
+              // The rebuild stays active, so its pipelines chunk as it was filled again.
+              await rechunk(g.tenant, spec, rebuiltChunkings(spec), reason).catch(() => undefined);
               return problem(
                 c,
                 result.errors.some((e) => e.path === 'if-match') ? 409 : 400,
                 'Den forrige søkemotoren kunne ikke tas i bruk igjen',
                 result.errors.map((e) => ({ path: e.path, message: e.message })),
               );
+            }
             return c.json(viewOf(saved ?? g.entry));
           });
         };

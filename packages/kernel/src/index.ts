@@ -1,4 +1,5 @@
 export * from './spi.js';
+export * from './steering.js';
 export * from './gate.js';
 export {
   CapabilityRegistry,
@@ -7,7 +8,9 @@ export {
   type CapabilitySource,
   type KernelLimits,
   type KernelOptions,
+  type StoppableKernel,
 } from './kernel.js';
+export { addUsage } from './usage-sum.js';
 export {
   InMemoryEventLog,
   InMemoryStateStore,
@@ -27,14 +30,20 @@ export {
   authenticatedFetch,
   authHeaders,
   credentialFor,
+  federatedScopePattern,
+  FederatedSignInError,
+  guidPattern,
   SecretHostError,
   type Credential,
   type EndpointAuth,
+  type FederatedApp,
+  type FederatedTokens,
   type TokenProviders,
 } from './credentials.js';
 export {
   InMemoryOutsideRunRetention,
   InMemoryRetentionStore,
+  InMemoryTaskContentErasure,
   InMemoryThreadErasure,
   minimumRetentionDays,
   outsideRunLogPrefix,
@@ -50,15 +59,20 @@ export {
   type RetentionGroup,
   type RetentionPolicy,
   type RetentionStore,
+  type TaskContentErasure,
   type ThreadCutoff,
   type ThreadErasure,
   type ThreadRetentionStore,
 } from './retention.js';
 export * from './media.js';
+export * from './provider-objects.js';
+export * from './hostname-claims.js';
 export {
+  chatImageMediaTypes,
   chatShape,
   decideShape,
   embedShape,
+  maxChatImages,
   maxDecisionQuestions,
   mediaTypesOf,
   type MediaFound,

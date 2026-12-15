@@ -1,0 +1,29 @@
+id: block-live
+plane: runtime
+name: Block live
+note: Co-editing protocol and client
+icon: network
+color: '#46d7c8'
+status: Library
+packages:
+  - '@genai/block-live'
+summary: The wire protocol for co-editing a block's working draft, and the client that follows it and says where its person is.
+description:
+  Shared by the API's live-drafts module and the frontends (ADR 0075). The client reads the
+  server-sent event stream, hands each committed revision in order to the draft session, reconnects
+  from the revision it has, sends where its person is, and takes or dismisses proposals. It knows
+  nothing about the ops themselves.
+responsibilities:
+  - Define the events of the live draft stream
+  - Follow the stream in revision order and reconnect from the revision the session has
+  - Send presence on a timer and on every new selection
+  - Take a proposal into the draft session, or dismiss it
+files:
+  - packages/block-live/src/protocol.ts
+  - packages/block-live/src/live-draft.ts
+  - packages/block-live/src/use-live-draft.ts
+input: The live draft stream
+output: Entries for the draft session, presence and proposals
+replaces: []
+edges: []
+keywords: live co-editing presence realtime sse draft block utforming claude proposal

@@ -1,5 +1,6 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
 import { problemContent } from './http.js';
+import { withContentReasons } from './openapi/content-reason.js';
 
 const tenantParam = z
   .string()
@@ -50,7 +51,7 @@ const json = <T extends z.ZodType>(schema: T, description: string) => ({
 });
 const problem = (description: string) => ({ description, content: problemContent });
 
-export const triggerRoutes: RouteConfig[] = [
+export const triggerRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/triggers',
@@ -60,18 +61,22 @@ export const triggerRoutes: RouteConfig[] = [
       200: json(z.object({ data: z.array(Trigger) }), 'Triggers'),
       401: problem('Not signed in'),
       403: problem('Missing right'),
+      404: problem('Not a member of the tenant'),
     },
   }),
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/triggers/{id}/runs',
-    summary: 'Recent runs of one trigger, newest first, with a link to each task timeline',
+    summary:
+      'Recent runs of one trigger, newest first, with a link to each task timeline (manage-services or view-usage)',
     request: {
       params: z.object({ tenant: tenantParam, id: idParam }),
       query: z.object({ limit: z.string().optional() }),
     },
     responses: {
       200: json(z.object({ trigger: Trigger, data: z.array(TriggerRun) }), 'Runs'),
+      401: problem('Not signed in'),
+      403: problem('Missing right: manage-services or view-usage'),
       404: problem('No such trigger'),
     },
   }),
@@ -94,7 +99,7 @@ export const triggerRoutes: RouteConfig[] = [
       404: problem('No such trigger'),
     },
   }),
-];
+]);
 
 type DocumentedApp = { openAPIRegistry?: { registerPath(route: RouteConfig): void } };
 

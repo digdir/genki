@@ -22,12 +22,14 @@ import { useFormat } from '@genai/i18n/react';
 import { useRef, useState, type ReactNode } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { useT, type T } from '../../i18n';
+import { personOf } from '../queue/lanes';
 import { navigate, splitRoute, useAsync, useHashRoute } from '../../hooks';
 import { EmptyState, ErrorState, Loading } from '../../states';
 import type { ConfigEntry, Tenant, ValidationProblem } from '../../types';
 import { Flash, formatWhen, TableRegion, useFlash } from '../../ui';
 import { formatOrgNumber } from '../Tenants';
 import { reasonProblem } from '../../reason';
+import { ReasonField } from '../../components/ReasonField';
 
 export interface RegistryPaths {
   list: string;
@@ -52,20 +54,47 @@ interface Props {
   describe?: (entry: ConfigEntry) => string;
   detail?: (entry: ConfigEntry) => ReactNode;
   filter?: (entry: ConfigEntry) => boolean;
+  fields?: FieldsAbove | undefined;
+  /** Whether the fields above leave the spec unfit to save; they mark what is missing. */
+  fieldsIncomplete?: ((spec: Record<string, unknown>) => boolean) | undefined;
+  /** After a save or delete, so a screen that reads the list itself can read it again. */
+  onChanged?: (() => void) | undefined;
 }
 
-const who = (actor?: string) =>
-  actor ? actor.replace(/^(operator|employee):(entra:|ansattporten:|[^:]+:)?/, '') : '–';
+/** Fields above the JSON editor that read and write the spec in the JSON field, such as the chunking picker. */
+export type FieldsAbove = (props: {
+  entry: ConfigEntry | undefined;
+  /** The id typed for a new entry; empty for a saved one. */
+  newId: string;
+  spec: Record<string, unknown> | undefined;
+  readOnly: boolean;
+  /** Save attempts so far, so the fields can mark what is missing after one. */
+  attempt: number;
+  onChange: (spec: Record<string, unknown>) => void;
+}) => ReactNode;
+
+const specIn = (text: string): Record<string, unknown> | undefined => {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const who = (actor: string | undefined, t: T) => (actor ? personOf(actor, t) : '–');
 
 export const localId = (entry: ConfigEntry) =>
   entry.scope && entry.scope !== 'platform' && entry.id.startsWith(`${entry.scope}/`)
     ? entry.id.slice(entry.scope.length + 1)
     : entry.id;
 
-const editableIn = (entry: ConfigEntry, tenant: TenantView | undefined) =>
+export const editableIn = (entry: ConfigEntry, tenant: TenantView | undefined) =>
   tenant ? (entry.editable ?? entry.scope === tenant.id) : true;
 
-const ownerOf = (entry: ConfigEntry, tenant: TenantView | undefined, t: T) =>
+export const ownerOf = (entry: ConfigEntry, tenant: TenantView | undefined, t: T) =>
   !entry.scope || entry.scope === 'platform'
     ? t('config.platform')
     : entry.scope === tenant?.id
@@ -87,7 +116,10 @@ export const useConfigScope = (api: ApiClient, path: string, tab: string): Confi
   const [state] = useAsync((signal) => api.listTenants(signal), [api]);
   const tenants = state.status === 'ready' ? state.data : [];
   const go = (next: string | undefined, nextTab = tab) =>
-    navigate(path, next === undefined ? { tab: nextTab } : { tab: nextTab, tenant: next });
+    navigate(path, {
+      ...(nextTab ? { tab: nextTab } : {}),
+      ...(next === undefined ? {} : { tenant: next }),
+    });
   const view = tenant
     ? {
         id: tenant,
@@ -152,32 +184,6 @@ export const ScopeBar = ({ scope }: { scope: ConfigScope }) => {
   );
 };
 
-export const refusedWithoutSupport = (
-  api: ApiClient,
-  tenant: TenantView | undefined,
-  error: unknown,
-) =>
-  tenant !== undefined &&
-  !api.supportHeld(tenant.id) &&
-  error instanceof ApiError &&
-  (error.status === 404 || error.status === 403);
-
-export const SupportNeeded = ({ tenant }: { tenant: TenantView }) => {
-  const t = useT();
-  return (
-    <EmptyState title={t('config.supportNeededTitle')}>
-      <Paragraph>{t('config.supportNeededText', { name: tenant.name })}</Paragraph>
-      <Button
-        variant="secondary"
-        data-size="sm"
-        onClick={() => navigate('/support-access', { tenant: tenant.id })}
-      >
-        {t('config.supportNeededAction')}
-      </Button>
-    </EmptyState>
-  );
-};
-
 const problemText = (error: unknown, t: T) => {
   const errors =
     error instanceof ApiError
@@ -188,11 +194,12 @@ const problemText = (error: unknown, t: T) => {
     : t('config.noAnswer');
 };
 
-const History = ({ api, path }: { api: ApiClient; path: string }) => {
+export const History = ({ api, path }: { api: ApiClient; path: string }) => {
   const t = useT();
   const f = useFormat();
   const [state, retry] = useAsync((signal) => api.configHistory(path, signal), [api, path]);
-  if (state.status === 'loading') return <Loading label={t('config.loadingVersions')} />;
+  if (state.status === 'loading')
+    return <Loading label={t('config.loadingVersions')} shape="list" rows={3} onRetry={retry} />;
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
   if (state.data.length === 0) return <Paragraph data-size="sm">{t('config.noChanges')}</Paragraph>;
   return (
@@ -206,7 +213,7 @@ const History = ({ api, path }: { api: ApiClient; path: string }) => {
             </Tag>
           ) : null}{' '}
           <span className="meta">
-            {formatWhen(v.at, f, t)} · {who(v.by)}
+            {formatWhen(v.at, f, t)} · {who(v.by, t)}
             {v.reason ? ` · ${v.reason}` : ''}
           </span>
         </li>
@@ -215,15 +222,20 @@ const History = ({ api, path }: { api: ApiClient; path: string }) => {
   );
 };
 
-const Editor = ({
+/** The JSON editor of one entry; a page that shows the history apart leaves it out with history false. */
+export const Editor = ({
   api,
   paths,
   entry,
   template,
   mandatory,
   detail,
+  fields,
+  fieldsIncomplete,
   tenant,
+  history = true,
   onSaved,
+  onRemoved,
   onCancel,
 }: {
   api: ApiClient;
@@ -232,8 +244,13 @@ const Editor = ({
   template: Record<string, unknown>;
   mandatory: boolean;
   detail?: ((entry: ConfigEntry) => ReactNode) | undefined;
+  fields?: FieldsAbove | undefined;
+  fieldsIncomplete?: ((spec: Record<string, unknown>) => boolean) | undefined;
   tenant: TenantView | undefined;
+  history?: boolean;
   onSaved: (message: string) => void;
+  /** After a delete; onSaved when left out. */
+  onRemoved?: (message: string) => void;
   onCancel: () => void;
 }) => {
   const t = useT();
@@ -247,6 +264,7 @@ const Editor = ({
   const [failed, setFailed] = useState<string>();
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const target = entry ? localId(entry) : id.trim();
   const readOnly = entry ? !editableIn(entry, tenant) : false;
   const logged = tenant
@@ -254,6 +272,7 @@ const Editor = ({
     : t('config.loggedInAudit');
 
   const save = async () => {
+    setAttempt((n) => n + 1);
     const next: Record<string, string> = {};
     let spec: Record<string, unknown> | undefined;
     try {
@@ -267,7 +286,7 @@ const Editor = ({
     const reasonError = reasonProblem(t, reason);
     if (reasonError) next.reason = reasonError;
     setErrors(next);
-    if (Object.keys(next).length || !spec) return;
+    if (Object.keys(next).length || !spec || fieldsIncomplete?.(spec)) return;
     setBusy(true);
     setFailed(undefined);
     setConflict(false);
@@ -300,7 +319,7 @@ const Editor = ({
     setFailed(undefined);
     try {
       await api.configDelete(paths.item(target), reason);
-      onSaved(t('config.removed', { id: target, logged }));
+      (onRemoved ?? onSaved)(t('config.removed', { id: target, logged }));
     } catch (error) {
       setFailed(problemText(error, tRef.current));
     } finally {
@@ -332,6 +351,16 @@ const Editor = ({
           error={errors.id}
         />
       )}
+      {fields
+        ? fields({
+            entry,
+            newId: entry ? '' : id.trim(),
+            spec: specIn(text),
+            readOnly,
+            attempt,
+            onChange: (spec) => setText(JSON.stringify(spec, null, 2)),
+          })
+        : null}
       <Textfield
         label={t('config.contentLabel')}
         multiline
@@ -352,11 +381,11 @@ const Editor = ({
         />
       ) : null}
       {readOnly ? null : (
-        <Textfield
-          label={t('common.reason')}
+        <ReasonField
+          single
           description={t('config.reasonHint')}
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onChange={setReason}
           error={errors.reason}
         />
       )}
@@ -395,7 +424,7 @@ const Editor = ({
         </Button>
       </div>
       {entry && detail && !readOnly ? detail(entry) : null}
-      {entry && !readOnly ? (
+      {entry && !readOnly && history ? (
         <div className="stack-sm">
           <Heading level={4} data-size="2xs">
             {t('config.versions')}
@@ -416,6 +445,9 @@ export const Registry = ({
   describe,
   detail,
   filter,
+  fields,
+  fieldsIncomplete,
+  onChanged,
   tenant,
 }: Props) => {
   const t = useT();
@@ -428,13 +460,14 @@ export const Registry = ({
   const [open, setOpen] = useState<string | 'new'>();
   const flash = useFlash();
   if (state.status === 'loading')
-    return <Loading label={t('config.loading', { label: label.toLowerCase() })} />;
-  if (state.status === 'error')
-    return refusedWithoutSupport(api, tenant, state.error) && tenant ? (
-      <SupportNeeded tenant={tenant} />
-    ) : (
-      <ErrorState error={state.error} onRetry={retry} />
+    return (
+      <Loading
+        label={t('config.loading', { label: label.toLowerCase() })}
+        shape="table"
+        onRetry={retry}
+      />
     );
+  if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
   const rows = state.data.data.filter(filter ?? (() => true));
   const selected = rows.find((r) => `${r.scope ?? ''}/${r.id}` === open);
   return (
@@ -461,11 +494,14 @@ export const Registry = ({
           template={template}
           mandatory={mandatory}
           tenant={tenant}
+          fields={fields}
+          fieldsIncomplete={fieldsIncomplete}
           onCancel={() => setOpen(undefined)}
           onSaved={(message) => {
             flash.show(message);
             setOpen(undefined);
             setRound((r) => r + 1);
+            onChanged?.();
           }}
         />
       ) : null}
@@ -512,7 +548,7 @@ export const Registry = ({
                   <TableCell>{r.version}</TableCell>
                   <TableCell className="sm">
                     {r.at
-                      ? `${formatWhen(r.at, f, t)} · ${who(r.by)}`
+                      ? `${formatWhen(r.at, f, t)} · ${who(r.by, t)}`
                       : t('config.fromConfigFileCell')}
                   </TableCell>
                   <TableCell>
@@ -544,11 +580,14 @@ export const Registry = ({
           mandatory={mandatory}
           tenant={tenant}
           detail={detail}
+          fields={fields}
+          fieldsIncomplete={fieldsIncomplete}
           onCancel={() => setOpen(undefined)}
           onSaved={(message) => {
             flash.show(message);
             setOpen(undefined);
             setRound((r) => r + 1);
+            onChanged?.();
           }}
         />
       ) : null}

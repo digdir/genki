@@ -6,8 +6,8 @@ import { createApiClient } from '../../api';
 import { mockFetch } from '../../mock';
 import '../../test-utils';
 import { translator } from '../../i18n';
+import { RightsProvider } from '../../Shell';
 import { ServiceChannels } from './Channels';
-import { ServiceNav } from './ServiceNav';
 import { describeProblem } from './publish';
 import { sectionLabels } from './sections';
 
@@ -16,18 +16,6 @@ afterEach(cleanup);
 const api = createApiClient({ baseUrl: '/api', fetch: mockFetch(), token: () => 'test' });
 
 describe('service pages in English', () => {
-  it('names the navigation and sections in English', () => {
-    render(
-      inEnglish(
-        <ServiceNav id="klarsprak" sections={['overview', 'channels', 'log']} current="log" />,
-      ),
-    );
-    const nav = screen.getByRole('navigation', { name: 'Service' });
-    expect(within(nav).getByText('Overview')).toBeTruthy();
-    expect(within(nav).getByText('Channels and frontends')).toBeTruthy();
-    expect(within(nav).getByText('Log')).toBeTruthy();
-  });
-
   it('labels every section in both languages', () => {
     const en = translator('en');
     for (const [section, key] of Object.entries(sectionLabels))
@@ -45,21 +33,33 @@ describe('service pages in English', () => {
     );
   });
 
+  it('describes an empty text the definition requires as required, as it does a missing one', () => {
+    const t = translator('en');
+    expect(
+      describeProblem(
+        { path: 'spec.purpose', message: 'Too small: expected string to have >=1 characters' },
+        t,
+      ).message,
+    ).toBe('This field is required.');
+  });
+
   it('lists frontends and the registration form in English', async () => {
     render(
       inEnglish(
-        <ServiceChannels
-          api={api}
-          tenant="999888777"
-          service="rapportassistenten"
-          apiBase="https://api.example.no"
-        />,
+        <RightsProvider value={['manage-services']}>
+          <ServiceChannels
+            api={api}
+            tenant="999888777"
+            service="rapportassistenten"
+            apiBase="https://api.example.no"
+          />
+        </RightsProvider>,
       ),
     );
-    const cards = await screen.findByRole('list', { name: 'Frontends' });
-    expect(within(cards).getByText('Browser with sign-in')).toBeTruthy();
+    const cards = await screen.findByRole('list', { name: 'Own frontends' });
+    expect(within(cards).getByRole('link', { name: 'Details for Intranettet' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Endpoints' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Register frontend' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Register own frontend' }));
     expect(screen.getByLabelText('Name')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     expect(
@@ -70,15 +70,17 @@ describe('service pages in English', () => {
   it('shows API keys in English', async () => {
     render(
       inEnglish(
-        <ServiceChannels
-          api={api}
-          tenant="999888777"
-          service="rapportassistenten"
-          apiBase="https://api.example.no"
-        />,
+        <RightsProvider value={['manage-services']}>
+          <ServiceChannels
+            api={api}
+            tenant="999888777"
+            service="rapportassistenten"
+            apiBase="https://api.example.no"
+          />
+        </RightsProvider>,
       ),
     );
-    expect(await screen.findByRole('heading', { name: 'API keys for the service' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'API keys' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Create API key' }));
     expect(screen.getByText('Settings that can be overridden per call')).toBeTruthy();
   });

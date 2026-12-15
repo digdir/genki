@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
+import { LEGACY_KEY_ISSUER, personKeys } from '@genai/identity';
 import { envSecrets } from '@genai/kernel';
+import { createAccessPeopleModule } from './access-people.js';
 import { createAdmin, platformActions, type AdminHandler } from './admin.js';
 import { createPlatform, platformModules } from './composition.js';
+import { idleConnectorModule } from './design-connector/design-connector.test-utils.js';
 import { maskinportenClientsModule } from './maskinporten-clients.js';
 import { onboardingModule } from './onboarding.js';
 import { operatorModelsModule } from './operator-models.js';
@@ -25,9 +28,18 @@ const kari = person('kari', ['use-services', 'manage-services', 'manage-datasets
 const operator: Principal = { kind: 'operator', issuer: 'test', subject: 'drift' };
 const apiKey: Principal = {
   kind: 'agency-system',
-  issuer: 'api-key',
+  issuer: LEGACY_KEY_ISSUER,
   subject: 'nøkkel-1',
   tenant: digdir,
+  scopes: ['legacy:admin'],
+};
+
+const client: Principal = {
+  kind: 'agency-system',
+  issuer: 'https://maskinporten.test/',
+  subject: 'sak-123',
+  tenant: digdir,
+  client: 'sak-123',
 };
 
 const applied: AdminHandler = async () => ({ ok: true, value: 'utført', target: 'test' });
@@ -66,6 +78,8 @@ const registeredActions = async () => {
       onboardingModule,
       maskinportenClientsModule,
       operatorModelsModule,
+      createAccessPeopleModule({ kind: 'not-configured', key: personKeys('rights-test') }),
+      idleConnectorModule(digdir),
     ],
   });
   return [...platformActions, ...Object.keys(platform.extensions)];
@@ -114,7 +128,7 @@ describe('rights on admin actions', () => {
     });
   });
 
-  it('approving a level-3 proposal needs Registrere byggeklosser', async () => {
+  it('approving a level-3 proposal needs Legge til i katalogen', async () => {
     const { admin } = setup();
     const input = { tenant: digdir, reason: 'Godkjent', id: 'forslag-1', op: 'approve' };
 
@@ -123,7 +137,7 @@ describe('rights on admin actions', () => {
       await admin.perform(kari, 'platform.proposal.decide', { ...input, level: 3 }),
     ).toMatchObject({
       ok: false,
-      problem: { title: 'Du trenger rettigheten «Registrere byggeklosser»' },
+      problem: { title: 'Du trenger rettigheten «Legge til i katalogen»' },
     });
   });
 
@@ -134,7 +148,26 @@ describe('rights on admin actions', () => {
     expect(settings.tenant(digdir).values['search.topK']).toBe(7);
   });
 
-  it('an API key bound to the tenant keeps access', async () => {
+  it('a Maskinporten client gets no admin action, not even when a module calls admin directly', async () => {
+    const { admin, settings, setTopK } = setup();
+
+    const outcome = await setTopK(client);
+    expect(outcome.ok).toBe(false);
+    expect(outcome.ok ? [] : outcome.errors).toContainEqual({
+      path: 'right',
+      message: 'manage-services',
+    });
+    expect(settings.tenant(digdir).values['search.topK']).toBeUndefined();
+    for (const action of ['platform.pipeline.save', 'platform.block.decide'])
+      expect(
+        await admin.perform(client, action, { tenant: digdir, reason: 'Ny innhenting' }),
+      ).toMatchObject({
+        ok: false,
+        errors: expect.arrayContaining([{ path: 'principal', message: expect.any(String) }]),
+      });
+  });
+
+  it('an API key with the admin scope keeps access in its own tenant', async () => {
     const { settings, setTopK } = setup();
 
     expect((await setTopK(apiKey)).ok).toBe(true);

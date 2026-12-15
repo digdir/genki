@@ -1,3 +1,5 @@
+import { syncFailureMessage } from './sync-errors.js';
+import { actorNames, type ActorNames } from './actor-names.js';
 import type { Principal } from '@genai/contracts';
 import {
   adoptionKind,
@@ -6,20 +8,31 @@ import {
   blockSettings,
   runtimeBlocksKey,
   runtimeBlocksOf,
+  traceConnectionKind,
   withBlockSettings as withBlockSettingsFor,
   type BlockTexts,
   type RuntimeBlock,
   type RuntimeBlocks,
+  makerOf,
 } from '@genai/composition';
 import {
+  serviceDataLocation,
   type ServiceDefinition,
   type SkillDefinition,
   type StepFlowDefinition,
   type ValidationError,
 } from '@genai/definitions';
-import { bundledJudge, type StoredRun } from '@genai/eval';
-import { type SecretResolver, type Strategy } from '@genai/kernel';
-import { residencies, type Residency } from '@genai/port-model';
+import {
+  bundledJudge,
+  criteriaJudgeId,
+  criteriaJudgePrompt,
+  evaluatorOfJudge,
+  readsCandidate,
+  runState,
+  type StoredRun,
+} from '@genai/eval';
+import { type Maturity, type SecretResolver, type Strategy } from '@genai/kernel';
+import { builtInOperations, residencies, servesModelPort, type Residency } from '@genai/port-model';
 import {
   A2aClient,
   jsonRpcInterface,
@@ -48,6 +61,7 @@ import {
 import type { Context, Env, Hono, Schema } from 'hono';
 import { stringify as toYaml } from 'yaml';
 import { actorOf, type AdminHandler, type AdminOutcome } from './admin.js';
+import { isFlowArchived } from './step-flow-archive.js';
 import { tenantServiceUses, type BlockReference, type ServiceUse } from './block-usage.js';
 import {
   appendVersion,
@@ -63,11 +77,16 @@ import type {
   PlatformModule,
   PlatformModuleFactory,
 } from './platform-modules.js';
+import type { SinkJudge, TraceConnection } from './trace-connections.js';
 import { requireRight, rightRefused, type Right } from './rights.js';
+import { datasetDataLocation } from './residency.js';
+import { modelDisplayNames } from './model-access.js';
 import { pluginBlockOf, pluginEntries } from './external-plugins.js';
 import { actorNameOf, changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { requestLocale, t, translate, translatorFor, type ApiKey } from './i18n/index.js';
 
+const adoptionKeyOf = (kind: string, id: string) =>
+  blockKey(kind === 'technique' ? 'step_flow' : kind, id);
 export const blockKinds = [
   'model',
   'dataset',
@@ -78,6 +97,7 @@ export const blockKinds = [
   'guardrail',
   'judge',
   'step_flow',
+  'technique',
   'shared_service',
 ] as const;
 export type BlockKind = (typeof blockKinds)[number];
@@ -164,9 +184,12 @@ export interface BuildingBlock {
   publisher: BlockPublisher;
   version: string;
   latestVersion?: string;
+  versionAt?: string;
   update?: BlockUpdate;
   dataLocation: DataLocation | null;
+  residency?: DataLocation;
   status: BlockStatus;
+  required?: true;
   policyBlock?: PolicyBlock;
   approver?: string;
   capabilities: string[];
@@ -179,11 +202,20 @@ export interface BuildingBlock {
   right: Extract<Right, 'manage-services' | 'manage-datasets'>;
   changedBy?: { by: string; at: string; reason: string };
   pendingRequest?: PendingRequest;
+  /** A judge from a trace connection's project: what it runs on and reads. */
+  judge?: Pick<SinkJudge, 'model' | 'version' | 'dataType' | 'fields' | 'refused'> & {
+    connection: string;
+  };
 }
 
 export interface BuildingBlockList {
   data: BuildingBlock[];
-  counts: { inUse: number; catalog: number; byKind: Record<BlockKind, number> };
+  counts: {
+    inUse: number;
+    catalog: number;
+    byKind: Record<BlockKind, number>;
+    required: Partial<Record<BlockKind, number>>;
+  };
 }
 
 export type BlockEvent =
@@ -241,13 +273,7 @@ export interface PolicyRule {
   approver?: 'digdir' | 'tenant';
 }
 
-export const registrationTypes = [
-  'mcp',
-  'openapi',
-  'a2a',
-  'extension_point',
-  'skill_package',
-] as const;
+export const registrationTypes = ['mcp', 'openapi', 'a2a'] as const;
 export type RegistrationType = (typeof registrationTypes)[number];
 
 export interface RegistrationAuth {
@@ -265,11 +291,12 @@ export interface RegistrationInput {
   id?: string;
   endpoint?: string;
   auth?: RegistrationAuth;
-  extensionPoint?: string;
   document?: string;
   documentUrl?: string;
   operations?: string[];
   writes?: boolean;
+  citable?: boolean;
+  residency?: Residency;
 }
 
 export interface ContractTestResult {
@@ -316,6 +343,7 @@ export interface RegistrationResult {
   contractTests: ContractTestResult[];
   synced: boolean;
   syncError?: string;
+  syncErrorCode?: string;
   changedBy: { by: string; at: string; reason: string };
   writesApproval?: { request: string; state: ApprovalState };
 }
@@ -324,16 +352,6 @@ const typeNames: Partial<Record<RegistrationType, ApiKey>> = {
   mcp: 'blocks.typeMcp',
   a2a: 'blocks.typeA2a',
   openapi: 'blocks.typeOpenapi',
-};
-
-const extensionPointLabels: Record<string, ApiKey> = {
-  before_search: 'blocks.pointBeforeSearch',
-  after_search: 'blocks.pointAfterSearch',
-  before_model: 'blocks.pointBeforeModel',
-  after_model: 'blocks.pointAfterModel',
-  before_tool: 'blocks.pointBeforeTool',
-  on_publish: 'blocks.pointOnPublish',
-  on_feedback: 'blocks.pointOnFeedback',
 };
 
 export const policyKind = 'block-policy';
@@ -378,6 +396,9 @@ interface Source {
   >;
   owner?: string;
   latest?: { version: number; at: string; reason: string };
+  versionDates?: Record<string, string>;
+  /** Why the tenant cannot take it in use, whatever its policy says. */
+  refused?: string;
   uses(ref: BlockReference): boolean;
   history(): Promise<BlockVersion[]>;
 }
@@ -444,7 +465,7 @@ export const blockStatusFor = (
   );
   const blocked = matching.find((r) => r.effect === 'not_allowed');
   const approval = matching.find((r) => r.effect === 'requires_approval');
-  const adoption = policy.adoptions.get(blockKey(subject.kind, subject.id));
+  const adoption = policy.adoptions.get(adoptionKeyOf(subject.kind, subject.id));
   const approver = approval
     ? approval.approver === 'tenant'
       ? (context.owner ?? policy.tenant)
@@ -498,9 +519,16 @@ const scoreOf = (stored: StoredRun) => {
     : Math.round((means.reduce((a, b) => a + b, 0) / means.length) * 100);
 };
 
+/** The latest completed run of the whole test set per service: no unfinished, marked-case or candidate run. */
 const latestRuns = (runs: StoredRun[]) => {
   const latest = new Map<string, StoredRun>();
   for (const stored of runs) {
+    if (
+      runState(stored.run) !== 'completed' ||
+      stored.run.tested?.selected ||
+      readsCandidate(stored.run)
+    )
+      continue;
     const key = `${stored.service ?? stored.run.capability}|${stored.run.testSet.id}`;
     const known = latest.get(key);
     if (!known || known.run.endedAt < stored.run.endedAt) latest.set(key, stored);
@@ -578,20 +606,24 @@ export type { RuntimeBlock, RuntimeBlocks };
 
 export const disabledBlockText = (name: string) => t('blocks.disabled', { name });
 
+const platformTextKey = (kind: 'flow' | 'block', id: string, field: 'Name' | 'Description') =>
+  `platformBlocks.${kind}${id
+    .split('-')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('')}${field}`;
+
 const platformText = (
   kind: 'flow' | 'block',
   id: string,
   field: 'Name' | 'Description',
   fallback: string,
 ) => {
-  const camel = id
-    .split('-')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
-  const translator = translatorFor(requestLocale());
-  const key = `platformBlocks.${kind}${camel}${field}`;
-  return translator.has(key) ? translate(key as ApiKey) : fallback;
+  const key = platformTextKey(kind, id, field);
+  return translatorFor(requestLocale()).has(key) ? translate(key as ApiKey) : fallback;
 };
+
+const shippedFlow = (id: string) =>
+  translatorFor(requestLocale()).has(platformTextKey('flow', id, 'Name'));
 
 const blockTexts: BlockTexts = {
   disabled: disabledBlockText,
@@ -606,6 +638,54 @@ export const withBlockSettings = <C>(
 export interface BuildingBlocksModule extends PlatformModule {
   checkPublish(definition: unknown): Promise<ValidationError[]>;
 }
+
+const builtinGuardrails: Record<string, { name: () => string; text: () => string }> = {
+  'pii-before-model': {
+    name: () => t('blocks.guardPiiBeforeModel'),
+    text: () => t('blocks.guardPiiBeforeModelText'),
+  },
+  'pii-out-of-log': {
+    name: () => t('blocks.guardPiiOutOfLog'),
+    text: () => t('blocks.guardPiiOutOfLogText'),
+  },
+  'require-sources': {
+    name: () => t('blocks.guardRequireSources'),
+    text: () => t('blocks.guardRequireSourcesText'),
+  },
+  language: { name: () => t('blocks.guardLanguage'), text: () => t('blocks.guardLanguageText') },
+  'refuse-topics': {
+    name: () => t('blocks.guardRefuseTopics'),
+    text: () => t('blocks.guardRefuseTopicsText'),
+  },
+  'human-approval': {
+    name: () => t('blocks.guardHumanApproval'),
+    text: () => t('blocks.guardHumanApprovalText'),
+  },
+  'purpose-check': {
+    name: () => t('blocks.guardPurposeCheck'),
+    text: () => t('blocks.guardPurposeCheckText'),
+  },
+};
+
+const builtinJudges: Record<string, { name: () => string; text: () => string }> = {
+  'answer-quality': {
+    name: () => t('blocks.judgeAnswerQuality'),
+    text: () => t('blocks.judgeAnswerQualityText'),
+  },
+  'pairwise-preference': {
+    name: () => t('blocks.judgePairwisePreference'),
+    text: () => t('blocks.judgePairwisePreferenceText'),
+  },
+  [criteriaJudgeId]: {
+    name: () => t('blocks.judgeCriteria'),
+    text: () => t('blocks.judgeCriteriaText'),
+  },
+};
+
+const sharedWith = (availableTo: unknown, owner: string, tenant: string) =>
+  availableTo === '*' ||
+  (Array.isArray(availableTo) &&
+    (availableTo.includes(tenant) || (owner === tenant && availableTo.length > 0)));
 
 export const createBuildingBlocksModule =
   (options: BuildingBlocksOptions = {}) =>
@@ -636,7 +716,75 @@ export const createBuildingBlocksModule =
     const sameDataset = (ref: string, id: string, tenant: string) =>
       (deps.knowledge.resolve(ref) ?? ref) === id || `${tenant}/${ref}` === id;
 
-    const sources = async (tenant: string): Promise<Source[]> => {
+    /** What a sink's judge reads of a case, in the reader's words. */
+    const sinkFieldsText = (fields: SinkJudge['fields']) => {
+      const named: Record<string, ApiKey> = {
+        input: 'blocks.sinkFieldInput',
+        output: 'blocks.sinkFieldOutput',
+        expected_output: 'blocks.sinkFieldExpected',
+      };
+      const read = [...new Set(fields.map((f) => f.source))].map((source) => {
+        const key = named[source];
+        return key ? translate(key) : source;
+      });
+      return read.length > 0 ? read.join(', ') : t('blocks.none');
+    };
+
+    /**
+     * Each judge in the projects of the tenant's trace connections, but none Langfuse does not run
+     * (paused). A connection whose judges cannot be read shows as one refused block saying why.
+     */
+    const sinkJudges = async (tenant: string) => {
+      const sinks = deps.traceSinks;
+      const list = sinks?.judges;
+      if (!list) return [];
+      const unreadable = (c: TraceConnection, error: unknown): SinkJudge[] => {
+        const source = sinks.sourceOf?.(c) ?? c.id;
+        return [
+          {
+            id: `sink-judges:${c.id}`,
+            name: t('blocks.sinkJudgesUnreadable', { source }),
+            source,
+            version: '',
+            dataType: '',
+            fields: [],
+            refused: {
+              reason: 'unreadable',
+              connection: c.id,
+              message: `the judges of the connection ${c.id} could not be read: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+            snapshot: undefined,
+          },
+        ];
+      };
+      const connections = (
+        await deps.configEntries.latest({ kind: traceConnectionKind, scope: tenant })
+      )
+        .filter((e) => !e.deleted)
+        .map((e) => e.spec as TraceConnection)
+        .filter((c) => !c.removing);
+      const found = await Promise.all(
+        connections.map(async (c) =>
+          (
+            await list(tenant, c).then(
+              (found) => found.filter((j) => j.refused?.reason !== 'paused'),
+              (error: unknown) => unreadable(c, error),
+            )
+          ).map((j) => ({
+            ...j,
+            connection: c.id,
+            residency: c.residency,
+            host: c.host,
+          })),
+        ),
+      );
+      return found.flat();
+    };
+
+    const sources = async (tenant: string, only?: string): Promise<Source[]> => {
+      const wants = (kind: string) => only === undefined || only === kind;
       const out: Source[] = [];
       const shown = deps.catalog.visibleTo(tenant);
       const visible =
@@ -651,16 +799,19 @@ export const createBuildingBlocksModule =
       const catalogModels = new Map(
         visible.filter((i) => i.kind === 'model').map((i) => [i.id, i]),
       );
-      for (const model of deps.models.describe()) {
+      const listedModels = deps.models.describe().filter((model) => {
         const item = catalogModels.get(model.id) ?? deps.catalog.get('model', model.id);
-        if (!model.enabled) continue;
-        if (item && !catalogModels.has(model.id)) continue;
+        return model.enabled && servesModelPort(model) && !(item && !catalogModels.has(model.id));
+      });
+      const modelNames = modelDisplayNames(listedModels);
+      for (const model of listedModels) {
+        const item = catalogModels.get(model.id) ?? deps.catalog.get('model', model.id);
         const scope = item?.scope ?? platformScope;
         out.push({
           block: {
             id: model.id,
             kind: 'model',
-            name: model.id,
+            name: modelNames.get(model.id) ?? model.id,
             description: model.family ?? model.deployment,
             publisher: publisherOf(scope, tenant),
             version: String(item?.version ?? 1),
@@ -677,7 +828,7 @@ export const createBuildingBlocksModule =
       const engines = new Map(deps.engines().map((e) => [e.engine, e]));
       for (const item of visible) {
         if (item.kind === 'dataset') {
-          const spec = item.spec as { name?: string; description?: string; residency?: string };
+          const spec = item.spec as { name?: string; description?: string };
           out.push({
             block: {
               id: item.id,
@@ -686,7 +837,7 @@ export const createBuildingBlocksModule =
               description: spec.description ?? '',
               publisher: publisherOf(item.scope, tenant),
               version: String(item.version),
-              dataLocation: locationOf(spec.residency),
+              dataLocation: datasetDataLocation(deps.plugins, item.id) ?? null,
               capabilities: Object.keys((item.spec.filters as object | undefined) ?? {}).map(
                 (f) => `filter.${f}`,
               ),
@@ -694,7 +845,10 @@ export const createBuildingBlocksModule =
               settingsSchema: settingsOf(),
             },
             uses: (ref) => ref.kind === 'dataset' && sameDataset(ref.id, item.id, tenant),
-            history: async () => fromEntries(await deps.catalog.history('dataset', item.id)),
+            history: async () =>
+              item.scope === tenant || item.scope === platformScope
+                ? fromEntries(await deps.catalog.history('dataset', item.id))
+                : [],
           });
         }
         if (item.kind === 'knowledge-endpoint') {
@@ -725,7 +879,7 @@ export const createBuildingBlocksModule =
           });
         }
       }
-      for (const state of await deps.connections.list(tenant)) {
+      for (const state of wants('tool') ? await deps.connections.list(tenant) : []) {
         const connection = state.connection;
         const ownTimeout = Math.max(1, Math.round((connection.timeoutMs ?? 10_000) / 1000));
         out.push({
@@ -736,7 +890,8 @@ export const createBuildingBlocksModule =
             description: connection.endpoint,
             publisher: { type: 'own', name: tenant },
             version: connection.version,
-            dataLocation: null,
+            dataLocation: locationOf(state.residency),
+            ...(state.residency ? { residency: state.residency } : {}),
             capabilities: state.tools.map((t) =>
               t.description ? `${t.name}: ${t.description}` : t.name,
             ),
@@ -797,14 +952,32 @@ export const createBuildingBlocksModule =
         });
       }
       const definitionOwners = [...new Set([tenant, deps.platformTenant])];
-      for (const owner of definitionOwners) {
+      for (const owner of wants('skill') || wants('step_flow') || wants('technique')
+        ? definitionOwners
+        : []) {
         for (const entry of await deps.definitions.list(owner)) {
-          if (entry.kind === 'Service') continue;
+          if (entry.kind !== 'Skill' && entry.kind !== 'StepFlow') continue;
           const history = await deps.definitions.versions(entry.kind, owner, entry.id);
           const latest = history.at(-1);
           if (!latest) continue;
-          const kind: BlockKind = entry.kind === 'Skill' ? 'skill' : 'step_flow';
+          if (
+            entry.kind === 'StepFlow' &&
+            (await isFlowArchived(deps.configEntries, owner, entry.id, latest.version))
+          )
+            continue;
           const definition = latest.definition as SkillDefinition | StepFlowDefinition;
+          const kind: BlockKind =
+            definition.kind === 'Skill'
+              ? 'skill'
+              : definition.spec.technique
+                ? 'technique'
+                : 'step_flow';
+          if (
+            kind === 'technique' &&
+            owner !== tenant &&
+            (definition as StepFlowDefinition).spec.technique?.ownOrganisationOnly
+          )
+            continue;
           const spec = definition.spec as {
             description?: string;
             purpose?: string;
@@ -827,7 +1000,10 @@ export const createBuildingBlocksModule =
                     spec.description ?? spec.purpose ?? '',
                   )
                 : (spec.description ?? spec.purpose ?? ''),
-              publisher: publisherOf(owner, tenant),
+              publisher:
+                owner === tenant && !(ownedByPlatform && shippedFlow(entry.id))
+                  ? { type: 'own', name: tenant }
+                  : publisherOf(owner, tenant),
               version: String(latest.version),
               dataLocation: null,
               capabilities:
@@ -836,13 +1012,17 @@ export const createBuildingBlocksModule =
               settingsSchema: settingsOf(),
             },
             latest: { version: latest.version, at: latest.publishedAt, reason: latest.reason },
-            uses: (ref) => ref.kind === kind && ref.id === entry.id,
+            versionDates: Object.fromEntries(
+              history.map((v) => [String(v.version), v.publishedAt]),
+            ),
+            uses: (ref) =>
+              ref.kind === (kind === 'technique' ? 'step_flow' : kind) && ref.id === entry.id,
             history: async () =>
               history.map((v) => ({
                 source: 'publisher',
                 version: String(v.version),
                 at: v.publishedAt,
-                by: v.publishedBy,
+                ...(kind === 'technique' && owner !== tenant ? {} : { by: v.publishedBy }),
                 reason: v.reason,
               })),
           });
@@ -872,8 +1052,8 @@ export const createBuildingBlocksModule =
           block: {
             id,
             kind: 'guardrail',
-            name: id,
-            description: '',
+            name: builtinGuardrails[id]?.name() ?? id,
+            description: builtinGuardrails[id]?.text() ?? '',
             publisher: digdir,
             version: '1',
             dataLocation: null,
@@ -888,7 +1068,11 @@ export const createBuildingBlocksModule =
         for (const entry of await deps.configEntries.latest({ kind: 'guardrail-rule', scope })) {
           if (entry.deleted) continue;
           const ruleId = scope === platformScope ? entry.id : entry.id.slice(scope.length + 1);
-          const spec = (entry.spec as { spec?: { kind?: string; message?: string } }).spec ?? {};
+          const stored = entry.spec as {
+            spec?: { kind?: string; message?: string };
+            mandatory?: unknown;
+          };
+          const spec = stored.spec ?? {};
           const id = `custom-rules/${ruleId}`;
           out.push({
             block: {
@@ -902,6 +1086,9 @@ export const createBuildingBlocksModule =
               capabilities: spec.kind ? [spec.kind] : [],
               permissions: [],
               settingsSchema: settingsOf(),
+              ...(scope === platformScope && stored.mandatory === true
+                ? { required: true as const }
+                : {}),
             },
             uses: (ref) => ref.kind === 'guardrail' && ref.id === id,
             history: async () =>
@@ -910,8 +1097,11 @@ export const createBuildingBlocksModule =
         }
       }
       const judgeIds = new Set<string>(['answer-quality', 'pairwise-preference']);
-      for (const stored of await deps.evalStores.runs.list({ tenant }))
-        for (const judge of stored.run.provenance.judges) judgeIds.add(judge);
+      // A sink's judge is listed from its connection below, not from the runs it scored.
+      for (const stored of wants('judge') ? await deps.evalStores.runs.list({ tenant }) : [])
+        // One block per evaluator, whichever model judged a run; a sink's judges have their own.
+        for (const judge of stored.run.provenance.judges)
+          if (!deps.traceSinks?.isSinkJudge?.(judge)) judgeIds.add(evaluatorOfJudge(judge));
       for (const id of [...judgeIds].sort()) {
         const bundled =
           id === 'answer-quality' || id === 'pairwise-preference' ? bundledJudge(id) : undefined;
@@ -919,15 +1109,63 @@ export const createBuildingBlocksModule =
           block: {
             id,
             kind: 'judge',
-            name: id,
-            description: '',
+            name: builtinJudges[id]?.name() ?? id,
+            description: builtinJudges[id]?.text() ?? '',
             publisher: digdir,
-            version: bundled?.version ?? '1',
+            version:
+              bundled?.version ?? (id === criteriaJudgeId ? criteriaJudgePrompt('').version : '1'),
             dataLocation: null,
             capabilities: bundled?.criteria.map((c) => c.description) ?? [],
             permissions: [],
             settingsSchema: noSettings,
           },
+          uses: () => false,
+          history: async () => [],
+        });
+      }
+      for (const judge of wants('judge') ? await sinkJudges(tenant) : []) {
+        const unread = judge.refused?.reason === 'unreadable';
+        out.push({
+          block: {
+            id: judge.id,
+            kind: 'judge',
+            name: judge.name,
+            description: '',
+            publisher: { type: 'own', name: judge.source },
+            version: judge.version,
+            dataLocation: judge.residency,
+            // A connection whose judges could not be read judges nothing and reads no field.
+            capabilities: unread
+              ? []
+              : [t('blocks.sinkJudgeCapability', { connection: judge.connection })],
+            permissions: [
+              { type: 'network', value: judge.host, note: t('blocks.sinkJudgeNetwork') },
+              ...(unread
+                ? []
+                : [
+                    {
+                      type: 'data' as const,
+                      value: sinkFieldsText(judge.fields),
+                      note: '',
+                    },
+                    {
+                      type: 'model' as const,
+                      value: judge.model ?? t('blocks.sinkJudgeDefaultModel'),
+                      note: t('blocks.sinkJudgeModel'),
+                    },
+                  ]),
+            ],
+            settingsSchema: noSettings,
+            judge: {
+              connection: judge.connection,
+              ...(judge.model ? { model: judge.model } : {}),
+              version: judge.version,
+              dataType: judge.dataType,
+              fields: judge.fields,
+              ...(judge.refused ? { refused: judge.refused } : {}),
+            },
+          },
+          ...(judge.refused ? { refused: judge.refused.message } : {}),
           uses: () => false,
           history: async () => [],
         });
@@ -939,10 +1177,10 @@ export const createBuildingBlocksModule =
           names: Set<string>;
         }
       >();
-      for (const compiled of await deps.definitions.capabilities()) {
-        if (compiled.service.tenant === tenant) continue;
-        const availableTo = compiled.capability.descriptor.availableTo;
-        if (availableTo !== '*' && !(Array.isArray(availableTo) && availableTo.includes(tenant)))
+      for (const compiled of wants('shared_service') ? await deps.definitions.capabilities() : []) {
+        if (
+          !sharedWith(compiled.capability.descriptor.availableTo, compiled.service.tenant, tenant)
+        )
           continue;
         const key = `${compiled.service.tenant}/${compiled.service.id}`;
         const known = shared.get(key);
@@ -970,7 +1208,7 @@ export const createBuildingBlocksModule =
             description: compiled.capability.descriptor.description,
             publisher: publisherOf(compiled.service.tenant, tenant),
             version: String(compiled.service.version),
-            dataLocation: locationOf(spec?.model.residency),
+            dataLocation: spec ? (serviceDataLocation(spec, deps.plugins) ?? null) : null,
             capabilities: spec ? [spec.purpose] : [],
             permissions: [],
             settingsSchema: settingsOf(),
@@ -1002,9 +1240,9 @@ export const createBuildingBlocksModule =
     const sharedToolNames = async (tenant: string) => {
       const names = new Map<string, string>();
       for (const compiled of await deps.definitions.capabilities()) {
-        if (compiled.service.tenant === tenant) continue;
-        const availableTo = compiled.capability.descriptor.availableTo;
-        if (availableTo !== '*' && !(Array.isArray(availableTo) && availableTo.includes(tenant)))
+        if (
+          !sharedWith(compiled.capability.descriptor.availableTo, compiled.service.tenant, tenant)
+        )
           continue;
         const key = `${compiled.service.tenant}/${compiled.service.id}`;
         for (const name of [compiled.publicName, ...compiled.aliases]) names.set(name, key);
@@ -1056,7 +1294,7 @@ export const createBuildingBlocksModule =
         (e) => e.spec as ApprovalRequest,
       );
 
-    const keyOf = blockKey;
+    const keyOf = adoptionKeyOf;
 
     const assemble = async (tenant: string): Promise<BuildingBlock[]> => {
       const [all, uses, runs, policy, pending] = await Promise.all([
@@ -1084,7 +1322,9 @@ export const createBuildingBlocksModule =
         block.kind === 'judge'
           ? new Set(
               runs
-                .filter((r) => r.run.provenance.judges.includes(block.id))
+                .filter((r) =>
+                  r.run.provenance.judges.some((j) => evaluatorOfJudge(j) === block.id),
+                )
                 .map((r) => r.service ?? r.run.capability),
             )
           : new Set<string>();
@@ -1107,7 +1347,7 @@ export const createBuildingBlocksModule =
           block.kind === 'model'
             ? r.run.provenance.servedModels.includes(block.id)
             : block.kind === 'judge'
-              ? r.run.provenance.judges.includes(block.id)
+              ? r.run.provenance.judges.some((j) => evaluatorOfJudge(j) === block.id)
               : users.has(r.service ?? ''),
         ),
       );
@@ -1132,16 +1372,23 @@ export const createBuildingBlocksModule =
           };
         }
       }
-      const { status, blocked, approver, adoption } = blockStatusFor(policy, block, {
+      const policed = blockStatusFor(policy, block, {
         used: usedBy.length > 0,
         ...(source.owner ? { owner: source.owner } : {}),
       });
+      const { approver, adoption } = policed;
+      const blocked = source.refused
+        ? { id: 'refused', ownedBy: block.publisher.name, text: source.refused }
+        : policed.blocked;
+      const status = source.refused ? 'not_allowed' : policed.status;
       const request = pending.find(
         (r) => r.kind === block.kind && r.block === block.id && r.state === 'pending',
       );
+      const versionAt = source.versionDates?.[version];
       return {
         ...block,
         version,
+        ...(versionAt ? { versionAt } : {}),
         ...(latestVersion ? { latestVersion } : {}),
         ...(update ? { update } : {}),
         status,
@@ -1171,7 +1418,7 @@ export const createBuildingBlocksModule =
     };
 
     const find = async (tenant: string, kind: string, id: string) => {
-      const source = (await sources(tenant)).find(
+      const source = (await sources(tenant, kind)).find(
         (s) => s.block.kind === kind && s.block.id === id,
       );
       if (!source) return undefined;
@@ -1204,15 +1451,53 @@ export const createBuildingBlocksModule =
           (!filter.publisher || b.publisher.type === filter.publisher),
       );
       const byKind = Object.fromEntries(blockKinds.map((k) => [k, 0])) as Record<BlockKind, number>;
-      for (const b of all) byKind[b.kind] += 1;
+      const required: Partial<Record<BlockKind, number>> = {};
+      for (const b of all) {
+        byKind[b.kind] += 1;
+        if (b.required) required[b.kind] = (required[b.kind] ?? 0) + 1;
+      }
       return {
         data,
         counts: {
           inUse: all.filter((b) => b.status === 'in_use').length,
           catalog: all.length,
           byKind,
+          required,
         },
       };
+    };
+
+    const flowDefinition = async (tenant: string, id: string) => {
+      if (id.includes('@')) return undefined;
+      const shown = (await sources(tenant, 'step_flow')).some(
+        (s) => s.block.kind === 'step_flow' && s.block.id === id,
+      );
+      if (!shown) return undefined;
+      for (const owner of new Set([tenant, deps.platformTenant])) {
+        const latest = (await deps.definitions.versions('StepFlow', owner, id)).at(-1);
+        if (latest)
+          return {
+            id,
+            owner,
+            version: latest.version,
+            publishedAt: latest.publishedAt,
+            yaml: toYaml(latest.definition),
+            definition: latest.definition,
+          };
+      }
+      return undefined;
+    };
+
+    const adopted = async (tenant: string, kind: string, id: string) => {
+      const history = await deps.configEntries.history(adoptionKind, tenant, keyOf(kind, id));
+      const latest = history.at(-1);
+      if (!latest || latest.deleted || (latest.spec as AdoptionSpec).status !== 'in_use')
+        return undefined;
+      const made = history.findLast((e) => {
+        const event = (e.spec as Partial<AdoptionSpec>).event;
+        return event === 'adopted' || event === 'approved';
+      });
+      return made ? { at: made.at, by: made.by } : undefined;
     };
 
     const versions = async (tenant: string, kind: string, id: string) => {
@@ -1597,6 +1882,7 @@ export const createBuildingBlocksModule =
                   },
                 }
               : {}),
+        ...(input.citable ? { citable: true } : {}),
       });
     };
 
@@ -1908,15 +2194,7 @@ export const createBuildingBlocksModule =
     const manifestFor = (tenant: string, input: RegistrationInput): ManifestPreview => {
       const host = hostOf(input.endpoint);
       const secret = input.auth?.secret ? tenantSecretRef(tenant, input.auth.secret) : undefined;
-      const pointKey = input.extensionPoint
-        ? extensionPointLabels[input.extensionPoint]
-        : undefined;
-      const data =
-        input.type === 'skill_package'
-          ? t('blocks.dataSkillPackage')
-          : input.type === 'extension_point' && pointKey
-            ? t('blocks.dataExtensionPoint', { point: translate(pointKey).toLowerCase() })
-            : t('blocks.dataCall');
+      const data = t('blocks.dataCall');
       const permissions: BlockPermission[] = [
         { type: 'network', value: host ?? t('blocks.none'), note: '' },
         {
@@ -1939,7 +2217,6 @@ export const createBuildingBlocksModule =
         spec: {
           type: input.type,
           ...(input.endpoint ? { endpoint: input.endpoint } : {}),
-          ...(input.extensionPoint ? { extensionPoint: input.extensionPoint } : {}),
           ...(input.type === 'openapi'
             ? {
                 document: input.documentUrl ?? (input.document ? 'opplastet fil' : ''),
@@ -1961,6 +2238,40 @@ export const createBuildingBlocksModule =
     const secretNames = async (tenant: string) =>
       options.secretNames ? options.secretNames(tenant) : [];
 
+    const modelFacts = async (id: string): Promise<ModelFacts> => {
+      const model = deps.models.describe().find((m) => m.id === id);
+      if (!model) return {};
+      const governance = deps.operations?.governance;
+      const operations = await Promise.all(
+        Object.entries(model.apis)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(async ([operation, api]) => ({
+            operation,
+            api,
+            ...(builtInKinds.includes(operation) ? { builtIn: true as const } : {}),
+            ...(governance ? { maturity: (await governance.maturityOf(operation)).maturity } : {}),
+          })),
+      );
+      const record = governance ? await governance.processorRecord(model.endpoint) : undefined;
+      const maker = makerOf(model);
+      return {
+        connection: model.endpoint,
+        ...(maker ? { maker } : {}),
+        operations,
+        ...(governance
+          ? {
+              processor: record
+                ? {
+                    recorded: true,
+                    subProcessors: record.spec.subProcessors,
+                    retentionDays: record.spec.retention.days,
+                  }
+                : { recorded: false },
+            }
+          : {}),
+      };
+    };
+
     const secretHosts = async (ref: string) => [
       ...((await options.secrets?.hostsFor?.(ref)) ?? []),
     ];
@@ -1968,6 +2279,23 @@ export const createBuildingBlocksModule =
     return {
       id: 'building-blocks',
       handlers,
+      inbox: async () =>
+        (await requests())
+          .filter((r) => r.state === 'pending' && r.approver === 'digdir')
+          .map((r) => ({
+            type: 'catalogue' as const,
+            id: r.id,
+            tenant: r.tenant,
+            what: r.blockName,
+            from: r.requestedByName ?? r.requestedBy,
+            waitingSince: r.requestedAt,
+            blocks: true,
+            action: {
+              method: 'POST' as const,
+              path: `/operator/building-blocks/approval-requests/${r.id}/decision`,
+            },
+            detail: { kind: 'building-block', block: r.block },
+          })),
       decorateCapability,
       checkPublish,
       mount: <E extends Env, S extends Schema, B extends string>(
@@ -1977,6 +2305,10 @@ export const createBuildingBlocksModule =
         mountRoutes(app, mount, {
           list,
           find,
+          adopted,
+          modelFacts,
+          names: actorNames(deps.configEntries),
+          flowDefinition,
           versions,
           requests,
           contractTest,
@@ -1995,6 +2327,17 @@ export const createBuildingBlocksModule =
     };
   };
 
+const builtInKinds: readonly string[] = [...builtInOperations, 'embed', 'rerank'];
+
+interface ModelFacts {
+  connection?: string;
+  maker?: string;
+  operations?: { operation: string; api: string; builtIn?: true; maturity?: Maturity }[];
+  processor?:
+    | { recorded: true; subProcessors: { name: string; location: string }[]; retentionDays: number }
+    | { recorded: false };
+}
+
 interface Reads {
   list(
     tenant: string,
@@ -2006,6 +2349,27 @@ interface Reads {
   ): Promise<BuildingBlockList>;
   find(tenant: string, kind: string, id: string): Promise<{ block: BuildingBlock } | undefined>;
   versions(tenant: string, kind: string, id: string): Promise<BlockVersion[] | undefined>;
+  adopted(
+    tenant: string,
+    kind: string,
+    id: string,
+  ): Promise<{ at: string; by: string } | undefined>;
+  names: Pick<ActorNames, 'namesOf'>;
+  modelFacts(id: string): Promise<ModelFacts>;
+  flowDefinition(
+    tenant: string,
+    id: string,
+  ): Promise<
+    | {
+        id: string;
+        owner: string;
+        version: number;
+        publishedAt: string;
+        yaml: string;
+        definition: unknown;
+      }
+    | undefined
+  >;
   requests(scope?: string): Promise<ApprovalRequest[]>;
   contractTest(
     tenant: string,
@@ -2029,9 +2393,6 @@ const problem = (
   c.json({ type: 'about:blank', title, status, errors, ...extra }, status, {
     'content-type': 'application/problem+json',
   });
-
-const undecided: RegistrationType[] = ['extension_point', 'skill_package'];
-const connectionTypes: RegistrationType[] = ['mcp', 'a2a', 'openapi'];
 
 const mountRoutes = <E extends Env, S extends Schema, B extends string>(
   app: Hono<E, S, B>,
@@ -2127,6 +2488,8 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
   const registrationInput = (raw: Record<string, unknown>): RegistrationInput | string => {
     const type = raw.type as RegistrationType;
     if (!registrationTypes.includes(type)) return 'type';
+    if (raw.residency !== undefined && !residencies.includes(raw.residency as Residency))
+      return 'residency';
     const auth = (raw.auth ?? undefined) as RegistrationAuth | undefined;
     return {
       type,
@@ -2134,7 +2497,6 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
       ...(typeof raw.id === 'string' && raw.id ? { id: raw.id } : {}),
       ...(typeof raw.endpoint === 'string' ? { endpoint: raw.endpoint.trim() } : {}),
       ...(auth && typeof auth === 'object' ? { auth } : {}),
-      ...(typeof raw.extensionPoint === 'string' ? { extensionPoint: raw.extensionPoint } : {}),
       ...(typeof raw.document === 'string' && raw.document ? { document: raw.document } : {}),
       ...(typeof raw.documentUrl === 'string' && raw.documentUrl.trim()
         ? { documentUrl: raw.documentUrl.trim() }
@@ -2143,24 +2505,20 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
         ? { operations: raw.operations.filter((o): o is string => typeof o === 'string') }
         : {}),
       ...(typeof raw.writes === 'boolean' ? { writes: raw.writes } : {}),
+      ...(typeof raw.citable === 'boolean' ? { citable: raw.citable } : {}),
+      ...(raw.residency === undefined ? {} : { residency: raw.residency as Residency }),
     };
   };
-
-  const unsupported = (c: Context, type: RegistrationType) =>
-    problem(
-      c,
-      501,
-      undecided.includes(type) ? 'API ikke bestemt' : 'Typen støttes ikke ennå',
-      [{ path: 'type', message: 'unsupported' }],
-      { code: 'unsupported' },
-    );
 
   const registration = async (c: Context, raw: Record<string, unknown>) => {
     const input = registrationInput(raw);
     if (typeof input === 'string')
       return {
         response: problem(c, 400, 'Invalid request', [
-          { path: 'type', message: `must be one of ${registrationTypes.join(', ')}` },
+          {
+            path: input,
+            message: `must be one of ${(input === 'type' ? registrationTypes : residencies).join(', ')}`,
+          },
         ]),
       };
     return { input };
@@ -2178,7 +2536,6 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
       ...(query.auth
         ? { auth: { kind: query.auth, ...(query.secret ? { secret: query.secret } : {}) } }
         : {}),
-      ...(query.extensionPoint ? { extensionPoint: query.extensionPoint } : {}),
     });
     if (parsed.response) return parsed.response;
     return c.json(reads.manifestFor(guard.tenant, parsed.input));
@@ -2197,7 +2554,6 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
     if (guard.response) return guard.response;
     const parsed = await registration(c, await body(c));
     if (parsed.response) return parsed.response;
-    if (!connectionTypes.includes(parsed.input.type)) return unsupported(c, parsed.input.type);
     return c.json(await reads.contractTest(guard.tenant, parsed.input, c.req.raw.signal));
   });
 
@@ -2208,7 +2564,6 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
     const parsed = await registration(c, raw);
     if (parsed.response) return parsed.response;
     const { input } = parsed;
-    if (!connectionTypes.includes(input.type)) return unsupported(c, input.type);
     const reason = reasonOf(c);
     const missing = needsReason(c, reason);
     if (missing) return missing;
@@ -2236,6 +2591,7 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
       tenant: guard.tenant,
       reason,
       connection,
+      ...(input.residency ? { residency: input.residency } : {}),
     });
     c.header('genai-task', registered.task);
     if (!registered.ok) {
@@ -2253,6 +2609,9 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
       id,
     });
     const value = registered.value as { id: string; version: string };
+    const syncCode = synced.ok
+      ? undefined
+      : ((await deps.connections.get(guard.tenant, id))?.lastSync?.code ?? 'unknown');
     const writesRequest = wantsWrites
       ? await deps.admin.perform(guard.principal, 'platform.block.request', {
           tenant: guard.tenant,
@@ -2271,7 +2630,9 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
       version: value.version,
       contractTests: report.results,
       synced: synced.ok,
-      ...(synced.ok ? {} : { syncError: synced.errors.map((e) => e.message).join('; ') }),
+      ...(syncCode === undefined
+        ? {}
+        : { syncErrorCode: syncCode, syncError: syncFailureMessage(syncCode) }),
       changedBy: {
         by: actorOf(guard.principal.actor ?? guard.principal),
         at: new Date().toISOString(),
@@ -2308,7 +2669,23 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
     const guard = await member(c);
     if (guard.response) return guard.response;
     const found = await reads.find(guard.tenant, param(c, 'kind'), param(c, 'id'));
-    return found ? c.json(found.block) : problem(c, 404, 'Not found');
+    if (!found) return problem(c, 404, 'Not found');
+    const adopted = await reads.adopted(guard.tenant, param(c, 'kind'), param(c, 'id'));
+    const name = adopted ? (await reads.names.namesOf([adopted.by])).get(adopted.by) : undefined;
+    const facts = found.block.kind === 'model' ? await reads.modelFacts(found.block.id) : {};
+    return c.json({
+      ...found.block,
+      ...facts,
+      ...(adopted ? { adoptedAt: adopted.at } : {}),
+      ...(name ? { adoptedByName: name } : {}),
+    });
+  });
+
+  app.get(`${base}/step_flow/:id/definition`, async (c) => {
+    const guard = await member(c);
+    if (guard.response) return guard.response;
+    const found = await reads.flowDefinition(guard.tenant, param(c, 'id'));
+    return found ? c.json(found) : problem(c, 404, 'Not found');
   });
 
   app.get(`${base}/:kind/:id/versions`, async (c) => {
@@ -2441,12 +2818,10 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
       },
       async (request) => {
         if (!grantsWrites(request)) return;
-        const state = await deps.connections.get(request.tenant, request.block);
-        if (state)
-          await deps.connections.save({
-            ...state,
-            connection: { ...state.connection, writes: true },
-          });
+        await deps.connections.update(request.tenant, request.block, (state) => ({
+          ...state,
+          connection: { ...state.connection, writes: true },
+        }));
       },
     );
     const request = decided.ok ? decided.value : undefined;
@@ -2463,6 +2838,7 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
         for (const tool of synced?.pending ?? []) {
           const method = tool.call?.method;
           if (typeof method !== 'string' || method.toLowerCase() === 'get') continue;
+          if (synced?.revoked?.includes(tool.remoteName)) continue;
           await deps.admin.perform(actor, 'platform.tools.approve', {
             tenant: request.tenant,
             reason,

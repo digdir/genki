@@ -4,6 +4,7 @@ import type {
   AssistantTurn,
   JsonPatchOp,
 } from '../api/assistant';
+import type { ModelPrice } from '../types';
 import {
   applySpec,
   type OutputField,
@@ -14,6 +15,7 @@ import {
 import {
   autoPublicName,
   examplesOf,
+  newServiceResidency,
   piiCategories,
   refuseTopicsOf,
   slug,
@@ -76,15 +78,6 @@ export const jobs: { id: JobId; label: string; example: string }[] = [
     label: 'Transkriberer',
     example: 'Et møteopptak blir til tekst og et referat med beslutninger.',
   },
-];
-
-export const templates: [string, JobId, string][] = [
-  ['Spør dokumentene våre', 'answers', 'Spørsmål → svar med kilder'],
-  ['Utkast til svarbrev', 'drafts', 'Sak og brevmal → brevutkast som dokument'],
-  ['Klarspråk for utgående brev', 'rewrites', 'Brev → omskrevet brev med endringene markert'],
-  ['Sorter innkommende post', 'sorts', 'E-post og vedlegg → saksområde, prioritet og mottaker'],
-  ['Oppsummer høringssvar', 'summarises', 'Mappe med høringssvar → oppsummering per tema'],
-  ['Møtereferat fra lydopptak', 'transcribes', 'Lydopptak → transkripsjon og referat'],
 ];
 
 export const statusColor: Record<ServiceStatus, 'neutral' | 'info' | 'success' | 'warning'> = {
@@ -229,12 +222,13 @@ export interface ModelChoice {
   ore: number;
   note: string;
   residency?: string;
+  price?: ModelPrice | null;
 }
 
 export const models: ModelChoice[] = [
   {
     id: 'aivar/qwen3-8',
-    name: 'Qwen3.8-27B',
+    name: 'Qwen3 8B',
     via: 'AIVAR',
     where: 'Norge',
     cost: 'Lav',
@@ -244,7 +238,7 @@ export const models: ModelChoice[] = [
   },
   {
     id: 'aivar/borealis-27b',
-    name: 'Borealis-27B',
+    name: 'Borealis 27B',
     via: 'AIVAR',
     where: 'Norge',
     cost: 'Lav',
@@ -441,7 +435,7 @@ export const questions: Record<JobId, string[]> = {
 
 const wordMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-const exampleDatasetRef = 'kudos-rapporter';
+const exampleDatasetRef = 'eksempel:kudos-rapporter';
 
 const toolRef = (id: string) => tools.find((t) => t.id === id)?.ref ?? id;
 
@@ -518,7 +512,7 @@ export const exampleTemplate = (job: JobId, name = ''): ServiceDefinition => {
     strategy: { id: 'single-call', version: 1, config: {} },
     knowledge: { datasets: [], runtimeDocuments: false },
     tools: [],
-    model: { primary: BOREALIS, residency: 'norway' },
+    model: { primary: BOREALIS, residency: newServiceResidency('norway') },
     guardrails: { 'pii-before-model': pii, 'pii-out-of-log': pii, language: { mode: 'nb' } },
     exposure: {},
     triggers: [],
@@ -605,7 +599,7 @@ const reportAssistant = example('answers', 'Rapportassistenten', (s) => ({
 
 export const exampleDatasets: Record<string, { name: string; meta: string }> = {
   [exampleDatasetRef]: { name: 'Kudos-rapporter', meta: '48 312 dokumenter' },
-  'veiledere-og-rundskriv': { name: 'Veiledere og rundskriv', meta: '612 dokumenter' },
+  'eksempel:veiledere-og-rundskriv': { name: 'Veiledere og rundskriv', meta: '612 dokumenter' },
 };
 
 export const exampleDefinitions: Record<string, ServiceDefinition> = {
@@ -652,13 +646,13 @@ export const cards: Record<string, ChangeCard> = {
     }),
   },
   'c-how': {
-    title: 'Valgte arbeidsmåte: ett steg',
+    title: 'Valgt teknikk: ett steg',
     detail:
       'Hver søknad behandles for seg, og jobben er lik hver gang. Ett steg er raskere og billigere enn en agent, og lettere å etterprøve.',
     section: 'how',
   },
   'c-model': {
-    title: 'Valgte modell: Qwen3.8-27B',
+    title: 'Valgte modell: Qwen3 8B',
     detail: 'Data behandles i Norge. Omtrent 4 øre per søknad. God til å hente ut felter.',
     section: 'model',
     undo: (d) => ({ model: { ...d.spec.model, primary: BOREALIS } }),
@@ -704,7 +698,7 @@ export const cards: Record<string, ChangeCard> = {
     undo: (d) => ({ knowledge: { ...d.spec.knowledge, datasets: [] } }),
   },
   'r-how': {
-    title: 'Valgte arbeidsmåte: agent',
+    title: 'Valgt teknikk: agent',
     detail:
       'Spørsmål om evalueringer går ofte på tvers av flere rapporter. En agent kan søke flere ganger og sammenligne funn. Det koster omtrent tre ganger så mye per spørsmål som ett søk, men gir bedre svar her.',
     section: 'how',
@@ -796,8 +790,8 @@ export const exampleMessages: Record<string, ChatMessage[]> = {
     },
     {
       role: 'assistant',
-      text: 'Vil du prøve noen spørsmål? Testen ligger under fanen Test.',
-      actions: [['a-gotest', 'Åpne testen']],
+      text: 'Vil du prøve noen spørsmål? Prøven ligger under fanen Prøv.',
+      actions: [['a-gotest', 'Åpne prøven']],
     },
   ],
 };
@@ -815,12 +809,12 @@ export const exampleVersions: Record<string, VersionRow[]> = {
   soknadsuttrekk: [
     {
       n: 1,
-      when: '3. oktober kl. 14.20',
+      when: '3. oktober kl. 14:20',
       who: 'Kari Nordmann',
       state: 'I test',
       score: '7 av 10 riktige på prøven',
       diff: [
-        'Byttet modell fra Borealis-27B til Qwen3.8-27B',
+        'Byttet modell fra Borealis 27B til Qwen3 8B',
         'La til Enhetsregisteret og saksbehandlingssystemet som verktøy',
       ],
     },
@@ -828,7 +822,7 @@ export const exampleVersions: Record<string, VersionRow[]> = {
   rapportassistenten: [
     {
       n: 3,
-      when: '1. oktober kl. 09.42',
+      when: '1. oktober kl. 09:42',
       who: 'Kari Nordmann',
       state: 'I bruk',
       score: 'Testsett: 46 av 50 (92 %)',
@@ -836,15 +830,15 @@ export const exampleVersions: Record<string, VersionRow[]> = {
     },
     {
       n: 2,
-      when: '24. september kl. 14.05',
+      when: '24. september kl. 14:05',
       who: 'Kari Nordmann',
       state: 'Tidligere',
       score: 'Testsett: 43 av 50 (86 %)',
-      diff: ['Byttet modell fra Qwen3.8-27B til Borealis-27B'],
+      diff: ['Byttet modell fra Qwen3 8B til Borealis 27B'],
     },
     {
       n: 1,
-      when: '19. august kl. 11.02',
+      when: '19. august kl. 11:02',
       who: 'Kari Nordmann',
       state: 'Tidligere',
       score: 'Ingen testsett',
@@ -860,7 +854,7 @@ export const exampleUpdates: Record<
   rapportassistenten: [
     {
       id: 'borealis',
-      name: 'Borealis-27B 2.1 → 2.2',
+      name: 'Borealis 27B 2.1 → 2.2',
       kind: 'Modell, AIVAR, Norge',
       score: '0,92 → 0,93',
     },
@@ -1047,6 +1041,18 @@ export const applyJsonPatch = <T>(doc: T, ops: JsonPatchOp[]): T => {
 const draftInstructions = (draft: Record<string, unknown>) => {
   const spec = asRecord(draft.spec);
   const instructions = asRecord(asRecord(spec.strategy).config).instructions;
+  return typeof instructions === 'string' ? instructions : '';
+};
+
+const ownDraftInstructions = (draft: Record<string, unknown>) => {
+  const spec = asRecord(draft.spec);
+  const strategy = asRecord(spec.strategy);
+  const config = asRecord(strategy.config);
+  const main = Array.isArray(spec.languages) ? spec.languages[0] : undefined;
+  const instructions =
+    strategy.id === 'step-flow'
+      ? asRecord(config.languageInstructions)[typeof main === 'string' ? main : 'nb']
+      : config.instructions;
   return typeof instructions === 'string' ? instructions : '';
 };
 
@@ -1321,7 +1327,7 @@ export const exampleAssistantTurn = (
           ownedBy:
             'Digdir eier innstillingen og kan endre den. Administratorer hos dere kan be Digdir om et unntak.',
           link: '#/settings',
-          alternative: 'Prøv Qwen3.8-27B i stedet.',
+          alternative: 'Prøv Qwen3 8B i stedet.',
         },
       },
     );
@@ -1332,7 +1338,7 @@ export const exampleAssistantTurn = (
       { proposals: [registryCheck(draft, 'prp_3k1', 'Flagger slettet og under avvikling.')] },
     );
   if (state === 'forbedre-instruksjoner') {
-    const before = draftInstructions(draft);
+    const before = ownDraftInstructions(draft);
     const meta = asRecord(draft.metadata);
     const after =
       meta.id === 'soknadsuttrekk'
@@ -1443,7 +1449,7 @@ export const answeredTurn = (
 export const chatTurn = (draft: Record<string, unknown>, message: string): AssistantTurn => {
   const t = message.toLowerCase();
   const spec = (draft as Partial<ServiceDefinition>).spec;
-  const m = modelFor(spec?.model?.primary ?? '', spec?.model?.residency);
+  const m = modelFor(spec?.model?.primary ?? '');
   if (/kost|pris|koste|dyr/.test(t)) {
     const agent = spec?.strategy?.id === 'agent-loop';
     const ore = m.ore * (agent ? 3 : 1);
@@ -1455,7 +1461,7 @@ export const chatTurn = (draft: Record<string, unknown>, message: string): Assis
   if (/kjør|prøv|test/.test(t))
     return turn(
       'trn_c2',
-      'Åpne fanen Test og prøv tjenesten der. Prøven bruker utkastet, ikke versjonen som er i bruk.',
+      'Åpne fanen Prøv og prøv tjenesten der. Prøven bruker utkastet, ikke versjonen som er i bruk.',
     );
   if (/personvern|strengere|anonym/.test(t)) {
     const ref = tools.find((x) => x.id === 'anonymise')?.ref ?? 'anonymise';
@@ -1476,20 +1482,8 @@ export const chatTurn = (draft: Record<string, unknown>, message: string): Assis
       },
     );
   }
-  const text = message.trim();
   return turn(
     'trn_c4',
-    'Notert. Jeg har lagt det til i instruksjonene. Vil du at jeg tester det?',
-    {
-      proposals: [
-        instructionLine(
-          draft,
-          'prp_c4',
-          'Oppdaterte instruksjonene',
-          `La til: «${text.slice(0, 90)}${text.length > 90 ? '…' : ''}»`,
-          text,
-        ),
-      ],
-    },
+    'Jeg endrer ikke instruksjonene ut fra en melding i chatten. Trykk «Forbedre instruksjonene», så ser du forslaget mitt ved siden av teksten dere har nå før noe endres.',
   );
 };

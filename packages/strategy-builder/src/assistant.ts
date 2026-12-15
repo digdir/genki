@@ -172,6 +172,11 @@ const args = {
     permissions: z.array(permission).default([]),
     quality: z.string().optional(),
   }),
+  choose_interface_blocks: z.object({
+    title: z.string().min(1),
+    detail: z.string().default(''),
+    blocks: z.array(z.string().min(1)).min(1).max(20),
+  }),
   propose_platform_change: z.object({
     title: z.string().min(1),
     summary: z.string().min(1),
@@ -273,7 +278,7 @@ const toolSpecs: Record<ToolName, ToolSpec> = {
   propose_variant: {
     name: 'propose_variant',
     description:
-      'Nivå 1: foreslå en ny variant av tjenesten med egen arbeidsmåte. Velg en oppskrift (recipe, med versjon slik den står i referansen) og fyll ut innstillingene (settings). Passer ingen oppskrift, gi en ny stegflyt (flow) med formål og steg i stedet. Plattformen sjekker forslaget; det blir ikke brukt før brukeren godtar det.',
+      'Nivå 1: foreslå en ny variant av tjenesten med egen teknikk. Velg en teknikk (recipe, med versjon slik den står i referansen) og fyll ut innstillingene (settings). Passer ingen teknikk, gi en ny stegflyt (flow) med formål og steg i stedet. Plattformen sjekker forslaget; det blir ikke brukt før brukeren godtar det.',
     parameters: objectSchema(
       {
         title: str('Kort tittel, for eksempel Ny variant «Årsrapporter først»'),
@@ -288,8 +293,8 @@ const toolSpecs: Record<ToolName, ToolSpec> = {
           },
           ['id', 'title'],
         ),
-        recipe: str('Oppskriften, for eksempel ordered-sources-answer@1'),
-        settings: { type: 'object', description: 'Innstillingene oppskriften har' },
+        recipe: str('Teknikken, for eksempel ordered-sources-answer@1'),
+        settings: { type: 'object', description: 'Innstillingene teknikken har' },
         flow: objectSchema(
           {
             purpose: str('Hva stegflyten gjør'),
@@ -387,6 +392,19 @@ const toolSpecs: Record<ToolName, ToolSpec> = {
       ['title', 'detail'],
     ),
   },
+  choose_interface_blocks: {
+    name: 'choose_interface_blocks',
+    description:
+      'Nivå 1: velg byggeklosser til grensesnittet ut fra behovene brukeren beskriver hos leserne. Velg klossene der et behov i katalogen «interface-blocks» dekker det brukeren ber om, med id-ene slik de står der. Plattformen sjekker valget; det blir ikke brukt før brukeren godtar det.',
+    parameters: objectSchema(
+      {
+        title: str('Kort tittel, for eksempel Legg til Dokumentvisning'),
+        detail: str('Hvilket behov hver kloss dekker'),
+        blocks: { type: 'array', items: { type: 'string' }, description: 'Id-ene til klossene' },
+      },
+      ['title', 'blocks'],
+    ),
+  },
   propose_platform_change: {
     name: 'propose_platform_change',
     description:
@@ -436,6 +454,8 @@ const toolsFor = (input: BuilderTurnInput): ToolSpec[] => {
       'propose_building_block',
       'propose_platform_change',
     );
+  if (input.target === 'service' && input.context.interfaceBlocks?.length)
+    names.push('choose_interface_blocks');
   if (input.intent === 'improve-instructions') names.push('improve_instructions');
   if (input.intent === 'suggest-test-cases') names.push('suggest_test_cases');
   return names.map((n) => toolSpecs[n]);
@@ -448,10 +468,16 @@ const record = (value: unknown): Record<string, unknown> =>
 
 const instructionsOf = (input: BuilderTurnInput) => {
   const spec = record(input.draft.spec);
+  const strategy = record(spec.strategy);
+  const main = Array.isArray(spec.languages) ? spec.languages[0] : undefined;
   const value =
     input.target === 'skill'
       ? spec.instructions
-      : record(record(spec.strategy).config).instructions;
+      : strategy.id === 'step-flow'
+        ? record(record(strategy.config).languageInstructions)[
+            typeof main === 'string' ? main : 'nb'
+          ]
+        : record(strategy.config).instructions;
   return typeof value === 'string' ? value : '';
 };
 
@@ -761,7 +787,7 @@ export async function* runTurn(
         return refused(
           attempted,
           'VALIDATION_UNKNOWN_REFERENCE',
-          `Oppskriften ${recipe} finnes ikke for virksomheten. Oppskrifter: ${(input.context.recipes ?? []).map((r) => r.ref).join(', ') || 'ingen'}.`,
+          `Teknikken ${recipe} finnes ikke for virksomheten. Teknikker: ${(input.context.recipes ?? []).map((r) => r.ref).join(', ') || 'ingen'}.`,
         );
       const schema = flowSettingsSchema.safeParse(found.settings);
       const problems = checkFlowSettings(schema.success ? schema.data : undefined, settings ?? {});
@@ -769,7 +795,7 @@ export async function* runTurn(
         return refused(
           attempted,
           'VALIDATION_RULE',
-          `Innstillingene passer ikke oppskriften ${found.ref}: ${problems.map((p) => p.message).join('; ')}.`,
+          `Innstillingene passer ikke teknikken ${found.ref}: ${problems.map((p) => p.message).join('; ')}.`,
         );
       config = { flow: found.ref, settings: settings ?? {} };
     } else {
@@ -802,6 +828,49 @@ export async function* runTurn(
       { title, detail, section: 'variants', patch },
       flows.length > 0 ? { flows } : {},
     );
+  };
+
+  const chooseInterfaceBlocks = (raw: unknown): Handled => {
+    if (failures > maxRetries)
+      return {
+        content:
+          'Grensen for nye forsøk i denne runden er nådd. Forklar brukeren hva som ikke gikk.',
+        events: [],
+      };
+    const parsed = args.choose_interface_blocks.safeParse(raw);
+    if (!parsed.success)
+      return refused(
+        'Valg av klosser med ugyldig format',
+        'PATCH_INVALID',
+        reasonFor('PATCH_INVALID', '', issues(parsed.error)),
+      );
+    const { title, detail } = parsed.data;
+    const blocks = [...new Set(parsed.data.blocks)];
+    const known = (input.context.interfaceBlocks ?? []).map((b) => b.id);
+    const unknown = blocks.filter((id) => !known.includes(id));
+    if (unknown.length > 0)
+      return refused(
+        `${title}: ${blocks.join(', ')}`,
+        'VALIDATION_UNKNOWN_REFERENCE',
+        `Klossen ${unknown.join(', ')} finnes ikke i grensesnittet. Klosser: ${known.join(', ')}.`,
+      );
+    const proposal: AssistantProposal = {
+      id: newId(),
+      level: 1,
+      kind: 'interface',
+      title,
+      detail,
+      section: 'interface',
+      blocks,
+      validation: { ok: true },
+      requiresApproval: false,
+      appliedToDraft: false,
+    };
+    proposals.push(proposal);
+    return {
+      content: `Valget er godkjent av plattformen og vist til brukeren som «${title}». Det er ikke brukt før brukeren godtar det.`,
+      events: [{ type: 'proposal', data: proposal }],
+    };
   };
 
   const stored = (proposal: AssistantProposal): Handled => {
@@ -916,6 +985,8 @@ export async function* runTurn(
           ...(quality ? { quality } : {}),
         });
       }
+      case 'choose_interface_blocks':
+        return chooseInterfaceBlocks(raw);
       case 'propose_platform_change': {
         const parsed = args.propose_platform_change.safeParse(raw);
         if (!parsed.success)

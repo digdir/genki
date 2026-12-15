@@ -9,6 +9,20 @@ export interface UiText {
   en: string;
 }
 
+export interface PromptSectionEntry {
+  id: string;
+  title: UiText;
+  reason: UiText;
+  text: string;
+}
+
+export interface PromptSection {
+  id: string;
+  title: string;
+  reason: string;
+  text: string;
+}
+
 export interface StrategyEntry {
   id: string;
   version: number;
@@ -17,10 +31,21 @@ export interface StrategyEntry {
   title: UiText;
   description: UiText;
   pipeline: { title: UiText; description: UiText; repeats?: true }[];
+  phases?: { settings?: string[]; models?: PhaseModel[] }[];
   newConfig: Record<string, unknown>;
   takes: { instructions: ConfigUse; examples: ConfigUse };
-  defaultInstructions?: { text: UiText; note?: UiText };
+  defaultInstructions?: {
+    text: UiText;
+    note?: UiText;
+    sections?: PromptSectionEntry[];
+    layered?: true;
+  };
   schema: string;
+}
+
+export interface PhaseModel {
+  use: string;
+  fallback?: string;
 }
 
 export interface PlatformStrategy {
@@ -82,10 +107,48 @@ export const writePath = (config: Raw, path: string[], value: unknown): Raw => {
 
 export const strategyEntry = (id: string | undefined) => catalogue.find((s) => s.id === id);
 
+/** The model ids a phase calls: a role's own model, else its fallback, else the primary model. */
+export const phaseModelIds = (
+  models: readonly PhaseModel[],
+  model: { primary: string; roles?: Record<string, string> },
+): string[] => {
+  const slot = (use: string) => (use === 'primary' ? model.primary : model.roles?.[use]);
+  const ids = models.map(
+    (m) => slot(m.use) ?? (m.fallback ? slot(m.fallback) : undefined) ?? model.primary,
+  );
+  return [...new Set(ids)];
+};
+
 export const defaultInstructionsOf = (id: string | undefined, locale: Locale) => {
   const found = strategyEntry(id)?.defaultInstructions;
-  return found ? { text: found.text[locale], note: found.note?.[locale] } : undefined;
+  return found
+    ? {
+        text: found.text[locale],
+        note: found.note?.[locale],
+        layered: found.layered === true,
+        sections: (found.sections ?? []).map((s): PromptSection => ({
+          id: s.id,
+          title: s.title[locale],
+          reason: s.reason[locale],
+          text: s.text,
+        })),
+      }
+    : undefined;
 };
+
+export const promptSectionEditsOf = (config: Raw): Record<string, string> => {
+  const edits = config.promptSections;
+  return isRaw(edits)
+    ? Object.fromEntries(
+        Object.entries(edits).flatMap(([id, text]) =>
+          typeof text === 'string' ? [[id, text]] : [],
+        ),
+      )
+    : {};
+};
+
+export const withPromptSection = (config: Raw, id: string, text: string | undefined): Raw =>
+  writePath(config, ['promptSections', id], text);
 
 export const takesOf = (id: string | undefined) =>
   strategyEntry(id)?.takes ?? { instructions: 'no' as const, examples: 'no' as const };

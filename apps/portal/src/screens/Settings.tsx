@@ -11,7 +11,7 @@ import {
 } from '@digdir/designsystemet-react';
 import { useState } from 'react';
 import { useT } from '../i18n';
-import { Crumbs } from '../components/Crumbs';
+import { BackLink } from '../components/BackLink';
 import { useInServicePage } from './service/context';
 import {
   exampleDatasetNames,
@@ -23,14 +23,17 @@ import {
 } from '../data/settings';
 import { navigate, useAsync } from '../hooks';
 import type { ScreenProps, SettingsContext } from '../screen';
+import { useRights } from '../Shell';
 import { ErrorState, Loading } from '../states';
 import { mergeRows, type Ctx } from './settings/model';
 import { settingLabel } from './settings/text';
 import { SettingPanel, type LogEntry } from './settings/SettingPanel';
 import { SettingsGrid } from './settings/SettingsGrid';
+import { AllSettingsTable } from './settings/AllSettingsTable';
 import { LiveTransfer } from './settings/LiveTransfer';
 import { Transfer } from './settings/Transfer';
 import { WrittenStandard, writtenStandardRow } from './settings/WrittenStandard';
+import { CommonSettings } from './settings/CommonSettings';
 import './settings.css';
 
 interface Loaded {
@@ -50,15 +53,32 @@ const View = ({
   tenantName,
   route,
   context,
+  section,
   loaded,
   live,
-}: ScreenProps & { context: SettingsContext; loaded: Loaded }) => {
+}: ScreenProps & {
+  context: SettingsContext;
+  section: 'common' | 'all';
+  loaded: Loaded;
+}) => {
   const t = useT();
   const embedded = useInServicePage();
   const serviceNames = live ? [] : exampleServiceNames;
   const datasetNames = live ? [] : exampleDatasetNames;
   const [rows, setRows] = useState(loaded.rows);
-  const [panel, setPanel] = useState<string>();
+  const [panel, setPanelState] = useState(route.query.get('setting') ?? undefined);
+  const setPanel = (next?: string) => {
+    setPanelState(next);
+    const [path = '', search = ''] = window.location.hash.replace(/^#/, '').split('?');
+    const query = new URLSearchParams(search);
+    if (next) query.set('setting', next);
+    else query.delete('setting');
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `#${path}${query.size ? `?${query.toString()}` : ''}`,
+    );
+  };
   const [log, setLog] = useState<LogEntry[]>([]);
   const [flash, setFlash] = useState('');
   const [draftMsg, setDraftMsg] = useState('');
@@ -77,23 +97,12 @@ const View = ({
       : context.kind === 'dataset'
         ? `/datasets/${encodeURIComponent(context.id)}/settings`
         : '/settings';
-  const crumbs =
+  const back =
     context.kind === 'service'
-      ? [
-          { label: t('settings.crumbServices'), href: '#/services' },
-          { label: loaded.target, href: `#/services/${encodeURIComponent(context.id)}` },
-          { label: t('settings.crumbSettings') },
-        ]
+      ? { label: loaded.target, href: `#/services/${encodeURIComponent(context.id)}` }
       : context.kind === 'dataset'
-        ? [
-            { label: t('settings.crumbDatasets'), href: '#/datasets' },
-            { label: loaded.target, href: `#/datasets/${encodeURIComponent(context.id)}` },
-            { label: t('settings.crumbSettings') },
-          ]
-        : [
-            { label: t('settings.crumbOverview'), href: '#/overview' },
-            { label: t('settings.crumbSettings') },
-          ];
+        ? { label: loaded.target, href: `#/datasets/${encodeURIComponent(context.id)}` }
+        : undefined;
   const title = t('settings.titleTenant', {
     name: context.kind === 'tenant' ? tenantName : loaded.target,
   });
@@ -108,7 +117,86 @@ const View = ({
         ? { label: t('settings.targetDataset'), list: datasetNames, area: 'datasets' }
         : undefined;
   const selected = rows.find((r) => r.id === panel);
-  const standard = context.kind === 'dataset' ? undefined : writtenStandardRow(rows);
+  const standard = context.kind === 'service' ? writtenStandardRow(rows) : undefined;
+  const panelView = selected ? (
+    <SettingPanel
+      key={selected.id}
+      api={api}
+      live={live}
+      tenant={tenant}
+      serviceId={context.kind === 'service' ? context.id : undefined}
+      datasetId={context.kind === 'dataset' ? context.id : undefined}
+      setting={selected}
+      ctx={ctx}
+      names={{ services: serviceNames, datasets: datasetNames }}
+      draftVersion={loaded.draftVersion}
+      log={log.filter((l) => l.id === selected.id)}
+      onClose={() => setPanel()}
+      onSaved={(row, entry, kind, what) => {
+        setRows((all) => all.map((r) => (r.id === row.id ? row : r)));
+        setLog((all) => [entry, ...all]);
+        if (kind === 'draft') {
+          setFlash('');
+          setDraftMsg(t('settings.draftSaved', { version: loaded.draftVersion }));
+        } else setFlash(t('settings.savedFlash', { label: settingLabel(t, row), what }));
+      }}
+    />
+  ) : null;
+  const transfer = live ? (
+    <LiveTransfer api={api} tenant={tenant} tenantName={tenantName} onFlash={setFlash} />
+  ) : (
+    <Transfer rows={rows} tenantName={tenantName} onFlash={setFlash} />
+  );
+  const flashView = (
+    <div aria-live="polite" className="settings-flash">
+      {flash ? (
+        <Alert data-color="success" data-size="sm">
+          {flash}
+        </Alert>
+      ) : null}
+    </div>
+  );
+
+  if (context.kind === 'tenant' && section === 'all') {
+    return (
+      <div className="settings-page stack">
+        {flashView}
+        <p>{t('settings.allIntro')}</p>
+        <AllSettingsTable
+          rows={rows}
+          categories={loaded.categories}
+          ctx={ctx}
+          selected={panel}
+          onOpen={setPanel}
+        />
+        <section aria-labelledby="settings-transfer-h" className="stack-sm">
+          <Heading level={3} data-size="xs" id="settings-transfer-h">
+            {t('settings.transferHeading')}
+          </Heading>
+          {transfer}
+        </section>
+        {panelView}
+      </div>
+    );
+  }
+
+  if (context.kind === 'tenant') {
+    return (
+      <div className="settings-page stack">
+        <div className="settings-header">
+          <div className="settings-title">
+            <Heading level={1} data-size="lg">
+              {t('settings.heading')}
+            </Heading>
+            <p className="lead">{t('settings.introOrganisation', { name: tenantName })}</p>
+          </div>
+        </div>
+        {flashView}
+        <CommonSettings api={api} tenant={tenant} live={live} rows={rows} onSaved={setRows} />
+        {panelView}
+      </div>
+    );
+  }
 
   return (
     <div className="settings-page stack">
@@ -120,11 +208,11 @@ const View = ({
           </a>
         </Alert>
       ) : null}
-      {embedded ? null : <Crumbs items={crumbs} />}
+      {embedded || !back ? null : <BackLink label={back.label} href={back.href} />}
       <div className="settings-header">
         <div className="settings-title">
           {embedded ? null : (
-            <Heading level={1} data-size="md">
+            <Heading level={1} data-size="lg">
               {title}
             </Heading>
           )}
@@ -158,13 +246,7 @@ const View = ({
           <TabsTab value="grid">{t('settings.tabGrid')}</TabsTab>
           <TabsTab value="transfer">{t('settings.tabTransfer')}</TabsTab>
         </TabsList>
-        <div aria-live="polite" className="settings-flash">
-          {flash ? (
-            <Alert data-color="success" data-size="sm">
-              {flash}
-            </Alert>
-          ) : null}
-        </div>
+        {flashView}
         <TabsPanel value="grid">
           {standard ? (
             <WrittenStandard
@@ -183,59 +265,61 @@ const View = ({
             />
           ) : null}
           <SettingsGrid
-            rows={rows}
+            rows={standard ? rows.filter((r) => r !== standard) : rows}
             categories={loaded.categories}
             ctx={ctx}
             selected={panel}
             onOpen={setPanel}
           />
         </TabsPanel>
-        <TabsPanel value="transfer">
-          {live ? (
-            <LiveTransfer api={api} tenant={tenant} tenantName={tenantName} onFlash={setFlash} />
-          ) : (
-            <Transfer rows={rows} tenantName={tenantName} onFlash={setFlash} />
-          )}
-        </TabsPanel>
+        <TabsPanel value="transfer">{transfer}</TabsPanel>
       </Tabs>
-      {selected ? (
-        <SettingPanel
-          key={selected.id}
-          api={api}
-          live={live}
-          tenant={tenant}
-          serviceId={context.kind === 'service' ? context.id : undefined}
-          datasetId={context.kind === 'dataset' ? context.id : undefined}
-          setting={selected}
-          ctx={ctx}
-          names={{ services: serviceNames, datasets: datasetNames }}
-          draftVersion={loaded.draftVersion}
-          log={log.filter((l) => l.id === selected.id)}
-          onClose={() => setPanel(undefined)}
-          onSaved={(row, entry, kind, what) => {
-            setRows((all) => all.map((r) => (r.id === row.id ? row : r)));
-            setLog((all) => [entry, ...all]);
-            if (kind === 'draft') {
-              setFlash('');
-              setDraftMsg(t('settings.draftSaved', { version: loaded.draftVersion }));
-            } else setFlash(t('settings.savedFlash', { label: settingLabel(t, row), what }));
-          }}
-        />
-      ) : null}
+      {panelView}
     </div>
   );
 };
 
-export const Settings = (props: ScreenProps & { context: SettingsContext }) => {
+const TenantSettingsLoading = ({
+  tenantName,
+  onRetry,
+}: {
+  tenantName: string;
+  onRetry: () => void;
+}) => {
+  const t = useT();
+  return (
+    <div className="settings-page stack">
+      <div className="settings-header">
+        <div className="settings-title">
+          <Heading level={1} data-size="lg">
+            {t('settings.heading')}
+          </Heading>
+          <p className="lead">{t('settings.introOrganisation', { name: tenantName })}</p>
+        </div>
+      </div>
+      <Loading label={t('settings.loading')} shape="form" onRetry={onRetry} />
+    </div>
+  );
+};
+
+/** `section: 'all'` is the table of every setting key, shown under Integrasjoner. */
+export const Settings = ({
+  section = 'common',
+  ...props
+}: ScreenProps & { context: SettingsContext; section?: 'common' | 'all' }) => {
   const { api, tenant, context, live } = props;
   const t = useT();
   const embedded = useInServicePage();
   const id = context.kind === 'tenant' ? '' : context.id;
+  const canExport = useRights().has('manage-services');
   const [state, retry] = useAsync(
     async (signal): Promise<Loaded> => {
-      const catalog = await api.settingsCatalog(signal);
+      if (context.kind === 'tenant' && live && canExport)
+        api.exportTenant(tenant, signal).catch(() => undefined);
+      const catalogLoad = api.settingsCatalog(signal);
       if (context.kind === 'service') {
-        const [effective, definition] = await Promise.all([
+        const [catalog, effective, definition] = await Promise.all([
+          catalogLoad,
           api.effectiveSettings(tenant, id, signal),
           api.getDefinition(tenant, 'Service', id, signal).catch(() => undefined),
         ]);
@@ -257,7 +341,10 @@ export const Settings = (props: ScreenProps & { context: SettingsContext }) => {
         };
       }
       if (context.kind === 'dataset') {
-        const dataset = await api.getDataset(id, signal).catch(() => undefined);
+        const [catalog, dataset] = await Promise.all([
+          catalogLoad,
+          api.getDataset(id, signal).catch(() => undefined),
+        ]);
         const name =
           (live ? undefined : nameFromSlug(exampleDatasetNames, id)) ?? dataset?.name ?? id;
         return {
@@ -268,9 +355,10 @@ export const Settings = (props: ScreenProps & { context: SettingsContext }) => {
           norwayOnly: false,
         };
       }
-      const effective = live
-        ? await api.tenantEffectiveSettings(tenant, signal).catch(() => undefined)
-        : undefined;
+      const [catalog, effective] = await Promise.all([
+        catalogLoad,
+        live ? api.tenantEffectiveSettings(tenant, signal) : undefined,
+      ]);
       return {
         ...mergeRows(catalog, effective, '', live),
         target: '',
@@ -281,17 +369,34 @@ export const Settings = (props: ScreenProps & { context: SettingsContext }) => {
     },
     [api, tenant, context.kind, id, live],
   );
-  if (state.status === 'loading') return <Loading label={t('settings.loading')} />;
+  if (state.status === 'loading')
+    return context.kind === 'tenant' && section === 'common' ? (
+      <TenantSettingsLoading tenantName={props.tenantName} onRetry={retry} />
+    ) : (
+      <Loading label={t('settings.loading')} shape="form" onRetry={retry} />
+    );
   if (state.status === 'error')
     return (
       <div className="stack">
-        {embedded ? null : (
-          <Heading level={1} data-size="md">
+        {embedded || section === 'all' ? null : (
+          <Heading level={1} data-size="lg">
             {t('settings.heading')}
           </Heading>
         )}
+        {context.kind === 'tenant' ? (
+          <>
+            <Heading level={section === 'all' ? 3 : 2} data-size="xs">
+              {t('settings.loadFailedTitle')}
+            </Heading>
+            <p>
+              {section === 'all'
+                ? t('settings.loadFailedNoDefaults')
+                : t('settings.loadFailedNoForm')}
+            </p>
+          </>
+        ) : null}
         <ErrorState error={state.error} onRetry={retry} />
       </div>
     );
-  return <View key={`${context.kind}-${id}`} {...props} loaded={state.data} />;
+  return <View key={`${context.kind}-${id}`} {...props} section={section} loaded={state.data} />;
 };

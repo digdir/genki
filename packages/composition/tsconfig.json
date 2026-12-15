@@ -8,6 +8,8 @@
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"],
   "references": [
+    { "path": "../crypto-policy" },
+
     {
       "path": "../contracts"
     },
@@ -28,6 +30,9 @@
     },
     {
       "path": "../identity"
+    },
+    {
+      "path": "../ingest"
     },
     {
       "path": "../jobs"
@@ -63,9 +68,6 @@
       "path": "../providers-anthropic"
     },
     {
-      "path": "../providers-colbert"
-    },
-    {
       "path": "../providers-mcp-client"
     },
     {
@@ -76,12 +78,6 @@
     },
     {
       "path": "../providers-pgvector"
-    },
-    {
-      "path": "../providers-typesense"
-    },
-    {
-      "path": "../providers-typesense-writer"
     },
     {
       "path": "../retrieval"

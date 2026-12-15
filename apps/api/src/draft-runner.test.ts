@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml, stringify } from 'yaml';
+import { bodyLimits, documentLimits, mediaLimits } from '@genai/adapter-openai';
 import type { Part, Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { envSecrets } from '@genai/kernel';
@@ -14,6 +15,11 @@ import { createPlatform } from './composition.js';
 import { appendVersion } from './config-store.js';
 import { assistantCapabilityPrefix } from '@genai/jobs';
 import { kernelTaskReader } from './timeline.js';
+import {
+  kudosDocument,
+  seededKnowledge,
+  seedOnMemory,
+} from '@genai/composition/memory-seed.test-utils';
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
@@ -101,23 +107,24 @@ const service = (id: string, instructions: string) => ({
   },
 });
 
-const boot = async (searchReply: Record<string, unknown> = {}) => {
+const boot = async (
+  corpus?: Parameters<typeof seededKnowledge>[0],
+  options: { worker?: boolean } = {},
+) => {
   const model = await fakeHttp(modelReply);
-  const search = await fakeHttp(() => ({ status: 200, json: searchReply }));
-  servers.push(model, search);
-  const env = {
-    FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1`,
-    TYPESENSE_URL: search.url,
-    COLBERT_API_URL: search.url,
-  };
+  const search = await seededKnowledge(corpus);
+  servers.push(model);
+  const env = { FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1` };
   const platform = await createPlatform({
+    ...(options.worker ? { uploadConvert: async () => {} } : {}),
     catalogs: {
       models: resolveCatalog(yaml('models.yaml'), 'models', env).catalog,
-      knowledge: resolveCatalog(yaml('knowledge.yaml'), 'datasets', env).catalog,
+      knowledge: resolveCatalog(seedOnMemory(yaml('knowledge.yaml')), 'datasets', env).catalog,
       rerank: resolveCatalog(yaml('rerank.yaml'), 'rerankers', env).catalog,
     },
     prices: { [modelId]: { inputPerThousand: 1, outputPerThousand: 2 } },
-    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm', TYPESENSE_KEY: 't', COLBERT_API_KEY: 'c' }),
+    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
+    knowledgeEngines: [search.engine],
     definitions: (plugins) => new InMemoryDefinitionStore(plugins),
     policy: { decide: async () => ({ allow: true }) },
     authenticate: async (request) =>
@@ -146,15 +153,12 @@ const withoutProvenance = (parts: Part[]) =>
 const bokmal = service('utkast-bokmal', 'Svar på bokmål.');
 const nynorsk = service('utkast-nynorsk', 'Svar på nynorsk.');
 
-const facetCounts = [
-  {
-    field_name: 'orgs_short',
-    counts: [
-      { value: 'Udir', count: 3 },
-      { value: 'Digdir', count: 2 },
-    ],
-  },
-];
+const byAgency = (agency: string, count: number) =>
+  Array.from({ length: count }, (_, i) => {
+    const doc = kudosDocument(`${agency}-${i}`);
+    return { ...doc, fields: { ...doc.fields, orgs_short: [agency] } };
+  });
+const facetCorpus = { 'digdir/kudos': [...byAgency('Udir', 3), ...byAgency('Digdir', 2)] };
 
 const withForm = {
   ...service('utkast-skjema', 'Svar på bokmål.'),
@@ -185,26 +189,87 @@ describe('a draft with options drawn from dataset facets', () => {
     });
 
   it('lists the facet values as options, also when the draft is YAML text', async () => {
-    const { app } = await boot({
-      facet_counts: facetCounts,
-      results: [{ facet_counts: facetCounts }],
-    });
+    const { app } = await boot(facetCorpus);
 
     for (const definition of [withForm, stringify(withForm)]) {
       const res = await post(app, '/definitions/input-fields', { definition });
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({
+      expect(await res.json()).toMatchObject({
         fields: [expect.objectContaining({ id: 'agency', options: ['Udir', 'Digdir'] })],
       });
     }
     expect((await post(app, '/definitions/input-fields', {})).status).toBe(400);
   });
 
+  it('gives the file types, sizes and counts a run of the definition accepts, as the run API enforces them', async () => {
+    const { app } = await boot();
+    const withFiles = {
+      ...withForm,
+      spec: {
+        ...withForm.spec,
+        knowledge: { ...withForm.spec.knowledge, runtimeDocuments: true },
+        input: {
+          ...withForm.spec.input,
+          accepts: ['text/plain', 'text/markdown', 'image/png', 'application/zip'],
+        },
+      },
+    };
+
+    for (const definition of [withFiles, stringify(withFiles)]) {
+      const res = await post(app, '/definitions/input-fields', { definition });
+      expect((await res.json()).files).toEqual({
+        documents: {
+          // Every text type genki reads; PDF and Word need a worker (#1312).
+          accepts: ['text/plain', 'text/markdown', 'text/csv', 'application/json'],
+          maxBytes: documentLimits.maxBytes,
+          maxCount: documentLimits.maxCount,
+        },
+        media: {
+          accepts: ['image/png'],
+          maxBytes: mediaLimits.maxBytes,
+          maxCount: mediaLimits.maxCount,
+        },
+        maxRequestBytes: bodyLimits.chat,
+      });
+    }
+  });
+
+  it('offers PDF, Word and HTML in the file types only where a worker reads them', async () => {
+    const withPdf = {
+      ...withForm,
+      spec: {
+        ...withForm.spec,
+        knowledge: { ...withForm.spec.knowledge, runtimeDocuments: true },
+      },
+    };
+    const accepts = async (worker: boolean) => {
+      const { app } = await boot(undefined, { worker });
+      const res = await post(app, '/definitions/input-fields', { definition: withPdf });
+      return ((await res.json()) as { files: { documents: { accepts: string[] } } }).files.documents
+        .accepts;
+    };
+
+    const text = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+    expect(await accepts(false)).toEqual(text);
+    expect(await accepts(true)).toEqual([
+      ...text,
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'text/html',
+      'application/xhtml+xml',
+    ]);
+  });
+
+  it('gives no file limits for a definition that takes only text', async () => {
+    const { app } = await boot();
+
+    const res = await post(app, '/definitions/input-fields', { definition: withForm });
+
+    expect((await res.json()).files).toMatchObject({ documents: null, media: null });
+  });
+
   it('lists the facet values for published versions in the playground options', async () => {
-    const { platform, get } = await boot({
-      facet_counts: facetCounts,
-      results: [{ facet_counts: facetCounts }],
-    });
+    const { platform, get } = await boot(facetCorpus);
     await platform.definitions.publish(withForm, 'test', 'test', {});
 
     const options = (await get(`/tenants/${tenant}/playground/options`)) as {
@@ -216,10 +281,7 @@ describe('a draft with options drawn from dataset facets', () => {
   });
 
   it('refuses a value that is not one of the facet values in a test run', async () => {
-    const { app } = await boot({
-      facet_counts: facetCounts,
-      results: [{ facet_counts: facetCounts }],
-    });
+    const { app } = await boot(facetCorpus);
 
     const wrong = await post(app, '/definitions/test-run', {
       definition: withForm,

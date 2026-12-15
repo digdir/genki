@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Declarative blocks · Components</title>
+    <meta
+      name="description"
+      content="A service owner's own block, written as a template of data: 20 elements drawn with Designsystemet, bound to the fields genki gives a block, with variants, tokens, slots and responsive rules."
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <nav aria-label="Breadcrumbs">
+        <p class="crumbs">
+          <a href="index.html">Components</a> / <span aria-current="page">Declarative blocks</span>
+        </p>
+      </nav>
+
+      <article
+        class="component"
+        id="declarative"
+        data-component="declarative"
+        data-phase="building"
+        data-optional="true"
+        aria-labelledby="declarative-title"
+      >
+        <div class="component-head">
+          <div>
+            <h1 id="declarative-title">Declarative blocks</h1>
+            <div class="badges">
+              <span class="badge phase">Building</span><span class="badge">Optional</span
+              ><span class="badge">Not a block</span>
+            </div>
+            <p class="summary">
+              A service owner's own block, «Uten kode», written as a template of data. The host
+              draws it with Designsystemet components, so the theme and accessibility come from the
+              host. No expressions, no code, no HTML, no CSS. Each bundled element has a generated
+              page of its own, drawn per state and variant:
+              <a href="https://digdir.github.io/genki/elements/">Designelementer</a> (bokmål) and
+              <a href="https://digdir.github.io/genki/elements/en/">Design elements</a> (English).
+            </p>
+            <dl class="facts">
+              <dt>UI name</dt>
+              <dd>«Uten kode», a kind of «designelement»</dd>
+              <dt>Code</dt>
+              <dd>
+                <code>Render</code> in <code>packages/ui-blocks/src/declarative</code>, checked by
+                <code>checkBlockTemplate</code> in <code>packages/definitions</code>
+              </dd>
+              <dt>Decision</dt>
+              <dd>
+                <a href="../adr/0067-interface-blocks-are-block-definitions.md">ADR 0067</a>
+              </dd>
+            </dl>
+          </div>
+        </div>
+        <div class="component-body">
+          <div>
+            <h2>Use it when</h2>
+            <ul>
+              <li>
+                A service wants a card, list or table of its own under each answer or in a panel,
+                made from the fields genki gives a block.
+              </li>
+            </ul>
+            <h2>Render's props</h2>
+            <ul>
+              <li><code>template</code>: the edition's template</li>
+              <li><code>data</code>: only the fields the template reads</li>
+              <li><code>texts</code>: the block's texts by language</li>
+              <li><code>locale</code>: <code>nb</code>, <code>nn</code> or <code>en</code></li>
+              <li><code>props</code>: the placed block's settings</li>
+              <li>
+                <code>variants</code>: the value chosen per variant axis, as the studio's stage
+                picks it; a setting named like an axis picks it too
+              </li>
+              <li><code>state</code>: the state the host sets</li>
+              <li><code>onEvent</code>: what the person did, for the host to act on</li>
+            </ul>
+          </div>
+          <div>
+            <h2>Limits</h2>
+            <ul>
+              <li>32 KiB as JSON, 200 nodes, 12 deep, 200 paths</li>
+              <li>
+                <code>each</code> and <code>table</code> 2 deep, 10 items unless
+                <code>max</code> says up to 50
+              </li>
+              <li>8 columns, 8 text parts, 20 key and value pairs, conditions 3 deep</li>
+              <li>
+                At most 2000 elements once each list repeats its part as often as its
+                <code>max</code> allows; past that, <code>Render</code> draws nothing
+              </li>
+              <li>
+                Checked in linear time: a pre-pass with an explicit stack refuses an input over the
+                limits before the schema reads it
+              </li>
+            </ul>
+          </div>
+          <div class="wide">
+            <h2>Elements</h2>
+            <ul>
+              <li><code>stack</code>, <code>row</code>: a vertical or horizontal group</li>
+              <li><code>card</code>, <code>details</code>: Card, Details</li>
+              <li>
+                <code>heading</code> (levels 2 to 4), <code>paragraph</code>: Heading, Paragraph
+              </li>
+              <li>
+                <code>list</code>: List; an <code>each</code> in it gives one item per element
+              </li>
+              <li>
+                <code>link</code>: Link, to an https address, a page of the service or a field of
+                type url; checked again when drawn
+              </li>
+              <li>
+                <code>button</code>: Button, sending one of the block's declared events:
+                <code>ask</code>, <code>open-document</code>, <code>set-filter</code>,
+                <code>open-page</code>, <code>notify</code> or <code>copy</code>
+              </li>
+              <li>
+                <code>tag</code>, <code>alert</code>, <code>divider</code>: Tag, Alert, Divider
+              </li>
+              <li>
+                <code>icon</code>: an Aksel icon from a fixed list, hidden from screen readers
+                without a label
+              </li>
+              <li><code>table</code>: Table, one row per element of a list</li>
+              <li><code>keyValue</code>: a description list</li>
+              <li><code>each</code>, <code>if</code>: repeat over a list, or draw one branch</li>
+              <li>
+                <code>skeleton</code>: Skeleton, 1 to 10 rows of <code>text</code>,
+                <code>rectangle</code> or <code>circle</code>, for a <code>loading</code> state
+              </li>
+              <li>
+                <code>menu</code>: Dropdown, a button that opens 1 to 12 items, each sending one of
+                the block's declared events
+              </li>
+              <li>
+                <code>copy</code>, as an event: the host writes its text to the clipboard, as
+                Markdown with <code>format: markdown</code> or as plain text by default, and shows
+                its <code>done</code> text in the block's status line
+              </li>
+              <li>
+                <code>slot</code>: a named hole that draws the slot's default; the template declares
+                which elements it takes
+              </li>
+            </ul>
+            <h2>Texts and data</h2>
+            <ul>
+              <li>
+                Every word is a key in the block's texts, with bokmål required. A literal is at most
+                8 characters with no letters, such as <code>", "</code>.
+              </li>
+              <li>
+                A binding reads a field of genki's field list, such as
+                <code>sources.title</code> through an <code>each</code>, a declared prop, or
+                nothing. The host gives the block only the fields its template reads.
+              </li>
+              <li>Data is always written as text, never as HTML.</li>
+            </ul>
+            <h2>Settings, not fixed values</h2>
+            <p>
+              The element owns its structure and what it can do. Everything it says or sends is a
+              setting with a default, so a service that pins it can change all of it.
+            </p>
+            <ul>
+              <li>
+                A text key is a setting by itself: a placement's
+                <code>text.&lt;key&gt;</code> setting replaces that text in every language. An
+                <code>ask</code> question, a <code>notify</code> text and a <code>copy</code> text
+                are texts too.
+              </li>
+              <li>
+                A link's <code>href</code> binds a field or an address prop (<code
+                  >type: string</code
+                >, <code>format: uri</code>) whose default is an https address or a path on the
+                site.
+              </li>
+              <li>
+                <code>open-page</code> takes its <code>page</code>, and <code>set-filter</code> its
+                <code>field</code> and <code>values</code>, from a prop such as
+                <code>props.page</code>, or values from a list field. An <code>ask</code> that names
+                a chat mode takes its <code>mode</code> from a prop too.
+              </li>
+              <li>
+                A new edition with a fixed address, page, filter field or values is refused on
+                validate and publish, naming the node and the field. Editions stored before the rule
+                keep working.
+              </li>
+              <li>
+                The import from HTML turns each https link and each <code>open-page</code> into a
+                prop with the address or page as its default.
+              </li>
+              <li>
+                The service sets them under «Innstillinger» on the pinned element in its Utforming
+                tab.
+              </li>
+            </ul>
+            <h2>Block spec v2</h2>
+            <p>Every part is optional, so a template without them is drawn as before.</p>
+            <ul>
+              <li>
+                Node ids: any node may have an <code>id</code> of lower case letters, digits and
+                dashes, used once in the template. Variants and responsive rules name nodes by it,
+                so the studio and Claude edit the same nodes. The import gives every node one.
+              </li>
+              <li>
+                <code>variants</code>: up to 8 named axes, each with 2 to 8 <code>values</code> and
+                a <code>default</code>. <code>apply</code> sets, per value and node id, only the
+                look of a node: <code>gap</code>, <code>wrap</code>, <code>align</code>,
+                <code>variant</code>, <code>size</code>, <code>color</code>, <code>level</code>,
+                <code>ordered</code>, <code>open</code>, <code>rows</code> and <code>look</code>.
+                Never a text or a child. A prop named like an axis must be a text prop whose enum is
+                the axis's values.
+              </li>
+              <li>
+                <code>look</code> on a node: <code>gap</code> and <code>padding</code> take a size
+                token, <code>radius</code> a radius token, <code>shadow</code> a shadow token and
+                <code>color</code> a colour role. A value is a token from the allow-list, such as
+                <code>size.4</code>, or a name in the template's <code>tokens</code>.
+              </li>
+              <li>
+                <code>tokens</code>: up to 32 names for tokens of the allow-list:
+                <code>color</code> (accent, neutral, brand1 to brand3, info, success, warning,
+                danger), <code>size</code> (0 to 15, 18, 22, 26, 30), <code>radius</code> (sm, md,
+                lg, xl, default, full) and <code>shadow</code> (xs to xl). A raw value such as
+                <code>#0062ba</code> or <code>12px</code> is refused. Colour comes only as a role,
+                so the theme decides the colour. A heading or paragraph takes the role's text
+                colour, a stack or row also its tinted surface.
+              </li>
+              <li>
+                <code>slots</code>: up to 8, each with <code>allow</code> (the elements it takes)
+                and a <code>default</code>, placed once by a <code>slot</code> node. No slot inside
+                a slot default. A service fills a slot from its placement, with
+                <code>slots</code> beside <code>settings</code>, checked like the default; a fill
+                reads only fields the block already reads.
+              </li>
+              <li>
+                <code>responsive</code>: rules for the block's own width, <code>narrow</code> (under
+                30rem) and <code>wide</code> (48rem and over), with three verbs:
+                <code>hide</code> node ids, <code>gap</code> per stack or row, and
+                <code>columns</code> (1 to 4) per stack or row. Drawn with container queries.
+              </li>
+              <li>
+                <code>max</code> on <code>each</code> and <code>table</code> may be
+                <code>{ prop: name }</code>, a number prop; the limit counts it as 50. The host puts
+                the props' defaults under the placement's settings, so the prop's default applies
+                when nothing is set.
+              </li>
+              <li>
+                <code>x-</code> keys on the spec, the template and any node are kept as they are, so
+                tools never delete each other's notes.
+              </li>
+              <li>
+                The import from HTML maps <code>padding</code>, <code>gap</code>,
+                <code>border-radius</code>, <code>box-shadow</code> and Designsystemet colour
+                variables to a look, from inline styles and single-class rules, and reports each
+                token it chose. A style it cannot map, or has no node to put on, is dropped, and the
+                report says so.
+              </li>
+              <li>
+                Lint, as warnings that never refuse a block: <code>no-literals</code> (a literal
+                text other than spaces), <code>text-keys</code> (a key missing in a language, or
+                unused), <code>props-used</code> (a prop the template never reads) and
+                <code>states-present</code> (a declared state with no node).
+              </li>
+              <li>
+                <code>validateBlock</code>, <code>blockJsonSchema</code> and
+                <code>blockTemplateJsonSchema</code> in <code>packages/definitions</code> give the
+                same rules as <code>POST /definitions/validate</code>, for the portal and the design
+                connector to use. The route also returns <code>lint</code> for a declarative block
+                and <code>schema</code>, the address of the JSON Schema
+                (<code>/schemas/Block@v1</code>).
+              </li>
+            </ul>
+            <h2>Styling</h2>
+            <ul>
+              <li>
+                <code>--genai-declarative-font-family</code>,
+                <code>--genai-declarative-gap-sm</code>, <code>--genai-declarative-gap-md</code>,
+                <code>--genai-declarative-gap-lg</code>,
+                <code>--genai-declarative-subtle-color</code> (neutral muted text when unset),
+                <code>--genai-declarative-key-weight</code>,
+                <code>--genai-declarative-icon-size</code>,
+                <code>--genai-declarative-skeleton-height</code> and, over every look token of its
+                kind, <code>--genai-declarative-look-gap</code>,
+                <code>--genai-declarative-look-padding</code>,
+                <code>--genai-declarative-look-radius</code>,
+                <code>--genai-declarative-look-shadow</code>,
+                <code>--genai-declarative-look-color</code> and
+                <code>--genai-declarative-look-background</code>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <nav class="pager" aria-label="Other components">
+        <a class="prev" href="ui-assembly.html" rel="prev"><small>Previous</small>UI assembly</a>
+      </nav>
+    </main>
+  </body>
+</html>

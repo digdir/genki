@@ -89,6 +89,8 @@ export interface EngineSwitchView {
   state: SwitchState;
   reason?: string;
   embedding?: { model: string; dimensions: number };
+  /** A rebuild on the dataset's own engine: the chunking its new generation is filled with. */
+  chunking?: { strategy?: { kind?: string; [setting: string]: unknown } };
   estimate: { costNok: Range; durationMinutes: Range };
   progress: { percent: number; documents: number; total?: number };
   attempt: number;
@@ -104,6 +106,7 @@ export interface EngineSwitchView {
   previousKeptUntil?: string;
   canRollback: boolean;
   decision?: SwitchDecision;
+  admissionRunsOutAt?: string;
 }
 
 export interface DatasetEngineView {
@@ -179,6 +182,8 @@ export interface EngineSwitch {
   method: SwitchMethod;
   progress: number;
   state: SwitchState;
+  /** A rebuild on the dataset's own engine: the kind of chunking it fills its new generation with. */
+  chunking?: string;
   failure?: { message: string };
   comparison?: SwitchComparison;
   comparisonNote?: string;
@@ -186,6 +191,8 @@ export interface EngineSwitch {
   minimumReasonLength: number;
   previousKeptUntil?: string;
   decision?: SwitchDecision;
+  /** In lockdown, while the switch has open runs: the earliest time one of their admissions runs out. */
+  admissionRunsOutAt?: string;
 }
 
 export interface DatasetEngine {
@@ -255,6 +262,7 @@ export const toSwitch = (view: EngineSwitchView): EngineSwitch => ({
   method: view.method,
   progress: view.progress.percent,
   state: view.state,
+  ...(view.chunking?.strategy?.kind ? { chunking: view.chunking.strategy.kind } : {}),
   ...(view.error ? { failure: { message: view.error.message } } : {}),
   ...(view.comparison ? { comparison: toComparison(view.comparison) } : {}),
   ...(view.comparisonNote ? { comparisonNote: view.comparisonNote } : {}),
@@ -262,6 +270,7 @@ export const toSwitch = (view: EngineSwitchView): EngineSwitch => ({
   minimumReasonLength: view.minimumReasonLength,
   ...(view.previousKeptUntil ? { previousKeptUntil: view.previousKeptUntil } : {}),
   ...(view.decision ? { decision: view.decision } : {}),
+  ...(view.admissionRunsOutAt ? { admissionRunsOutAt: view.admissionRunsOutAt } : {}),
 });
 
 export const toDatasetEngine = (view: DatasetEngineView): DatasetEngine => {
@@ -380,6 +389,15 @@ export const searchEnginesApi = (ctx: ApiContext) => {
         await ctx.request<EngineSwitchView>(
           'POST',
           `${switchPath(tenant, id, switchId)}/retry`,
+          {},
+          { 'change-reason': reason },
+        ),
+      ),
+    readmitSwitch: async (tenant: string, id: string, switchId: string, reason: string) =>
+      toSwitch(
+        await ctx.request<EngineSwitchView>(
+          'POST',
+          `${switchPath(tenant, id, switchId)}/readmit`,
           {},
           { 'change-reason': reason },
         ),

@@ -8,6 +8,7 @@ import {
   type ChunkDocumentConfig,
   type Location,
 } from './chunk-document.js';
+import type { ConvertedParts } from './converter.js';
 import type { CollectionIds } from './ids.js';
 import {
   generatePhrases,
@@ -19,11 +20,28 @@ import {
 } from './phrases.js';
 
 export type SkipReason =
-  'no_text' | 'unsupported_type' | 'outside_access' | 'conversion_failed' | 'unreachable';
+  | 'no_text'
+  | 'no_chunks'
+  | 'unsupported_type'
+  | 'outside_access'
+  | 'conversion_failed'
+  | 'unreachable'
+  | 'too_large'
+  /** An amended EU act CELLAR has no consolidated text of in force yet (issue 1376). */
+  | 'not_consolidated';
 
 export interface SkippedDocument {
   document: string;
   reason: SkipReason;
+}
+
+/** A converted file of a document, beside its text: its chunks name the file and their pages. */
+export interface SourceFile {
+  name: string;
+  sha256?: string;
+  pages: string[];
+  /** The file's stored parts, when its pipeline chunks parts (issue 635). */
+  parts?: ConvertedParts;
 }
 
 export interface SourceDocument {
@@ -32,6 +50,8 @@ export interface SourceDocument {
   name?: string;
   skip?: SkipReason;
   texts: string[];
+  /** The converted files behind `texts`, in the same order, when the source converted any. */
+  files?: SourceFile[];
   location?: Location;
   url?: string;
   prepare?(): Promise<SourceDocument>;

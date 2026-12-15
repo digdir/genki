@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import type { Principal } from '@genai/contracts';
 import { createVault, piiCategories } from '@genai/guardrails';
 import type {
@@ -10,12 +11,13 @@ import type {
   PolicyDecisionPoint,
   Strategy,
 } from '@genai/kernel';
+import type { WireExchange } from '@genai/operations';
 import type { OperationPort } from '@genai/port-model';
 import { withModelAdmission } from './lockdown.js';
 
 export { environmentTiers, type EnvironmentTier } from '@genai/kernel';
 
-/** The tier is test only where the deployment says `GENAI_ENV=test`, as genki-test does; anything else is production. */
+/** The tier is test only where the deployment says `GENAI_ENV=test`, as genki's deploy sets it; anything else is production. */
 export const environmentTierOf = (env: Record<string, string | undefined>): EnvironmentTier =>
   env.GENAI_ENV === 'test' ? 'test' : 'production';
 
@@ -61,7 +63,26 @@ interface TryConfig {
   model: string;
 }
 
-export const operationTryStrategy = (tier: EnvironmentTier): Strategy<TryConfig> => ({
+/** The digest a try keeps of its exchange, so a fixture recorded later can be held to it. */
+export const exchangeDigest = (exchange: WireExchange) =>
+  hasher('content').update(JSON.stringify(exchange)).digest('hex');
+
+export interface TryRecord {
+  descriptor: string;
+  model: string;
+  result: unknown;
+  exchange: { sha256: string } | null;
+}
+
+export const isTryCapability = (id: string) => id.startsWith(capabilityPrefix);
+
+/** Exchanges seen by a try, handed from the strategy to the runner by capability id. */
+export type TryExchanges = Map<string, WireExchange>;
+
+export const operationTryStrategy = (
+  tier: EnvironmentTier,
+  exchanges?: TryExchanges,
+): Strategy<TryConfig> => ({
   id: operationTryStrategyId,
   version: '1',
   requires: { kernel: 1, ports: ['operation'], features: [] },
@@ -78,10 +99,22 @@ export const operationTryStrategy = (tier: EnvironmentTier): Strategy<TryConfig>
       { kind: 'model', id: config.model },
       { guards: [maskEverything()] },
     );
-    const result = await port.call(config.descriptor, data.input);
+    let exchange: WireExchange | undefined;
+    const result = await port.call(config.descriptor, data.input, {
+      observe: (e) => {
+        exchange = e;
+      },
+    });
+    if (exchange) exchanges?.set(ctx.capability.id, exchange);
+    const record: TryRecord = {
+      descriptor: config.descriptor,
+      model: config.model,
+      result,
+      exchange: exchange ? { sha256: exchangeDigest(exchange) } : null,
+    };
     yield {
       type: 'kernel.result',
-      data: [{ mime: 'application/json', body: { kind: 'json', json: result as never } }],
+      data: [{ mime: 'application/json', body: { kind: 'json', json: record as never } }],
     };
   },
 });
@@ -110,7 +143,8 @@ export interface OperationTry {
 }
 
 export type OperationTryOutcome =
-  { task: string; ok: true; result: unknown } | { task?: string; ok: false; error: unknown };
+  | { task: string; ok: true; result: unknown; exchange?: WireExchange }
+  | { task?: string; ok: false; error: unknown };
 
 export interface OperationTryDeps {
   kernel: () => Kernel;
@@ -118,6 +152,7 @@ export interface OperationTryDeps {
   platformTenant: string;
   tier: EnvironmentTier;
   admits?: (principal: Principal) => boolean;
+  exchanges?: TryExchanges;
 }
 
 /** Runs one raw descriptor call as a kernel task of its own, granted only the chosen model. */
@@ -157,13 +192,21 @@ export const operationTryRunner =
       try {
         const parts = await run.result;
         const body = parts[0]?.body;
-        return { task: run.task, ok: true, result: body?.kind === 'json' ? body.json : undefined };
+        const record = (body?.kind === 'json' ? body.json : undefined) as TryRecord | undefined;
+        const exchange = deps.exchanges?.get(id);
+        return {
+          task: run.task,
+          ok: true,
+          result: record?.result,
+          ...(exchange ? { exchange } : {}),
+        };
       } catch (error) {
         return { task: run.task, ok: false, error };
       }
     } catch (error) {
       return { ok: false, error };
     } finally {
+      deps.exchanges?.delete(id);
       deps.registry.replace((c) => c.descriptor.id === id, []);
     }
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
-import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from 'jose';
+import { decodeJwt, exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from 'jose';
 import {
   clientGrants,
   createMockMaskinporten,
@@ -8,6 +8,7 @@ import {
   createTokenVerifier,
   isUnregisteredClient,
   keyGrantPolicy,
+  keyReaches,
   altinnTokens,
   maskinportenTokens,
   toOrgNo,
@@ -104,6 +105,30 @@ describe('Maskinporten token client', () => {
     expect(tokensAfter).toEqual(['mp-token', 'mp-token', 'mp-token']);
     expect(calls).toBe(2);
   });
+
+  it('asks for a system user token for one organisation with authorization details in the grant', async () => {
+    const client = await generateKeyPair('RS256', { extractable: true });
+    const details = [
+      {
+        type: 'urn:altinn:systemuser',
+        systemuser_org: { authority: 'iso6523-actorid-upis', ID: `0192:${DIGDIR}` },
+      },
+    ];
+    let grant: Record<string, unknown> = {};
+    const tokens = maskinportenTokens({
+      issuer: MP,
+      clientId: 'genki-people',
+      scope: 'altinn:accessmanagement/enduser:connections:toothers.read',
+      privateKey: { ...(await exportJWK(client.privateKey)), alg: 'RS256' },
+      authorizationDetails: details,
+      fetch: async (_url, init) => {
+        grant = decodeJwt(new URLSearchParams(String(init?.body)).get('assertion') ?? '');
+        return Response.json({ access_token: 'mp-token', expires_in: 120 });
+      },
+    });
+    await tokens.token();
+    expect(grant.authorization_details).toEqual(details);
+  });
 });
 
 describe('registered Maskinporten clients', () => {
@@ -135,6 +160,18 @@ describe('registered Maskinporten clients', () => {
     expect(isUnregisteredClient(refused)).toBe(true);
     expect(refused.scopes).not.toContain('legacy:query');
     expect((await allowAll.decide(refused, 'invoke', capability('veileder'))).allow).toBe(false);
+  });
+
+  it('reach nothing when the registration was never looked up', async () => {
+    const vendor: Principal = { ...system, kind: 'vendor-system', supplier: '912345678' };
+
+    for (const principal of [system, vendor]) {
+      expect(isUnregisteredClient(principal)).toBe(true);
+      expect(keyReaches(principal, 'query', { datasets: ['kudos'] })).toBe(false);
+      expect((await allowAll.decide(principal, 'invoke', capability('veileder'))).allow).toBe(
+        false,
+      );
+    }
   });
 
   it('never takes grants from the token itself', async () => {

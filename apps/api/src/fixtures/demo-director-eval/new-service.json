@@ -1,0 +1,174 @@
+{
+  "brief": "new-service",
+  "model": "foundry-openai/gpt-5.6-terra",
+  "turns": [
+    {
+      "message": "Lag en film for virksomheter om hvordan de lager en ny tjeneste og prøver den før noen andre får tilgang. Vis Ny tjeneste, hvor dere beskriver formål og målgruppe, valg av dokumentsamling, og et spørsmål i Prøveområdet med svar og kilder. Bruk en oppdiktet eksempeltjeneste som svarer innbyggere om byggesaker. Filmen bør vare omtrent 1.5 min.",
+      "reply": "Jeg har laget en film på omtrent 83 sekunder, med Byggesvar som oppdiktet eksempeltjeneste. Den følger prosessen fra Ny tjeneste og valg av formål, målgruppe og dokumentsamling, til utprøving av spørsmål og kilder i Prøveområdet. Filmen er validert uten feil; se særlig på om spørsmålet om byggeprosjekt passer målgruppen. Estimert pris er 3,24 USD, med en godkjenningsgrense på 4 USD.",
+      "inputTokens": 64343,
+      "outputTokens": 1420
+    },
+    {
+      "message": "Kjør validate og gå gjennom sjekklisten i arbeidsinstruksene. Rett det som mangler, og svar kort.",
+      "reply": "Jeg har fjernet unødige gjentakelser av skjermbytte på scenene for beskrivelse og svar med kilder. Filmen er nå validert uten feil eller advarsler, og den oppfyller sjekklisten med to kapitler, tre spørsmålskort, ringer på alle skjermscenene og en korrekt avslutning. Se gjerne gjennom tempoet i prøveområdet, siden dette er den mest sentrale delen av filmen.",
+      "inputTokens": 50307,
+      "outputTokens": 779
+    }
+  ],
+  "costNok": 2.61,
+  "spec": {
+    "title": "Lag og prøv en ny tjeneste",
+    "description": "",
+    "audience": [],
+    "language": "nb-NO",
+    "voice": "nb-NO-PernilleNeural",
+    "app": "portal",
+    "path": "/#/overview",
+    "respell": {
+      "azure-speech": {
+        "KI": "kå-i"
+      }
+    },
+    "music": "pulse",
+    "exampleData": true,
+    "style": "digdir",
+    "density": "default",
+    "steps": [
+      {
+        "id": "s2",
+        "say": "Når dere lager en tjeneste for innbyggere, må den ha et tydelig formål og gode kilder.",
+        "hold": 0.4,
+        "scene": {
+          "template": "title",
+          "title": "En tjeneste trenger formål og kilder",
+          "subtitle": "Før innbyggerne får tilgang"
+        }
+      },
+      {
+        "id": "s3",
+        "say": "Uten dette blir det vanskelig å kontrollere hva tjenesten svarer på.",
+        "hold": 0.4,
+        "scene": {
+          "template": "title",
+          "title": "Svar må kunne prøves",
+          "subtitle": "Før tjenesten deles"
+        }
+      },
+      {
+        "id": "s4",
+        "say": "Genki gir dere et sted der dere beskriver, bygger og prøver en tjeneste før andre bruker den.",
+        "hold": 0.6,
+        "scene": {
+          "template": "title",
+          "logo": true,
+          "subtitle": "Lag og prøv KI-tjenester før de deles",
+          "base": "Beskrivelse, kilder og prøvesvar"
+        }
+      },
+      {
+        "id": "s5",
+        "say": "Hvordan starter dere en ny tjeneste?",
+        "hold": 0.4,
+        "chapter": "Fra idé til tjeneste",
+        "scene": {
+          "template": "screen",
+          "title": "Ny tjeneste: start med beskrivelsen",
+          "question": "Hvordan starter dere en ny tjeneste?"
+        },
+        "page": "/#/services/new"
+      },
+      {
+        "id": "s6",
+        "say": "Under Ny tjeneste gir dere tjenesten et navn og en kort beskrivelse.",
+        "focus": ["role", "heading", "Ny tjeneste"]
+      },
+      {
+        "id": "s7",
+        "say": "Vi følger Byggesvar, en eksempeltjeneste om byggesaker for innbyggere.",
+        "hold": 1
+      },
+      {
+        "id": "s8",
+        "say": "Her beskriver dere formålet og målgruppen før dere går videre.",
+        "focus": ["text", "Formål"],
+        "scene": {
+          "template": "screen",
+          "title": "Beskrivelse: formål og målgruppe"
+        }
+      },
+      {
+        "id": "s9",
+        "say": "Da blir det tydelig hva Byggesvar skal hjelpe innbyggerne med.",
+        "hold": 1
+      },
+      {
+        "id": "s10",
+        "say": "Hvilke dokumenter skal svaret bygge på?",
+        "hold": 0.4,
+        "scene": {
+          "template": "screen",
+          "title": "Dokumentsamlinger: velg kildene",
+          "question": "Hvilke dokumenter skal svaret bygge på?"
+        },
+        "page": "/#/datasets"
+      },
+      {
+        "id": "s11",
+        "say": "I Dokumentsamlinger velger dere kildene som tjenesten kan bruke.",
+        "focus": ["role", "heading", "Dokumentsamlinger"]
+      },
+      {
+        "id": "s12",
+        "say": "For Byggesvar kan dere velge eksempeldokumenter om søknad og saksbehandling.",
+        "hold": 1
+      },
+      {
+        "id": "s13",
+        "say": "Hvordan prøver dere svarene?",
+        "hold": 0.4,
+        "chapter": "Prøv før dere deler",
+        "scene": {
+          "template": "screen",
+          "title": "Prøveområdet: still et spørsmål",
+          "question": "Hvordan prøver dere svarene?"
+        },
+        "page": "/#/playground"
+      },
+      {
+        "id": "s14",
+        "say": "I Prøveområdet stiller dere et spørsmål slik en innbygger ville gjort.",
+        "focus": ["role", "heading", "Prøveområdet"]
+      },
+      {
+        "id": "s15",
+        "say": "Her spør vi hva som må følge en søknad om et lite byggeprosjekt.",
+        "hold": 1
+      },
+      {
+        "id": "s16",
+        "say": "Svaret viser også hvilke kilder det bygger på.",
+        "focus": ["text", "Kilder"],
+        "scene": {
+          "template": "screen",
+          "title": "Svar med kilder: sjekk grunnlaget"
+        }
+      },
+      {
+        "id": "s17",
+        "say": "Dere kan lese svaret og kildene før noen andre får tilgang til tjenesten.",
+        "hold": 1
+      },
+      {
+        "id": "s18",
+        "say": "Skal dere lage en tjeneste for innbyggerne? Kom i gang på genki.digdir.cloud.",
+        "hold": 1.5,
+        "scene": {
+          "template": "close",
+          "question": "Skal dere lage en tjeneste for innbyggerne?",
+          "action": "Kom i gang på",
+          "address": "genki.digdir.cloud"
+        }
+      }
+    ]
+  }
+}

@@ -1,18 +1,50 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import type { Event, Part, Principal } from '@genai/contracts';
-import { createKernel, type Capability, type PortProvider } from '@genai/kernel';
-import type { ChatRequest, ChatResult, ModelPort, ToolCall } from '@genai/port-model';
+import { serviceDefinition } from '@genai/definitions';
+import { createKernel, type Capability, type PortProvider, type TurnSteering } from '@genai/kernel';
+import type {
+  Capability as ModelCapability,
+  ChatRequest,
+  ChatResult,
+  ModelPort,
+  ToolCall,
+} from '@genai/port-model';
 import { ToolRegistry } from '@genai/port-tools';
 import {
+  agentLoopConfig,
   createAgentLoop,
   evaluatorSystemPrompt,
   exhaustionNudge,
   readEvaluatorSystemPrompt,
+  smallTalkCheck,
   SOURCES_MIME,
+  verdictSchemaName,
+  type AgentLoopOptions,
   type AgentLoopRuntimeConfig,
   type AgentRetrieval,
   type Chunk,
   type SourceRecord,
+  serviceCardText,
 } from './index.js';
+
+export const localKaConfig = () => {
+  const file = join(
+    import.meta.dirname,
+    '..',
+    '..',
+    '..',
+    'apps',
+    'api',
+    'config',
+    'local',
+    'services',
+    'kunnskapsassistenten.yaml',
+  );
+  const definition = serviceDefinition.parse(parseYaml(readFileSync(file, 'utf8')));
+  return agentLoopConfig.parse(definition.spec.strategy.config);
+};
 
 export const kari: Principal = {
   kind: 'employee',
@@ -36,7 +68,7 @@ export const call = (name: string, args: unknown): ToolCall => ({
   arguments: JSON.stringify(args),
 });
 
-const section = (prompt: string, title: string) => {
+export const section = (prompt: string, title: string) => {
   const start = prompt.indexOf(`${title}\n`);
   if (start < 0) return undefined;
   const rest = prompt.slice(start + title.length + 1);
@@ -93,11 +125,18 @@ type Step = (request: ChatRequest, signal: AbortSignal) => ChatResult | Promise<
 
 export interface Script {
   loop: Step[];
-  synth?: ((request: ChatRequest) => string)[];
-  read?: ((prompt: string) => string)[];
+  synth?: ((request: ChatRequest) => string | ChatResult)[];
+  read?: ((
+    prompt: string,
+    signal: AbortSignal,
+  ) => string | ChatResult | Promise<string | ChatResult>)[];
   sufficiency?: ((prompt: string) => string)[];
+  smallTalk?: (message: string) => string;
+  verify?: (request: ChatRequest) => string | ChatResult;
+  final?: string | ChatResult | Step;
   deltas?: string[];
   failFirst?: Error;
+  capabilities?: ModelCapability[];
 }
 
 export const models = (scripts: Record<string, Script>, stream = false) => {
@@ -130,9 +169,19 @@ export const models = (scripts: Record<string, Script>, stream = false) => {
           if (!step) throw new Error('script ran out');
           return step(request, ctx.signal);
         }
+        if (request.jsonSchema?.name === verdictSchemaName) {
+          seen.push({ model: ref.id, kind: 'verifier', request });
+          const verdict = script.verify?.(request) ?? '{}';
+          return typeof verdict === 'string' ? result(verdict) : verdict;
+        }
         if (system === readEvaluatorSystemPrompt) {
           seen.push({ model: ref.id, kind: 'read', request });
-          return result((pick(script.read, 'read') ?? allSupported)(user));
+          const judged = await (pick(script.read, 'read') ?? allSupported)(user, ctx.signal);
+          return typeof judged === 'string' ? result(judged) : judged;
+        }
+        if (system === smallTalkCheck) {
+          seen.push({ model: ref.id, kind: 'small-talk', request });
+          return result(script.smallTalk?.(user) ?? 'QUESTION');
         }
         if (system === evaluatorSystemPrompt) {
           seen.push({ model: ref.id, kind: 'sufficiency', request });
@@ -144,17 +193,22 @@ export const models = (scripts: Record<string, Script>, stream = false) => {
         }
         if (request.messages.at(-1)?.content === exhaustionNudge) {
           seen.push({ model: ref.id, kind: 'final', request });
-          return result('Beste svar ut fra det jeg fant.');
+          const final =
+            typeof script.final === 'function'
+              ? await script.final(request, ctx.signal)
+              : (script.final ?? 'Beste svar ut fra det jeg fant.');
+          return typeof final === 'string' ? result(final) : final;
         }
         seen.push({ model: ref.id, kind: 'synth', request });
         const synth = pick(script.synth, 'synth');
-        return result(synth ? synth(request) : 'Svar [1].');
+        const written = synth ? synth(request) : 'Svar [1].';
+        return typeof written === 'string' ? result(written) : written;
       };
       return {
         info: () => ({
           id: ref.id,
           residency: 'norway',
-          capabilities: stream ? ['stream', 'tools'] : ['tools'],
+          capabilities: script.capabilities ?? (stream ? ['stream', 'tools'] : ['tools']),
         }),
         chat: async (request) => {
           const r = await next(request);
@@ -222,6 +276,7 @@ export const retrieval = (
       calls.push({ op: 'rerank', args: query });
       return [...chunks].reverse();
     },
+    reranks: true,
     filterFields: async () => [{ field: 'orgs_short', type: 'string[]', valueType: 'string' }],
     facets: async (fields) =>
       Object.fromEntries(fields.map((f) => [f, [{ value: 'DIGDIR', count: 12 }]])),
@@ -236,7 +291,7 @@ export const capability = (config: AgentLoopRuntimeConfig, tools: string[] = [])
     version: '1',
     tenant: '991825827',
     title: 'KA',
-    description: 'KA',
+    description: 'Svarer på spørsmål om offentlig økonomi.',
     input: {},
     interaction: ['unary', 'stream'],
     accepts: [],
@@ -253,6 +308,22 @@ export const capability = (config: AgentLoopRuntimeConfig, tools: string[] = [])
   ],
 });
 
+export const harnessCard = (searchable = true, forAnswer = false) =>
+  serviceCardText(
+    {
+      name: 'KA',
+      purpose: 'Svarer på spørsmål om offentlig økonomi.',
+      searchable,
+      sources: [],
+      filterFields: searchable ? ['orgs_short'] : [],
+      complete: true,
+      languages: [],
+      filtered: false,
+      today: new Date('2026-10-06T10:00:00Z'),
+    },
+    forAnswer,
+  );
+
 export const baseConfig: AgentLoopRuntimeConfig = {
   strategy: { budget: { searches: 4, reads: 6, readChars: 12000 } },
   model: { primary: 'primary', fallback: 'fallback', tenant: '991825827' },
@@ -261,41 +332,62 @@ export const baseConfig: AgentLoopRuntimeConfig = {
 export const run = async (opts: {
   scripts: Record<string, Script>;
   retrieval?: AgentRetrieval;
+  withoutDataset?: boolean;
   config?: AgentLoopRuntimeConfig;
   stream?: boolean;
   registry?: ToolRegistry;
   tools?: string[];
   question?: string;
+  history?: { role: 'user' | 'assistant'; text: string }[];
   overrides?: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  steering?: TurnSteering;
   parts?: Part[];
+  now?: () => Date;
+  loopOptions?: AgentLoopOptions;
+  environment?: string;
 }) => {
   const r = opts.retrieval ?? retrieval().impl;
   const requests: unknown[] = [];
   const { provider, seen } = models(opts.scripts, opts.stream);
   const kernel = createKernel({
     strategies: [
-      createAgentLoop({
-        retrieval: (_ctx, _config, request) => {
-          requests.push(request);
-          return r;
+      createAgentLoop(
+        opts.loopOptions ?? {
+          retrieval: (_ctx, _config, request) => {
+            requests.push(request);
+            return opts.withoutDataset ? undefined : r;
+          },
+          now: opts.now ?? (() => new Date('2026-10-06T10:00:00Z')),
         },
-        now: () => new Date('2026-10-06T10:00:00Z'),
-      }),
+      ),
     ],
     capabilities: [capability(opts.config ?? baseConfig, opts.tools)],
     ports: { model: provider, tools: opts.registry ?? new ToolRegistry() },
     policy: { decide: async () => ({ allow: true }) },
   });
-  const started = await kernel.invoke(kari, 'ka', {
-    data: {
-      query: opts.question ?? 'Hva sier tildelingsbrevet til Digdir for 2025?',
-      history: [],
-      ...(opts.overrides ? { overrides: opts.overrides } : {}),
+  const started = await kernel.invoke(
+    kari,
+    'ka',
+    {
+      data: {
+        query: opts.question ?? 'Hva sier tildelingsbrevet til Digdir for 2025?',
+        history: opts.history ?? [],
+        ...(opts.overrides ? { overrides: opts.overrides } : {}),
+        ...opts.data,
+      },
+      ...(opts.parts ? { parts: opts.parts } : {}),
     },
-    ...(opts.parts ? { parts: opts.parts } : {}),
-  });
+    {
+      ...(opts.environment ? { environment: opts.environment } : {}),
+      ...(opts.steering ? { steering: opts.steering } : {}),
+    },
+  );
   const events: Event[] = [];
   for await (const e of started.events) events.push(e);
+  const audit: Event[] = [];
+  for await (const e of await kernel.events(kari, started.task, { audience: 'audit' }))
+    audit.push(e);
   const parts = await started.result.catch(() => undefined);
   const task = await kernel.task(kari, started.task);
   const answer = parts?.find((p) => p.mime === 'text/plain');
@@ -315,6 +407,8 @@ export const run = async (opts: {
   const loops = seen.filter((s) => s.kind === 'loop').map((s) => s.request);
   return {
     events,
+    parts: parts ?? [],
+    audit,
     requests,
     task,
     seen,
@@ -332,8 +426,15 @@ export const run = async (opts: {
   };
 };
 
-export const toolMessages = (request: ChatRequest | undefined) =>
+export const rawToolMessages = (request: ChatRequest | undefined) =>
   (request?.messages ?? []).flatMap((m) => (m.role === 'tool' ? [m.content] : []));
+
+export const toolMessages = (request: ChatRequest | undefined) =>
+  rawToolMessages(request).map((m) =>
+    m
+      .replace(/\n\nRemaining budget: [^\n]*$/, '')
+      .replace(/\n\nTo use this result in the answer, cite it as \[T\d+\][^\n]*$/, ''),
+  );
 
 export const systemMessages = (request: ChatRequest | undefined) =>
   (request?.messages ?? []).slice(1).flatMap((m) => (m.role === 'system' ? [m.content] : []));

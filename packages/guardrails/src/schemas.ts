@@ -78,6 +78,8 @@ export const platformMessages = {
   nb: {
     pii: 'Spørsmålet inneholder personopplysninger som ikke kan sendes videre. Fjern dem og prøv igjen.',
     sources: 'Jeg fant ikke kilder som støtter et svar, så jeg svarer ikke på dette.',
+    untied:
+      'Jeg fant kilder, men klarte ikke å knytte svaret til dem, så jeg holder det tilbake. Spør gjerne igjen.',
     topic: 'Dette spørsmålet kan ikke besvares i denne tjenesten.',
     approval: 'Svaret er laget med kunstig intelligens og må godkjennes før det sendes.',
     rejected: 'Svaret ble ikke godkjent.',
@@ -88,10 +90,13 @@ export const platformMessages = {
     purposeReview:
       'Vi er usikre på om dette er innenfor formålet til tjenesten, så en person ser på det før du får svar.',
     purposeRejected: 'En person har vurdert at dette ligger utenfor formålet til tjenesten.',
+    smallTalk: 'Hva kan jeg hjelpe deg med?',
   },
   nn: {
     pii: 'Spørsmålet inneheld personopplysningar som ikkje kan sendast vidare. Fjern dei og prøv igjen.',
     sources: 'Eg fann ikkje kjelder som støttar eit svar, så eg svarer ikkje på dette.',
+    untied:
+      'Eg fann kjelder, men klarte ikkje å knyte svaret til dei, så eg held det tilbake. Spør gjerne igjen.',
     topic: 'Dette spørsmålet kan ikkje svarast på i denne tenesta.',
     approval: 'Svaret er laga med kunstig intelligens og må godkjennast før det blir sendt.',
     rejected: 'Svaret vart ikkje godkjent.',
@@ -102,10 +107,13 @@ export const platformMessages = {
     purposeReview:
       'Vi er usikre på om dette er innanfor formålet til tenesta, så ein person ser på det før du får svar.',
     purposeRejected: 'Ein person har vurdert at dette ligg utanfor formålet til tenesta.',
+    smallTalk: 'Kva kan eg hjelpe deg med?',
   },
   en: {
     pii: 'The question contains personal data that cannot be passed on. Remove it and try again.',
     sources: 'I found no sources that support an answer, so I will not answer this.',
+    untied:
+      'I found sources but could not tie the answer to them, so I am holding it back. Feel free to ask again.',
     topic: 'This question cannot be answered in this service.',
     approval:
       'This answer was made with artificial intelligence and must be approved before it is sent.',
@@ -118,6 +126,7 @@ export const platformMessages = {
     purposeReview:
       "We are not sure this is within the service's purpose, so a person will look at it before you get an answer.",
     purposeRejected: "A person has found that this is outside the service's purpose.",
+    smallTalk: 'What can I help you with?',
   },
 } as const satisfies Record<Language, Record<string, string>>;
 

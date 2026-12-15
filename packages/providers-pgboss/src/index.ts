@@ -10,7 +10,9 @@ import {
   type JobQueue,
   type JobReads,
   type JobTransaction,
+  type QueueBacklog,
   type QueueCounts,
+  type WorkOptions,
   type QueueDefinition,
   type ReadOptions,
   type RunJobs,
@@ -18,7 +20,7 @@ import {
   type SendOptions,
 } from '@genai/jobs';
 import type { Pool } from 'pg';
-import { PgBoss, type Db, type Queue } from 'pg-boss';
+import { PgBoss, type Db, type JobWithMetadata, type Queue } from 'pg-boss';
 
 export const jobSchema = 'pgboss';
 
@@ -105,11 +107,18 @@ const readFunctions = (schema: string) => [
      language plpgsql stable security definer set search_path = ${schema}, pg_catalog
      as $$ begin ${platformAccessCheck}
        return query
-         select j.id, j.source_name, j.data,
-                coalesce(j.source_output ->> 'message', j.output ->> 'message'), j.created_on
+         -- A job shared by several organisations shows each only its own part: never who else waits.
+         select j.id, j.source_name,
+                case when p_tenant is null then j.data
+                     when j.data ->> 'tenant' = p_tenant then j.data - 'tenants'
+                     else jsonb_build_object('tenant', p_tenant, 'file', j.data -> 'file') end,
+                case when p_tenant is null or j.data ->> 'tenant' = p_tenant
+                     then coalesce(j.source_output ->> 'message', j.output ->> 'message') end,
+                j.created_on
            from ${schema}.job j
           where j.name = p_queue and j.state in ('created', 'retry')
-            and (p_tenant is null or j.data ->> 'tenant' = p_tenant)
+            and (p_tenant is null or j.data ->> 'tenant' = p_tenant
+                 or p_tenant = any(string_to_array(j.data ->> 'tenants', ',')))
           order by j.created_on desc, j.id
           limit p_limit;
      end $$`,
@@ -259,6 +268,8 @@ export class PgBossJobReads implements JobReads {
   }
 }
 
+const backlogScan = 1000;
+
 export interface PgBossJobQueueOptions {
   works: boolean;
   schema?: string;
@@ -340,11 +351,22 @@ export class PgBossJobQueue implements JobQueue {
     });
   }
 
-  async work<T extends JobData>(queue: QueueDefinition<T>, handler: JobHandler<T>) {
-    const id = await this.#boss.work<JobData>(
+  async work<T extends JobData>(
+    queue: QueueDefinition<T>,
+    handler: JobHandler<T>,
+    options: WorkOptions = {},
+  ) {
+    const id = await this.#boss.work(
       queue.name,
-      { batchSize: 1, pollingIntervalSeconds: this.#pollingIntervalSeconds },
-      async ([job]) => {
+      {
+        batchSize: 1,
+        pollingIntervalSeconds: this.#pollingIntervalSeconds,
+        // Each of these pollers takes one job, so the process works this many at once.
+        localConcurrency: options.concurrency ?? 1,
+        // For the job's singleton key, which a convert job's waits are named by (issue 945).
+        includeMetadata: true,
+      },
+      async ([job]: JobWithMetadata<JobData>[]) => {
         if (!job) return;
         await handler({
           id: job.id,
@@ -352,6 +374,7 @@ export class PgBossJobQueue implements JobQueue {
           data: admitPayload(queue, job.data),
           retryCount: job.retryCount,
           signal: job.signal,
+          ...(job.singletonKey ? { key: job.singletonKey } : {}),
         });
       },
     );
@@ -377,7 +400,7 @@ export class PgBossJobQueue implements JobQueue {
   async sendAgain<T extends JobData>(
     queue: QueueDefinition<T>,
     job: Job<T>,
-    options: { key?: string; startAfter: Date },
+    options: { key?: string; startAfter: Date; priority?: number },
   ) {
     const client = await this.#pool.connect();
     try {
@@ -387,6 +410,7 @@ export class PgBossJobQueue implements JobQueue {
       await this.#boss.complete(queue.name, job.id, null, { db });
       const sent = await this.#boss.send(queue.name, admitPayload(queue, job.data), {
         ...(options.key === undefined ? {} : { singletonKey: options.key }),
+        ...(options.priority === undefined ? {} : { priority: options.priority }),
         startAfter: options.startAfter,
         db,
       });
@@ -400,11 +424,31 @@ export class PgBossJobQueue implements JobQueue {
     }
   }
 
-  async retime(queues: QueueDefinition[], startAfter: Date) {
+  async serveAlso(
+    queue: QueueDefinition,
+    key: string,
+    tenant: string,
+    options: { transaction?: JobTransaction } = {},
+  ) {
+    await (options.transaction ?? this.#pool).query(
+      `update ${this.#schema}.job
+          set data = jsonb_set(data, '{tenants}', to_jsonb(
+                concat_ws(',', nullif(data ->> 'tenants', ''), $3::text)))
+        where name = $1 and singleton_key = $2 and state in ('created', 'retry', 'active')
+          and data ->> 'tenant' <> $3
+          and not ($3 = any(coalesce(string_to_array(data ->> 'tenants', ','), '{}')))
+          -- Job data keeps keys of at most 128 characters; a longer list is left as it is.
+          and length(concat_ws(',', nullif(data ->> 'tenants', ''), $3::text)) <= 128`,
+      [queue.name, key, tenant],
+    );
+  }
+
+  async retime(queues: QueueDefinition[], startAfter: Date, options: { priority?: number } = {}) {
     const { rowCount } = await this.#pool.query(
       `update ${this.#schema}.job set start_after = $2
-        where name = any($1) and state in ('created', 'retry')`,
-      [queues.map((q) => q.name), startAfter],
+        where name = any($1) and state in ('created', 'retry')
+          and ($3::int is null or priority = $3)`,
+      [queues.map((q) => q.name), startAfter, options.priority ?? null],
     );
     return rowCount ?? 0;
   }
@@ -424,6 +468,28 @@ export class PgBossJobQueue implements JobQueue {
 
   counts(queues: QueueDefinition[], options?: ReadOptions) {
     return this.#reads.counts(queues, options);
+  }
+
+  async backlog(now: Date = new Date()): Promise<QueueBacklog[]> {
+    const queues = await this.#boss.getQueues();
+    const deadLetters = new Set(queues.flatMap((q) => (q.deadLetter ? [q.deadLetter] : [])));
+    const backlog = await Promise.all(
+      queues
+        .filter((q) => !deadLetters.has(q.name))
+        .map(async (q) => {
+          const jobs = await this.#boss.findJobs(q.name, { queued: true, limit: backlogScan });
+          const ready = jobs
+            .map((job) => job.startAfter.getTime())
+            .filter((at) => at <= now.getTime());
+          const oldest = ready.length > 0 ? Math.min(...ready) : now.getTime();
+          return {
+            queue: q.name,
+            queued: jobs.length,
+            oldestQueuedSeconds: Math.floor((now.getTime() - oldest) / 1000),
+          };
+        }),
+    );
+    return backlog.filter((entry) => entry.queued > 0);
   }
 
   async stop() {
@@ -478,6 +544,66 @@ export class PgBossRunJobs implements RunJobs {
     return Number(rows[0]?.open ?? 0);
   }
 
+  async openKeys(queue: string, keys: string[]): Promise<number> {
+    if (keys.length === 0) return 0;
+    const { rows } = await this.pool.query<{ open: string }>(
+      `select count(*) as open from ${this.schema}.job
+        where name = $1 and state in ('created', 'retry', 'active') and singleton_key = any($2::text[])`,
+      [queue, keys],
+    );
+    return Number(rows[0]?.open ?? 0);
+  }
+
+  async deadFiles(
+    queue: string,
+    files: { sha256: string; since: Date }[],
+    run: string,
+  ): Promise<number> {
+    if (files.length === 0) return 0;
+    const { rows } = await this.pool.query<{ dead: string }>(
+      `select count(*) as dead
+         from ${this.schema}.job d
+         join jsonb_to_recordset($2::jsonb) as f(sha256 text, since timestamptz)
+           on d.data ->> 'file' = f.sha256 and d.created_on >= f.since
+        where d.name = $1 and d.state in ('created', 'retry') and d.data ->> 'run' <> $3
+          and not exists (
+            select 1 from ${this.schema}.job o
+             where o.name = $4 and o.state in ('created', 'retry', 'active')
+               and o.data ->> 'file' = f.sha256)`,
+      [deadLetterQueue(queue), JSON.stringify(files), run, queue],
+    );
+    return Number(rows[0]?.dead ?? 0);
+  }
+
+  async cancelKeys(queue: string, keys: string[], transaction?: JobTransaction): Promise<number> {
+    if (keys.length === 0) return 0;
+    // As pg-boss's own cancel does, inside the transaction that holds the keys' locks.
+    const { rows } = await (transaction ?? this.pool).query(
+      `update ${this.schema}.job set state = 'cancelled', completed_on = now()
+        where name = $1 and singleton_key = any($2::text[]) and state in ('created', 'retry')
+        returning id`,
+      [queue, keys],
+    );
+    return rows.length;
+  }
+
+  async handOver(
+    queue: string,
+    key: string,
+    from: string,
+    to: { run: string; tenant: string; dataset: string; record: string },
+    transaction?: JobTransaction,
+  ): Promise<void> {
+    await (transaction ?? this.pool).query(
+      `update ${this.schema}.job
+          set data = data || jsonb_build_object('run', $4::text, 'tenant', $5::text,
+                                                'dataset', $6::text, 'record', $7::text)
+        where name = $1 and singleton_key = $2 and data ->> 'run' = $3
+          and state in ('created', 'retry', 'active')`,
+      [queue, key, from, to.run, to.tenant, to.dataset, to.record],
+    );
+  }
+
   async deadLetters(run: string): Promise<Record<string, number>> {
     const { rows } = await this.pool.query<{ name: string; dead: string }>(
       `select name, count(*) as dead from ${this.schema}.job
@@ -490,11 +616,24 @@ export class PgBossRunJobs implements RunJobs {
     );
   }
 
-  async cancel(run: string, options: { except?: string[] } = {}): Promise<number> {
+  async deadLetterError(run: string, queue: string): Promise<Record<string, unknown> | undefined> {
+    // pg-boss keeps the failed job's error on its dead letter as source_output.
+    const { rows } = await this.pool.query<{ error: Record<string, unknown> | null }>(
+      `select coalesce(source_output, output) as error from ${this.schema}.job
+        where name = $1 and state in ('created', 'retry') and data ->> 'run' = $2
+        order by created_on desc, id limit 1`,
+      [deadLetterQueue(queue), run],
+    );
+    const error = rows[0]?.error;
+    return error && typeof error === 'object' && !Array.isArray(error) ? error : undefined;
+  }
+
+  async cancel(run: string, options: { except?: string[]; keep?: string[] } = {}): Promise<number> {
     const { rows } = await this.pool.query<{ id: string; name: string }>(
       `select id, name from ${this.schema}.job
-        where name = any($1) and state in ('created', 'retry') and data ->> 'run' = $2`,
-      [this.#names(options), run],
+        where name = any($1) and state in ('created', 'retry') and data ->> 'run' = $2
+          and not (coalesce(singleton_key, '') = any($3::text[]))`,
+      [this.#names(options), run, options.keep ?? []],
     );
     for (const row of rows) await this.jobs.cancel(this.#queue(row.name), row.id);
     return rows.length;

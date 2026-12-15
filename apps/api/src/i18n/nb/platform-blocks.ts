@@ -45,7 +45,8 @@ export const platformBlocks = defineNamespace({
   blockClassifyName: 'Klassifiser',
   blockClassifyDescription: 'Velger nøyaktig én kategori for en tekst.',
   blockRetrieveName: 'Søk',
-  blockRetrieveDescription: 'Planlegger søk og henter tekstbiter fra datasettene til tjenesten.',
+  blockRetrieveDescription:
+    'Planlegger søk og henter tekstbiter fra dokumentsamlingene til tjenesten.',
   blockRerankName: 'Ranger treff',
   blockRerankDescription: 'Rangerer tekstbitene og setter sammen grunnlaget modellen leser.',
   blockSynthesizeName: 'Skriv svar fra grunnlaget',
@@ -67,7 +68,7 @@ export const platformBlocks = defineNamespace({
   blockAgentDescription: 'Lar modellen søke, lese og svare selv, som ett steg i flyten.',
   blockDocumentsName: 'Finn dokumenter',
   blockDocumentsDescription:
-    'Lister dokumenter fra datasettene til tjenesten etter type, virksomhet, år eller id. Lager ingen tekst.',
+    'Lister dokumenter fra dokumentsamlingene til tjenesten etter type, virksomhet, år eller id. Lager ingen tekst.',
   blockReadDocumentName: 'Les ett dokument',
   blockReadDocumentDescription:
     'Henter tekstbitene i ett dokument, og kan rangere dem etter et spørsmål og beholde de beste.',
@@ -76,8 +77,26 @@ export const platformBlocks = defineNamespace({
     'Setter sammen resultatene fra en løkke til en tabell der hver celle har kilden sin. Kan lastes ned som CSV.',
   blockToolName: 'Kall et verktøy',
   blockToolDescription:
-    'Kaller ett verktøy fra en registrert verktøykilde med verdier fra flyten, og gir resultatet videre til stegene etter.',
+    'Kaller ett verktøy fra en registrert kobling med verdier fra flyten, og gir resultatet videre til stegene etter.',
   blockCallOperationName: 'Kall en operasjon',
   blockCallOperationDescription:
     'Kaller en gjennomgått type modellkall på en av modellene til tjenesten, med verdier fra flyten. Kallet følger rammene til tjenesten og blir maskert, målt og logget.',
+  blockCellCheckName: 'Sjekk cellene mot kildene',
+  blockCellCheckDescription: 'Tømmer en tabellcelle som utdragene den bygger på ikke støtter.',
+  blockEntityTableName: 'Lag tabell per virksomhet',
+  blockEntityTableDescription:
+    'Setter sammen én rad per virksomhet fra en løkke over virksomhetene, og sier hva som ikke er oppgitt eller ikke ble lest.',
+  blockResearchFigureName: 'Lag figur med kilder',
+  blockResearchFigureDescription: 'Viser en uthentet tabell som figur, med kilden til hver celle.',
+  blockPlanName: 'Lag en plan',
+  blockPlanDescription:
+    'Foreslår en plan brukeren kan endre før et langt søk, eller svarer straks på et smalt spørsmål.',
+  blockScopeName: 'Avgrens undersøkelsen',
+  blockScopeDescription:
+    'Foreslår et plankort med hva spørsmålet betyr, regler, delspørsmål, filtre, form og et anslag, som brukeren endrer og starter.',
+  blockRefineName: 'Juster svaret',
+  blockRefineDescription: 'Skriver forrige svar om fra kildene det allerede leste, uten nytt søk.',
+  blockScreenName: 'Sil dokumentene',
+  blockScreenDescription:
+    'Beholder eller velger bort hvert dokument mot avgrensningen før noe leses, med en kort begrunnelse. Brukeren ser det som ble valgt bort og kan ta det med igjen.',
 });

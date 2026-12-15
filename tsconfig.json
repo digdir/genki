@@ -20,6 +20,18 @@
       "path": "packages/definitions"
     },
     {
+      "path": "packages/block-import"
+    },
+    {
+      "path": "packages/block-ops"
+    },
+    {
+      "path": "packages/block-live"
+    },
+    {
+      "path": "packages/block-export"
+    },
+    {
       "path": "packages/providers-postgres"
     },
     {
@@ -30,6 +42,9 @@
     },
     {
       "path": "packages/providers-parquet"
+    },
+    {
+      "path": "packages/providers-azure-blob"
     },
     {
       "path": "packages/providers-postgres-source"
@@ -48,9 +63,6 @@
     },
     {
       "path": "packages/port-knowledge"
-    },
-    {
-      "path": "packages/providers-typesense"
     },
     {
       "path": "packages/strategy-single-call"
@@ -72,9 +84,6 @@
     },
     {
       "path": "packages/port-embedding"
-    },
-    {
-      "path": "packages/providers-colbert"
     },
     {
       "path": "packages/port-tools"
@@ -102,6 +111,9 @@
     },
     {
       "path": "packages/valuehash"
+    },
+    {
+      "path": "packages/crypto-policy"
     },
     {
       "path": "packages/client"
@@ -143,9 +155,6 @@
       "path": "packages/ingest"
     },
     {
-      "path": "packages/providers-typesense-writer"
-    },
-    {
       "path": "packages/providers-mcp-client"
     },
     {
@@ -156,6 +165,12 @@
     },
     {
       "path": "packages/providers-documents"
+    },
+    {
+      "path": "packages/ui-blocks"
+    },
+    {
+      "path": "packages/ui-assembly"
     },
     {
       "path": "apps/api"
@@ -173,7 +188,7 @@
       "path": "apps/worker"
     },
     {
-      "path": "apps/workspace"
+      "path": "apps/assistant"
     },
     {
       "path": "apps/docs"

@@ -19,6 +19,7 @@ export interface SettingRow {
   opts?: [string, string][];
   sens: Sensitivity;
   scope: Scope[];
+  setByDigdir?: boolean;
   P: SettingValue | null;
   V: SettingValue | null;
   svc: Record<string, SettingValue>;
@@ -78,7 +79,7 @@ const row = (r: Omit<SettingRow, 'svc' | 'ds'> & Partial<Pick<SettingRow, 'svc' 
 export const exampleSettings: SettingRow[] = [
   row({
     id: 'search.top_k',
-    apiKey: 'retrieval.topK',
+    apiKey: 'rag.topK',
     cat: 'Søk',
     label: 'Antall treff som leses',
     desc: 'Hvor mange tekstbiter tjenesten leser før den svarer. Flere treff gir mer grunnlag, men koster mer og tar lengre tid.',
@@ -136,7 +137,6 @@ export const exampleSettings: SettingRow[] = [
   }),
   row({
     id: 'answer.language',
-    apiKey: 'answer.language',
     cat: 'Svar',
     label: 'Svarspråk',
     desc: 'Hvilken målform svaret skal ha.',
@@ -191,8 +191,8 @@ export const exampleSettings: SettingRow[] = [
     desc: 'Modellen tjenesten bruker. Stedet for behandling følger modellen.',
     type: 'enum',
     opts: [
-      ['borealis', 'Borealis-27B (Norge)'],
-      ['qwen', 'Qwen3.8-27B (Norge)'],
+      ['borealis', 'Borealis 27B (Norge)'],
+      ['qwen', 'Qwen3 8B (Norge)'],
       ['gpt41', 'GPT-4.1 (EU)'],
       ['mini', 'GPT-4.1 mini (EU)'],
     ],
@@ -210,8 +210,8 @@ export const exampleSettings: SettingRow[] = [
     type: 'enum',
     opts: [
       ['mini', 'GPT-4.1 mini (EU)'],
-      ['borealis', 'Borealis-27B (Norge)'],
-      ['qwen', 'Qwen3.8-27B (Norge)'],
+      ['borealis', 'Borealis 27B (Norge)'],
+      ['qwen', 'Qwen3 8B (Norge)'],
       ['gpt41', 'GPT-4.1 (EU)'],
       ['ingen', 'Ingen'],
     ],
@@ -436,8 +436,8 @@ export const exampleImportRows: [string, string, string, string, string, string,
     'Søknadsuttrekk',
     'model.primary',
     'Hovedmodell',
-    'Qwen3.8-27B (Norge)',
-    'Qwen3.8-27B (Norge)',
+    'Qwen3 8B (Norge)',
+    'Qwen3 8B (Norge)',
     'uendret',
   ],
   [
