@@ -45,6 +45,23 @@ describe('API-referanse', () => {
     expectAccessible();
   });
 
+  it('lists the errors GET /api/documents gives, with 403 and not 404 for a dataset it cannot read or that does not exist', async () => {
+    await renderAt('#/developer/api/reference?endpoint=ds-documents');
+    const detail = await screen.findByRole('article');
+    const errors = [...detail.querySelectorAll('.ar-errors dt')].map((dt) => dt.textContent);
+
+    expect(errors).toEqual([
+      '400 invalid_request',
+      '403 dataset_not_authorized',
+      '501 documents_not_supported',
+      '502 documents_unavailable',
+      '401 Ikke logget inn',
+      '403 Ingen tilgang',
+      '429 For mange kall',
+    ]);
+    expect(within(detail).getByText(/høyst 100 000$/)).toBeTruthy();
+  });
+
   it('keeps /v1 as the OpenAI-compatible endpoint and requires the caller for a timeline', async () => {
     await renderAt('#/developer/api/reference?endpoint=oa-chat');
     expect(await screen.findByText('/v1/chat/completions')).toBeTruthy();

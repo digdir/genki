@@ -16,7 +16,7 @@ const alongside = (existing: FilterValue | undefined, clause: FilterClause): Fil
   return { all: isAll(existing) ? [...existing.all, clause] : [existing, clause] };
 };
 
-/** Leaves documents out of every read of a port, as a `not-in-set` filter on the id field and by their hits. */
+/** Leaves documents out of a port's searches, fetches, ranges, facets and listings, by a `not` filter on the id field and by their hits. */
 export const leaveOutDocuments = (
   port: KnowledgePort,
   documents: string[],

@@ -231,6 +231,31 @@ describe('DocumentsInScope with the host’s pages', () => {
     expect(document.activeElement?.closest('li')?.textContent).toContain('Årsrapport 51');
   });
 
+  it('leaves the focus where the reader moved it while the last page of «Vis … til» loaded', () => {
+    const box = (listed: number) => (
+      <>
+        <DocumentsInScope
+          corpus={kudos}
+          documents={pageOf(listed)}
+          onIncludedChange={() => {}}
+          onQueryChange={() => {}}
+          matching={60}
+          onShowMore={() => {}}
+        />
+        <textarea aria-label="Spørsmål" />
+      </>
+    );
+    const { rerender } = render(box(50));
+    const more = screen.getByRole('button', { name: 'Vis 10 til' });
+    more.focus();
+    fireEvent.click(more);
+    const question = screen.getByRole('textbox', { name: 'Spørsmål' });
+    question.focus();
+    rerender(box(60));
+    expect(screen.queryByRole('button', { name: /^Vis \d+ til$/ })).toBeNull();
+    expect(document.activeElement).toBe(question);
+  });
+
   it('asks nothing more while a page is on its way', () => {
     let asked = 0;
     render(
