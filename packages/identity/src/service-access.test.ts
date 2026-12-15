@@ -184,6 +184,28 @@ describe('access to a service limited to Entra ID groups', () => {
     );
   });
 
+  it("matches an upper-case group on the login's own list", async () => {
+    const decision = await policy(pilotsOnly).decide(
+      entraIn(PILOTS.toUpperCase()),
+      'invoke',
+      service('rapport'),
+    );
+    expect(decision.allow).toBe(true);
+  });
+
+  it('refuses an Entra login that carries no groups', async () => {
+    const noGroups: Principal = {
+      kind: 'employee',
+      issuer: 'ansattporten',
+      subject: 'entra-2',
+      tenant: ORG,
+      assurance: 'entraid',
+    };
+    expect((await policy(pilotsOnly).decide(noGroups, 'invoke', service('rapport'))).allow).toBe(
+      false,
+    );
+  });
+
   it('refuses a person with no groups on a service limited to groups only', async () => {
     expect((await policy(pilotsOnly).decide(kari, 'invoke', service('rapport'))).allow).toBe(false);
   });

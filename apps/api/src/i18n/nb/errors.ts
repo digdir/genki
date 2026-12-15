@@ -753,8 +753,8 @@ export const routeErrors = defineNamespace({
   serviceAccessModeValues: 'modus må være all eller selected',
   chooseAtLeastOnePersonOrGroup: 'velg minst én person eller Entra-gruppe',
   onlyPeopleInOrganisation: 'bare personer i virksomheten kan velges',
-  entraGroupsList: 'entraGroups må være en liste med gruppe-ID-er',
-  entraGroupByObjectId: 'en Entra-gruppe oppgis med objekt-ID-en, en GUID',
+  entraGroupsList: 'entraGroups må være en liste med gruppe-id-er',
+  entraGroupByObjectId: 'en Entra-gruppe oppgis med objekt-id-en, en GUID',
   entraGroupsAtMost: 'høyst {maxServiceEntraGroups} Entra-grupper på én tjeneste',
 });
 

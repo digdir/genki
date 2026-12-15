@@ -94,7 +94,7 @@ export const accessPeopleRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/access/services',
     summary:
-      "The tenant's services that are limited to selected people. Any member who holds at least one platform right",
+      "The tenant's services that are limited to selected people or Entra ID groups. Any member who holds at least one platform right",
     request: { params: z.object({ tenant }) },
     responses: {
       200: json(
@@ -132,7 +132,7 @@ export const accessPeopleRoutes: RouteConfig[] = [
                 .array(personId)
                 .optional()
                 .describe(
-                  'With `selected`: people from `/access/people`. At least one person or one Entra group.',
+                  'With `selected`: people from `/access/people`, the whole list each time, so leaving it out removes them. At least one person or one Entra group.',
                 ),
               entraGroups: z
                 .array(entraGroupId)

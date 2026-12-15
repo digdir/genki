@@ -161,6 +161,26 @@ describe('Entra logins through Ansattporten', () => {
     expect(principal.entraGroups).toBeUndefined();
   });
 
+  it('gives no groups to an Entra login on an issuer that accepts Entra ID without trusting its groups', async () => {
+    const accepting = createTokenVerifier({
+      issuers: [
+        {
+          kind: 'ansattporten',
+          issuer: ISSUER,
+          audience: AUDIENCE,
+          keys: createLocalJWKSet({ keys: [key.publicJwk] }),
+          acceptEntraId: true,
+          platformLoginKey: new Uint8Array(32),
+        },
+      ],
+    });
+
+    const { principal } = await accepting.verify(await sign(entraClaims()));
+
+    expect(principal.assurance).toBe('entraid');
+    expect(principal.entraGroups).toBeUndefined();
+  });
+
   it('an Entra login from a client not in the allowlist gets no operator mark and no access', async () => {
     const cases = [
       entraClaims({ client_id: 'some-other-ansattporten-client' }),

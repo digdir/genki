@@ -886,10 +886,20 @@ describe('limiting a service to Entra ID groups', () => {
     expect(await readJson(res)).toMatchObject({ errors: [{ path: 'entraGroups' }] });
   });
 
+  it('counts the groups as sent, so a list of more than twenty is refused even when it repeats one', async () => {
+    const { send } = await boot();
+    const repeated = Array.from({ length: 21 }, () => PILOTS);
+    const res = await limitTo(send, { mode: 'selected', entraGroups: repeated });
+    expect(res.status).toBe(400);
+    expect(res.headers.get('genai-task')).toBeNull();
+    expect(await readJson(res)).toMatchObject({ errors: [{ path: 'entraGroups' }] });
+  });
+
   it('refuses a limit with neither people nor groups', async () => {
     const { send } = await boot();
     const res = await limitTo(send, { mode: 'selected', members: [], entraGroups: [] });
     expect(res.status).toBe(400);
+    expect(await readJson(res)).toMatchObject({ errors: [{ path: 'members' }] });
   });
 
   it('records the groups before and after in the audit entry', async () => {

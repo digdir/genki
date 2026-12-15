@@ -220,6 +220,11 @@ const entraGroupsError = (value: unknown) => {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value) || value.some((g) => typeof g !== 'string'))
     return { path: 'entraGroups', message: 'entraGroups must be a list of group object ids' };
+  if (value.length > maxServiceEntraGroups)
+    return {
+      path: 'entraGroups',
+      message: `at most ${maxServiceEntraGroups} Entra groups on one service`,
+    };
   if (!value.every((g: string) => isEntraGroupId(g.trim())))
     return { path: 'entraGroups', message: 'an Entra group is named by its object id, a GUID' };
   return undefined;
@@ -271,12 +276,6 @@ export const createAccessPeopleModule =
           let members: Member[] = [];
           let entraGroups: string[] = [];
           if (mode === 'selected') {
-            if (groups.length > maxServiceEntraGroups)
-              return failed(
-                target,
-                'entraGroups',
-                `at most ${maxServiceEntraGroups} Entra groups on one service`,
-              );
             if (wanted.length === 0 && groups.length === 0)
               return failed(target, 'members', 'choose at least one person or Entra group');
             entraGroups = groups;
