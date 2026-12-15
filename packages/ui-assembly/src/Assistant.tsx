@@ -323,6 +323,7 @@ const AnswerRow = ({
                 locale: t.locale,
                 documentFootnotes: a.look === 'next',
                 numberEachFootnote: a.look === 'next',
+                footnoteOffset: a.footnoteOffsets.get(turn.id) ?? 0,
                 format: 'markdown',
               });
               void copy(text, { kind: 'answer', sources });
@@ -745,6 +746,9 @@ const AssistantLayout = ({
                   ? {
                       documentFootnotes: true,
                       numberEachFootnote: true,
+                      // Footnotes number on through the thread, as Kilder numbers them.
+                      footnoteOffset: (turn: ConversationAnswer) =>
+                        a.footnoteOffsets.get(turn.id) ?? 0,
                       ...(a.option('chat', 'copy')
                         ? {
                             onCopyReferences: (_turn: ConversationAnswer, markdown: string) =>

@@ -13,6 +13,8 @@
 // - with one variant, no picker.
 import {
   answerCitations,
+  lastFootnote,
+  pairCitations,
   chatModeChoices,
   withFigureCitations,
   blockSpec,
@@ -1386,22 +1388,37 @@ export const useAssistant = ({
     answered.findIndex((t) => t.id === active?.id),
   );
   // Every answer's sources and footnotes, for Kilder's «Hele tråden» and its stepping (#299): the
-  // earlier answers' sources stay in the panel when a follow-up question is answered.
-  const thread = useMemo(
-    () =>
-      answered.map((turn) => ({
+  // earlier answers' sources stay in the panel when a follow-up question is answered. The next
+  // look numbers the footnotes on through the thread: answer 2's first is 4 after three in answer 1.
+  const thread = useMemo(() => {
+    let before = 0;
+    return answered.map((turn) => {
+      const citations =
+        turn.answer && footnotes
+          ? withFigureCitations(
+              answerCitations(turn.answer.text, turn.answer.sources, turn.answer.markers),
+              turn.answer.figures,
+              turn.answer.sources,
+            )
+          : undefined;
+      const footnoteOffset = look === 'next' ? before : 0;
+      if (citations?.length)
+        before += lastFootnote(pairCitations(turn.answer?.sources ?? [], citations), {
+          documentFootnotes: true,
+          numberEachFootnote: true,
+        });
+      return {
+        id: turn.id,
         question: turn.question,
         sources: turn.answer?.sources,
-        citations:
-          turn.answer && footnotes
-            ? withFigureCitations(
-                answerCitations(turn.answer.text, turn.answer.sources, turn.answer.markers),
-                turn.answer.figures,
-                turn.answer.sources,
-              )
-            : undefined,
-      })),
-    [answered, footnotes],
+        citations,
+        footnoteOffset,
+      };
+    });
+  }, [answered, footnotes, look]);
+  const footnoteOffsets = useMemo(
+    () => new Map(thread.map((one) => [one.id, one.footnoteOffset] as const)),
+    [thread],
   );
 
   // The line under each title in «Dokumenter», where the profile says how to find it.
@@ -2560,6 +2577,7 @@ export const useAssistant = ({
     citations,
     answered,
     thread,
+    footnoteOffsets,
     shownIndex,
     sourceTarget,
     shownFootnote,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pairCitations } from '../sources/pairing.js';
 import type { SourceDocument } from '../sources/types.js';
-import { answerCitations, readFootnotes, type AnswerMarker } from './citations.js';
+import { answerCitations, lastFootnote, readFootnotes, type AnswerMarker } from './citations.js';
 
 const sources: SourceDocument[] = [
   {
@@ -148,5 +148,22 @@ describe('the pairing both ways, from the answer’s side', () => {
       ['b1', 3],
     ]);
     expect(pairing.uses.get('a1')).toEqual([0, 3]);
+  });
+});
+
+describe('lastFootnote', () => {
+  const chunks = (...ids: string[]) => ids.map((chunkId) => ({ chunkId }));
+  const two: SourceDocument[] = [
+    { index: 1, title: 'A', documentId: 'a', excerpts: [{ chunkId: 'a-1', text: 'a' }] },
+    { index: 2, title: 'B', documentId: 'b', excerpts: [{ chunkId: 'b-1', text: 'b' }] },
+  ];
+
+  it('gives the highest number an answer draws, so the next answer numbers on from it', () => {
+    const byExcerpt = pairCitations(two, chunks('a-1', 'b-1', 'a-1'));
+    expect(lastFootnote(byExcerpt, { numberEachFootnote: true })).toBe(3);
+    expect(lastFootnote(byExcerpt)).toBe(2);
+    const byDocument = pairCitations(two, [{ documentId: 'b' }, { documentId: 'b' }]);
+    expect(lastFootnote(byDocument, { documentFootnotes: true })).toBe(1);
+    expect(lastFootnote(byDocument)).toBe(0);
   });
 });

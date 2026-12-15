@@ -74,6 +74,8 @@ export interface SourcesThreadAnswer {
   question: string;
   sources?: readonly SourceDocument[] | undefined;
   citations?: readonly SourceCitation[] | undefined;
+  /** The footnotes the earlier answers drew, so this answer's numbers run on from them. */
+  footnoteOffset?: number | undefined;
 }
 
 export interface SourcesProps {
@@ -1117,7 +1119,24 @@ export const Sources = ({
     () => (citations ? pairCitations(sources ?? [], citations) : undefined),
     [sources, citations],
   );
+  // A document the app asks for that the answer cites nowhere, such as from a block's button,
+  // is not in the thread's list: the cards show it, with the way back to the answer.
+  const goal = item.target;
+  const askedUncited = useMemo(() => {
+    if (!goal || goal.chunkId !== undefined || !pairing || !sources) return false;
+    const at = sources.findIndex(
+      (s) =>
+        (goal.documentId !== undefined && s.documentId === goal.documentId) ||
+        (goal.documentId === undefined && goal.index !== undefined && s.index === goal.index),
+    );
+    const source = sources[at];
+    if (!source) return false;
+    return pairing.mode === 'document'
+      ? !pairing.uses.has(documentKeys(sources)[at] ?? '')
+      : !source.excerpts.some((e) => pairing.numbers.has(e.chunkId));
+  }, [goal, pairing, sources]);
   const excerptView =
+    !askedUncited &&
     variant === 'tool' &&
     onFootnoteChange !== undefined &&
     pairing?.mode === 'excerpt' &&
@@ -1144,6 +1163,7 @@ export const Sources = ({
         names: distinctNames(list, nameOf),
         pairing: cites?.length ? pairCitations(list, cites) : undefined,
         quotes: cites?.map((c) => c.quote),
+        offset: one.footnoteOffset,
       };
     });
   }, [threadable, thread, answerIndex, sources, citations, nameOf]);
@@ -1283,10 +1303,9 @@ export const Sources = ({
     !waiting && (answerStatus === 'unasked' || !sources?.length)
       ? emptyKind(answerStatus, citations?.length ?? 0, sourcesNotStored)
       : undefined;
-  // The thread in the tool: every answer's excerpts, the shown one's from the sources passed now.
-  // An answer that cites whole documents keeps its cards, as before the thread.
-  const citesDocuments = !excerptView && !waiting && !empty && (sources?.length ?? 0) > 0;
-  const threadView = threadable && !citesDocuments;
+  // The thread in the tool: every answer's excerpts, the shown one's from the sources passed now,
+  // and an answer whose footnotes name documents with each document's excerpts.
+  const threadView = threadable && !askedUncited;
   const stepping = !threadView && onAnswerChange !== undefined && answerCount > 1;
   const back: ItemProps['back'] =
     onShowUse || citationHref

@@ -4750,7 +4750,9 @@ describe('footnotes per document in the next look, until genki cites excerpts', 
       ),
     );
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Tildelingsbrev 2022'));
-    expect(screen.getByRole('button', { name: /Tilbake til svaret/ })).toBeTruthy();
+    // One of the document's excerpts whole, as for a footnote that names an excerpt.
+    expect(screen.getByRole('button', { name: 'Alle kilder' })).toBeTruthy();
+    expect(document.querySelector('.uib-sources-ex-number')?.textContent).toBe('1');
   });
 
   it('copies the marks as drawn, with a numbered line per document', async () => {
@@ -5064,6 +5066,11 @@ describe('Kilder in the next look', () => {
     history.replaceState(null, '', '/?t=t-old');
     draw(fromTemplate('knowledge-assistant-next').layout, api, true);
     await waitFor(() => expect(document.querySelectorAll('.uib-answer-mark')).toHaveLength(2));
+    // The second answer's footnote numbers on from the first's: never a second footnote 1.
+    expect([...document.querySelectorAll('.uib-answer-mark')].map((m) => m.textContent)).toEqual([
+      '[1]',
+      '[2]',
+    ]);
     const shown = screen.queryByRole('button', { name: 'Vis verktøypanelet' });
     if (shown) fireEvent.click(shown);
     chooseTool('Kilder');
@@ -5074,21 +5081,25 @@ describe('Kilder in the next look', () => {
     expect(
       [...document.querySelectorAll('.uib-sources-ex-in-answer')].map((n) => n.textContent),
     ).toEqual(['Svar 1', 'Svar 2']);
+    expect(
+      [...document.querySelectorAll('.uib-sources-ex-numbers')].map((n) => n.textContent),
+    ).toEqual(['1', '2']);
     fireEvent.click(screen.getByRole('radio', { name: 'Enkelte svar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Forrige svar' }));
     await screen.findByText('Kilder til svar 1');
     expect(screen.getByRole('heading', { name: source.title })).toBeTruthy();
   });
 
-  it('folds the sources the answer read but did not cite under «Andre kilder som ble lest (N)» when it cites documents', async () => {
+  it('lists only the documents the answer cites, under their number, when it cites documents', async () => {
     drawStored('knowledge-assistant-next', false);
     await showKilder();
-    expect(fold()?.open).toBe(false);
-    expect(fold()?.querySelector('summary')?.textContent).toBe('Andre kilder som ble lest (1)');
-    expect(within(fold() as HTMLElement).getByRole('heading', { name: read.title })).toBeTruthy();
-    const cited = screen.getByRole('list', { name: 'Utdrag svaret bygger på' });
-    expect(within(cited).getByRole('heading', { name: source.title })).toBeTruthy();
-    expect(within(cited).queryByRole('heading', { name: read.title })).toBeNull();
+    const base = await screen.findByRole('region', { name: 'Fra kunnskapsbasen' });
+    expect(within(base).getByRole('heading', { name: source.title })).toBeTruthy();
+    expect(within(base).queryByRole('heading', { name: read.title })).toBeNull();
+    expect(fold()).toBeNull();
+    expect([...base.querySelectorAll('.uib-sources-ex-numbers')].map((n) => n.textContent)).toEqual(
+      ['1'],
+    );
   });
 
   it('leaves «Kunnskapsassistenten»’s Kilder listing every source together', async () => {

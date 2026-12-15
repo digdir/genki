@@ -121,6 +121,8 @@ export interface ConversationProps {
   documentFootnotes?: boolean | undefined;
   /** `Answer`'s `numberEachFootnote`: each footnote its own number, as they stand. */
   numberEachFootnote?: boolean | undefined;
+  /** `Answer`'s `footnoteOffset` per answer: the footnotes before it, so numbers run on. */
+  footnoteOffset?: ((turn: ConversationAnswer) => number) | undefined;
   /** The footnote Sources shows whole: its answer, and its index in that answer's footnotes. */
   shownFootnote?: { turnId: string; citation: number } | undefined;
   /** «Er det noe mer jeg kan hjelpe deg med?» under a finished answer. */
@@ -258,6 +260,7 @@ export const Conversation = ({
   onCopyReferences,
   documentFootnotes,
   numberEachFootnote,
+  footnoteOffset,
   shownFootnote,
   closingQuestion,
   assistantName,
@@ -716,6 +719,7 @@ export const Conversation = ({
           onCopyReferences={onCopyReferences && ((markdown) => onCopyReferences(turn, markdown))}
           documentFootnotes={documentFootnotes}
           numberEachFootnote={numberEachFootnote}
+          footnoteOffset={footnoteOffset?.(turn)}
           shownFootnote={shownFootnote?.turnId === turn.id ? shownFootnote.citation : undefined}
           closingQuestion={closingQuestion && !turn.plan}
           onRegenerate={onRegenerate && (() => regenerate(turn, question))}

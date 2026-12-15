@@ -27,7 +27,8 @@ import { citedRange } from './citedRange.js';
 import { isOwn } from './own.js';
 import { excerptMarkdown, headingText } from './excerptMarkdown.js';
 import { useT } from './i18n.js';
-import type { Pairing } from './pairing.js';
+import { documentKeys, orderedExcerpts, type Pairing } from './pairing.js';
+import { documentNumbers } from '../answer/citations.js';
 import type {
   SourceDocument,
   SourceExcerpt,
@@ -45,8 +46,13 @@ export interface ExcerptAnswer {
   sources: readonly SourceDocument[];
   /** Per source, the name it is shown by. */
   names: readonly string[];
-  /** Its footnotes paired with its excerpts; only excerpt mode lists anything. */
+  /**
+   * Its footnotes paired with what they cite. In excerpt mode each cited excerpt is a row; when
+   * the footnotes name documents, each cited document's excerpts are, under its number.
+   */
   pairing: Pairing | undefined;
+  /** The footnotes the thread's earlier answers drew, so the numbers run on from them. */
+  offset?: number | undefined;
   /** Per footnote, the words it rests on, marked in its excerpt when it is shown whole. */
   quotes?: readonly (TextQuote | undefined)[] | undefined;
 }
@@ -58,11 +64,14 @@ interface Row {
   /** Unique in the thread: the answer and the excerpt. */
   key: string;
   answer: number;
-  chunkId: string;
+  /** What its footnotes lead to: the excerpt's chunk id, or when they name documents its document's key. */
+  target: string;
   source: SourceDocument;
   excerpt: SourceExcerpt;
   name: string;
-  /** The footnotes in its answer that cite it, from 1. */
+  /** The footnotes in its answer that lead to it, as indexes into the answer's footnotes. */
+  citations: readonly number[];
+  /** The numbers they are drawn with, run on through the thread. */
   numbers: readonly number[];
 }
 
@@ -106,23 +115,45 @@ const yearOf = (date: string | undefined) => {
 /** The answer's cited excerpts, in the order of their first footnote. */
 const rowsOf = (answer: ExcerptAnswer, index: number, untitled: string): Row[] => {
   const { pairing, sources, names } = answer;
-  if (!pairing || pairing.mode !== 'excerpt') return [];
+  const offset = answer.offset ?? 0;
+  if (!pairing) return [];
+  if (pairing.mode === 'document') {
+    // Footnotes that name documents: each document's excerpts, under the document's number.
+    const keys = documentKeys(sources);
+    return [...documentNumbers(pairing)].flatMap(([key, n]): Row[] => {
+      const at = keys.indexOf(key);
+      const source = sources[at];
+      if (!source) return [];
+      const citations = pairing.uses.get(key) ?? [];
+      return orderedExcerpts(source).map((excerpt) => ({
+        key: `${index}:${key}:${excerpt.chunkId}`,
+        answer: index,
+        target: key,
+        source,
+        excerpt,
+        name: names[at] || untitled,
+        citations,
+        numbers: [n + offset],
+      }));
+    });
+  }
   // The map's order is the order of first citation.
   return [...pairing.numbers.keys()].flatMap((chunkId): Row[] => {
     const at = sources.findIndex((s) => s.excerpts.some((e) => e.chunkId === chunkId));
     const source = sources[at];
     const excerpt = source?.excerpts.find((e) => e.chunkId === chunkId);
     if (!source || !excerpt) return [];
-    const numbers = (pairing.uses.get(chunkId) ?? []).map((i) => i + 1);
+    const citations = pairing.uses.get(chunkId) ?? [];
     return [
       {
         key: `${index}:${chunkId}`,
         answer: index,
-        chunkId,
+        target: chunkId,
         source,
         excerpt,
         name: names[at] || untitled,
-        numbers,
+        citations,
+        numbers: citations.map((i) => i + 1 + offset),
       },
     ];
   });
@@ -167,6 +198,8 @@ export const ExcerptTool = ({
   const title = useRef<HTMLHeadingElement>(null);
   const stepped = useRef(false);
   const left = useRef<string | undefined>(undefined);
+  // Which of a document's excerpts is shown, when the footnote names the whole document.
+  const [picked, setPicked] = useState<string | undefined>(undefined);
 
   const threaded = onAnswerChange !== undefined;
   const inThread = threaded && scope === 'thread';
@@ -183,8 +216,9 @@ export const ExcerptTool = ({
 
   const shownAnswer = answers[answer];
   const target = footnote === undefined ? undefined : shownAnswer?.pairing?.targets[footnote];
-  const shown =
-    target === undefined ? undefined : rowsByAnswer[answer]?.find((row) => row.chunkId === target);
+  const leads =
+    target === undefined ? [] : (rowsByAnswer[answer] ?? []).filter((row) => row.target === target);
+  const shown = leads.find((row) => row.key === picked) ?? leads[0];
   const quote = footnote === undefined ? undefined : shownAnswer?.quotes?.[footnote];
   const shownText = shown ? excerptMarkdown(shown.excerpt.text) : '';
   const highlight = useMemo((): MarkdownHighlight | undefined => {
@@ -212,6 +246,28 @@ export const ExcerptTool = ({
     row?.focus();
   }, [shown?.key, footnote, request]);
 
+  // A request for a whole document, such as from a block's button: its first row in the list.
+  useEffect(() => {
+    // Not when an excerpt is shown whole: the request was a footnote's.
+    if (!request || request.chunkId !== undefined || shown) return;
+    const row = visible.find(
+      (one) =>
+        one.answer === answer &&
+        (request.documentId !== undefined
+          ? one.source.documentId === request.documentId
+          : request.index !== undefined && one.source.index === request.index),
+    );
+    if (!row) return;
+    // After the panel has opened: a hidden row takes no focus.
+    const frame = requestAnimationFrame(() => {
+      const element = rowRefs.current.get(row.key);
+      element?.scrollIntoView?.({ block: 'nearest' });
+      element?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+    // Only on a new request: the reader moves on from there.
+  }, [request]);
+
   // «(side 32)», or «(side 32–33)» when the excerpt runs on to a later page (#1377).
   const pageOf = (excerpt: SourceExcerpt) =>
     excerpt.page === undefined
@@ -231,10 +287,11 @@ export const ExcerptTool = ({
     return path?.split(' › ').at(-1);
   };
   const open = (row: Row) => {
-    const first = row.numbers[0];
+    const first = row.citations[0];
     if (first === undefined) return;
+    setPicked(row.key);
     if (row.answer !== answer) onAnswerChange?.(row.answer);
-    onFootnoteChange(first - 1);
+    onFootnoteChange(first);
   };
 
   // Own documents first, always; then the service's own, as the board draws them.
@@ -311,7 +368,9 @@ export const ExcerptTool = ({
         </div>
         <div className="uib-sources-ex-head">
           <span className="uib-sources-ex-number" data-selected>
-            {footnote + 1}
+            {shownAnswer?.pairing?.mode === 'excerpt'
+              ? footnote + 1 + (shownAnswer.offset ?? 0)
+              : shown.numbers[0]}
           </span>
           <div className="uib-sources-ex-titles">
             <Heading

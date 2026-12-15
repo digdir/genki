@@ -121,28 +121,31 @@
                 <code>tool</code> variant, when every footnote names its excerpt, at least one pairs
                 with a shown excerpt, and the app holds <code>footnote</code>. The footnotes are
                 numbered 1, 2, 3 as they stand in the answer, and one excerpt can have several
-                numbers. With the <code>thread</code>, a Designsystemet ToggleGroup on top chooses
-                «Enkelte svar» (first) or «Hele tråden». «Enkelte svar» heads one answer's sources
-                «Kilder til svar 2» with ‹ «Svar 2 av 3» ›, and the whole question on a line of its
-                own under. «Hele tråden» lists every answer's excerpts, each with its «Svar N». The
-                excerpts stand under their documents, one Card per document with only its title in
-                the head, grouped «Fra dine dokumenter» (always first, each title after Aksel's
-                Upload icon named «Lastet opp av deg») and «Fra kunnskapsbasen», a Divider straight
-                under each group's title. Each excerpt is one button: «Fotnote 1» on top, the
-                section, two lines of text, and «(Side 32)» on a line of its own. A row or a
-                footnote in the answer shows that excerpt whole, under a row that stays put: «Alle
-                kilder» back to the list, and ‹ «Utdrag 2 av 7» › through the excerpts in the list's
-                order, round at both ends and across the answers in «Hele tråden». Under the
-                document stand its type, year and pages («Årsrapport, 2022 (side 32–33)»), the words
-                the footnote rests on are tinted in accent, and «Åpne i dokumentvisning» is the only
-                action. There is no search and no fold of the sources nothing cites. When the
-                footnotes name documents, the tool keeps the document cards. An excerpt from a Word
-                file or a web page chunked by section has no pages: its card shows the document and
-                the section, and no page (<a href="https://github.com/digdir/genki/issues/1277"
-                  >genki#1277</a
-                >). An excerpt of a web page whose index knows the element it starts in, such as
-                Article 26 of an EU act (<code>#art_26</code>), gets «Les avsnittet», which opens
-                the page at that element; «Les dokumentet» still opens the page at its top (<a
+                numbers. With the <code>thread</code>, the numbers run on through it as the answer's
+                marks do: answer 2's first footnote is 4 after three in answer 1. An answer whose
+                footnotes name whole documents is listed too: each cited document's excerpts, every
+                row under the document's number. With the <code>thread</code>, a Designsystemet
+                ToggleGroup on top chooses «Enkelte svar» (first) or «Hele tråden». «Enkelte svar»
+                heads one answer's sources «Kilder til svar 2» with ‹ «Svar 2 av 3» ›, and the whole
+                question on a line of its own under. «Hele tråden» lists every answer's excerpts,
+                each with its «Svar N». The excerpts stand under their documents, one Card per
+                document with only its title in the head, grouped «Fra dine dokumenter» (always
+                first, each title after Aksel's Upload icon named «Lastet opp av deg») and «Fra
+                kunnskapsbasen», a Divider straight under each group's title. Each excerpt is one
+                button: «Fotnote 1» on top, the section, two lines of text, and «(Side 32)» on a
+                line of its own. A row or a footnote in the answer shows that excerpt whole, under a
+                row that stays put: «Alle kilder» back to the list, and ‹ «Utdrag 2 av 7» › through
+                the excerpts in the list's order, round at both ends and across the answers in «Hele
+                tråden». Under the document stand its type, year and pages («Årsrapport, 2022 (side
+                32–33)»), the words the footnote rests on are tinted in accent, and «Åpne i
+                dokumentvisning» is the only action. There is no search and no fold of the sources
+                nothing cites. Without the <code>thread</code>, when the footnotes name documents,
+                the tool keeps the document cards. An excerpt from a Word file or a web page chunked
+                by section has no pages: its card shows the document and the section, and no page
+                (<a href="https://github.com/digdir/genki/issues/1277">genki#1277</a>). An excerpt
+                of a web page whose index knows the element it starts in, such as Article 26 of an
+                EU act (<code>#art_26</code>), gets «Les avsnittet», which opens the page at that
+                element; «Les dokumentet» still opens the page at its top (<a
                   href="https://github.com/digdir/genki/issues/1351"
                   >genki#1351</a
                 >). A card of the person's own file, one sent in the chat or a kept one, has a
@@ -218,12 +221,14 @@
                 and passes its sources.
               </li>
               <li>
-                <code>thread</code>: every answer's question, sources and footnotes, in order. With
-                it and <code>onAnswerChange</code>, the tool variant offers «Hele tråden» and
-                «Enkelte svar» (dev-kilder-hoyre-h1b). «Enkelte svar» is chosen first and shows
-                «Kilder til svar N», «Svar N av M» and the whole question under. «Hele tråden» lists
-                every answer's excerpts, each with its «Svar N». A follow-up no longer hides an
-                earlier answer's sources.
+                <code>thread</code>: every answer's question, sources and footnotes, in order, and
+                its <code>footnoteOffset</code>: the footnotes the earlier answers drew, the same
+                the answer's marks are offset by, so both number on through the thread. With it and
+                <code>onAnswerChange</code>, the tool variant offers «Hele tråden» and «Enkelte
+                svar» (dev-kilder-hoyre-h1b). «Enkelte svar» is chosen first and shows «Kilder til
+                svar N», «Svar N av M» and the whole question under. «Hele tråden» lists every
+                answer's excerpts, each with its «Svar N». A follow-up no longer hides an earlier
+                answer's sources.
               </li>
               <li>
                 <code>answerStatus</code> and <code>sourcesNotStored</code>: an empty panel says
@@ -1323,12 +1328,9 @@
             <h2>Open questions</h2>
             <ul>
               <li>
-                Every answer numbers its footnotes from 1, so «Hele tråden» can show two «Fotnote
-                1». The board numbers them on through the thread: should the answer's marks follow?
-              </li>
-              <li>
-                An answer that cites whole documents, not excerpts, keeps the document cards and the
-                old answer stepper; it is not in «Hele tråden». Should it be?
+                An answer whose footnotes name whole documents lists every excerpt of each cited
+                document, each row under the document's number. Should the rows say that the
+                footnote names the document, not that excerpt?
               </li>
               <li>Should less relevant sources be hidden by default?</li>
               <li>

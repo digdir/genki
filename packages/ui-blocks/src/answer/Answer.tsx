@@ -89,6 +89,11 @@ export interface AnswerProps {
   /** Footnotes that name documents drawn with each document's number, 1, 2, 3 by first citation. */
   documentFootnotes?: boolean | undefined;
   numberEachFootnote?: boolean | undefined;
+  /**
+   * Added to every footnote's number: the footnotes the thread's earlier answers drew, so the
+   * numbers run on through the thread (`lastFootnote`).
+   */
+  footnoteOffset?: number | undefined;
   /** The footnote Sources shows whole, by its index in the answer's footnotes: marked current. */
   shownFootnote?: number | undefined;
   /** The text is the service's notice that it found nothing (`no_answer`), not an answer. */
@@ -313,6 +318,7 @@ export const Answer = ({
   figures,
   documentFootnotes = false,
   numberEachFootnote = false,
+  footnoteOffset = 0,
   shownFootnote,
   noAnswer = false,
   onOpenCitation,
@@ -418,11 +424,8 @@ export const Answer = ({
     const item = pairing.targets[citation];
     if (item === undefined) return undefined;
     const each = byExcerpt && numberEachFootnote;
-    const number = each
-      ? citation + 1
-      : byExcerpt
-        ? pairing.numbers.get(item)
-        : byDocument.get(item);
+    const own = each ? citation + 1 : byExcerpt ? pairing.numbers.get(item) : byDocument.get(item);
+    const number = own === undefined ? undefined : own + footnoteOffset;
     const at = byExcerpt ? documentOf(item) : keys.indexOf(item);
     const source = at === undefined || at < 0 ? undefined : sources?.[at];
     if (number === undefined || at === undefined || !source) return undefined;
@@ -556,7 +559,10 @@ export const Answer = ({
       used,
     );
     return {
-      number: (id) => numbers.get(id),
+      number: (id) => {
+        const n = numbers.get(id);
+        return n === undefined ? undefined : n + footnoteOffset;
+      },
       label: (id, n) =>
         t(
           byCellDocument
@@ -588,6 +594,7 @@ export const Answer = ({
     keys,
     documentFootnotes,
     numberEachFootnote,
+    footnoteOffset,
     onOpenCitation,
     t,
   ]);
@@ -610,8 +617,14 @@ export const Answer = ({
   const plain = variant === 'plain';
   const referenceList = useMemo(
     () =>
-      plain ? references(sources ?? [], pairing, { documentFootnotes, numberEachFootnote }) : [],
-    [plain, sources, pairing, documentFootnotes, numberEachFootnote],
+      plain
+        ? references(sources ?? [], pairing, {
+            documentFootnotes,
+            numberEachFootnote,
+            footnoteOffset,
+          })
+        : [],
+    [plain, sources, pairing, documentFootnotes, numberEachFootnote, footnoteOffset],
   );
 
   const told =

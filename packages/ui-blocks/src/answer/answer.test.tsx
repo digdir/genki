@@ -96,6 +96,13 @@ describe('the footnotes in the answer', () => {
     ]);
   });
 
+  it('numbers on from the thread’s earlier footnotes with `footnoteOffset`', () => {
+    draw({ numberEachFootnote: true, footnoteOffset: 5 });
+    const marks = [...document.querySelectorAll<HTMLElement>('.uib-answer-mark')];
+    expect(marks.map((link) => link.textContent)).toEqual(['[6]', '[7]', '[8]', '[9]']);
+    expect(marks[0]?.getAttribute('aria-label')).toBe('Fotnote 6: Tildelingsbrev Nkom 2022');
+  });
+
   it('marks the footnote Sources shows whole as the current one, and no other', () => {
     draw({ numberEachFootnote: true, shownFootnote: 2 });
     const marks = [...document.querySelectorAll<HTMLElement>('.uib-answer-mark')];
@@ -912,6 +919,17 @@ describe('the answer as copied', () => {
       'Internkontrollen følger DFØ [2], og bevilgningen var 594,2 mill. kroner [3]. Rapporteringen er fast [4].',
     );
     expect(copied.text).toContain('[1, 4] Tildelingsbrev Nkom 2022.');
+  });
+
+  it('copies the numbers run on through the thread with `footnoteOffset`, as drawn', () => {
+    const copied = answerCopy(text, {
+      sources: [paged, tildeling, memo],
+      markers,
+      numberEachFootnote: true,
+      footnoteOffset: 3,
+    });
+    expect(copied.text).toContain('Rapporteringen er fast [7].');
+    expect(copied.text).toContain('[4, 7] Tildelingsbrev Nkom 2022.');
   });
 
   it('tells two excerpts of one report apart in the reference list, as the screen does: by page, else section, else their first words', () => {

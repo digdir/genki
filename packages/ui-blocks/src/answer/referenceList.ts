@@ -19,6 +19,8 @@ export interface Reference {
 export interface ReferenceOptions {
   documentFootnotes?: boolean | undefined;
   numberEachFootnote?: boolean | undefined;
+  /** As the answer's `footnoteOffset`: the thread's earlier footnotes, so numbers run on. */
+  footnoteOffset?: number | undefined;
 }
 
 const yearOf = (date: string | undefined) => {
@@ -47,7 +49,11 @@ const joinRuns = (runs: readonly PageRun[]): PageRun[] => {
 export const references = (
   sources: readonly SourceDocument[],
   pairing: Pairing,
-  { documentFootnotes = false, numberEachFootnote = false }: ReferenceOptions = {},
+  {
+    documentFootnotes = false,
+    numberEachFootnote = false,
+    footnoteOffset = 0,
+  }: ReferenceOptions = {},
 ): Reference[] => {
   const keys = documentKeys(sources);
   const byExcerpt = pairing.mode === 'excerpt';
@@ -67,7 +73,9 @@ export const references = (
             : [pairing.numbers.get(e.chunkId) ?? 0],
         )
       : [byDocument.get(key)].filter((n): n is number => n !== undefined);
-    const footnotes = [...new Set(numbers)].toSorted((a, b) => a - b);
+    const footnotes = [...new Set(numbers)]
+      .toSorted((a, b) => a - b)
+      .map((n) => n + footnoteOffset);
     const pages = byExcerpt
       ? joinRuns(
           cited.flatMap((e): PageRun[] =>

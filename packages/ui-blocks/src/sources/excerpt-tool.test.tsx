@@ -292,19 +292,24 @@ describe('the sources of the whole thread in Kilder (dev-kilder-hoyre-h1b)', () 
       sources: [r2021, r2022],
       citations: cite('kudos::2021-1', 'kudos::2022-1'),
     },
-    { question: 'Og i 2023?', sources: [r2023], citations: cite('kudos::2023-1') },
+    {
+      question: 'Og i 2023?',
+      sources: [r2023],
+      citations: cite('kudos::2023-1'),
+      footnoteOffset: 2,
+    },
   ];
   const ThreadHost = ({ first = 1 }: { first?: number }) => {
     const [answer, setAnswer] = useState(first);
     const [footnote, setFootnote] = useState<number | undefined>();
-    const shown = thread[answer] ?? thread[0]!;
+    const shown = thread[answer] ?? thread[0];
     return (
       <Sources
         variant="tool"
         title={false}
         disclaimer={false}
-        sources={shown.sources}
-        citations={shown.citations}
+        sources={shown?.sources}
+        citations={shown?.citations}
         answerStatus="complete"
         thread={thread}
         answerIndex={answer}
@@ -355,6 +360,93 @@ describe('the sources of the whole thread in Kilder (dev-kilder-hoyre-h1b)', () 
       rows().map((row) => row.querySelector('.uib-sources-ex-in-answer')?.textContent),
     ).toEqual(['Svar 1', 'Svar 1', 'Svar 2']);
     expect(labels()[2]).toContain('svar 2');
+  });
+
+  it('numbers the footnotes on through the thread, never a second footnote 1', () => {
+    render(<ThreadHost />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Hele tråden' }));
+    expect(rows().map((row) => row.querySelector('.uib-sources-ex-numbers')?.textContent)).toEqual([
+      '1',
+      '2',
+      '3',
+    ]);
+    fireEvent.click(rows()[2] as HTMLElement);
+    expect(document.querySelector('.uib-sources-ex-head .uib-sources-ex-number')?.textContent).toBe(
+      '3',
+    );
+  });
+
+  it('lists the excerpts of each document an answer cites whole, under the document’s number', () => {
+    const answered = {
+      question: 'Hva sier rapportene?',
+      sources: [r2021, r2022, r2023],
+      citations: [{ documentId: 'kudos::2022' }, { documentId: 'kudos::2021' }],
+      footnoteOffset: 0,
+    };
+    const documents = [answered];
+    const Documents = () => {
+      const [footnote, setFootnote] = useState<number | undefined>();
+      return (
+        <Sources
+          variant="tool"
+          title={false}
+          disclaimer={false}
+          sources={answered.sources}
+          citations={answered.citations}
+          answerStatus="complete"
+          thread={documents}
+          answerIndex={0}
+          answerCount={1}
+          onAnswerChange={() => {}}
+          footnote={footnote}
+          onFootnoteChange={setFootnote}
+        />
+      );
+    };
+    render(<Documents />);
+    const base = group('Fra kunnskapsbasen');
+    // The cited documents in the order of their numbers; 2023, which nothing cites, is left out.
+    expect(
+      within(base)
+        .getAllByRole('heading', { level: 4 })
+        .map((h) => h.textContent),
+    ).toEqual(['Årsrapport Nkom 2022', 'Årsrapport Nkom 2021']);
+    expect(rows().map((row) => row.querySelector('.uib-sources-ex-numbers')?.textContent)).toEqual([
+      '1',
+      '2',
+      '2',
+    ]);
+    // The second excerpt of 2021 whole: the one chosen, not the document's first.
+    fireEvent.click(rows()[2] as HTMLElement);
+    expect(screen.getByText('Utdrag 3 av 3')).toBeTruthy();
+    expect(screen.getByText(/internkontroll tar utgangspunkt/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige utdrag' }));
+    expect(screen.getByText('Utdrag 2 av 3')).toBeTruthy();
+    expect(screen.getByText(/594,2 mill/)).toBeTruthy();
+  });
+
+  it('shows a document the app asks for that the answer cites nowhere in the cards, not the list', () => {
+    const asked = { question: 'Hva?', sources: [r2021, r2023], citations: cite('kudos::2021-1') };
+    const one = [asked];
+    render(
+      <Sources
+        variant="tool"
+        title={false}
+        disclaimer={false}
+        sources={asked.sources}
+        citations={asked.citations}
+        answerStatus="complete"
+        thread={one}
+        answerIndex={0}
+        answerCount={1}
+        onAnswerChange={() => {}}
+        footnote={undefined}
+        onFootnoteChange={() => {}}
+        target={{ documentId: 'kudos::2023' }}
+      />,
+    );
+    expect(screen.queryByRole('radio', { name: 'Hele tråden' })).toBeNull();
+    expect(document.querySelector('.uib-sources-document')).not.toBeNull();
   });
 
   it('opens a row of another answer at that answer, and steps across the answers', () => {
