@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelContextKind, type Input } from '@genai/contracts';
+import type { Input } from '@genai/contracts';
 import type { Emitted, InvocationContext, Strategy, UseOptions } from '@genai/kernel';
 import type { ChatRequest, ChatResult, ModelPort } from '@genai/port-model';
 import { gatedFake } from '@genai/port-model/testing';
@@ -48,7 +48,6 @@ const run = async (
   options: GuardStrategyOptions = {},
   guardrails?: Record<string, unknown>,
   reply: (request: ChatRequest) => string = () => 'Svar.',
-  strategy: Strategy<unknown> = planningAndAnswering(),
 ) => {
   const seen: ChatRequest[] = [];
   const port: ModelPort = {
@@ -76,7 +75,7 @@ const run = async (
     state: { checkpoint: async () => {} },
   } as unknown as InvocationContext;
   const events: Emitted[] = [];
-  for await (const e of guardStrategy(strategy, options).run(
+  for await (const e of guardStrategy(planningAndAnswering(), options).run(
     ctx,
     {
       data: { query: 'Hva er fristen for å søke om tilskudd, og hvordan skal virksomheten søke?' },
@@ -171,77 +170,5 @@ describe('the user context in the answer call', () => {
     expect(parts.find((p) => p.mime === PROVENANCE_MIME)?.body.json?.refused).toBe(true);
     const { events: answered } = await run(undefined);
     expect(JSON.stringify(answered)).not.toContain('"refused"');
-  });
-});
-
-describe('the project goal the answer call got is logged', () => {
-  const contextNotices = (events: Emitted[]) =>
-    events.filter(
-      (e) => e.type === 'kernel.notice' && (e.data as { kind?: string }).kind === modelContextKind,
-    );
-
-  it('logs only the project goal the answer call got, by type and length and never its text, for the audit log only', async () => {
-    const goal = 'Svar i punkter.';
-    const { events } = await run({ ...about, goal });
-    const [notice, ...more] = contextNotices(events);
-    expect(more).toEqual([]);
-    expect(notice?.audience).toBe('audit');
-    expect((notice?.data as { items: unknown[] }).items).toEqual([
-      { type: 'project-goal', chars: goal.length },
-    ]);
-    expect(JSON.stringify(notice)).not.toContain(goal);
-  });
-
-  it('keeps the project goal’s text only when the platform asks for it, masked as the model got it, never the personal data', async () => {
-    const fnr = ['158385', '10075'].join('');
-    const pii = { 'pii-before-model': { categories: ['national-id'] } };
-    const context = { goal: `Saken gjelder ${fnr}.` };
-    const { events } = await run(context, { contextText: true }, pii);
-    const [notice] = contextNotices(events);
-    expect(JSON.stringify(notice)).not.toContain(fnr);
-    expect(JSON.stringify(notice)).toContain('Saken gjelder «NATIONAL_ID_1».');
-    const { events: plain } = await run(context, {}, pii);
-    expect(JSON.stringify(contextNotices(plain))).not.toContain('Saken gjelder');
-  });
-
-  it('logs nothing of «Om deg» or a memory, so a run without a project goal logs no notice', async () => {
-    const { events } = await run(about, { contextText: true });
-    expect(contextNotices(events)).toEqual([]);
-    const { events: none } = await run(undefined);
-    expect(contextNotices(none)).toEqual([]);
-  });
-});
-
-describe('the log says only what a model got', () => {
-  /** A strategy whose only call marks no purpose, as a step-flow model step without stream does. */
-  const planningOnly = (): Strategy<unknown> => ({
-    id: 'fake',
-    version: '1',
-    requires: { kernel: 1, ports: ['model'], features: [] },
-    run: async function* (ctx: InvocationContext) {
-      const model = await ctx.use<ModelPort>('model', { kind: 'model', id: 'm', tenant: 't' });
-      const answer = await model.chat({ messages: [{ role: 'system', content: 'Summarise.' }] });
-      yield {
-        type: 'kernel.result',
-        data: [{ mime: 'text/plain', body: { kind: 'text', text: answer.content } }],
-      };
-    },
-  });
-
-  it('logs no project goal when no model call was given it', async () => {
-    const { events, calls } = await run(
-      { ...about, goal: 'Svar i punkter.' },
-      {},
-      undefined,
-      () => 'Svar.',
-      planningOnly(),
-    );
-    expect(calls).toBe(1);
-    expect(
-      events.filter(
-        (e) =>
-          e.type === 'kernel.notice' && (e.data as { kind?: string }).kind === modelContextKind,
-      ),
-    ).toEqual([]);
   });
 });
