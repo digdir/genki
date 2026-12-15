@@ -9,12 +9,13 @@ import { formatKroner, isTrialService, serviceLabel, statusOf } from '../../form
 import { useAsync } from '../../hooks';
 import { useT, type PlainKey } from '../../i18n';
 import { Loading } from '../../states';
-import type { Residency, TaskTimeline, TimelineBlock, TimelineStep } from '../../types';
+import type { Residency, TaskStatus, TaskTimeline, TimelineBlock, TimelineStep } from '../../types';
 import { dayText } from './DateRange';
 import { hasRunFilters, periodDays, trialRuns, type RunFilters } from './filters';
 import { actorText, dateKey, formatDuration, relativeTime, whole } from './format';
 import { ErasedNotice } from './RunDetail';
 import { logHash, trialLabel, useServiceNames } from './RunsTab';
+import { RunActions, type RunAction } from './RunActions';
 import { Steps } from './Steps';
 
 const residencyKeys: Record<Residency, PlainKey> = {
@@ -40,6 +41,42 @@ const resultOf = (steps: TimelineStep[]) =>
   steps
     .findLast((s) => s.type === 'result')
     ?.blocks.find((b) => b.kind === 'answer' || b.kind === 'kv' || b.kind === 'fields');
+
+const decidedSteps: Record<
+  RunAction,
+  { state: NonNullable<TimelineStep['state']>; summary: PlainKey }
+> = {
+  approve: { state: 'ok', summary: 'runActions.approved' },
+  reject: { state: 'rejected', summary: 'runActions.rejected' },
+  stop: { state: 'cancelled', summary: 'runActions.stopped' },
+};
+
+export const withDecision = (
+  steps: TimelineStep[],
+  decided: RunAction | undefined,
+  t: (key: PlainKey) => string,
+) =>
+  decided
+    ? steps.map((s) =>
+        s.type === 'approval' && s.state === 'waiting'
+          ? { ...s, state: decidedSteps[decided].state, summary: t(decidedSteps[decided].summary) }
+          : s,
+      )
+    : steps;
+
+export const runCostText = (
+  micro: number | null | undefined,
+  running: boolean,
+  f: ReturnType<typeof useFormat>,
+  t: ReturnType<typeof useT>,
+) =>
+  running
+    ? typeof micro === 'number' && micro > 0
+      ? t('logRun.costSoFar', { cost: formatKroner(micro, f, t) })
+      : t('logRun.costPending')
+    : micro === undefined
+      ? undefined
+      : formatKroner(micro, f, t);
 
 const Crumb = ({ filters, names }: { filters: RunFilters; names: Record<string, string> }) => {
   const t = useT();
@@ -128,7 +165,7 @@ export const RunPage = ({
     (signal) => api.getTaskTimeline(tenant, runId, signal),
     [api, tenant, runId],
   );
-  const [header] = useAsync(
+  const [header, refreshHeader] = useAsync(
     async (signal) => await api.task(tenant, runId, signal).catch(() => undefined),
     [api, tenant, runId],
   );
@@ -137,6 +174,7 @@ export const RunPage = ({
     [api],
   );
   const [open, setOpen] = useState<Record<number, boolean>>({});
+  const [decided, setDecided] = useState<RunAction>();
   const [copy, setCopy] = useState<'' | 'ok' | 'fail'>('');
   const crumb = <Crumb filters={filters} names={names} />;
 
@@ -180,8 +218,13 @@ export const RunPage = ({
     );
   }
 
-  const run: TracedTimeline = state.data;
   const row = header.status === 'ready' ? header.data : undefined;
+  const settled = decided && row && row.status !== 'interrupted' ? decided : undefined;
+  const run: TracedTimeline = {
+    ...state.data,
+    ...(row ? { status: row.status as TaskStatus } : {}),
+    steps: withDecision(state.data.steps, settled, t),
+  };
   const trial = isTrialService(row?.service ?? run.service);
   const service = row?.service ?? run.service;
   const name = trial
@@ -203,11 +246,7 @@ export const RunPage = ({
           : run.costOre === null
             ? null
             : run.costOre * 10_000;
-  const costText = running
-    ? t('logRun.costPending')
-    : micro === undefined
-      ? undefined
-      : formatKroner(micro, f, t);
+  const costText = runCostText(micro, running, f, t);
   const durationText = running
     ? t('logRun.runningFor', { value: formatDuration(run.durationSeconds, f, t) })
     : formatDuration(run.durationSeconds, f, t);
@@ -289,6 +328,18 @@ export const RunPage = ({
           </p>
         ) : null}
         {run.erasure ? <ErasedNotice erasure={run.erasure} /> : null}
+        {row ? (
+          <RunActions
+            api={api}
+            tenant={tenant}
+            row={row}
+            onChanged={(action) => {
+              setDecided(action);
+              retry();
+              refreshHeader();
+            }}
+          />
+        ) : null}
       </div>
 
       {question ? (

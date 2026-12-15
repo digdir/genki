@@ -411,6 +411,48 @@ describe('portal routes', () => {
     expect(body.byService[0]?.usage.runs).toBe(2);
   });
 
+  const ranBy = (runners: Task['principal'][]) => {
+    const tasks = runners.map((principal, i) => ({
+      ...task(`r${i}`, digdir, '2026-10-06T09:00:00Z'),
+      principal,
+    }));
+    return setup({
+      tasks: () =>
+        tasks.map((t) => ({ task: t.id, tenant: t.tenant, status: t.status, at: t.createdAt })),
+      task: async (id: string) => tasks.find((t) => t.id === id),
+    });
+  };
+  const person = (name: string) => ({
+    kind: 'employee',
+    id: JSON.stringify(['test', name]),
+    tenant: digdir,
+  });
+  const peopleOf = async (send: Awaited<ReturnType<typeof setup>>['send']) =>
+    (
+      await json<{ byService: { service: string; people?: number | null }[] }>(
+        await send(`/tenants/${digdir}/usage?days=3`, 'kari'),
+      )
+    ).byService.find((s) => s.service === 'klarsprak')?.people;
+
+  it('counts each person who ran a service in the period once, however many runs they made', async () => {
+    const { send } = await ranBy(['a', 'b', 'c', 'd', 'e', 'a', 'b'].map((name) => person(name)));
+
+    expect(await peopleOf(send)).toBe(5);
+  });
+
+  it('leaves out how many people ran a service when fewer than five did, so nobody can be singled out', async () => {
+    const { send } = await ranBy(['a', 'b', 'c', 'd', 'a'].map((name) => person(name)));
+
+    expect(await peopleOf(send)).toBeNull();
+  });
+
+  it('counts only people towards the people who ran a service, not API keys', async () => {
+    const key = { kind: 'agency-system', id: JSON.stringify([LEGACY_KEY_ISSUER, 'k1']) };
+    const { send } = await ranBy([...['a', 'b', 'c', 'd'].map((name) => person(name)), key]);
+
+    expect(await peopleOf(send)).toBeNull();
+  });
+
   it('counts the failed runs next to the runs, in total, per service and per day', async () => {
     const { send } = await setup();
     type Runs = { runs: number; failedRequests: number };
@@ -966,6 +1008,12 @@ describe('service summaries and run headers', () => {
       subject: 'erik',
       authorizedFor: [{ org: digdir, actions: ['use-services'] }],
     },
+    una: {
+      kind: 'employee',
+      issuer: 'test',
+      subject: 'una',
+      authorizedFor: [{ org: digdir, actions: ['use-services', 'view-usage'] }],
+    },
   });
 
   it('lists every service in one call with purpose, channels, last change and runs this week, most used first then by name', async () => {
@@ -1039,6 +1087,27 @@ describe('service summaries and run headers', () => {
     expect(body.services.map((s) => s.id)).toEqual(['klarsprak', 'alfa', 'beta']);
   });
 
+  it('a memory writer run never names the person it learnt about in the run log', async () => {
+    const run = {
+      ...task(
+        'm1',
+        digdir,
+        '2026-10-06T08:00:00Z',
+        'completed',
+        'platform/draft/memory/klarsprak/abc',
+      ),
+      principal: { kind: 'employee', id: '["test","kari"]' },
+    } as Task;
+    const { send } = await setup({
+      tasks: () => [{ task: 'm1', tenant: digdir, status: 'completed', at: run.createdAt }],
+      task: async (id) => (id === 'm1' ? run : undefined),
+      names: { namesOf: async () => new Map([['employee:test:kari', 'Kari Testansatt']]) },
+    });
+    const listed = await send(`/tenants/${digdir}/tasks`, 'kari');
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify(await listed.json())).not.toMatch(/Kari Testansatt|"m1"/);
+  });
+
   it('names the person, the API key and the service of a run, with an excerpt of the question for those who manage services', async () => {
     const { send } = await prepare();
 
@@ -1046,7 +1115,7 @@ describe('service summaries and run headers', () => {
       await send(`/tenants/${digdir}/tasks`, 'kari'),
     );
     const reader = await json<{ data: Record<string, unknown>[] }>(
-      await send(`/tenants/${digdir}/tasks`, 'erik'),
+      await send(`/tenants/${digdir}/tasks`, 'una'),
     );
     const byId = (rows: Record<string, unknown>[], id: string) => rows.find((r) => r.id === id);
 
@@ -1058,6 +1127,48 @@ describe('service summaries and run headers', () => {
     expect(byId(manager.data, 't2')).toMatchObject({ actor: { kind: 'api-key' } });
     expect(byId(reader.data, 't1')).toMatchObject({ serviceName: 'Klarspråk' });
     expect(byId(reader.data, 't1')).not.toHaveProperty('excerpt');
+  });
+
+  it("hides a kept turn's question from colleagues in the run list, the run and the search, and shows it to the person", async () => {
+    Object.assign(principals, {
+      tove: {
+        kind: 'employee',
+        issuer: 'test',
+        subject: 'tove',
+        tenant: digdir,
+        authorizedFor: [{ org: digdir, actions: ['use-services', 'manage-services'] }],
+      },
+    });
+    // t1 is Kari's own run, and it read one of her kept documents.
+    const { send } = await prepare({
+      keptTurns: async (tenant, tasks) =>
+        new Set(tenant === digdir ? tasks.map((t) => t.id).filter((id) => id === 't1') : []),
+    });
+    const listOf = async (as: string, query = '') =>
+      (
+        await json<{ data: Record<string, unknown>[] }>(
+          await send(`/tenants/${digdir}/tasks${query}`, as),
+        )
+      ).data;
+
+    const colleague = await listOf('tove');
+    const own = await listOf('kari');
+    const one = await json<Record<string, unknown>>(
+      await send(`/tenants/${digdir}/tasks/t1`, 'tove'),
+    );
+
+    const t1 = colleague.find((r) => r.id === 't1');
+    expect(t1).toMatchObject({ contentHidden: 'kept-document' });
+    expect(t1).not.toHaveProperty('excerpt');
+    expect(colleague.find((r) => r.id === 't2')).toMatchObject({
+      excerpt: 'Hva er fristen for søknaden?',
+    });
+    expect(one).not.toHaveProperty('excerpt');
+    expect((await listOf('tove', '?q=fristen')).map((r) => r.id)).not.toContain('t1');
+    expect(own.find((r) => r.id === 't1')).toMatchObject({
+      excerpt: 'Hva er fristen for søknaden?',
+    });
+    expect((await listOf('kari', '?q=fristen')).map((r) => r.id)).toContain('t1');
   });
 
   it('the run list marks erased runs instead of showing an empty input', async () => {
@@ -1073,7 +1184,7 @@ describe('service summaries and run headers', () => {
       await send(`/tenants/${digdir}/tasks`, 'kari'),
     );
     const one = await json<Record<string, unknown>>(
-      await send(`/tenants/${digdir}/tasks/t1`, 'erik'),
+      await send(`/tenants/${digdir}/tasks/t1`, 'una'),
     );
 
     const t1 = list.data.find((r) => r.id === 't1');

@@ -2,7 +2,7 @@ apiVersion: genai/v1
 kind: Service
 metadata: { tenant: '312521172', id: smoke, name: Røyktest }
 spec:
-  purpose: Fast røyktest av plattformen etter hver utrulling til genki-test. Ingen andre tjenester, frontender eller nøkler skal bruke den.
+  purpose: Fast røyktest av plattformen etter hver utrulling av genki. Ingen andre tjenester, frontender eller nøkler skal bruke den.
   audience: [employees]
   riskClass: minimal
   visibility: internal

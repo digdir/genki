@@ -1,4 +1,4 @@
-// HTTP calls to genki-test for the smoke runner and the extra checks.
+// HTTP calls to genki for the smoke runner and the extra checks.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HttpResult, Plan } from './assess.ts';

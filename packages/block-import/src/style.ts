@@ -171,9 +171,15 @@ export const inlineDrops = (style: string) =>
 export const lookOf = (
   declarations: Declarations,
   type: TemplateNode['type'],
-): { look: TemplateLook; mapped: [TemplateLookProperty, TemplateToken][]; unused: number } => {
+): {
+  look: TemplateLook;
+  mapped: [TemplateLookProperty, TemplateToken][];
+  used: string[];
+  unused: number;
+} => {
   const look: TemplateLook = {};
   const mapped: [TemplateLookProperty, TemplateToken][] = [];
+  const used: string[] = [];
   let unused = 0;
   for (const [property, value] of declarations) {
     const rule = mapping[property];
@@ -189,8 +195,9 @@ export const lookOf = (
     }
     look[rule.property] = token;
     mapped.push([rule.property, token]);
+    used.push(property);
   }
-  return { look, mapped, unused };
+  return { look, mapped, used, unused };
 };
 
 export const classesIn = (className: string | undefined) =>
@@ -210,3 +217,71 @@ export const declarationsFor = (
 
 export const hasMappedStyle = (declarations: Declarations) =>
   [...declarations].some(([property, value]) => mapping[property]?.token(value) !== undefined);
+
+export const isLayout = (property: string, value: string) =>
+  layoutValues[property]?.has(value) === true;
+
+const channelsOf = (value: string): number[] | undefined => {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(value)?.[1];
+  if (hex)
+    return hex.length === 3
+      ? [...hex].map((c) => parseInt(c + c, 16))
+      : [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const rgb = /^rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})/.exec(value);
+  return rgb ? [rgb[1], rgb[2], rgb[3]].map(Number) : undefined;
+};
+
+const isGrey = (value: string) => {
+  if (value.length > maxValue) return false;
+  if (/^var\(--ds-color-(?:[a-z0-9]{3,8}-)?text-subtle\)$/.test(value)) return true;
+  const channels = channelsOf(value);
+  if (!channels) return false;
+  const mean = channels.reduce((a, b) => a + b, 0) / 3;
+  return Math.max(...channels) - Math.min(...channels) <= 40 && mean >= 80 && mean <= 200;
+};
+
+const mutedClass =
+  /^(?:text-(?:gray|grey|slate|zinc|neutral|stone)-[3-7]00|text-muted(?:-foreground)?|muted|subtle|text-subtle|text-secondary|opacity-[4-8]0)$/;
+
+/** The classes and properties that make text muted, when any do. */
+export const mutedBy = (classes: string[], declarations: Declarations) => {
+  const byClass = classes.filter((name) => mutedClass.test(name));
+  const byProperty = [...declarations]
+    .filter(
+      ([property, value]) =>
+        (property === 'color' && isGrey(value)) ||
+        (property === 'opacity' && Number(value) >= 0.4 && Number(value) <= 0.85),
+    )
+    .map(([property]) => property);
+  return byClass.length + byProperty.length > 0
+    ? { classes: byClass, properties: byProperty }
+    : undefined;
+};
+
+const borderClass = /^border(?:-(?:[1-8]|solid|dashed|[a-z]+-\d{2,3}|[a-z]+))?$/;
+const sideClass = /^border-(?:[xytrblse]|0|none|hidden)(?:-|$)/;
+const noBorderValue = /^(?:none|0|0px|hidden)$/;
+
+const drawnOnEverySide = (property: string, value: string) => {
+  const parts = value.trim().split(/\s+/);
+  const sides = property === 'border' ? parts.slice(0, 1) : parts;
+  return sides.every((part) => !noBorderValue.test(part));
+};
+
+/** The classes and properties that draw a border round all sides, when any do. */
+export const borderBy = (classes: string[], declarations: Declarations) => {
+  const drawn =
+    classes.some((name) => name === 'border' || /^border-[1-8]$/.test(name)) ||
+    [...declarations].some(([property, value]) =>
+      property === 'border' || property === 'border-width' || property === 'border-style'
+        ? drawnOnEverySide(property, value)
+        : false,
+    );
+  if (!drawn) return undefined;
+  return {
+    classes: classes.filter((name) => borderClass.test(name) && !sideClass.test(name)),
+    properties: [...declarations.keys()].filter(
+      (property) => property.startsWith('border') && property !== 'border-radius',
+    ),
+  };
+};

@@ -136,3 +136,11 @@ body {
   align-items: flex-start;
   gap: var(--ds-size-3);
 }
+
+.ah-guest {
+  margin: 0;
+  padding: var(--ds-size-1) var(--ds-size-4);
+  font-size: var(--ds-body-sm-font-size, 0.875rem);
+  color: var(--ds-color-neutral-text-subtle);
+  text-align: center;
+}

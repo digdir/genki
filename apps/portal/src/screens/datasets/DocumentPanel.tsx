@@ -43,13 +43,15 @@ const chunkLabel = (t: T, chunk: DocumentChunk, index: number, total: number | u
   const n = (chunk.position ?? index) + 1;
   const head =
     total === undefined ? t('datasets.chunkN', { n }) : t('datasets.chunkOf', { n, total });
-  const page =
+  // A chunk of a file read by section, a Word file or a web page, has no page: its heading says
+  // where it is.
+  const place =
     chunk.page === undefined
-      ? undefined
+      ? chunk.heading
       : chunk.pageEnd !== undefined && chunk.pageEnd !== chunk.page
         ? t('datasets.chunkPages', { from: chunk.page, to: chunk.pageEnd })
         : t('datasets.chunkPage', { page: chunk.page });
-  return page ? `${head} · ${page}` : head;
+  return place ? `${head} · ${place}` : head;
 };
 
 export const DocumentPanel = ({

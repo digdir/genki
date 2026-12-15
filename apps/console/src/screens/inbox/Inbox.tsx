@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, Loading } from '../../states';
 import { Chip, millions, orgHref, shortDay } from '../org/parts';
 import { ageOf, hrefOf, isQuotaLimit, itemText, typeLabels, verbOf } from './items';
 import { QuotaPanel, type QuotaDone } from './QuotaPanel';
+import { ServiceRequestPanel } from './ServiceRequestPanel';
 import '../org/org.css';
 import { PageTabs } from '../../page-tabs';
 
@@ -53,8 +54,11 @@ export const Inbox = ({
   const type = isType(typeParam) ? typeParam : undefined;
   const [state, retry, refreshing] = useAsync((signal) => api.inbox(signal), [api]);
   const [done, setDone] = useState<QuotaDone | undefined>();
+  const [notice, setNotice] = useState<string | undefined>();
+  const [deciding, setDeciding] = useState<InboxItem | undefined>();
   const choose = (next: InboxType | undefined) => {
     setDone(undefined);
+    setNotice(undefined);
     navigate('/queue', params({ type: next }));
   };
   const close = useCallback(() => navigate('/queue', params({ type })), [type]);
@@ -97,6 +101,11 @@ export const Inbox = ({
       </div>
       <PageTabs />
       <div aria-live="polite">
+        {notice ? (
+          <p role="status" className="org-status">
+            {notice}
+          </p>
+        ) : null}
         {done ? (
           <p role="status" className="org-status">
             {doneText(done)}{' '}
@@ -180,18 +189,33 @@ export const Inbox = ({
                       <Chip tone={age.tone}>{age.text}</Chip>
                     </td>
                     <td className="end">
-                      <a
-                        className="org-strong-link"
-                        href={
-                          item.type === 'quota' && !isQuotaLimit(item)
-                            ? `#/queue?${new URLSearchParams(params({ type, request: `${item.tenant ?? ''}/${item.id}` })).toString()}`
-                            : hrefOf(item)
-                        }
-                        aria-label={t('inbox.verbLabel', { verb, tenant: tenantName, what })}
-                        onClick={() => setDone(undefined)}
-                      >
-                        {verb}
-                      </a>
+                      {item.type === 'service' ? (
+                        <button
+                          type="button"
+                          className="org-link-btn org-strong-link"
+                          aria-label={t('inbox.verbLabel', { verb, tenant: tenantName, what })}
+                          onClick={() => {
+                            setDone(undefined);
+                            setNotice(undefined);
+                            setDeciding(item);
+                          }}
+                        >
+                          {verb}
+                        </button>
+                      ) : (
+                        <a
+                          className="org-strong-link"
+                          href={
+                            item.type === 'quota' && !isQuotaLimit(item)
+                              ? `#/queue?${new URLSearchParams(params({ type, request: `${item.tenant ?? ''}/${item.id}` })).toString()}`
+                              : hrefOf(item)
+                          }
+                          aria-label={t('inbox.verbLabel', { verb, tenant: tenantName, what })}
+                          onClick={() => setDone(undefined)}
+                        >
+                          {verb}
+                        </a>
+                      )}
                     </td>
                   </tr>
                 );
@@ -200,6 +224,19 @@ export const Inbox = ({
           </table>
         </div>
       )}
+      {deciding ? (
+        <ServiceRequestPanel
+          api={api}
+          item={deciding}
+          onClose={() => setDeciding(undefined)}
+          onDone={(text) => {
+            setNotice(text);
+            setDeciding(undefined);
+            retry();
+            onDecided?.();
+          }}
+        />
+      ) : null}
       {panelTenant && panelId ? (
         <QuotaPanel
           key={request}

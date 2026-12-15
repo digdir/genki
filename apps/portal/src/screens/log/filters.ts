@@ -19,6 +19,8 @@ export interface RunFilters {
   service: string;
   environment: string;
   status: TaskStatus | '';
+  mine: boolean;
+  frontend: string;
   period: Period;
   from: string;
   to: string;
@@ -29,6 +31,8 @@ export const noFilters: RunFilters = {
   service: '',
   environment: '',
   status: '',
+  mine: false,
+  frontend: '',
   period: 'today',
   from: '',
   to: '',
@@ -53,6 +57,8 @@ export const parseRunFilters = (query: URLSearchParams): RunFilters => {
     service: query.get('service') ?? '',
     environment: query.get('service') ? (query.get('environment') ?? '') : '',
     status: taskStatuses.find((s) => s === query.get('status')) ?? '',
+    mine: query.get('mine') === '1',
+    frontend: query.get('frontend') ?? '',
     period,
     from: date || (period === 'custom' ? day('from') : ''),
     to: date || (period === 'custom' ? day('to') : ''),
@@ -65,6 +71,8 @@ export const runFiltersQuery = (f: RunFilters) => {
   if (f.service) query.set('service', f.service);
   if (f.service && f.environment) query.set('environment', f.environment);
   if (f.status) query.set('status', f.status);
+  if (f.mine) query.set('mine', '1');
+  if (f.frontend) query.set('frontend', f.frontend);
   if (f.period !== 'today') query.set('period', f.period);
   if (f.period === 'custom' && f.from) query.set('from', f.from);
   if (f.period === 'custom' && f.to) query.set('to', f.to);
@@ -72,7 +80,9 @@ export const runFiltersQuery = (f: RunFilters) => {
 };
 
 export const hasRunFilters = (f: RunFilters) =>
-  Boolean(f.q || f.service || f.environment || f.status || f.period !== 'today');
+  Boolean(
+    f.q || f.service || f.environment || f.status || f.mine || f.frontend || f.period !== 'today',
+  );
 
 export const addDays = (day: string, days: number) => {
   const [y = 0, m = 1, d = 1] = day.split('-').map(Number);
@@ -128,6 +138,9 @@ export const periodRange = (f: RunFilters, now: Date) => {
 };
 
 export const runsRequest = (f: RunFilters, now: Date) => ({
+  ...(f.q.trim() ? { q: f.q.trim() } : {}),
+  ...(f.mine ? { actor: 'me' } : {}),
+  ...(f.frontend ? { frontend: f.frontend } : {}),
   ...(f.status ? { status: f.status } : {}),
   ...(f.service && f.service !== trialRuns ? { service: f.service } : {}),
   ...(f.service && f.service !== trialRuns && f.environment ? { environment: f.environment } : {}),

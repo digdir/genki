@@ -1,4 +1,12 @@
-import { textPart, type Event, type Input, type Part, type Principal } from '@genai/contracts';
+import {
+  textPart,
+  type Event,
+  type Input,
+  type Part,
+  type Principal,
+  type UnitPrices,
+  type Usage,
+} from '@genai/contracts';
 import { readFileSync } from 'node:fs';
 import {
   stepFlowDefinition,
@@ -9,13 +17,13 @@ import {
   type StepFlowDefinition,
 } from '@genai/definitions';
 import { z } from 'zod';
-import { createKernel, type PortProvider, type Strategy } from '@genai/kernel';
+import { createKernel, type PortProvider, type Strategy, type TurnSteering } from '@genai/kernel';
 import { ModelError, type ChatRequest, type ChatResult, type ModelPort } from '@genai/port-model';
 import { ToolRegistry } from '@genai/port-tools';
 import { builtinBlocks } from './builtins.js';
 import type { BlockRegistry } from './blocks.js';
 import { createStepFlow, stepFlowConfig } from './runtime.js';
-import type { FlowChunk, FlowRetrieval } from './services.js';
+import type { AgentSettings, FlowChunk, FlowRetrieval } from './services.js';
 
 export const tenant = '991825827';
 export const kari: Principal = {
@@ -35,7 +43,11 @@ export type Reply = Scripted | ((request: ChatRequest) => Scripted | Promise<Scr
 
 export const fakeModels = (
   script: Record<string, Reply[]>,
-  options: { stream?: boolean; capabilities?: ('reasoning' | 'json-schema')[] } = {},
+  options: {
+    stream?: boolean;
+    capabilities?: ('reasoning' | 'json-schema')[];
+    prices?: Record<string, UnitPrices>;
+  } = {},
 ) => {
   const seen: { model: string; request: ChatRequest }[] = [];
   const counters: Record<string, number> = {};
@@ -66,6 +78,7 @@ export const fakeModels = (
           ...(options.stream ? (['stream'] as const) : []),
           ...(options.capabilities ?? ['json-schema']),
         ],
+        ...(options.prices?.[ref.id] ? { prices: options.prices[ref.id] } : {}),
       }),
       chat: (request) => answer(ref.id, request),
       chatStream: async function* (request) {
@@ -134,11 +147,15 @@ export interface RunOptions {
   models?: ReturnType<typeof fakeModels>;
   retrieval?: ReturnType<typeof stubRetrieval>;
   agent?: Strategy<unknown>;
+  agentSettings?: AgentSettings;
   tools?: PortProvider;
   config?: Record<string, unknown>;
   strategy?: Record<string, unknown>;
   blocks?: BlockRegistry;
   fallback?: boolean;
+  steering?: TurnSteering;
+  now?: () => Date;
+  budget?: Usage;
 }
 
 export const setup = (options: RunOptions) => {
@@ -146,9 +163,10 @@ export const setup = (options: RunOptions) => {
   const strategy = createStepFlow({
     blocks: options.blocks ?? builtinBlocks(),
     flows: (ref, owner) => (owner === tenant ? byRef.get(ref) : undefined),
-    now: () => new Date('2026-10-06T10:00:00Z'),
+    now: options.now ?? (() => new Date('2026-10-06T10:00:00Z')),
     ...(options.retrieval ? { retrieval: options.retrieval.factory } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
+    ...(options.agentSettings ? { agentSettings: options.agentSettings } : {}),
   });
   const models = options.models ?? fakeModels({});
   const modelRef = (id: string) => ({ kind: 'model', id, tenant });
@@ -170,6 +188,7 @@ export const setup = (options: RunOptions) => {
           oversight: { interrupts: true, riskClass: 'limited', aiDisclosure: 'KI' },
         },
         strategy: { id: 'step-flow', version: '1' },
+        ...(options.budget ? { budget: options.budget } : {}),
         config: {
           strategy: { flow: options.entry, ...options.strategy },
           model: {
@@ -183,6 +202,7 @@ export const setup = (options: RunOptions) => {
         grants: [
           { port: 'model', ref: modelRef('primary') },
           { port: 'model', ref: modelRef('fallback') },
+          { port: 'model', ref: modelRef('cheap') },
           ...((options.config?.tools as string[] | undefined) ?? []).map((id) => ({
             port: 'tools',
             ref: { kind: 'tool', id, tenant },
@@ -210,7 +230,12 @@ export const run = async (
   input: Input = { parts: [textPart('Hva sier kildene?')] },
 ) => {
   const { kernel, models } = setup(options);
-  const started = await kernel.invoke(kari, 'flow', input);
+  const started = await kernel.invoke(
+    kari,
+    'flow',
+    input,
+    options.steering ? { steering: options.steering } : {},
+  );
   const result = await started.result.catch((e: unknown) => e);
   const events = await collect(started.events);
   const task = await kernel.task(kari, started.task);

@@ -6,7 +6,7 @@ import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { hookSpec } from '@genai/hooks';
 import { envSecrets } from '@genai/kernel';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
-import { createAdmin } from './admin.js';
+import { createAdmin, InMemoryAdminRecords } from './admin.js';
 import { createPlatform } from './composition.js';
 import { InMemoryConfigEntryStore } from './config-store.js';
 import { webhookHookSender, type HookSender } from './hooks.js';
@@ -308,11 +308,13 @@ describe('hooks in a run', () => {
     ).toMatchObject({
       ok: true,
     });
+    const records = new InMemoryAdminRecords();
     const admin = createAdmin({
       store: platform.definitions,
       plugins: platform.plugins,
       settings: new SettingsRegistry([]),
       extensions: platform.extensions,
+      records,
     });
     const app = new Hono();
     platform.mount(app, admin);
@@ -326,7 +328,7 @@ describe('hooks in a run', () => {
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-    return { send, model, delivered };
+    return { send, model, delivered, admin, records };
   };
 
   it('refuses the model call when an enforcing hook says no, before anything reaches the model', async () => {
@@ -413,6 +415,51 @@ describe('hooks in a run', () => {
       tenant: digdir,
       payload: { task, rating: 'down', reasons: ['Feil frist'] },
     });
+  });
+
+  it('the audit log does not tie a feedback to its run', async () => {
+    const { send, delivered, admin, records } = await boot();
+    await send(
+      `/tenants/${digdir}/secrets/krok`,
+      { value: 's3', allowedHosts: ['https://krok.example.no'] },
+      'PUT',
+      'Krok for varsler',
+    );
+    await send(
+      `/tenants/${digdir}/hooks/tilbakemelding`,
+      {
+        name: 'Tilbakemelding',
+        point: 'on_feedback',
+        mode: 'observe',
+        handler: { kind: 'webhook', url: 'https://krok.example.no/inn', secret: 'krok' },
+      },
+      'PUT',
+      'Send tilbakemeldinger til saksbehandling',
+    );
+    const answered = await send('/api/tools/call/svar__default', { query: 'Hva er fristen?' });
+    const task = answered.headers.get('genai-task') ?? '';
+    await send(`/tasks/${task}/feedback`, { rating: 'down' });
+    for (let i = 0; i < 50 && !delivered.some((d) => d.event === 'hook.on_feedback'); i++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await records.appendAudit({
+      task: 'old-audit',
+      tenant: digdir,
+      action: 'platform.hook.feedback',
+      actor: 'hooks',
+      at: '2026-11-01T10:00:00.000Z',
+      outcome: 'applied',
+      target: `task:${task}`,
+      reason: `Tilbakemelding på ${task}: Tilbakemelding kjørte`,
+    });
+
+    const entries = (await admin.audit(digdir)).filter(
+      (e) => e.action === 'platform.hook.feedback',
+    );
+
+    expect(entries.length).toBeGreaterThan(0);
+    expect(JSON.stringify(entries)).not.toContain(task);
+    expect(entries.some((e) => e.target.startsWith('task:'))).toBe(false);
   });
 });
 

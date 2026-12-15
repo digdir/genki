@@ -45,7 +45,34 @@ const step = (j: Job, id: string) => {
   return found;
 };
 
-describe('a deploy to genki-test', () => {
+describe('a deploy to genki', () => {
+  it('deploys the one environment: no target to choose, and every Azure job in test and its concurrency group', () => {
+    const workflows = {
+      deploy,
+      infra: workflow('infra.yml'),
+      knowledge: workflow('knowledge-server.yml'),
+    };
+    for (const [name, w] of Object.entries(workflows)) {
+      const dispatch = (w.on.workflow_dispatch ?? {}) as { inputs?: Record<string, unknown> };
+      expect(Object.keys(dispatch.inputs ?? {}), name).not.toContain('environment');
+      expect(w.concurrency?.group, name).toBe('deploy-test');
+    }
+    const azure = Object.values(workflows).flatMap((w) =>
+      Object.entries(w.jobs).filter(([, j]) =>
+        JSON.stringify(j).includes('vars.AZURE_RESOURCE_GROUP'),
+      ),
+    );
+    expect(azure.map(([name]) => name)).toEqual([
+      'candidate',
+      'discard',
+      'deploy-test',
+      'apply',
+      'run',
+    ]);
+    for (const [name, j] of azure) expect(j.environment, name).toBe('test');
+    expect(read('.github/workflows/deploy.yml')).not.toMatch(/prod\.bicepparam|PROD_READY/);
+  });
+
   it('starts the new API as a candidate with no traffic and keeps the other apps as they are', () => {
     const run = step(job('candidate'), 'deploy').run ?? '';
     expect(run).toContain('apiRevisionSuffix="${{ steps.plan.outputs.suffix }}"');
@@ -63,7 +90,6 @@ describe('a deploy to genki-test', () => {
     expect(step(job('candidate'), 'deploy').run).toContain(' candidate=true');
     const others = [
       step(job('deploy-test'), 'deploy').run,
-      ...(job('deploy-prod').steps ?? []).map((s) => s.run),
       ...(workflow('infra.yml').jobs.apply?.steps ?? []).map((s) => s.run),
     ].join('\n');
     expect(others).toContain('az deployment group');
@@ -169,7 +195,11 @@ describe('a deploy to genki-test', () => {
     expect(rollback.some((s) => s.uses?.startsWith('actions/checkout@'))).toBe(true);
   });
 
-  it.each(['candidate', 'deploy-test'])(
+  it('leaves the worker running while the candidate deploys only the API', () => {
+    expect(JSON.stringify(job('candidate'))).not.toContain('scripts/worker-revisions.sh');
+  });
+
+  it.each(['deploy-test'])(
     'stops the worker before the %s deploy and starts its newest revision after it, whatever the deploy did',
     (name) => {
       const steps = job(name).steps ?? [];
@@ -416,6 +446,14 @@ describe('a deploy that takes minutes, not half an hour', () => {
       );
   });
 
+  it('serializes the push and deploy image builds for the same commit without cancelling either running build', () => {
+    expect(workflow('images.yml').jobs.build?.concurrency).toEqual({
+      group: 'images-${{ github.sha }}',
+      'cancel-in-progress': false,
+      queue: 'max',
+    });
+  });
+
   it('signs a build attestation for every image it builds', () => {
     const images = workflow('images.yml').jobs.build;
     expect(images?.permissions).toEqual({
@@ -455,6 +493,9 @@ describe('a deploy that takes minutes, not half an hour', () => {
     expect(step(job('candidate'), 'deploy').run).toContain(
       'deployInfrastructure="${{ steps.infra.outputs.infrastructure }}" infraFingerprint="${{ steps.infra.outputs.fingerprint }}"',
     );
+    expect(step(job('candidate'), 'deploy').run).toContain(
+      'deployDatabases="${{ steps.infra.outputs.databases }}" databaseFingerprint="${{ steps.infra.outputs.databaseFingerprint }}"',
+    );
     expect(job('candidate').outputs?.infrastructure).toBe(
       '${{ steps.infra.outputs.infrastructure }}',
     );
@@ -468,15 +509,25 @@ describe('a deploy that takes minutes, not half an hour', () => {
     expect(users.run).toContain(
       '--parameters deployInfrastructure="$infrastructure" infraFingerprint="$fingerprint"',
     );
+    expect(users.run).toContain('databases=$(sed -n \'s/^databases=//p\' <<< "$state")');
+    expect(users.run).toContain(
+      'database_fingerprint=$(sed -n \'s/^databaseFingerprint=//p\' <<< "$state")',
+    );
+    expect(users.run).toContain(
+      '--parameters deployDatabases="$databases" databaseFingerprint="$database_fingerprint"',
+    );
   });
 
   it('records the fingerprint when infra runs alone', () => {
     const infra = workflow('infra.yml').jobs.apply?.steps ?? [];
     expect(infra.find((s) => s.id === 'fingerprint')?.run).toContain(
-      'scripts/infra-state.sh "infra/env/$ENVIRONMENT.bicepparam" "$RG" true',
+      'scripts/infra-state.sh infra/env/test.bicepparam "$RG" true',
     );
     expect(infra.map((s) => s.run ?? '').join('\n')).toContain(
       'infraFingerprint="${{ steps.fingerprint.outputs.fingerprint }}"',
+    );
+    expect(infra.find((s) => s.id === 'fingerprint')?.run).toContain(
+      "grep -E '^(fingerprint|databaseFingerprint)='",
     );
   });
 
@@ -501,7 +552,7 @@ describe('a deploy that takes minutes, not half an hour', () => {
       "(needs.gate.result == 'success' || (needs.gate.result == 'skipped' && needs.candidate.outputs.url == ''))",
     );
     // A job without a status function is skipped when one before it was.
-    for (const name of ['candidate', 'gate', 'deploy-test', 'changelog', 'deploy-prod'])
+    for (const name of ['candidate', 'gate', 'deploy-test', 'changelog'])
       expect(job(name).if, name).toMatch(/^!cancelled\(\) && /);
   });
 
@@ -510,7 +561,7 @@ describe('a deploy that takes minutes, not half an hour', () => {
       .flatMap((j) => j.steps ?? [])
       .map((s) => s.run ?? '')
       .filter((run) => run.includes('/health"'));
-    expect(polls).toHaveLength(3);
+    expect(polls).toHaveLength(2);
     for (const run of polls) {
       expect(run).toContain('for _ in $(seq 1 60); do');
       expect(run).toContain('sleep 5');

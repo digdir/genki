@@ -150,6 +150,30 @@
     margin-inline-end: auto;
   }
 
+  /* Attach, retry and the mode chips in the corner «Ny tråd» has; send and scroll stay round. */
+  .uib-composer-attach,
+  .uib-composer-attachments .ds-button {
+    --dsc-button-border-radius: var(--genai-composer-button-radius, var(--ds-border-radius-xl));
+  }
+  .uib-composer-modes .ds-chip {
+    --dsc-chip-border-radius--checkbox: var(
+      --genai-composer-mode-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+
+  .uib-composer-modes {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: var(--genai-composer-modes-gap, var(--ds-size-1));
+    margin-inline-end: auto;
+  }
+
+  .uib-composer-attach:has(+ .uib-composer-modes) {
+    margin-inline-end: 0;
+  }
+
   .uib-composer-send {
     --dsc-button-border-radius: var(
       --genai-composer-send-border-radius,
@@ -189,6 +213,11 @@
 
   .uib-composer-frame[data-variant='inline'] .uib-composer-actions {
     order: 3;
+  }
+
+  .uib-composer-frame[data-variant='inline'] .uib-composer-modes {
+    order: 3;
+    margin-inline-end: 0;
   }
 
   .uib-composer-frame[data-variant='inline'] .uib-composer-send {

@@ -1,6 +1,15 @@
-import { Button, Dialog, Heading, Link, Paragraph, Popover } from '@digdir/designsystemet-react';
+import {
+  Alert,
+  Button,
+  Dialog,
+  Heading,
+  Link,
+  Paragraph,
+  Popover,
+} from '@digdir/designsystemet-react';
 import {
   approvalUsd,
+  demoBriefMaxChars,
   demoVoiceOf,
   demoVoices,
   filmCostUsd,
@@ -41,6 +50,8 @@ import {
 import {
   canRecord,
   clock,
+  ServiceAppPicker,
+  startPathOf,
   editHref,
   editionsOf,
   failureText,
@@ -83,15 +94,20 @@ const styleLabel: Record<FilmStyle, PlainKey> = {
   walkthrough: 'studio.lookWalkthrough',
 };
 
+const draftInvalidType = 'urn:genai:problem:demo-draft-invalid';
+
 const lengths = [
   { label: 'studio.length30', seconds: 30 },
   { label: 'studio.length60', seconds: 60 },
   { label: 'studio.length120', seconds: 120 },
+  { label: 'studio.length180', seconds: 180 },
+  { label: 'studio.length300', seconds: 300 },
 ] as const;
 
 const apps = [
   { label: 'studio.appPortal', app: 'portal' },
   { label: 'studio.appConsole', app: 'console' },
+  { label: 'studio.appServiceApp', app: 'service-app' },
 ] as const;
 
 const sceneChips = ['studio.chipShorter', 'studio.chipPlainer', 'studio.chipFormal'] as const;
@@ -158,6 +174,15 @@ const Head = ({
   );
 };
 
+const RecordsOn = ({ target }: { target: NonNullable<DemoDetail['serviceApp']> }) => {
+  const t = useT();
+  return 'hostname' in target ? (
+    <span className="dstudio-host">{t('demos.recordsOn', { hostname: target.hostname })}</span>
+  ) : (
+    <span className="dstudio-host is-bad">{target.message}</span>
+  );
+};
+
 const EmptyBoard = () => {
   const t = useT();
   return (
@@ -175,14 +200,18 @@ const EmptyBoard = () => {
 
 export const NewStudio = ({ api }: { api: ApiClient }) => {
   const t = useT();
-  const [length, setLength] = useState<number>(60);
+  const f = useFormat();
+  const [length, setLength] = useState<number | undefined>(undefined);
   const [app, setApp] = useState<DemoSpec['app']>('portal');
+  const [service, setService] = useState<string>();
+  const needsService = app === 'service-app' && !service;
   const [items, setItems] = useState<ChatItem[]>([
     { key: 'hello', role: 'director', text: t('studio.ideaHello') },
   ]);
   const [busy, setBusy] = useState(false);
-  const lengthName = t(lengths.find((l) => l.seconds === length)?.label ?? 'studio.length60');
+  const lengthLabel = lengths.find((l) => l.seconds === length)?.label;
   const appName = t(apps.find((a) => a.app === app)?.label ?? 'studio.appPortal');
+  const briefSuffix = length ? `\n${t('studio.ideaBrief', { seconds: length })}` : '';
   const save = async (spec: DemoSpec) => {
     const base = (slugOf(spec.title) || 'ny-film').slice(0, 60);
     for (const id of [base, `${base}-2`, `${base}-3`]) {
@@ -200,15 +229,19 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
       key: 'idea',
       role: 'user',
       text: idea,
-      note: `${lengthName} · ${appName}`,
+      note: lengthLabel ? `${t(lengthLabel)} · ${appName}` : appName,
     };
     setItems((all) => [...all, said, { key: 'typing', role: 'director', text: '', typing: true }]);
     setBusy(true);
+    const brief = `${idea}${briefSuffix}`;
     try {
-      const draft = await api.draftDemo(
-        `${idea}\n${t('studio.ideaBrief', { seconds: length, app: appName })}`,
-      );
-      const spec = { ...draft.spec, app, path: app === 'console' ? '/' : '/#/' };
+      const forService = app === 'service-app' && service ? { service } : {};
+      const draft = await api.draftDemo(brief, {
+        app,
+        ...forService,
+        ...(length && length >= 60 ? { minutes: Math.round(length / 60) } : {}),
+      });
+      const spec = { ...draft.spec, app, ...forService, path: startPathOf(app) };
       const saved = await save(spec);
       const seconds = spec.steps.reduce((sum, s) => sum + spokenSeconds(s.say), 0);
       handoff.set(saved.id, [
@@ -224,16 +257,21 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
       ]);
       navigate('/demos', { demo: saved.id });
     } catch (error) {
+      const broken =
+        error instanceof ApiError && error.problem?.type === draftInvalidType
+          ? draftErrorLines(t, error.problem.errors ?? [])
+          : undefined;
       setItems((all) => [
         ...all.filter((i) => !i.typing),
         {
           key: `failed-${all.length}`,
           role: 'director',
-          text:
-            error instanceof ApiError &&
-            error.problem?.type === 'urn:genai:problem:demo-writer-budget'
-              ? t('studio.draftBudget')
-              : t('studio.draftFailed'),
+          text: broken?.length
+            ? t('studio.draftInvalidRules')
+            : broken
+              ? t('studio.draftInvalid')
+              : briefProblem(t, f.number, error, brief, 'studio.draftFailed'),
+          ...(broken?.length ? { list: broken } : {}),
         },
       ]);
     } finally {
@@ -264,12 +302,13 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
           items={items}
           chips={chips}
           placeholder={t('studio.ideaPlaceholder')}
-          busy={busy}
+          busy={busy || needsService}
           allowEmpty
+          maxChars={demoBriefMaxChars - briefSuffix.length}
           onSend={(text) => void send(text)}
           onChip={(chip) => {
             const l = lengths.find((x) => t(x.label) === chip.label);
-            if (l) setLength(l.seconds);
+            if (l) setLength(l.seconds === length ? undefined : l.seconds);
             const a = apps.find((x) => t(x.label) === chip.label);
             if (a) setApp(a.app);
           }}
@@ -277,6 +316,14 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
           onClearScope={() => undefined}
         />
         <section className="dcanvas" aria-label={t('studio.canvas')}>
+          {app === 'service-app' ? (
+            <ServiceAppPicker
+              api={api}
+              id="dstudio-service"
+              value={service}
+              onChange={setService}
+            />
+          ) : null}
           <EmptyBoard />
         </section>
       </div>
@@ -371,6 +418,68 @@ const Look = ({
   );
 };
 
+const DeleteDemo = ({
+  api,
+  demo,
+  open,
+  onClose,
+}: {
+  api: ApiClient;
+  demo: DemoDetail;
+  open: boolean;
+  onClose: () => void;
+}) => {
+  const t = useT();
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) setError(undefined);
+  }, [open]);
+  const confirm = async () => {
+    setBusy(true);
+    try {
+      await api.deleteDemo(demo.id, t('studio.reasonDelete'), demo.version);
+      navigate('/demos');
+    } catch (e) {
+      setError(
+        e instanceof ApiError && e.problem?.type === 'urn:genai:problem:recording-open'
+          ? t('studio.deleteRecordingOpen')
+          : e instanceof ApiError && e.status === 409
+            ? t('demos.saveMoved')
+            : t('studio.deleteFailed'),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      closeButton={t('common.close')}
+      aria-labelledby="ddelete-h"
+    >
+      {open ? (
+        <div className="stack">
+          <Heading level={2} data-size="xs" id="ddelete-h">
+            {t('studio.deleteTitle', { title: demo.title })}
+          </Heading>
+          <Paragraph data-size="sm">{t('studio.deleteText')}</Paragraph>
+          {error ? <Alert data-color="danger">{error}</Alert> : null}
+          <div className="actions-row">
+            <Button data-color="danger" loading={busy} onClick={() => void confirm()}>
+              {t('studio.deleteDemo')}
+            </Button>
+            <Button variant="secondary" onClick={onClose}>
+              {t('common.cancel')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </Dialog>
+  );
+};
+
 const Share = ({
   api,
   demo,
@@ -434,10 +543,69 @@ const textFields = new Set(['say', 'chapter', 'title']);
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
 
-const directorProblem = (error: unknown): PlainKey => {
-  if (error instanceof ApiError && error.status === 503) return 'studio.directorUnavailable';
-  if (error instanceof ApiError && error.status === 429) return 'studio.draftBudget';
-  return 'studio.directorFailed';
+type Translate = ReturnType<typeof useT>;
+
+export const briefProblem = (
+  t: Translate,
+  formatNumber: (n: number) => string,
+  error: unknown,
+  sent: string,
+  fallback: PlainKey,
+): string => {
+  if (!(error instanceof ApiError)) return t(fallback);
+  if (error.status === 503) return t('studio.directorUnavailable');
+  if (error.status === 429) return t('studio.draftBudget');
+  if (error.status !== 400) return t(fallback);
+  if (sent.trim().length > demoBriefMaxChars)
+    return t('studio.briefTooLong', { max: formatNumber(demoBriefMaxChars) });
+  const errors = error.problem?.errors ?? [];
+  if (errors.some((e) => /key or token/.test(e.message))) return t('studio.briefHasKey');
+  return t('studio.briefRefusedPlain');
+};
+
+const draftRules: { match: RegExp; rule: PlainKey }[] = [
+  {
+    match: /^(not a screen of the demo app|ikke en skjerm i demoappen)/,
+    rule: 'studio.draftRuleScreen',
+  },
+  {
+    match: /^(not a step of the stored demo|ikke et steg i den lagrede demoen)/,
+    rule: 'studio.draftRuleKeep',
+  },
+  { match: /^(a draft has no links|et utkast har ingen lenker)/, rule: 'studio.draftRuleLink' },
+  { match: /never a selector/, rule: 'studio.draftRuleFocus' },
+  { match: /^Too big/, rule: 'studio.draftRuleTooLong' },
+];
+
+const cueOf = /(?:, and "(.{1,80})" is not|, og "(.{1,80})" er ikke det)$/;
+const stepOf = /^steps\.(\d{1,2})(?:\.|$)/;
+const shownLines = 6;
+
+export const draftErrorLines = (
+  t: Translate,
+  errors: readonly { path?: string; message: string }[],
+): string[] => {
+  const lines = [
+    ...new Set(
+      errors.map((e) => {
+        const found = cueOf.exec(e.message);
+        const cue = found?.[1] ?? found?.[2];
+        const rule = cue
+          ? t('studio.draftRuleCue', { cue })
+          : t(draftRules.find((r) => r.match.test(e.message))?.rule ?? 'studio.draftRuleOther');
+        const step = stepOf.exec(e.path ?? '')?.[1];
+        return step === undefined
+          ? t('studio.draftRuleFilm', { rule })
+          : t('studio.draftRuleScene', { n: Number(step) + 1, rule });
+      }),
+    ),
+  ];
+  return lines.length > shownLines
+    ? [
+        ...lines.slice(0, shownLines - 1),
+        t('studio.draftRulesMore', { count: lines.length - shownLines + 1 }),
+      ]
+    : lines;
 };
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -504,6 +672,7 @@ const StudioView = ({
   const total = scenes.reduce((sum, s) => Math.max(sum, s.from + s.seconds), 0);
   const [selected, setSelected] = useState<number | undefined>();
   const [sharing, setSharing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [flash, setFlash] = useState<{ text: string; color?: 'danger' } | undefined>();
   const [pendingItems, setPendingItems] = useState<ChatItem[]>([]);
   const [asking, setAsking] = useState(false);
@@ -706,7 +875,11 @@ const StudioView = ({
     } catch (error) {
       setPendingItems([
         { key: 'me', role: 'user', text },
-        { key: 'failed', role: 'director', text: t(directorProblem(error)) },
+        {
+          key: 'failed',
+          role: 'director',
+          text: briefProblem(t, f.number, error, text, 'studio.directorFailed'),
+        },
       ]);
     } finally {
       setAsking(false);
@@ -940,11 +1113,30 @@ const StudioView = ({
         open={sharing}
         onClose={() => setSharing(false)}
       />
+      <DeleteDemo api={api} demo={demo} open={deleting} onClose={() => setDeleting(false)} />
       <Head
         title={demo.title}
         stage={stage}
-        look={<Look demo={demo} busy={pending} onSave={saveLook} />}
-        actions={primary}
+        look={
+          <>
+            {demo.serviceApp ? <RecordsOn target={demo.serviceApp} /> : null}
+            <Look demo={demo} busy={pending} onSave={saveLook} />
+          </>
+        }
+        actions={
+          <>
+            {primary}
+            <Button
+              data-size="sm"
+              variant="tertiary"
+              data-color="danger"
+              disabled={pending}
+              onClick={() => setDeleting(true)}
+            >
+              {t('studio.deleteDemo')}
+            </Button>
+          </>
+        }
       />
       <div className="dstudio-body">
         <StudioChat

@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
-import { rightsFor } from './Shell';
+import { rightLabelsByLanguage } from '@genai/contracts';
+import { catalogueNav, navigationGroups, rightKeys, rightsFor } from './Shell';
+import { translator } from './i18n';
 import { mockAnsattporten, type AuthClient } from './auth';
 import { mockFetch } from './mock';
 import { withStudio } from './screens/design/studio.test-utils';
@@ -139,10 +141,8 @@ describe('shell', () => {
       'Oversikt',
       'Tjenester',
       'Delte tjenester',
-      'Dokumentsamlinger',
       'Katalog',
       'Prøveområde',
-      'Integrasjoner',
       'Statistikk',
       'Logg',
       'Tilgang',
@@ -174,7 +174,8 @@ describe('shell', () => {
   it.each([
     ['#/status', '#/developer/status'],
     ['#/developer/api/code', '#/developer/api'],
-    ['#/developer/settings', '#/settings/all'],
+    ['#/settings/all', '#/developer/settings'],
+    ['#/settings/all?setting=search.top_k', '#/developer/settings?setting=search.top_k'],
     ['#/step-flows', '#/developer/step-flows'],
     ['#/step-flows/ai-overview', '#/developer/step-flows/ai-overview'],
     ['#/log?tab=changes', '#/log/changes'],
@@ -183,13 +184,11 @@ describe('shell', () => {
     await waitFor(() => expect(window.location.hash).toBe(to));
   });
 
-  it('marks Integrasjoner, not Tjenester, as the current menu item on the step-flow page', async () => {
+  it('marks no main menu item, not Tjenester, on the step-flow page under For utviklere', async () => {
     await renderAt('#/developer/step-flows/ai-overview');
 
     const menu = screen.getByRole('navigation', { name: 'Hovedmeny' });
-    expect(
-      within(menu).getByRole('link', { name: 'Integrasjoner' }).getAttribute('aria-current'),
-    ).toBe('page');
+    expect(within(menu).queryByRole('link', { name: 'Integrasjoner' })).toBeNull();
     expect(within(menu).getByRole('link', { name: 'Tjenester' }).getAttribute('aria-current')).toBe(
       null,
     );
@@ -313,7 +312,7 @@ describe('shell', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((a) => a.textContent),
-    ).toEqual(['Profil', 'Kom i gang', 'Slik behandles data', 'Logg ut']);
+    ).toEqual(['Profil', 'Kom i gang', 'Slik behandles data', 'For utviklere', 'Logg ut']);
     expect(document.activeElement?.textContent).toBe('Profil');
 
     fireEvent.keyDown(window, { key: 'Escape' });
@@ -406,7 +405,7 @@ describe('shell', () => {
   it.each([
     ['/building-blocks', 'Katalog', 'Katalog'],
     ['/skills', 'Arbeidsinstrukser', 'Katalog'],
-    ['/playground', 'Prøveområdet', 'Prøveområde'],
+    ['/playground', 'Prøveområde', 'Prøveområde'],
   ])('renders the %s page and highlights %s in the menu', async (path, heading, item) => {
     await renderAt(`#${path}`);
 
@@ -546,21 +545,6 @@ describe('login through the platform login in live mode', () => {
   });
 });
 
-it('keeps the Dokumentsamlinger menu item free of a follow-up count', async () => {
-  const auth = mockAnsattporten(kari);
-  await auth.login();
-  window.location.hash = '#/services';
-  render(<App auth={auth} fetch={mockFetch()} live />);
-  const menu = await screen.findByRole('navigation', { name: 'Hovedmeny' });
-
-  await go('#/datasets');
-
-  expect(await screen.findByText('Trenger oppfølging (2)')).toBeTruthy();
-  expect(within(menu).getByRole('link', { name: /Dokumentsamlinger/ }).textContent).toBe(
-    'Dokumentsamlinger',
-  );
-});
-
 it('derives rights from the old read and write actions the same way as the API', () => {
   expect(rightsFor(['read'])).toEqual({ rights: ['use-services', 'view-usage'], labels: ['Lese'] });
   expect(rightsFor(['read', 'write']).rights).toEqual([
@@ -579,6 +563,16 @@ it('reads a right from its Altinn action name and shows the portal label for it'
     rights: ['manage-datasets', 'register-building-blocks'],
     labels: ['Administrere dokumentsamlinger', 'Legge til i katalogen'],
   });
+});
+
+it('names each right as the console and the API do, in both languages', () => {
+  for (const language of ['nb', 'en'] as const) {
+    const t = translator(language);
+    const labels = Object.fromEntries(
+      Object.entries(rightKeys).map(([right, key]) => [right, t(key)]),
+    );
+    expect(labels).toEqual(rightLabelsByLanguage[language]);
+  }
 });
 
 describe('language choice on the profile page', () => {
@@ -730,5 +724,19 @@ describe('the shell on a phone', () => {
 
     expect(screen.getByRole('menu', { name: 'Brukermeny' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Hovedmeny' })).toBeTruthy();
+  });
+});
+
+describe('the Katalog v4 navigation', () => {
+  const paths = (proto: boolean) =>
+    navigationGroups.flatMap((g) => catalogueNav(g.items, false, proto)).map((i) => i.path);
+
+  it('keeps Delte tjenester in the menu while Katalog does not list shared services', () => {
+    expect(paths(false)).toContain('/shared-services');
+    expect(paths(false)).not.toContain('/datasets');
+  });
+
+  it('folds Delte tjenester into Katalog when the techniques prototype lists them', () => {
+    expect(paths(true)).not.toContain('/shared-services');
   });
 });

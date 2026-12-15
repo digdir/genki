@@ -37,7 +37,7 @@ describe('the example data app server', () => {
   it('takes only local http addresses for the example apps', () => {
     expect(portOf('http://portal.localhost:5173')).toBe(5173);
     expect(portOf('http://localhost')).toBe(80);
-    expect(() => portOf('https://portal.genki-test.digdir.cloud')).toThrow(/not a local http/);
+    expect(() => portOf('https://portal.genki.digdir.cloud')).toThrow(/not a local http/);
     expect(() => portOf('http://example.com:5173')).toThrow(/not a local http/);
   });
 

@@ -27,7 +27,9 @@ import { useAsync } from '../../hooks';
 import { ErrorState, Loading } from '../../states';
 import { ApiError } from '../../api/error';
 import { useT, type PlainKey, type T } from '../../i18n';
+import type { Residency } from '../../types';
 import { FilePicker } from './FilePicker';
+import type { NewSource } from './model';
 import {
   fileProblem,
   platformEngine,
@@ -40,7 +42,7 @@ import {
   failureText,
 } from './live-model';
 
-type Source = 'web' | 'upload' | 'endpoint' | 'kudos';
+type Source = NewSource;
 type AuthKind = EndpointAuth['kind'];
 
 const urlPattern = /^https:\/\/[^\s.]+\.[^\s]+/;
@@ -60,6 +62,12 @@ const authKinds: [AuthKind, PlainKey][] = [
 ];
 
 const scopeChoices: SearchScope[] = ['tenant', 'all'];
+
+const endpointLocations: [Residency, PlainKey][] = [
+  ['norway', 'datasets.residencyNorwayLabel'],
+  ['eu', 'datasets.residencyEuLabel'],
+  ['global', 'datasets.residencyGlobalLabel'],
+];
 
 const frequencies: [Schedule, PlainKey][] = [
   ['daily', 'datasets.scheduleNightly'],
@@ -92,6 +100,7 @@ interface Form {
   auth: AuthKind;
   apiKey: string;
   apiKeyHeader: string;
+  endpointResidency: Residency;
   searchScope: SearchScope;
   reason: string;
   tried: boolean;
@@ -111,6 +120,7 @@ const blank: Form = {
   auth: 'api-key',
   apiKey: '',
   apiKeyHeader: '',
+  endpointResidency: 'global',
   searchScope: 'tenant',
   reason: '',
   tried: false,
@@ -196,12 +206,16 @@ export const LiveNewDataset = ({
   api,
   tenant,
   tenantName,
+  source = 'web',
+  back,
   onCreated,
   onCancel,
 }: {
   api: ApiClient;
   tenant: string;
   tenantName: string;
+  source?: Source;
+  back?: string | undefined;
   onCreated: (fullId: string) => void;
   onCancel: () => void;
 }) => {
@@ -209,7 +223,11 @@ export const LiveNewDataset = ({
   const fmt = useFormat();
   const tRef = useRef(t);
   tRef.current = t;
-  const [f, setF] = useState<Form>(blank);
+  const [f, setF] = useState<Form>(() => ({
+    ...blank,
+    source,
+    schedule: source === 'upload' ? 'none' : 'daily',
+  }));
   const [busy, setBusy] = useState('');
   const [failure, setFailure] = useState('');
   const summaryRef = useRef<ComponentRef<typeof ErrorSummary>>(null);
@@ -259,7 +277,7 @@ export const LiveNewDataset = ({
           tenant,
           {
             name: f.name.trim(),
-            residency: 'global',
+            residency: f.endpointResidency,
             searchScope: f.searchScope,
             endpointSource: { url: f.endpointUrl.trim(), auth: authOf(f) },
           },
@@ -351,7 +369,11 @@ export const LiveNewDataset = ({
 
   return (
     <div className="stack dataset-page new-dataset">
-      <BackLink label={t('datasets.title')} href="#/datasets" />
+      {back ? (
+        <BackLink label={t('datasets.backToService')} href={back} />
+      ) : (
+        <BackLink label={t('datasets.title')} href="#/datasets" />
+      )}
       <div className="stack-xs">
         <Heading level={1} data-size="md">
           {t('datasets.newTitle')}
@@ -461,6 +483,26 @@ export const LiveNewDataset = ({
               error={errors.endpointUrl}
               onChange={(e) => set({ endpointUrl: e.target.value })}
             />
+            <Field className="narrow-field">
+              <Label htmlFor="felt-sted">{t('datasets.endpointLocation')}</Label>
+              <Field.Description>{t('datasets.endpointLocationHelp')}</Field.Description>
+              <Select
+                id="felt-sted"
+                value={f.endpointResidency}
+                onChange={(e) =>
+                  set({
+                    endpointResidency:
+                      endpointLocations.find(([r]) => r === e.target.value)?.[0] ?? 'global',
+                  })
+                }
+              >
+                {endpointLocations.map(([value, label]) => (
+                  <Select.Option key={value} value={value}>
+                    {t(label)}
+                  </Select.Option>
+                ))}
+              </Select>
+            </Field>
             <Field className="narrow-field">
               <Label htmlFor="felt-innlogging">{t('datasets.endpointAuth')}</Label>
               <Select

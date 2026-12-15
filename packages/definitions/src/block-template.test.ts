@@ -151,6 +151,17 @@ describe('the declarative template language', () => {
     ]);
   });
 
+  it('lets an ask button name a mode of the chat block by its id, and nothing else', () => {
+    const ask = (mode: unknown) => ({
+      type: 'button',
+      text: { t: 'label' },
+      event: { name: 'ask', question: { t: 'label' }, mode },
+    });
+    expect(errorsOf(block(ask('summary')))).toEqual([]);
+    expect(pathsOf(block(ask('Not A Mode')))).toEqual(['spec.template.root.event.mode']);
+    expect(pathsOf(block(ask(42)))).toEqual(['spec.template.root.event.mode']);
+  });
+
   it('opens a document only by the index of a source', () => {
     const open = (source: string) =>
       each([{ type: 'button', text: { t: 'open' }, event: { name: 'open-document', source } }]);

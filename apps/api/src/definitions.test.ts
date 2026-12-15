@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { platformActor, shareOperatorOnlyType } from './admin.js';
+import { seedReason } from './definition-sources.js';
 import { digdir, files, klarsprak, klarsprakYaml, other, setup } from './testkit.js';
 
 describe('definitions API', () => {
@@ -22,6 +23,28 @@ describe('definitions API', () => {
     expect(overview.latest.publishedBy).toBe('employee:test:kari');
     expect(overview.latest.publishedByName).toBe('Kari Testansatt');
     expect(overview.versions[0]?.publishedByName).toBe('Kari Testansatt');
+  });
+
+  it('refuses a publish without a reason through the API and the admin, and publishes the seed with its reason', async () => {
+    const { send, admin, store } = setup();
+    const seed = platformActor('seed', digdir);
+
+    const unexplained = await send('/definitions', 'kari', {
+      body: { definition: klarsprak(), files },
+    });
+    const blank = await admin.publish(seed, { definition: klarsprak(), files, reason: '  ' });
+    const before = await store.versions('Service', digdir, 'klarsprak');
+    const seeded = await admin.publish(seed, {
+      definition: klarsprak(),
+      files,
+      reason: seedReason,
+    });
+
+    expect(unexplained.status).toBe(400);
+    expect(blank).toMatchObject({ ok: false, errors: [{ path: 'reason' }] });
+    expect(before).toEqual([]);
+    expect(seeded.ok).toBe(true);
+    expect((await store.versions('Service', digdir, 'klarsprak'))[0]?.reason).toBe(seedReason);
   });
 
   it('words the reason of a seeded version in the language of the person', async () => {

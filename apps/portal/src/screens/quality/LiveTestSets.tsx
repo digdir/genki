@@ -128,7 +128,13 @@ const ReachingJudges = ({
   );
 };
 
-const NewTestSet = ({ onCreate, busy }: { onCreate: (name: string) => void; busy: boolean }) => {
+export const NewTestSet = ({
+  onCreate,
+  busy,
+}: {
+  onCreate: (name: string) => void;
+  busy: boolean;
+}) => {
   const t = useT();
   const canManage = useRights().has('manage-services');
   const hintId = useId();
@@ -166,7 +172,7 @@ const NewTestSet = ({ onCreate, busy }: { onCreate: (name: string) => void; busy
   );
 };
 
-const CaseList = ({
+export const CaseList = ({
   cases,
   busy,
   marked,
@@ -176,7 +182,7 @@ const CaseList = ({
   cases: ServiceCase[];
   busy: boolean;
   marked: string[];
-  onMark: (id: string, on: boolean) => void;
+  onMark?: (id: string, on: boolean) => void;
   onDelete: (c: ServiceCase) => void;
 }) => {
   const t = useT();
@@ -197,7 +203,7 @@ const CaseList = ({
       {cases.map((c) => (
         <li key={c.id}>
           <div className="live-case">
-            {canManage ? (
+            {canManage && onMark ? (
               <Checkbox
                 label={<span className="case-input">{c.input}</span>}
                 checked={marked.includes(c.id)}

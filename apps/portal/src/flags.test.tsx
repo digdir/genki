@@ -10,7 +10,11 @@ import { renderAt, withFlags } from './test-utils';
 
 const Studio = () => (useFlag('blockStudio') ? <h2>Block Studio</h2> : null);
 
-const newFeatures = () => screen.findByRole('region', { name: 'Nye funksjoner' });
+const newFeatures = async () => {
+  const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
+  const heading = await within(region).findByRole('heading', { name: 'Ny utforming' });
+  return heading.closest('li') as HTMLElement;
+};
 
 beforeEach(() => {
   window.location.hash = '';
@@ -91,6 +95,19 @@ describe('feature flags in the portal', () => {
       'checked',
       true,
     );
+  });
+
+  it('no longer offers the new service page or the new Katalog under Nye funksjoner', async () => {
+    await renderAt('#/profile', withFlags({}));
+    const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
+    expect(within(region).queryByRole('heading', { name: 'Ny tjenesteside' })).toBeNull();
+    expect(within(region).queryByRole('heading', { name: 'Ny Katalog og prøveområde' })).toBeNull();
+  });
+
+  it('does not promise every member a switch for the whole organisation in the lead', async () => {
+    await renderAt('#/profile', withFlags({}));
+    const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
+    expect(region.textContent).not.toMatch(/for hele virksomheten/);
   });
 
   it('turns a flag on for the person alone and says it is on for you', async () => {

@@ -40,6 +40,23 @@ const match = (a: string[], b: string[]): Int32Array => {
 const same = (a: string[], b: string[]) =>
   a.length === b.length && a.every((line, i) => line === b[i]);
 
+const prefix = (lines: string[], start: string[]) => start.every((line, i) => lines[i] === line);
+
+const suffix = (lines: string[], end: string[]) =>
+  end.every((line, i) => lines[lines.length - end.length + i] === line);
+
+const sideBySide = (base: string[], ours: string[], theirs: string[]) => {
+  for (let at = 1; at < base.length; at += 1) {
+    const top = base.slice(0, at);
+    const bottom = base.slice(at);
+    if (prefix(ours, top) && suffix(theirs, bottom))
+      return [...theirs.slice(0, theirs.length - bottom.length), ...ours.slice(at)];
+    if (prefix(theirs, top) && suffix(ours, bottom))
+      return [...ours.slice(0, ours.length - bottom.length), ...theirs.slice(at)];
+  }
+  return undefined;
+};
+
 const around = (base: string[], ours: string[], theirs: string[]) => {
   let head = 0;
   while (head < base.length && head < theirs.length && base[head] === theirs[head]) head += 1;
@@ -50,11 +67,11 @@ const around = (base: string[], ours: string[], theirs: string[]) => {
     base[base.length - 1 - tail] === theirs[theirs.length - 1 - tail]
   )
     tail += 1;
-  if (head + tail !== base.length) return theirs;
+  if (head + tail !== base.length) return sideBySide(base, ours, theirs) ?? theirs;
   const added = theirs.slice(head, theirs.length - tail);
   if (head === 0) return [...added, ...ours];
   if (tail === 0) return [...ours, ...added];
-  return theirs;
+  return sideBySide(base, ours, theirs) ?? theirs;
 };
 
 export const mergeLines = (base: string[], ours: string[], theirs: string[]): string[] => {

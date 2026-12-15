@@ -18,12 +18,29 @@
       "types": "./dist/builder/index.d.ts",
       "default": "./dist/builder/index.js"
     },
+    "./figure": {
+      "source": "./src/figure/index.ts",
+      "types": "./dist/figure/index.d.ts",
+      "default": "./dist/figure/index.js"
+    },
+    "./figure.css": "./src/figure/figure.css",
+    "./composer-i18n": {
+      "source": "./src/composer/i18n.ts",
+      "types": "./dist/composer/i18n.d.ts",
+      "default": "./dist/composer/i18n.js"
+    },
     "./declarative": {
       "source": "./src/declarative/index.ts",
       "types": "./dist/declarative/index.d.ts",
       "default": "./dist/declarative/index.js"
     },
-    "./styles.css": "./src/ui-blocks.css"
+    "./seasonal": {
+      "source": "./src/seasonal/index.ts",
+      "types": "./dist/seasonal/index.d.ts",
+      "default": "./dist/seasonal/index.js"
+    },
+    "./styles.css": "./src/ui-blocks.css",
+    "./seasonal.css": "./src/seasonal/seasonal.css"
   },
   "scripts": {
     "build": "tsc -b"
@@ -31,16 +48,16 @@
   "dependencies": {
     "@genai/contracts": "0.0.0",
     "@genai/i18n": "0.0.0",
-    "@navikt/aksel-icons": "^8.18.0"
+    "@navikt/aksel-icons": "^8.24.0"
   },
   "peerDependencies": {
-    "@digdir/designsystemet-react": "^1.23.0",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "@digdir/designsystemet-react": "^1.24.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
-    "@types/react": "^19.3.0",
-    "jsdom": "^30.1.2"
+    "@types/react": "^19.3.3",
+    "jsdom": "^30.1.3"
   }
 }

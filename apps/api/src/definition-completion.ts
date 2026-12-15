@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { enterTenant } from './access.js';
 import { t } from './i18n/index.js';
 import { modelsForTenant } from './model-access.js';
+import { isResidency, newServiceResidency } from './residency.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
 import { strategyCatalogue, type StrategyEntry } from './strategy-catalogue.js';
 
@@ -57,8 +58,8 @@ export const completeService = (definition: Tree, sources: CompletionSources) =>
   const model = isTree(spec.model) ? spec.model : undefined;
   if (model && typeof model.primary === 'string' && model.residency === undefined) {
     const residency = sources.residencyOf(model.primary);
-    if (residency) {
-      model.residency = residency;
+    if (isResidency(residency)) {
+      model.residency = newServiceResidency(residency);
       applied.push({ path: 'spec.model.residency', rule: 'residency-from-model' });
     }
   }

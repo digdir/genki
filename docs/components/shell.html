@@ -148,19 +148,27 @@
                 columns, and the panel's own column keeps its width less the companion's. With
                 <code>keepWidth</code> it is the other way round: the companion keeps its
                 <code>width</code>, and the panel's own column takes every resize, so the panel's
-                <code>size.minWidth</code> is the own column's floor plus the companion's width. The
-                panel's button stands on the companion's row, at the card's edge, and folds both.
-                Where the panel fills the shell, the companion stands under the panel's own column.
+                <code>size.minWidth</code> is the own column's floor plus the companion's width.
+                With <code>keepWidth</code> and a <code>minWidth</code> of its own, the companion
+                gives way first where the panel is drawn under its design width, by a narrow window
+                or a drag, down to that floor, and the panel's own column keeps its design width
+                less the companion's; the panel's <code>size.minWidth</code> can then be that column
+                plus the companion's floor, so the panel docks in a narrower window. The panel's
+                button stands on the companion's row, at the card's edge, and folds both. Where the
+                panel fills the shell, the companion stands under the panel's own column, which
+                keeps its height up to half the panel however long the companion grows, while the
+                companion scrolls.
               </li>
               <li>
                 <code>children</code> and <code>mainPinned</code>: the main column, and what stays
                 at its top. <code>mainTitle</code>: the page's <code>h1</code>, such as the thread's
                 title, pinned at the top of the main column with a line under it; in the cards frame
-                it spans the card. Every title the shell draws looks alike, Heading xs on one line
-                cut with «…», and its text stands on the same line in every panel. Beside a title,
-                the panel's 44 button is centred on the title's line, standing 6 above it, so the
-                titles keep that line. <code>mainSize</code>: its floor and reading width, 640 and
-                800.
+                it spans the card. <code>mainActions</code>: controls on the title's line, at its
+                end, such as «Legg i prosjekt». Every title the shell draws looks alike, Heading xs
+                on one line cut with «…», and its text stands on the same line in every panel.
+                Beside a title, the panel's 44 button is centred on the title's line, standing 6
+                above it, so the titles keep that line. <code>mainSize</code>: its floor and reading
+                width, 640 and 800.
               </li>
               <li>
                 <code>frame</code>: <code>flush</code>, the default, or <code>cards</code>.
@@ -188,13 +196,25 @@
                 til skrivefeltet».
               </li>
               <li>
-                <code>frameWidth</code>: drawn in a host's preview of that width, as a builder's try
-                view draws it. The shell lays out for that width, not the window's, leaves the
-                page's <code>&lt;main&gt;</code> and skip links to the host, and titles the main
+                <code>ornament</code>: drawn first in the main column and in every open panel's box,
+                not on a rail, such as the seasonal string of lights. The host hides it from screen
+                readers.
+              </li>
+              <li>
+                <code>frameWidth</code>: drawn in a host's preview of that width, as Utforming draws
+                a built-in block. The builder's «Prøv» frames the service's own app instead, a page
+                of its own (ADR 0092). The shell lays out for that width, not the window's, leaves
+                the page's <code>&lt;main&gt;</code> and skip links to the host, and titles the main
                 column with an <code>h2</code>. A frame too narrow for an open panel beside the main
                 column gets the same panel over the shell, inside the frame, as a 1280 frame does
                 with a panel 660 wide: the host's page around it stays in reach and is never dimmed.
                 Where a page has no <code>matchMedia</code>, no media query matches.
+              </li>
+              <li>
+                <code>mainLabel</code>: names the shell's <code>&lt;main&gt;</code>, for a page
+                drawn in a frame of a page that has a <code>&lt;main&gt;</code> of its own, as the
+                builder's «Prøv» frames the service's app. A host's preview of a fixed width draws
+                no <code>&lt;main&gt;</code>, so it names none.
               </li>
               <li>
                 <code>gap</code> and <code>rail</code>: 32 and 67 by default, 12 and 76 for cards.
@@ -376,6 +396,21 @@
                     <td><code>--genai-shell-background</code></td>
                     <td><code>--ds-color-neutral-background-tinted</code></td>
                     <td>the page, the main column and the secondary panel (pinned)</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-shell-button-radius</code></td>
+                    <td><code>--ds-border-radius-xl</code></td>
+                    <td>
+                      in <code>cards</code>, the corners of the reader's button, «Lukk» and the
+                      entries in the profile and tools menus
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-shell-menu-radius</code></td>
+                    <td><code>--ds-border-radius-xl</code></td>
+                    <td>
+                      in <code>cards</code>, the corners of the profile menu and the tools menu
+                    </td>
                   </tr>
                   <tr>
                     <td><code>--genai-shell-primary-background</code></td>
@@ -582,6 +617,11 @@
                     <td>between what is in a pinned head</td>
                   </tr>
                   <tr>
+                    <td><code>--genai-shell-title-row-gap</code></td>
+                    <td><code>--ds-size-3</code></td>
+                    <td>between the main column's title and its controls</td>
+                  </tr>
+                  <tr>
                     <td><code>--genai-shell-pinned-padding-block-end</code></td>
                     <td><code>--ds-size-3</code></td>
                     <td>under a pinned head, above its line</td>
@@ -650,6 +690,14 @@
                     <td><code>--genai-shell-drawer-close-margin</code></td>
                     <td><code>--ds-size-3</code></td>
                     <td>above the head row and «Lukk …» of a panel that fills the shell</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-shell-drawer-content-max-height</code></td>
+                    <td><code>50%</code></td>
+                    <td>
+                      the most of a panel that fills the shell its own column keeps over a long
+                      companion
+                    </td>
                   </tr>
                   <tr>
                     <td><code>--genai-shell-tools-gap</code></td>
@@ -936,10 +984,143 @@
                 </tbody>
               </table>
             </div>
+            <h3>Christmas decorations</h3>
+            <p>
+              When the service's theme turns on <code>decorations.christmas</code>, the shell gets
+              <code>uib-christmas</code> from 1 December to 6 January: a string of lights at the top
+              of the main column and of every open panel (threads and filter, the tool panel, and a
+              panel that fills a narrow window), never on a rail; a small tree over the welcome and
+              over «Ingen kilder ennå»; a touch of snow along the top of «Ny tråd» and the send
+              button, gone while either has the keyboard's focus; snow on the field; a hat on the
+              reader's avatar and, in the cards frame, falling snow behind the cards, never in a
+              preview drawn in a host's page (<code>frameWidth</code>); «Prøv» frames the service's
+              own app, which draws it as at its address. Every string twinkles in step. No snow
+              falls and the lights stand still for a reader who prefers reduced motion. All of it is
+              hidden from screen readers, and buttons, links and focus keep their look.
+            </p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Variable</th>
+                    <th scope="col">Default</th>
+                    <th scope="col">Styles</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-size</code></td>
+                    <td>6px</td>
+                    <td>a bulb's width; its height is half again</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-drop</code></td>
+                    <td>5px</td>
+                    <td>how far a bulb hangs below the wire</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-border-radius</code></td>
+                    <td><code>--ds-border-radius-full</code></td>
+                    <td>a bulb's corner</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-first</code></td>
+                    <td><code>--ds-color-brand1-base-default</code></td>
+                    <td>the first bulb in four</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-second</code></td>
+                    <td><code>--ds-color-brand2-base-default</code></td>
+                    <td>the second bulb in four</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-third</code></td>
+                    <td><code>--ds-color-success-base-default</code></td>
+                    <td>the third bulb in four</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-fourth</code></td>
+                    <td><code>--ds-color-info-base-default</code></td>
+                    <td>the fourth bulb in four</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-lights-height</code></td>
+                    <td>14px</td>
+                    <td>the string of lights</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-lights-inset</code></td>
+                    <td><code>--ds-size-4</code></td>
+                    <td>the lights' margin from the main column's and a panel's sides</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-wire-width</code></td>
+                    <td>60px</td>
+                    <td>one swing of the wire</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-cap-height</code></td>
+                    <td>9px</td>
+                    <td>the snow on the field, half of it above its edge</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-cap-inset</code></td>
+                    <td><code>--ds-size-3</code></td>
+                    <td>the snow's margin from the field's sides</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-hat-size</code></td>
+                    <td>22px</td>
+                    <td>the hat on the reader's avatar</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-hat-top</code></td>
+                    <td>3px</td>
+                    <td>how far the hat stands above the profile button</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-hat-start</code></td>
+                    <td>12px</td>
+                    <td>the hat from the start of the profile button</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-tree-color</code></td>
+                    <td><code>--ds-color-success-text-subtle</code></td>
+                    <td>the tree over an empty state</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-frost-height</code></td>
+                    <td>5px</td>
+                    <td>the snow along the top of «Ny tråd» and the send button</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-frost-inset</code></td>
+                    <td>0</td>
+                    <td>that snow's margin from the button's sides</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-snow-color</code></td>
+                    <td><code>--ds-color-neutral-border-default</code></td>
+                    <td>the snow in light</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-snow-color-dark</code></td>
+                    <td><code>--ds-color-neutral-text-default</code></td>
+                    <td>the snow in dark</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
           <div class="wide">
             <h2>What we have learned</h2>
             <ul>
+              <li>
+                The tooltip on «Skjul …» and «Vis …» closes when its window loses focus or the
+                pointer leaves the page, as every tooltip in the blocks does: in the portal's «Prøv»
+                frame it stayed open when the portal took the focus, and floated away from its
+                button when the frame changed size.
+              </li>
               <li>
                 Made from kunnskapsassistenten's <code>layout/</code>: <code>Shell</code>,
                 <code>PanelSeparator</code>, <code>PanelHead</code>, <code>ViewHead</code>,

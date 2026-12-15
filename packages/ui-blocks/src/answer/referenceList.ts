@@ -1,3 +1,4 @@
+import type { Figure, FigureText } from '@genai/contracts/figures';
 import type { Locale } from '@genai/i18n';
 import { documentKeys, type Pairing } from '../sources/pairing.js';
 import type { SourceDocument } from '../sources/types.js';
@@ -12,6 +13,7 @@ export interface Reference {
   publisher?: string | undefined;
   pages: readonly PageRun[];
   url?: string | undefined;
+  credit?: string | undefined;
 }
 
 export interface ReferenceOptions {
@@ -73,7 +75,8 @@ export const references = (
           ),
         )
       : [];
-    const url = source.url?.trim();
+    const credit = source.kind === 'lookup' ? oneLine(source.credit?.text) : undefined;
+    const url = (source.url ?? (credit ? source.credit?.url : undefined))?.trim();
     return [
       {
         key,
@@ -83,6 +86,7 @@ export const references = (
         publisher: oneLine(source.publisher),
         pages,
         url: url && webAddress.test(url) ? url : undefined,
+        ...(credit ? { credit } : {}),
       },
     ];
   });
@@ -125,9 +129,31 @@ export const referencesMarkdown = (list: readonly Reference[], locale: Locale) =
         reference.footnotes.length ? `- [${reference.footnotes.join(', ')}]` : '-',
         ...(author ? [escaped(author), year, named] : [named, year]),
         pages ? `${pages}.` : undefined,
+        reference.credit ? escaped(reference.credit) : undefined,
         reference.url ? `<${reference.url}>` : undefined,
       ]
         .filter(Boolean)
         .join(' ');
     })
     .join('\n');
+
+export const figuresMarkdown = (
+  figures: readonly Figure[],
+  locale: Locale,
+  label: (n: number) => string,
+) => {
+  const own = (text: FigureText) => (locale === 'en' ? text.en || text.nb : text.nb || text.en);
+  return figures
+    .map((figure, i) =>
+      [
+        `- ${label(i + 1)}`,
+        `*${escaped(own(figure.title))}*.`,
+        escaped(own(figure.source.cite)),
+        figure.source.credit ? escaped(own(figure.source.credit)) : undefined,
+        figure.source.url ? `<${figure.source.url}>` : undefined,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    )
+    .join('\n');
+};

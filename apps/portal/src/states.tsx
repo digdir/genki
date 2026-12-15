@@ -131,6 +131,8 @@ export const limitOf = (error: unknown, t: T = nbT) => {
   if (!(error instanceof ApiError) || error.status !== 429) return undefined;
   if (error.problem?.type === 'urn:genai:problem:quota-exhausted')
     return { title: t('states.quotaUsedUp'), quota: true };
+  if (error.problem?.type === 'urn:genai:problem:service-cost-cap-reached')
+    return { title: t('states.serviceCostCapUsed'), quota: true };
   return {
     title: error.retryAfter
       ? t('states.tooManySeconds', { count: error.retryAfter })

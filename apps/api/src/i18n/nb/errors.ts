@@ -15,11 +15,13 @@ export const catalogErrors = defineNamespace({
   generationOfAnother: '{generation} er generasjonen til et annet datasett',
   knowledgeWrittenByWorker: 'kunnskapsdata skrives av bakgrunnstjenesten',
   knowledgePhrases:
-    'søkefraser kan ikke fylle et datasett i kunnskapsdatabasen før oppskriftene har dem',
+    'søkefraser kan ikke fylle et datasett i kunnskapsdatabasen før innlesingsoppsettet har dem',
   knowledgeOnePipeline:
     'et datasett i kunnskapsdatabasen fylles av én pipeline til medeiere er bygget; det har {pipelines}',
   knowledgeChunking:
     'oppdeling endres gjennom en ny generasjon, som ikke er bygget ennå; datasettets generasjon beholder oppdelingen den ble fylt med',
+  partsChunkingOffKnowledge:
+    'oppdeling fra konverteringen krever et datasett i kunnskapsdatabasen, der konverteringen lagres',
   knowledgeSourceKind:
     'en kilde av typen {kind} kan ikke fylle et datasett i kunnskapsdatabasen ennå',
   knowledgeBusy: 'kunnskapsserveren er opptatt, prøv igjen',
@@ -129,6 +131,9 @@ export const catalogErrors = defineNamespace({
   blockRefSettingNumber: 'innstillingen {key} for {ref} må være et tall',
   blockRefSettingMin: 'innstillingen {key} for {ref} må være minst {minimum}',
   blockRefSettingMax: 'innstillingen {key} for {ref} må være høyst {maximum}',
+  blockRefNoText: '{ref} har ingen tekst {key}',
+  blockRefSettingAddress:
+    'innstillingen {key} for {ref} må være en https-adresse eller en sti på nettstedet',
   hostedServiceOwnBlock:
     'utformingen til tjenesten har vertens eget designelement ({block}), som genkis assistentvert ikke tegner',
   noSuchClient: 'klienten finnes ikke',
@@ -182,6 +187,8 @@ export const catalogErrors = defineNamespace({
   tracingNoConnection: 'ingen kobling {id}',
   tracingNotCovered: 'ingen sporingskobling dekker tjenesten {service}',
   tracingCoveredTwice: 'to sporingskoblinger dekker tjenesten {service}: {ids}',
+  tracingOtherServiceSet:
+    'testsettet hører til {owner}, så tilfellene holdes utenfor sporingskoblingen til {service}',
   tracingResidencyForbids:
     'tjenestens lagringssted {residency} tillater ikke koblingens {connection}',
   gateOnSinkJudge:
@@ -293,7 +300,13 @@ export const knowledgeErrors = defineNamespace({
   jobRunNotReadmitted:
     'bare en kjøring i kø eller som pågår, som går som jobber og ikke er i ferd med å avbrytes, kan slippes inn igjen',
   datasetGone: 'dokumentsamlingen finnes ikke lenger',
-  parquetOneLocation: 'en Parquet-kilde trenger nøyaktig én av url, urls og huggingface',
+  parquetOneLocation: 'en Parquet-kilde trenger nøyaktig én av url, urls, huggingface og upload',
+  parquetUploadName: 'må være navnet på en .parquet-fil lastet opp til datasettet',
+  parquetUploadMissing: 'den opplastede Parquet-filen {upload} finnes ikke i datasettet',
+  parquetUploadTooLarge: 'den opplastede Parquet-filen {upload} er større enn {limit} byte',
+  parquetUploadScope: 'en opplastet Parquet-fil trenger datasettet sitt',
+  parquetListingBytes: 'Parquet-listen holder mer enn {parquetListingMaxBytes} byte med poster',
+  parquetNotARow: 'posten er ikke en Parquet-rad',
   parquetGlob: 'må være et .parquet-filmønster',
   parquetTableRequired: 'table kreves akkurat når urls er satt',
   parquetDuplicate: 'duplikat Parquet-rad-ID {sourceId} i tabellen {origin}',
@@ -306,7 +319,7 @@ export const knowledgeErrors = defineNamespace({
   parquetFileRange: 'ugyldig byteområde i Parquet-filen',
   parquetFileEnd: 'uventet slutt på den midlertidige Parquet-filen',
   parquetColumns: 'Parquet-filen har ingen kolonne {columns}',
-  parquetLookupLocation: 'et oppslag trenger nøyaktig én av file og url',
+  parquetLookupLocation: 'et oppslag trenger nøyaktig én av file, url og upload',
   parquetLookupFile: 'en oppslagsfil trenger en huggingface-kilde; bruk url ellers',
   parquetLookupRows: 'Parquet-oppslaget {file} har mer enn {maxRows} rader',
   parquetLookupMemory: 'Parquet-oppslaget {file} trenger mer enn {maxMemoryBytes} byte',
@@ -421,6 +434,7 @@ export const projectErrors = defineNamespace({
   datasetRequired: 'en dokumentsamling er påkrevd',
   filtersFieldValues: 'filters må være feltverdier',
   documentsList: 'documents er en liste med dokument-id-er',
+  leftOutList: 'leftOut er en liste med høyst {max} dokument-id-er på 1 til {length} tegn',
   inputObject: 'input er et objekt med feltverdier',
   estimateFirst: 'Beregn kostnaden før du starter',
   estimateRequired: 'en id for kostnadsberegningen er påkrevd',
@@ -473,7 +487,7 @@ export const qualityErrors = defineNamespace({
   writeQuestion: 'Skriv et spørsmål.',
   serviceNotPublished: 'Tjenesten er ikke publisert',
   noInstructionSuggestions:
-    'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Arbeidsmåte.',
+    'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Teknikk.',
   noInstructions: 'Tjenesten har ingen instruksjoner',
   testSetNotFound: 'Fant ikke testsettet',
   variantNotFound: 'Fant ikke varianten',
@@ -575,11 +589,16 @@ export const qualityErrors = defineNamespace({
   skillIncomplete: 'arbeidsinstruksen er ikke komplett',
   invalidAttachment: 'Ugyldig vedlegg',
   fileNeedsName: 'fila trenger et navn',
+  attachmentOutsideSkills: 'et vedlegg er en fil i skills/<id>/',
   fileLarge: 'fila er for stor',
   onlyOperatorsShares: 'bare operatører avgjør deling av ferdigheter',
-  onlyOperatorsShareRecipes: 'bare operatører deler oppskrifter',
-  noRecipeToShare: 'ingen publisert oppskrift {flow} å dele',
+  onlyOperatorsShareRecipes: 'bare operatører deler teknikker',
+  noRecipeToShare: 'ingen publisert teknikk {flow} å dele',
   noPendingShare: 'ingen ventende deling av {skill}',
+  noSuchVariant: 'Fant ikke varianten',
+  recipeStepReadsReference:
+    'et teknikksteg ville lest {{ }} i agentinnstillingene som en henvisning',
+  cannotSaveAsRecipe: 'en {id}-tjeneste kan ikke lagres som teknikk',
 });
 
 export const operationErrors = defineNamespace({
@@ -665,6 +684,10 @@ export const adapterErrors = defineNamespace({
   invocationFailed: 'Kjøringen av agenten feilet.',
   tooManyRequests: 'For mange forespørsler',
   discoveryLimited: 'Offentlig oppslag av agenter er begrenset per adresse.',
+  researchOff: 'Tjenesten har ikke dyp research.',
+  researchLimitReached: 'Månedens dyp research for denne tjenesten er brukt opp.',
+  modeOff: 'Tjenesten har ingen slik modus.',
+  modeLimitReached: 'Månedens kvote for denne modusen i tjenesten er brukt opp.',
 });
 
 export const definitionErrors = defineNamespace({
@@ -681,7 +704,7 @@ export const definitionErrors = defineNamespace({
     'Modellen «{id}» mangler {capabilities}, som oppsettet {strategy} trenger. Genki sjekket {checked} {date}.',
   tooManyEvents: 'Kjøringen ble stoppet fordi den laget mer enn {count} hendelser.',
   firstVariantChat: 'Den første varianten er standard og må kunne brukes i chat.',
-  onlyFlowTable: 'Bare arbeidsmåten Fast arbeidsflyt kan lage en tabell.',
+  onlyFlowTable: 'Bare teknikken Fast arbeidsflyt kan lage en tabell.',
   duplicateVariant: 'Varianten «{id}» finnes to ganger.',
   noPublishedFlow: 'Arbeidsflyten {flow} er ikke publisert.',
 });
@@ -694,9 +717,31 @@ export const routeErrors = defineNamespace({
   requestValidationFailed: 'Forespørselen er ugyldig',
   noAgentsAvailable: 'Ingen agenter er tilgjengelige',
   conversationNotFound: 'Fant ikke samtalen',
+  projectNotFound: 'Fant ikke prosjektet',
+  projectNameOrGoal: 'Gi prosjektet et navn eller et mål',
+  memoryServiceMissing: 'Oppgi tjenesten',
+  memoryOff: 'Tjenesten husker ikke brukere',
+  memoryNotFound: 'Fant ikke minnet',
+  memoryRefused: 'Tjenesten godtar ikke denne teksten',
+  memoryReadFailed: 'Klarte ikke å lese minnet',
+  aboutSaveFailed: 'Klarte ikke å lagre «Om deg»',
+  memorySettingFailed: 'Klarte ikke å lagre innstillingen',
+  memoryChangeFailed: 'Klarte ikke å endre minnet',
+  memoryForgetFailed: 'Klarte ikke å glemme minnet',
+  memoryForgetAllFailed: 'Klarte ikke å glemme alt',
+  memoryClearOwnTenant: 'bare virksomheten selv sletter minnet i tjenestene sine',
   unknownResidency: 'ukjent dataplassering {residency}',
   runNotStoppable: 'bare en kjøring som ble startet gjennom et API kan stoppes her',
   runFinished: 'kjøringen er allerede ferdig',
+  approvalPeopleOnly:
+    'bare en person i virksomheten, innlogget som seg selv, kan svare på en godkjenning',
+  approvalAssigned: 'godkjenningen er tildelt en annen',
+  approvalDecision: 'decision er approve eller reject',
+  approvalInterrupt: 'interrupt er id-en kjøringen venter på',
+  approvalAnswered: 'godkjenningen er allerede besvart',
+  runNotWaiting: 'kjøringen venter ikke på denne godkjenningen',
+  approvalExpired: 'fristen for godkjenningen har gått ut',
+  notAnApproval: 'kjøringen venter på et annet svar enn en godkjenning',
   evalRunEndedAs: 'kjøringen er allerede avsluttet som {state}',
   actorFilter: 'actor er me eller en aktør-id fra en kjøring i listen',
   frontendFilter: 'frontend er id-en til en registrert brukerflate',
@@ -752,6 +797,7 @@ export const demoErrors = defineNamespace({
   demoStillTrue: 'still er true eller utelatt',
   demoUnknownScreen: 'ikke en kjent skjerm i appen demoen viser',
   demoCueUnsaid: 'et stikkord er et ord steget sier',
+  demoCueUnsaidNamed: 'et stikkord er et ord steget sier, og {cue} er ikke det',
   demoClaimSource: 'en påstand trenger en kilde',
   directorNotAScene: 'ikke en scene i demoen',
   directorNotSetUp: 'demoregissøren er ikke satt opp',
@@ -823,6 +869,15 @@ export const demoErrors = defineNamespace({
   samplesByRecorder: 'prøvene lages av demoopptakeren',
   statusQueuedOrMissing: 'status må være queued eller missing',
   sampleTooLarge: 'en prøve er på høyst {maxBytes} byte',
+  serviceAppSignInOff: 'opptakeren logger inn i en tjenestes app bare på testnivået',
+  appSessionOnlyServiceApp: 'bare et opptak av en tjenestes app logger inn i en',
+  hostRefusedRecorder: '{hostname} avviste opptakeren',
+  serviceAppDraftInStudio: 'en demo av en tjenestes app starter i studioet med tjenesten sin',
+  serviceAppNamesService: 'en demo av en tjenestes app navngir tjenesten',
+  onlyServiceAppNamesService: 'bare en demo av en tjenestes app navngir en tjeneste',
+  serviceAppNoExampleData:
+    'en tjenestes app har ingen eksempeldata; den tas opp mot tjenesten selv',
+  serviceAppDraftService: 'et utkast av en tjenestes app navngir tjenesten, og bare det gjør det',
 });
 
 export const hostnameErrors = defineNamespace({
@@ -859,6 +914,22 @@ export const hostnameErrors = defineNamespace({
   binderStepMismatch: 'step_mismatch: kravet er på et annet steg',
 });
 
+export const serviceRequestErrors = defineNamespace({
+  serviceRequestWaiting: 'en forespørsel venter allerede på svar',
+  serviceRequestNotNeeded: 'gi adressen direkte i stedet',
+  serviceRequestOwnServices: 'virksomheten har egne tjenester allerede',
+  serviceRequestAlreadyShared: 'tjenesten er allerede delt',
+  serviceRequestServiceGone: 'tjenesten finnes ikke lenger',
+});
+
+export const memberNameErrors = defineNamespace({
+  memberNameOperatorsOnly: 'bare driftsansvarlige endrer navnelisten',
+  memberNameNoList: 'det finnes ingen navneliste',
+  memberNameNotFullName: 'et fullt navn, minst to ord',
+  memberNameAlreadyListed: 'navnet står allerede på listen',
+  memberNameNotFound: 'navnet finnes ikke på listen',
+});
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -871,4 +942,6 @@ export const errors = {
   definitionErrors,
   routeErrors,
   demoErrors,
+  serviceRequestErrors,
+  memberNameErrors,
 };

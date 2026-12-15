@@ -16,63 +16,41 @@ import {
   Tag,
   Textarea,
 } from '@digdir/designsystemet-react';
+import { altinnActionNames, altinnResourceTitle } from '@genai/contracts';
 import { intlLocale } from '@genai/i18n';
 import { useFormat } from '@genai/i18n/react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { AccessPeopleView, AccessPerson, ServiceAccess } from '../api/access';
 import { ApiError } from '../api/error';
 import { Icon } from '../components/Icon';
 import { navigate, useAsync } from '../hooks';
-import { useT, type PlainKey, type T } from '../i18n';
+import { useT, type T } from '../i18n';
 import type { ScreenProps } from '../screen';
 import type { PortalRight, ServiceSummaryView } from '../types';
-import { useRightLabels, useRights, useUserName } from '../Shell';
+import { rightLabel, useRightLabels, useRights, useUserName } from '../Shell';
 import { EmptyState, ErrorState, Loading } from '../states';
+import { AppLogin } from './AppLogin';
 import { NoAccess } from './NoAccess';
 import './access.css';
 
 type Tab = 'people' | 'services';
 type FilterKey = 'all' | PortalRight;
 
-const rightOrder: { right: PortalRight; label: PlainKey }[] = [
-  { right: 'use-services', label: 'access.rightUse' },
-  { right: 'manage-services', label: 'access.rightServices' },
-  { right: 'manage-datasets', label: 'access.rightDatasets' },
-  { right: 'register-building-blocks', label: 'access.rightBlocks' },
-  { right: 'view-usage', label: 'access.rightUsage' },
+const rightOrder: readonly PortalRight[] = [
+  'use-services',
+  'manage-services',
+  'manage-datasets',
+  'register-building-blocks',
+  'view-usage',
 ];
 
-const grantChoices: {
-  right: PortalRight;
-  label: PlainKey;
-  help: (t: T, tenant: string) => string;
-  altinn: PlainKey;
-}[] = [
-  {
-    right: 'use-services',
-    label: 'access.rightUse',
-    help: (t, tenant) => t('access.rightUseHelp', { tenant }),
-    altinn: 'rights.useServices',
-  },
-  {
-    right: 'manage-services',
-    label: 'access.rightServices',
-    help: (t) => t('access.rightServicesHelp'),
-    altinn: 'rights.manageServices',
-  },
-  {
-    right: 'manage-datasets',
-    label: 'access.rightDatasets',
-    help: (t) => t('access.rightDatasetsHelp'),
-    altinn: 'rights.manageDatasets',
-  },
-  {
-    right: 'view-usage',
-    label: 'access.rightUsage',
-    help: (t) => t('access.rightUsageHelp'),
-    altinn: 'rights.viewUsage',
-  },
-];
+const grantHelp: Record<PortalRight, (t: T, tenant: string) => string> = {
+  'use-services': (t, tenant) => t('access.rightUseHelp', { tenant }),
+  'manage-services': (t) => t('access.rightServicesHelp'),
+  'manage-datasets': (t) => t('access.rightDatasetsHelp'),
+  'register-building-blocks': (t) => t('access.rightBlocksHelp'),
+  'view-usage': (t) => t('access.rightUsageHelp'),
+};
 
 const orgNumberText = (org: string) =>
   /^\d{9}$/.test(org) ? `${org.slice(0, 3)} ${org.slice(3, 6)} ${org.slice(6)}` : org;
@@ -194,8 +172,8 @@ const PeopleTab = ({
 
   const rightsText = (person: AccessPerson) =>
     rightOrder
-      .filter((r) => person.rights.includes(r.right))
-      .map((r) => t(r.label))
+      .filter((r) => person.rights.includes(r))
+      .map((r) => rightLabel(t, r))
       .join(', ');
 
   if (isEmpty)
@@ -233,8 +211,8 @@ const PeopleTab = ({
           >
             <Select.Option value="all">{t('access.filterAll')}</Select.Option>
             {rightOrder.map((r) => (
-              <Select.Option key={r.right} value={r.right}>
-                {t(r.label)}
+              <Select.Option key={r} value={r}>
+                {rightLabel(t, r)}
               </Select.Option>
             ))}
           </Select>
@@ -375,6 +353,7 @@ const ServicesTab = ({
   const [saveError, setSaveError] = useState('');
   const [reasonShort, setReasonShort] = useState(false);
   const [saved, setSaved] = useState<{ service: string; text: string } | undefined>();
+  const [loginDirty, setLoginDirty] = useState(false);
   const collator = new Intl.Collator(intlLocale(f.locale));
 
   const users = people?.filter(canUse).length;
@@ -393,7 +372,8 @@ const ServicesTab = ({
     const s = savedState(d.service);
     return d.some !== s.some || (d.some && d.members.join('|') !== s.members.join('|'));
   };
-  const dirty = isDirty(draft);
+  const accessDirty = isDirty(draft);
+  const dirty = accessDirty || loginDirty;
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
@@ -552,13 +532,15 @@ const ServicesTab = ({
                   onChange={change}
                   onRemoveAsk={setRemoveAsk}
                   saved={saved?.service === s.id ? saved.text : undefined}
-                />
+                >
+                  <AppLogin api={api} tenant={tenant} service={s.id} onDirty={setLoginDirty} />
+                </ServiceEditor>
               ) : null}
             </li>
           );
         })}
       </ul>
-      {dirty && openService ? (
+      {accessDirty && openService ? (
         <div className="access-save-bar">
           <div className="access-save-text">
             <strong>{t('access.unsaved')}</strong>
@@ -618,6 +600,7 @@ const ServiceEditor = ({
   onChange,
   onRemoveAsk,
   saved,
+  children,
 }: {
   service: ServiceSummaryView;
   draft: Draft;
@@ -632,6 +615,7 @@ const ServiceEditor = ({
   onChange: (draft: Draft) => void;
   onRemoveAsk: (id: string | undefined) => void;
   saved: string | undefined;
+  children?: ReactNode;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -643,8 +627,8 @@ const ServiceEditor = ({
   const removing = removeAsk ? nameOf(removeAsk) : '';
   const rightsText = (p: AccessPerson) =>
     rightOrder
-      .filter((r) => p.rights.includes(r.right))
-      .map((r) => t(r.label))
+      .filter((r) => p.rights.includes(r))
+      .map((r) => rightLabel(t, r))
       .join(', ');
 
   return (
@@ -766,9 +750,10 @@ const ServiceEditor = ({
       ) : null}
       {saved ? (
         <p role="status" className="body-sm">
-          {saved} <a href="#/log/changes">{t('access.seeInLog')}</a>
+          {saved} <a href="#/log/changes?area=access">{t('access.seeInLog')}</a>
         </p>
       ) : null}
+      {children}
     </div>
   );
 };
@@ -809,11 +794,12 @@ const GrantDialog = ({
     else close();
   };
 
-  const chosen = grantChoices.filter((r) => picked.includes(r.right));
+  const chosen = rightOrder.filter((r) => picked.includes(r));
   const message = t('access.message', {
     count: chosen.length,
     name: who.trim() || t('access.colleague'),
-    rights: f.list(chosen.map((r) => `«${t(r.altinn)}»`)),
+    rights: f.list(chosen.map((r) => `«${altinnActionNames[r]}»`)),
+    resource: altinnResourceTitle,
     tenant: tenantName,
     org: orgNumberText(tenant),
     sender,
@@ -856,16 +842,14 @@ const GrantDialog = ({
           </Field>
           <Fieldset>
             <Fieldset.Legend>{t('access.dialogWhat')}</Fieldset.Legend>
-            {grantChoices.map((r) => (
+            {rightOrder.map((r) => (
               <Checkbox
-                key={r.right}
-                label={t(r.label)}
-                description={r.help(t, tenantName)}
-                checked={picked.includes(r.right)}
+                key={r}
+                label={rightLabel(t, r)}
+                description={grantHelp[r](t, tenantName)}
+                checked={picked.includes(r)}
                 onChange={() => {
-                  setPicked((all) =>
-                    all.includes(r.right) ? all.filter((k) => k !== r.right) : [...all, r.right],
-                  );
+                  setPicked((all) => (all.includes(r) ? all.filter((k) => k !== r) : [...all, r]));
                   setCopied('');
                 }}
               />
@@ -945,6 +929,8 @@ export const Access = ({ api, tenant, tenantName, route, live }: ScreenProps) =>
   const oldTab = route.query.get('tab');
   const moved = !sub && oldTab !== null && oldTabs.has(oldTab);
   const tab: Tab = sub === 'services' ? 'services' : 'people';
+  const { rights } = useRights();
+  const userName = useUserName();
   const [granting, setGranting] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [leaveAsk, setLeaveAsk] = useState(false);
@@ -985,6 +971,10 @@ export const Access = ({ api, tenant, tenantName, route, live }: ScreenProps) =>
   if (!live && route.query.get('view') === 'no-access')
     return <NoAccess name="Erik Strand" organisation={tenantName} embedded />;
   if (moved) return null;
+  const me = meState.status === 'ready' ? meState.data : undefined;
+  const groups = me?.rightsFrom === 'entra-groups' ? { contact: me.accessContact } : undefined;
+  if (live && rights.length === 0)
+    return <NoAccess name={userName} organisation={tenantName} embedded live groups={groups} />;
 
   const guarded = (go: () => void) => {
     if (dirty) setLeaveAsk(true);
@@ -1055,6 +1045,13 @@ export const Access = ({ api, tenant, tenantName, route, live }: ScreenProps) =>
               {t('access.fromGroups')}
             </Heading>
             <Paragraph>{t('access.fromGroupsText')}</Paragraph>
+            <Paragraph>
+              {groups?.contact
+                ? t('access.fromGroupsAsk', { contact: groups.contact })
+                : t.rich('access.fromGroupsAskDigdir', {
+                    link: (c) => <a href="#/contact">{c}</a>,
+                  })}
+            </Paragraph>
           </Alert>
           <OwnRights />
         </div>

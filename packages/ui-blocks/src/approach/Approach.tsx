@@ -1,11 +1,17 @@
 import { Card, Details, Divider, Link, List, Spinner } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
-import { CheckmarkIcon, RobotIcon } from '@navikt/aksel-icons';
+import {
+  CheckmarkIcon,
+  ExclamationmarkTriangleIcon,
+  RobotIcon,
+  StopIcon,
+  XMarkOctagonIcon,
+} from '@navikt/aksel-icons';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useT } from './i18n.js';
 import { linesOf, type ApproachLine } from './runs.js';
 
-export type ApproachStatus = 'done' | 'active' | 'waiting';
+export type ApproachStatus = 'done' | 'active' | 'waiting' | 'warning' | 'stopped' | 'failed';
 
 export interface ApproachDocument {
   title: string;
@@ -105,6 +111,28 @@ const useOwnOpen = (working: boolean) => {
 };
 
 type T = ReturnType<typeof useT>;
+
+const quiet = (status: ApproachStatus) => status === 'done' || status === 'warning';
+
+const StatusMark = ({ status }: { status: ApproachStatus }) =>
+  status === 'done' ? (
+    <CheckmarkIcon />
+  ) : status === 'active' ? (
+    <Spinner aria-hidden="true" data-size="2xs" />
+  ) : status === 'warning' ? (
+    <ExclamationmarkTriangleIcon />
+  ) : status === 'stopped' ? (
+    <StopIcon />
+  ) : status === 'failed' ? (
+    <XMarkOctagonIcon />
+  ) : null;
+
+const Flag = ({ status }: { status: ApproachStatus }) =>
+  status === 'warning' || status === 'stopped' || status === 'failed' ? (
+    <span className="uib-approach-step-flag" aria-hidden="true">
+      <StatusMark status={status} />
+    </span>
+  ) : null;
 
 /** How long a line took, «2,4 s», with the duration in ISO 8601 for the machine. */
 const StepTime = ({ ms, lead = '' }: { ms: number; lead?: string }) => {
@@ -292,11 +320,7 @@ export const Approach = ({
                 aria-current={step.status === 'active' ? 'step' : undefined}
               >
                 <span className="uib-approach-mark" aria-hidden="true">
-                  {step.status === 'done' ? (
-                    <CheckmarkIcon />
-                  ) : step.status === 'active' ? (
-                    <Spinner aria-hidden="true" data-size="2xs" />
-                  ) : null}
+                  <StatusMark status={step.status} />
                 </span>
                 <span className="uib-approach-entry">
                   <span className="uib-approach-step-title">
@@ -365,15 +389,16 @@ export const Approach = ({
                       data-status={step.status}
                       aria-current={step.status === 'active' ? 'step' : undefined}
                     >
+                      <Flag status={step.status} />
                       <span className="uib-approach-step-title">
                         {line.count > 1
                           ? t('approach.repeated', { title: step.title, count: line.count })
                           : step.title}
                       </span>
-                      {step.status === 'done' ? (
+                      {quiet(step.status) ? (
                         <span className="uib-visually-hidden">
                           {' '}
-                          {t('approach.hiddenStatus', { status: t('approach.done') })}
+                          {t('approach.hiddenStatus', { status: t(`approach.${step.status}`) })}
                         </span>
                       ) : (
                         <span className="uib-approach-step-status">
@@ -449,14 +474,15 @@ export const Approach = ({
                     data-status={step.status}
                     aria-current={step.status === 'active' ? 'step' : undefined}
                   >
+                    <Flag status={step.status} />
                     <span className="uib-approach-step-title">{titleOf(line, t)}</span>
                     {line.duration !== undefined && step.status !== 'waiting' ? (
                       <StepTime ms={line.duration} lead=" · " />
                     ) : null}
-                    {step.status === 'done' ? (
+                    {quiet(step.status) ? (
                       <span className="uib-visually-hidden">
                         {' '}
-                        {t('approach.hiddenStatus', { status: t('approach.done') })}
+                        {t('approach.hiddenStatus', { status: t(`approach.${step.status}`) })}
                       </span>
                     ) : (
                       <span className="uib-approach-step-status">

@@ -39,6 +39,7 @@ export const approvalBlock: Block<Record<string, unknown>, z.infer<typeof approv
   name: 'approval',
   version: '1',
   description: 'Pause the flow until a person answers, then continue with their answer',
+  pauses: true,
   input: z.looseObject({}),
   params: approvalParams,
   output: z.looseObject({ approved: z.boolean() }),
@@ -63,6 +64,7 @@ const agentParams = z.strictObject({
   variant: z.enum(['bundled', 'faithful']).default('bundled'),
   agent: z.record(z.string(), z.unknown()).default({}),
   retrieval: z.record(z.string(), z.unknown()).optional(),
+  serviceSettings: z.boolean().default(false),
 });
 
 const textOf = (parts: Part[]) =>
@@ -78,6 +80,13 @@ const sourcesOf = (parts: Part[]) =>
 export const agentBlock: Block<z.infer<typeof agentInput>, z.infer<typeof agentParams>> = {
   name: 'agent',
   version: '1',
+  models: [
+    { use: 'primary' },
+    { use: 'planner', fallback: 'primary' },
+    { use: 'judge', fallback: 'primary' },
+    { use: 'verifier', fallback: 'judge' },
+    { use: 'synthesis', fallback: 'primary' },
+  ],
   description: 'Run the agent loop (search, read, answer) as one step',
   input: agentInput,
   params: agentParams,
@@ -87,13 +96,17 @@ export const agentBlock: Block<z.infer<typeof agentInput>, z.infer<typeof agentP
     if (!agent)
       throw new Error(`step ${ctx.step} needs the agent strategy, and none is configured`);
     const base = ctx.config.knowledge ?? {};
-    const config = {
+    const own = {
       ...ctx.config,
       strategy: params.agent,
       ...(params.retrieval
         ? { knowledge: { ...base, retrieval: { ...(base.retrieval ?? {}), ...params.retrieval } } }
         : {}),
     };
+    const config =
+      params.serviceSettings && ctx.services.agentSettings
+        ? ctx.services.agentSettings(ctx.invocation, own)
+        : own;
     yield {
       type: 'kernel.notice',
       data: { kind: 'step', step: ctx.step, stage: 'agent', variant: params.variant },

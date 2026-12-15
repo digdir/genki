@@ -90,7 +90,12 @@ describe('the media route', () => {
         },
       },
     });
-    const run = await kernel.invoke(kari, 'figur', { data: { query: 'figur' } });
+    const run = await kernel.invoke(
+      kari,
+      'figur',
+      { data: { query: 'figur' } },
+      { entryPoint: 'openai' },
+    );
     await run.result;
     const fetch = (id: string) =>
       app.request(`/v1/tasks/${run.task}/media/${id}`, {
@@ -104,5 +109,77 @@ describe('the media route', () => {
     expect([...new Uint8Array(await own.arrayBuffer())]).toEqual([1, 2, 3]);
     expect(other.status).toBe(404);
     expect([...new Uint8Array(await other.arrayBuffer())]).not.toEqual([4, 5, 6]);
+  });
+});
+
+describe('who may fetch an answer’s media', () => {
+  const ola: Principal = { ...kari, subject: 'ola' };
+  const setup = () => {
+    const kernel = createKernel({
+      strategies: [strategy],
+      capabilities: [
+        { descriptor, strategy: { id: 'figur', version: '1' }, config: {}, grants: [] },
+      ],
+      ports: {},
+      policy: { decide: async () => ({ allow: true }) },
+      tasks: new InMemoryTaskStore(),
+      log: new InMemoryEventLog(),
+    });
+    const people: Record<string, Principal> = { kari, ola };
+    const threads = new Map([['c1', 'a']]);
+    const app = createOpenAiAdapter({
+      kernel,
+      resolver,
+      auth: {
+        authenticate: async (request) =>
+          people[request.headers.get('authorization')?.slice('Bearer '.length) ?? ''],
+      },
+      conversations: {
+        open: async () => ({ ok: false, code: 'conversation_not_found', message: 'no' }),
+        append: async () => undefined,
+        owns: async (request, id) => threads.get(id) === request.headers.get('x-user-id'),
+      },
+      media: {
+        get: async () => ({ body: new Uint8Array([1, 2, 3]), contentType: 'image/png' }),
+      },
+    });
+    const started = async (options: { entryPoint?: string; thread?: string }) => {
+      const run = await kernel.invoke(kari, 'figur', { data: { query: 'figur' } }, options);
+      await run.result;
+      return run.task;
+    };
+    const fetch = (task: string, who = 'kari', user?: string) =>
+      app.request(`/v1/tasks/${task}/media/own`, {
+        headers: { authorization: `Bearer ${who}`, ...(user ? { 'x-user-id': user } : {}) },
+      });
+    return { started, fetch };
+  };
+
+  it('serves it to the caller that asked, in its own conversation', async () => {
+    const { started, fetch } = setup();
+    const task = await started({ entryPoint: 'openai', thread: 'c1' });
+    expect((await fetch(task, 'kari', 'a')).status).toBe(200);
+  });
+
+  it('answers 404 to another user on the same app key, in a conversation or without one', async () => {
+    const { started, fetch } = setup();
+    const inThread = await started({ entryPoint: 'openai', thread: 'c1' });
+    const alone = await started({ entryPoint: 'openai' });
+    expect((await fetch(inThread, 'kari', 'b')).status).toBe(404);
+    expect((await fetch(alone, 'kari', 'b')).status).toBe(404);
+  });
+
+  it('serves a run without a conversation to its key when no end user is named', async () => {
+    const { started, fetch } = setup();
+    const alone = await started({ entryPoint: 'openai' });
+    expect((await fetch(alone)).status).toBe(200);
+  });
+
+  it('answers 404 to another caller, and for a run not started through /v1', async () => {
+    const { started, fetch } = setup();
+    const own = await started({ entryPoint: 'openai' });
+    const mcp = await started({ entryPoint: 'mcp' });
+    expect((await fetch(own, 'ola')).status).toBe(404);
+    expect((await fetch(mcp)).status).toBe(404);
   });
 });

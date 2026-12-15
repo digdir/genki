@@ -37,6 +37,7 @@
 - eval
 - jobs
 - valuehash
+- crypto-policy
 - i18n
 - identity
 - guardrails
@@ -73,6 +74,8 @@
 - langfuse
 - tenant-mcp
 - kudos
+- cellar
 - brreg
 - statsregnskapet
+- data-stortinget
 - headless-rag

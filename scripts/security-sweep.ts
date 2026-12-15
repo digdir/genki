@@ -1,18 +1,19 @@
 // Merges, checks and seals the findings of the scheduled security sweep; only maintainers can open them.
 import {
-  constants,
   createCipheriv,
   createDecipheriv,
   createHash,
   createPrivateKey,
   createPublicKey,
-  privateDecrypt,
-  publicEncrypt,
+  decapsulate,
+  encapsulate,
+  generateKeyPairSync,
+  hkdfSync,
   randomBytes,
   type KeyObject,
 } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const PASSES = ['tenancy', 'rights', 'secrets'] as const;
@@ -90,7 +91,7 @@ export const STEPS = [
   'merge',
   'coordinate',
 ] as const;
-const VERDICT_STEPS = ['keys', ...STEPS, 'seal'] as const;
+const VERDICT_STEPS = ['keys', 'probe', ...STEPS, 'seal', 'store', 'fallback'] as const;
 const OUTCOMES = ['success', 'failure', 'skipped', 'cancelled'] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
@@ -147,6 +148,9 @@ export function verdict(outcomes: string): { ok: boolean; summary: string } {
   const missed = missedSteps(o);
   const setup = [
     ...(o.keys === 'success' ? [] : [`key check ${o.keys ?? 'did not run'}`]),
+    ...(o.keys !== 'success' || o.probe === 'success'
+      ? []
+      : [`store check ${o.probe ?? 'did not run'}`]),
     ...(o.login === 'success' ? [] : [`Azure login ${o.login ?? 'did not run'}`]),
   ];
   const progress =
@@ -155,12 +159,18 @@ export function verdict(outcomes: string): { ok: boolean; summary: string } {
       .map(([step, outcome]) => `, ${step} ${outcome ?? 'did not run'}`)
       .join('');
   const sealed = o.seal === 'success';
+  const stored = sealed && o.store === 'success';
   const summary =
     [...setup, progress].join('; ') +
-    (sealed
+    (stored
       ? '; findings sealed for the maintainers. See the security sweep section in docs/review.md to open them.'
-      : '; nothing was sealed.');
-  return { ok: setup.length === 0 && missed.length === 0 && sealed, summary };
+      : sealed
+        ? `; findings sealed but not stored (store ${o.store ?? 'did not run'})` +
+          (o.fallback === 'success'
+            ? ', kept as a sealed artifact of this run instead.'
+            : ', and not kept anywhere.')
+        : '; nothing was sealed.');
+  return { ok: setup.length === 0 && missed.length === 0 && stored, summary };
 }
 
 export type Sealable = { confirmed: Finding[] } | { unconfirmed: MergedCandidate[] };
@@ -226,69 +236,329 @@ export function report(
   );
 }
 
+export const SEALED_SCHEMA = 'digdir.security-sweep.sealed/v2';
+
+interface Suite {
+  classical: 'x25519';
+  postQuantum: 'ml-kem-1024';
+  hash: 'sha256';
+  aead: 'aes-256-gcm';
+}
+
+export const SUITES: Readonly<Record<number, Suite>> = {
+  1: { classical: 'x25519', postQuantum: 'ml-kem-1024', hash: 'sha256', aead: 'aes-256-gcm' },
+};
+export const SEAL_FORMAT = 1;
+
 export interface Sealed {
-  schema: 'digdir.security-sweep.sealed/v1';
-  recipients: { id: string; key: string }[];
+  schema: typeof SEALED_SCHEMA;
+  format: number;
+  recipients: { id: string; classical: string; postQuantum: string; key: string }[];
   iv: string;
   tag: string;
   data: string;
 }
 
-const PEM = /-----BEGIN PUBLIC KEY-----[\s\S]+?-----END PUBLIC KEY-----/g;
-const MIN_RSA_BITS = 3072;
-
-export function publicKeys(text: string): KeyObject[] {
-  const keys = (text.match(PEM) ?? []).map((pem) => createPublicKey(pem));
-  if (keys.length === 0) throw new Error('no public key to seal the findings to');
-  for (const key of keys)
-    if (
-      key.asymmetricKeyType !== 'rsa' ||
-      (key.asymmetricKeyDetails?.modulusLength ?? 0) < MIN_RSA_BITS
-    )
-      throw new Error(`every key must be RSA with at least ${MIN_RSA_BITS} bits`);
-  return keys;
+export interface HybridPublicKey {
+  format: number;
+  id: string;
+  bytes: Buffer;
+  classical: KeyObject;
+  postQuantum: KeyObject;
 }
 
-const keyId = (key: KeyObject) =>
-  createHash('sha256')
-    .update(key.export({ type: 'spki', format: 'der' }))
-    .digest('hex')
-    .slice(0, 16);
+const LABEL = 'digdir.security-sweep.seal';
+const PUBLIC_ARMOR = 'GENKI SWEEP PUBLIC KEY';
+const PRIVATE_ARMOR = 'GENKI SWEEP PRIVATE KEY';
+const ARMOR = /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/g;
+const KEYGEN = 'node scripts/security-sweep.ts keygen ~/.config/genki/sweep.pem';
 
-const OAEP = { padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' };
+const armor = (label: string, bytes: Buffer) =>
+  `-----BEGIN ${label}-----\n${(bytes.toString('base64').match(/.{1,64}/g) ?? []).join('\n')}\n-----END ${label}-----\n`;
 
-export function seal(plaintext: string, keys: KeyObject[]): Sealed {
-  const dataKey = randomBytes(32);
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', dataKey, iv);
-  const data = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+const strictBase64 = (value: unknown, what: string) => {
+  const text = typeof value === 'string' ? value : '';
+  const bytes = Buffer.from(text, 'base64');
+  if (text === '' || bytes.toString('base64') !== text)
+    throw new Error(`${what} is not valid base64`);
+  return bytes;
+};
+
+const suiteOf = (format: unknown) => {
+  const suite = typeof format === 'number' ? SUITES[format] : undefined;
+  if (!suite) throw new Error(`unknown sealed format ${String(format)}`);
+  return suite;
+};
+
+const u16 = (n: number) => {
+  const b = Buffer.alloc(2);
+  b.writeUInt16BE(n);
+  return b;
+};
+
+const pack = (format: number, classical: Buffer, postQuantum: Buffer) =>
+  Buffer.concat([
+    Buffer.from([format]),
+    u16(classical.length),
+    classical,
+    u16(postQuantum.length),
+    postQuantum,
+  ]);
+
+function unpack(bytes: Buffer, what: string) {
+  const fail = () => new Error(`${what} is damaged`);
+  if (bytes.length < 5) throw fail();
+  const format = bytes.readUInt8(0);
+  const classicalEnd = 3 + bytes.readUInt16BE(1);
+  if (classicalEnd + 2 > bytes.length) throw fail();
+  const postQuantumEnd = classicalEnd + 2 + bytes.readUInt16BE(classicalEnd);
+  if (postQuantumEnd !== bytes.length) throw fail();
   return {
-    schema: 'digdir.security-sweep.sealed/v1',
-    recipients: keys.map((key) => ({
-      id: keyId(key),
-      key: publicEncrypt({ key, ...OAEP }, dataKey).toString('base64'),
-    })),
-    iv: iv.toString('base64'),
-    tag: cipher.getAuthTag().toString('base64'),
-    data: data.toString('base64'),
+    format,
+    classical: bytes.subarray(3, classicalEnd),
+    postQuantum: bytes.subarray(classicalEnd + 2, postQuantumEnd),
   };
 }
 
-export function open(sealed: Sealed, privateKeyPem: string): string {
-  const privateKey = createPrivateKey(privateKeyPem);
-  const id = keyId(createPublicKey(privateKey));
-  const recipient = sealed.recipients.find((r) => r.id === id);
-  if (!recipient) throw new Error('this key is not one the findings were sealed to');
-  const dataKey = privateDecrypt(
-    { key: privateKey, ...OAEP },
-    Buffer.from(recipient.key, 'base64'),
+const keyId = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+
+function hybridPublicKey(bytes: Buffer): HybridPublicKey {
+  const parts = unpack(bytes, 'a sweep public key');
+  const suite = suiteOf(parts.format);
+  const classical = createPublicKey({ key: parts.classical, format: 'der', type: 'spki' });
+  const postQuantum = createPublicKey({ key: parts.postQuantum, format: 'der', type: 'spki' });
+  if (
+    classical.asymmetricKeyType !== suite.classical ||
+    postQuantum.asymmetricKeyType !== suite.postQuantum
+  )
+    throw new Error(`a sweep public key must hold ${suite.classical} and ${suite.postQuantum}`);
+  return { format: parts.format, id: keyId(bytes), bytes, classical, postQuantum };
+}
+
+const keyKind = (label: string, body: string) => {
+  if (label.includes('RSA')) return 'an RSA key';
+  try {
+    const type = createPublicKey(
+      `-----BEGIN ${label}-----${body}-----END ${label}-----`,
+    ).asymmetricKeyType;
+    return type === 'rsa' ? 'an RSA key' : `a ${type ?? 'single-algorithm'} key`;
+  } catch {
+    return `a ${label}`;
+  }
+};
+
+export function publicKeys(text: string): HybridPublicKey[] {
+  const keys: HybridPublicKey[] = [];
+  for (const [, label = '', body = ''] of text.matchAll(ARMOR)) {
+    if (label !== PUBLIC_ARMOR)
+      throw new Error(
+        `every sweep key must be a hybrid X25519 + ML-KEM-1024 key, but ${keyKind(label, body)} was given. Generate one with \`${KEYGEN}\` and publish the public key it prints`,
+      );
+    keys.push(hybridPublicKey(strictBase64(body.replace(/\s+/g, ''), 'a sweep public key')));
+  }
+  if (keys.length === 0) throw new Error('no public key to seal the findings to');
+  return keys;
+}
+
+export function generateKeys(format = SEAL_FORMAT): { publicKey: string; privateKey: string } {
+  const suite = suiteOf(format);
+  const classical = generateKeyPairSync(suite.classical);
+  const postQuantum = generateKeyPairSync(suite.postQuantum);
+  const spki = (k: KeyObject) => k.export({ type: 'spki', format: 'der' });
+  const pkcs8 = (k: KeyObject) => k.export({ type: 'pkcs8', format: 'der' });
+  return {
+    publicKey: armor(
+      PUBLIC_ARMOR,
+      pack(format, spki(classical.publicKey), spki(postQuantum.publicKey)),
+    ),
+    privateKey: armor(
+      PRIVATE_ARMOR,
+      pack(format, pkcs8(classical.privateKey), pkcs8(postQuantum.privateKey)),
+    ),
+  };
+}
+
+function keyEncryptionKey(
+  suite: Suite,
+  format: number,
+  recipient: Buffer,
+  shared: [Buffer, Buffer],
+  ciphertexts: [Buffer, Buffer],
+) {
+  const transcript = createHash(suite.hash).update(recipient);
+  for (const c of ciphertexts) transcript.update(c);
+  const info = Buffer.concat([Buffer.from(LABEL), Buffer.from([format]), transcript.digest()]);
+  return Buffer.from(hkdfSync(suite.hash, Buffer.concat(shared), Buffer.alloc(0), info, 32));
+}
+
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+
+function aeadSeal(suite: Suite, key: Buffer, plaintext: Buffer, aad: Buffer) {
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv(suite.aead, key, iv, { authTagLength: TAG_BYTES });
+  cipher.setAAD(aad);
+  const data = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  return { iv, data, tag: cipher.getAuthTag() };
+}
+
+function aeadOpen(suite: Suite, key: Buffer, iv: Buffer, data: Buffer, tag: Buffer, aad: Buffer) {
+  if (iv.length !== IV_BYTES || tag.length !== TAG_BYTES)
+    throw new Error('the sealed file is damaged');
+  const decipher = createDecipheriv(suite.aead, key, iv, { authTagLength: TAG_BYTES });
+  decipher.setAAD(aad);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(data), decipher.final()]);
+}
+
+const header = (sealed: Pick<Sealed, 'schema' | 'format' | 'recipients'>) =>
+  Buffer.from(
+    JSON.stringify([
+      sealed.schema,
+      sealed.format,
+      sealed.recipients.map((r) => [r.id, r.classical, r.postQuantum, r.key]),
+    ]),
   );
-  const decipher = createDecipheriv('aes-256-gcm', dataKey, Buffer.from(sealed.iv, 'base64'));
-  decipher.setAuthTag(Buffer.from(sealed.tag, 'base64'));
-  return Buffer.concat([
-    decipher.update(Buffer.from(sealed.data, 'base64')),
-    decipher.final(),
-  ]).toString('utf8');
+
+const recipientAad = (format: number, id: string) => Buffer.from(`${LABEL}/${format}/${id}`);
+
+export function seal(plaintext: string, keys: HybridPublicKey[]): Sealed {
+  if (keys.length === 0) throw new Error('no public key to seal the findings to');
+  const format = SEAL_FORMAT;
+  const suite = suiteOf(format);
+  if (keys.some((k) => k.format !== format))
+    throw new Error(`every sweep key must be of format ${format}; generate one with \`${KEYGEN}\``);
+  const dataKey = randomBytes(32);
+  const recipients = keys.map((k) => {
+    const classical = encapsulate(k.classical);
+    const postQuantum = encapsulate(k.postQuantum);
+    const kek = keyEncryptionKey(
+      suite,
+      format,
+      k.bytes,
+      [classical.sharedKey, postQuantum.sharedKey],
+      [classical.ciphertext, postQuantum.ciphertext],
+    );
+    const wrapped = aeadSeal(suite, kek, dataKey, recipientAad(format, k.id));
+    return {
+      id: k.id,
+      classical: classical.ciphertext.toString('base64'),
+      postQuantum: postQuantum.ciphertext.toString('base64'),
+      key: Buffer.concat([wrapped.iv, wrapped.data, wrapped.tag]).toString('base64'),
+    };
+  });
+  const head = { schema: SEALED_SCHEMA, format, recipients } as const;
+  const body = aeadSeal(suite, dataKey, Buffer.from(plaintext, 'utf8'), header(head));
+  return {
+    ...head,
+    iv: body.iv.toString('base64'),
+    tag: body.tag.toString('base64'),
+    data: body.data.toString('base64'),
+  };
+}
+
+const hasExactly = (value: unknown, keys: string[]): value is Record<string, unknown> =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.keys(value).sort().join() === [...keys].sort().join();
+
+function checkedSealed(sealed: unknown): Sealed {
+  if (!hasExactly(sealed, ['schema', 'format', 'recipients', 'iv', 'tag', 'data']))
+    throw new Error('this is not a sealed sweep report this script can open');
+  if (sealed.schema !== SEALED_SCHEMA)
+    throw new Error(
+      `this sealed report is ${String(sealed.schema)}; only ${SEALED_SCHEMA} opens here`,
+    );
+  suiteOf(sealed.format);
+  const recipients = sealed.recipients;
+  if (
+    !Array.isArray(recipients) ||
+    !recipients.every(
+      (r) =>
+        hasExactly(r, ['id', 'classical', 'postQuantum', 'key']) &&
+        Object.values(r).every((v) => typeof v === 'string'),
+    )
+  )
+    throw new Error('the sealed file is damaged');
+  return sealed as unknown as Sealed;
+}
+
+function privateKeys(text: string) {
+  const [match, ...rest] = [...text.matchAll(ARMOR)];
+  if (!match || rest.length > 0 || match[1] !== PRIVATE_ARMOR)
+    throw new Error(`this is not a sweep private key; generate one with \`${KEYGEN}\``);
+  const parts = unpack(
+    strictBase64((match[2] ?? '').replace(/\s+/g, ''), 'the sweep private key'),
+    'the sweep private key',
+  );
+  const suite = suiteOf(parts.format);
+  const classical = createPrivateKey({ key: parts.classical, format: 'der', type: 'pkcs8' });
+  const postQuantum = createPrivateKey({ key: parts.postQuantum, format: 'der', type: 'pkcs8' });
+  if (
+    classical.asymmetricKeyType !== suite.classical ||
+    postQuantum.asymmetricKeyType !== suite.postQuantum
+  )
+    throw new Error(`the sweep private key must hold ${suite.classical} and ${suite.postQuantum}`);
+  const spki = (k: KeyObject) => createPublicKey(k).export({ type: 'spki', format: 'der' });
+  const bytes = pack(parts.format, spki(classical), spki(postQuantum));
+  return { format: parts.format, suite, id: keyId(bytes), bytes, classical, postQuantum };
+}
+
+export function open(input: Sealed, privateKeyText: string): string {
+  const sealed = checkedSealed(input);
+  const suite = suiteOf(sealed.format);
+  const key = privateKeys(privateKeyText);
+  if (key.format !== sealed.format)
+    throw new Error(`this key is format ${key.format}, the report is format ${sealed.format}`);
+  const recipient = sealed.recipients.find((r) => r.id === key.id);
+  if (!recipient) throw new Error('this key is not one the findings were sealed to');
+  const ciphertexts: [Buffer, Buffer] = [
+    strictBase64(recipient.classical, 'the sealed file'),
+    strictBase64(recipient.postQuantum, 'the sealed file'),
+  ];
+  const kek = keyEncryptionKey(
+    suite,
+    sealed.format,
+    key.bytes,
+    [decapsulate(key.classical, ciphertexts[0]), decapsulate(key.postQuantum, ciphertexts[1])],
+    ciphertexts,
+  );
+  const wrapped = strictBase64(recipient.key, 'the sealed file');
+  const dataKey = aeadOpen(
+    suite,
+    kek,
+    wrapped.subarray(0, IV_BYTES),
+    wrapped.subarray(IV_BYTES, wrapped.length - TAG_BYTES),
+    wrapped.subarray(wrapped.length - TAG_BYTES),
+    recipientAad(sealed.format, key.id),
+  );
+  return aeadOpen(
+    suite,
+    dataKey,
+    strictBase64(sealed.iv, 'the sealed file'),
+    strictBase64(sealed.data, 'the sealed file'),
+    strictBase64(sealed.tag, 'the sealed file'),
+    header(sealed),
+  ).toString('utf8');
+}
+
+export function storageAccount(name: string): string {
+  if (!/^[a-z0-9]{3,24}$/.test(name))
+    throw new Error(
+      'no private store for the findings: set the repository variable SECURITY_SWEEP_STORAGE_ACCOUNT to the storage account that holds the security-sweep container',
+    );
+  return name;
+}
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function writerLogin(clientId: string, tenantId: string) {
+  if (!GUID.test(clientId) || !GUID.test(tenantId))
+    throw new Error(
+      'no identity to store the findings with: set the repository variables SECURITY_SWEEP_WRITER_CLIENT_ID (the deploy output securitySweepWriterClientId) and SECURITY_SWEEP_TENANT_ID',
+    );
+  return { clientId, tenantId };
 }
 
 export interface ExecutionMessage {
@@ -373,6 +643,8 @@ const passOutputs = () => {
 function main(command: string | undefined, args: string[]) {
   if (command === 'keys') {
     publicKeys(env('SWEEP_PUBLIC_KEYS'));
+    storageAccount(env('SWEEP_STORAGE_ACCOUNT'));
+    writerLogin(env('SWEEP_WRITER_CLIENT_ID'), env('SWEEP_TENANT_ID'));
     return;
   }
   if (command === 'merge') {
@@ -418,18 +690,29 @@ function main(command: string | undefined, args: string[]) {
     if (!ok) process.exitCode = 1;
     return;
   }
+  if (command === 'keygen') {
+    const [keyPath] = args;
+    if (!keyPath) throw new Error('usage: security-sweep.ts keygen <private-key-path>');
+    const { publicKey, privateKey } = generateKeys();
+    mkdirSync(dirname(keyPath), { recursive: true, mode: 0o700 });
+    writeFileSync(keyPath, privateKey, { flag: 'wx', mode: 0o600 });
+    process.stdout.write(publicKey);
+    return;
+  }
   if (command === 'open') {
     const [sealedPath, keyPath] = args;
     if (!sealedPath || !keyPath)
       throw new Error(
-        'usage: security-sweep.ts open <security-sweep.sealed.json> <private-key.pem>',
+        'usage: security-sweep.ts open <security-sweep.sealed.json> <private-key-path>',
       );
     process.stdout.write(
       open(JSON.parse(readFileSync(sealedPath, 'utf8')) as Sealed, readFileSync(keyPath, 'utf8')),
     );
     return;
   }
-  throw new Error('usage: security-sweep.ts keys | merge | seal | verdict | open <sealed> <key>');
+  throw new Error(
+    'usage: security-sweep.ts keys | merge | seal | verdict | keygen <key> | open <sealed> <key>',
+  );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url))

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApiClient, type Demo, type DemoRecording } from './api';
 import { Demos } from './screens/Demos';
+import { RecordingScreen } from './screens/demos/Recording';
 import { cuesOf } from './screens/demos/film';
 
 document.getAnimations ??= () => [];
@@ -183,6 +184,41 @@ describe('a demo', () => {
     render(<Demos api={apiFor({})} demo="borte" />);
 
     expect(await screen.findByText('Fant ikke demoen')).toBeTruthy();
+  });
+});
+
+describe('a failed recording', () => {
+  const show = (failure: NonNullable<DemoRecording['failure']>) =>
+    render(
+      <RecordingScreen
+        api={apiFor({
+          '/operator/recordings/r9': recording({ id: 'r9', status: 'failed', failure }),
+          '/operator/demos/playground': {
+            ...demo({ ready: 'Prøveområdet' }),
+            genkiVersion: null,
+            recordings: [],
+          },
+        })}
+        id="r9"
+      />,
+    );
+
+  it('says the start page never became ready only when the recorder waited for it', async () => {
+    show({ step: 0, command: '["wait","--text","Prøveområdet"]', message: 'timeout' });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Startsiden ble aldri klar' }),
+    ).toBeTruthy();
+  });
+
+  it('says a recording that stopped before the first step did so, with the reason it gave', async () => {
+    show({ step: 0, message: 'the recording could not be handed to the job' });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Opptaket stoppet før første steg' }),
+    ).toBeTruthy();
+    expect(screen.queryByText('Startsiden ble aldri klar')).toBeNull();
+    expect(screen.getByText('the recording could not be handed to the job')).toBeTruthy();
   });
 });
 

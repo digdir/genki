@@ -42,7 +42,15 @@ import {
   type DraftRunner,
   type ModelPrice,
 } from '../draft-runner.js';
-import { requireRight, rightRefused, type Right } from '../rights.js';
+import {
+  holdsAnyRight,
+  requireAnyRight,
+  requireRight,
+  rightRefused,
+  runLogReaders,
+  type Right,
+} from '../rights.js';
+import { guestOfTask } from '../app-guests.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from '../http.js';
 import { failureOf, failureReason } from '../failures.js';
 import type { DirectoryEntry } from '../extensions.js';
@@ -65,6 +73,8 @@ import {
 } from '../internal-services.js';
 import { rightBeyondHolder } from '../key-policies.js';
 import { timedStep } from '../request-timing.js';
+import { answersApproval } from '../tenant-run-approval.js';
+import { hiddenKeptTurns, type KeptTurnsOf } from '../kept-turns.js';
 
 export type TaskChannel = 'api-key' | 'interface' | 'api' | 'playground' | 'batch';
 
@@ -213,6 +223,8 @@ export interface PortalRouteDeps {
   usageEvents?(tasks: string[]): Promise<{ task: string; data: unknown }[]>;
   eventsOfType?(tasks: string[], type: string): Promise<Event[]>;
   erasures?(tenant: string, tasks: string[]): Promise<TaskErasure[]>;
+  /** The runs that read a kept document, whose question others may not read (ADR 0077). */
+  keptTurns?: KeptTurnsOf;
   apiKeys: TenantApiKeys;
   connections: ConnectionRegistry;
   requirementFor(tenant: string, service: string): ServiceRequirement;
@@ -228,11 +240,15 @@ export interface PortalRouteDeps {
   serviceHealth?(tenant: string, service: string): Promise<ServiceHealth | undefined>;
   lifecycle?(tenant: string, service: string): Promise<LifecycleView>;
   names?: { namesOf(actors: string[]): Promise<Map<string, string>> };
+  /** The display name of an app's guest who is still kept, for the run log. */
+  guestName?: (tenant: string, client: string, personKey: string) => Promise<string | undefined>;
   lockdown?: Lockdown;
   traces?: { enabled: boolean; content: boolean };
   qualityWarnings?(tenant: string): Promise<{ service: string; message: string }[]>;
   batchTasks?(tenant: string): Promise<Set<string>>;
   drafts?: DraftRunner;
+  /** Whether a worker reads PDF, Word and HTML sent with a question, so the portal offers them. */
+  convertsUploads?: boolean;
   gatewayUsage?: UsageReads;
   countingRule?(): CountingRule;
   testRunnerKeys?: boolean;
@@ -655,6 +671,10 @@ export const osloMidnight = (at: Date) => {
   return new Date(Date.UTC(parts.year ?? 0, (parts.month ?? 1) - 1, parts.day ?? 1) - offset);
 };
 
+export const minPeopleShown = 5;
+
+const shownPeople = (count: number) => (count >= minPeopleShown ? count : null);
+
 const percentile = (sorted: number[], share: number) =>
   sorted[Math.max(0, Math.ceil(share * sorted.length) - 1)] ?? 0;
 
@@ -744,12 +764,18 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     (await deps.definitions.capabilities()).filter((c) => c.service.tenant === tenant);
 
   const serviceOf = (caps: CompiledCapability[], capabilityId: string) => {
-    const unpinned = capabilityId.replace(/@\d+$/, '');
+    const unpinned = capabilityId
+      .replace(/@\d+$/, '')
+      .replace(/\.(?:research|mode\.[a-z][a-z0-9-]*)$/, '');
     return caps.find((c) => c.capability.descriptor.id === unpinned)?.service.id ?? capabilityId;
   };
 
   const environmentOf = (t: Task) =>
-    t.service.environment ?? (/@\d+$/.test(t.service.capability.id) ? null : 'prod');
+    t.service.environment ??
+    (/@\d+$/.test(t.service.capability.id) &&
+    !/\.(?:research|mode\.[a-z][a-z0-9-]*)@\d+$/.test(t.service.capability.id)
+      ? null
+      : 'prod');
 
   const withoutHiddenServiceKeys = async (tenant: string) =>
     shownKeys(deps.definitions, tenant, await deps.apiKeys.list(tenant));
@@ -1029,12 +1055,27 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     );
   };
 
-  const taskActors = async (tasks: Task[], tenant: string, keyed: Map<string, TenantApiKey>) => {
+  const taskActors = async (all: Task[], tenant: string, keyed: Map<string, TenantApiKey>) => {
+    // A memory run shows only its cost, never the person (ADR 0088).
+    const tasks = all.filter((t) => originOf(t.service.capability.id) !== 'memory');
     const refs = tasks.map((t) => {
       const [issuer = '', subject = ''] = refOf(t.principal.id);
       return { task: t.id, kind: t.principal.kind, issuer, subject, id: actorIdOf(t, tenant) };
     });
     const keys = new Map([...keyed].map(([id, k]) => [id, k.name]));
+    const guestNames = new Map(
+      await Promise.all(
+        tasks.flatMap((t) => {
+          const guest = t.tenant === tenant ? guestOfTask(t) : undefined;
+          return guest
+            ? [
+                (async () =>
+                  [t.id, await deps.guestName?.(tenant, guest.client, guest.personKey)] as const)(),
+              ]
+            : [];
+        }),
+      ),
+    );
     const people = await deps.names?.namesOf(
       refs.filter((r) => r.kind === 'employee').map((r) => `${r.kind}:${r.issuer}:${r.subject}`),
     );
@@ -1048,11 +1089,19 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
             ? { kind: 'api-key' as const, ...id, ...(key ? { name: key } : {}) }
             : r.kind === 'employee'
               ? { kind: 'person' as const, ...id, ...(person ? { name: person } : {}) }
-              : { kind: 'system' as const };
+              : r.kind === 'guest'
+                ? (() => {
+                    const name = guestNames.get(r.task);
+                    return { kind: 'guest' as const, ...(name ? { name } : {}) };
+                  })()
+                : { kind: 'system' as const };
         return [r.task, actor] as const;
       }),
     );
   };
+
+  const configIn = (caps: CompiledCapability[]) => (capability: string) =>
+    caps.find((c) => c.capability.descriptor.id === capability)?.capability.config;
 
   const taskViews = async (
     tenant: string,
@@ -1060,7 +1109,12 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     tasks: Task[],
     withInput: boolean,
     withUsage: boolean,
+    viewer: Principal,
   ) => {
+    const hidden = await hiddenKeptTurns(deps.keptTurns, viewer, tasks, {
+      managesServices: withInput,
+      configOf: configIn(caps),
+    });
     const keys = tasks.some((t) => refOf(t.principal.id)[0] === LEGACY_KEY_ISSUER)
       ? await keysOf(tenant)
       : new Map<string, TenantApiKey>();
@@ -1092,15 +1146,39 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     return tasks.map((t) => {
       const base = taskBase(caps, t);
       const erasure = erasures.get(t.id);
-      const excerpt = withInput && !erasure ? excerptOf(inputs.get(t.id) ?? '') : '';
+      const excerpt =
+        withInput && !erasure && !hidden.has(t.id) ? excerptOf(inputs.get(t.id) ?? '') : '';
       return {
         ...(withUsage ? taskRow(caps, t, usage.get(t.id)) : base),
         serviceName: names.get(base.service) ?? base.service,
         ...(excerpt ? { excerpt } : {}),
         ...(erasure ? { erasure } : {}),
+        ...(hidden.has(t.id) ? { contentHidden: 'kept-document' as const } : {}),
         actor: actors.get(t.id) ?? { kind: 'system' as const },
         channel: channels.get(t.id) ?? null,
         ...(frontendOf(t, tenant) ? { frontend: frontendOf(t, tenant) } : {}),
+        ...(t.tenant === tenant
+          ? {
+              cancellable:
+                t.parent === undefined &&
+                t.entryPoint !== undefined &&
+                !['completed', 'failed', 'cancelled'].includes(t.status),
+            }
+          : {}),
+        ...(t.tenant === tenant &&
+        t.status === 'interrupted' &&
+        t.pendingInterrupt &&
+        answersApproval(t.pendingInterrupt)
+          ? {
+              interrupt: {
+                id: t.pendingInterrupt.id,
+                reason: t.pendingInterrupt.reason,
+                ...(t.pendingInterrupt.expiresAt
+                  ? { expiresAt: t.pendingInterrupt.expiresAt }
+                  : {}),
+              },
+            }
+          : {}),
       };
     });
   };
@@ -1110,9 +1188,20 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     candidates: Task[],
     needle: string,
     withInput: boolean,
+    viewer: Principal,
+    caps: CompiledCapability[],
   ) => {
     const byRun = candidates.filter((t) => t.id.toLowerCase().includes(needle));
-    const rest = candidates.filter((t) => !t.id.toLowerCase().includes(needle));
+    // A kept turn's question is not searched for a viewer who may not read it.
+    const hidden = withInput
+      ? await hiddenKeptTurns(deps.keptTurns, viewer, candidates, {
+          managesServices: withInput,
+          configOf: configIn(caps),
+        })
+      : new Set<string>();
+    const rest = candidates.filter(
+      (t) => !t.id.toLowerCase().includes(needle) && !hidden.has(t.id),
+    );
     const [inputs, erased] = withInput
       ? await Promise.all([
           inputTexts(rest.map((t) => t.id)),
@@ -1244,6 +1333,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       nested.set(date, inner);
       bump(inner, key, tally);
     };
+    const people = new Map<string, Set<string>>();
     const durations = new Map<string, number[]>();
     const dailyDurations = new Map<string, number[]>();
     const failedRuns = new Map<string, number>();
@@ -1277,6 +1367,11 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       const title = found?.serviceName ?? found?.capability.descriptor.title;
       if (title && !titles.has(service)) titles.set(service, title);
       bump(byService, service, tally);
+      if (t.principal.kind === 'employee') {
+        const seen = people.get(service) ?? new Set<string>();
+        seen.add(JSON.stringify([t.principal.tenant ?? '', t.principal.id]));
+        people.set(service, seen);
+      }
       const took = t.endedAt ? Date.parse(t.endedAt) - Date.parse(t.createdAt) : Number.NaN;
       if (Number.isFinite(took) && took >= 0) {
         durations.set(service, [...(durations.get(service) ?? []), took]);
@@ -1456,6 +1551,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
         ...r,
         usage: { ...r.usage, ...tallied(`service|${r.service}`) },
         latency: latencyOf(durations.get(r.service) ?? []),
+        people: shownPeople(people.get(r.service)?.size ?? 0),
         ...(titles.has(r.service) ? { title: titles.get(r.service) } : {}),
       })),
       byModel: withGateway
@@ -1555,7 +1651,9 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       warnings: s.warnings,
       runsThisWeek: s.runsThisWeek,
     }));
-    const recent = latest.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
+    const recent = holdsAnyRight(g.principal, g.tenant, runLogReaders)
+      ? latest.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5)
+      : [];
     const recentUsage = seesUsage
       ? await timedStep('recentUsage', () => usageByTask(recent.map((t) => t.id)))
       : undefined;
@@ -1899,6 +1997,8 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       return problem(c, 400, 'Invalid request', [
         { path: 'actor', message: 'actor is me, or an actor id from a run row' },
       ]);
+    const readsLog = requireAnyRight(g.principal, g.tenant, runLogReaders);
+    if (!readsLog.ok && actor !== 'me') return rightRefused(c, readsLog.problem);
     const frontend = c.req.query('frontend')?.trim() || undefined;
     if (frontend !== undefined && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(frontend))
       return problem(c, 400, 'Invalid request', [
@@ -1936,6 +2036,8 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
           rows.slice(0, taskSearchWindow).map((r) => byId.get(r.id) as Task),
           needle,
           requireRight(g.principal, g.tenant, 'manage-services').ok,
+          g.principal,
+          caps,
         )
       : rows;
     const shown = matching.slice(offset, offset + limit).map((r) => byId.get(r.id) as Task);
@@ -1947,6 +2049,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
           shown,
           requireRight(g.principal, g.tenant, 'manage-services').ok,
           requireRight(g.principal, g.tenant, 'view-usage').ok,
+          g.principal,
         ),
         failuresOf(shown.filter((t) => t.status === 'failed').map((t) => t.id)),
       ]),
@@ -1967,6 +2070,8 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
   app.get('/tenants/:tenant/service-failures', async (c) => {
     const g = await guard(c);
     if (g instanceof Response) return g;
+    const readsLog = requireAnyRight(g.principal, g.tenant, runLogReaders);
+    if (!readsLog.ok) return rightRefused(c, readsLog.problem);
     const asked = c.req.query('from');
     const from = asked && !Number.isNaN(Date.parse(asked)) ? new Date(asked) : osloMidnight(now());
     const since = from.toISOString();
@@ -2037,6 +2142,9 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       ![serviceOrigin, ...trialOrigins].includes(originOf(found.service.capability.id))
     )
       return problem(c, 404, 'Not found');
+    const readsLog = requireAnyRight(g.principal, g.tenant, runLogReaders);
+    if (!readsLog.ok && !startedByCaller(found, g.principal, g.tenant))
+      return rightRefused(c, readsLog.problem);
     const [[view], failures] = await Promise.all([
       taskViews(
         g.tenant,
@@ -2044,6 +2152,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
         [found],
         requireRight(g.principal, g.tenant, 'manage-services').ok,
         requireRight(g.principal, g.tenant, 'view-usage').ok,
+        g.principal,
       ),
       failuresOf(found.status === 'failed' ? [found.id] : []),
     ]);
@@ -2091,7 +2200,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       return problem(c, 400, 'Invalid request', [{ path: 'definition', message: 'required' }]);
     return c.json({
       fields: await deps.drafts.inputFields(g.principal, g.tenant, body.definition),
-      files: fileInputOf(body.definition),
+      files: fileInputOf(body.definition, { converted: deps.convertsUploads === true }),
     });
   });
 

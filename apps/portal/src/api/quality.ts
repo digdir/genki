@@ -72,6 +72,7 @@ export interface EvalRun {
   /** How many times the run was taken up again after a restart. */
   resumed?: number;
   cost?: number | null;
+  answerCost?: number | null;
   metrics?: Record<string, MetricSummary>;
   incomplete?: {
     evaluator: string;

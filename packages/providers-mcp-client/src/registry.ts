@@ -55,6 +55,7 @@ export const connectionInput = z.strictObject({
   documentUrl: httpsUrl.optional(),
   operations: z.array(z.string().min(1).max(200)).max(200).optional(),
   writes: z.boolean().optional(),
+  citable: z.boolean().optional(),
 });
 
 export type Connection = z.infer<typeof connectionInput>;

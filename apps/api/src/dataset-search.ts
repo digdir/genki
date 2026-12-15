@@ -1,7 +1,7 @@
 import type { Principal } from '@genai/contracts';
 import { KernelError, type PortContext } from '@genai/kernel';
 import { mayUseModels, withModelAdmission } from '@genai/composition';
-import { uploadDocumentId, uploadPrefix } from '@genai/ingest';
+import { isParquetUpload, uploadDocumentId, uploadPrefix } from '@genai/ingest';
 import type { BlobStore } from '@genai/port-blob';
 import {
   capabilitiesOf,
@@ -16,7 +16,7 @@ import {
 } from '@genai/port-knowledge';
 import type { Context, Env, Hono, Schema } from 'hono';
 import { z } from 'zod';
-import { enterTenant, type Access } from './access.js';
+import { enterTenant, refusedAnyRight, type Access } from './access.js';
 import { readBlockPolicy } from './building-blocks.js';
 import type { CatalogRegistry } from './catalog-registry.js';
 import { latestOf, writerCounts } from './dataset-status.js';
@@ -27,7 +27,7 @@ import type { TrackedWork } from './tracked-work.js';
 import { t } from './i18n/index.js';
 import { verdict } from './playground.js';
 import { quotaRefused } from './rate-limit.js';
-import { requireRight, type Right } from './rights.js';
+import { datasetContentReaders, requireRight, type Right } from './rights.js';
 
 export interface DatasetSearchHit {
   id: string;
@@ -400,6 +400,8 @@ export interface DocumentChunk {
   position?: number;
   page?: number;
   pageEnd?: number;
+  /** The heading of the section the chunk is cut from, the innermost, when the engine keeps one. */
+  heading?: string;
   text: string;
 }
 
@@ -469,6 +471,8 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     const tenant = c.req.param('tenant') ?? '';
     const entered = enterTenant(c, deps.access, principal, tenant);
     if ('response' in entered) return { response: entered.response };
+    const lacking = refusedAnyRight(c, entered.principal, tenant, datasetContentReaders);
+    if (lacking) return { response: lacking };
     const asked = c.req.param('id') ?? '';
     const ids = new Set(
       [asked, deps.catalog.qualify(tenant, asked)].map((id) => deps.knowledge.resolve(id) ?? id),
@@ -492,10 +496,13 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     if (item.scope !== tenant || !deps.blobs) return new Map<string, OriginalFile>();
     const prefix = uploadPrefix(item.id, tenant);
     return new Map(
-      (await deps.blobs.list(tenant, prefix)).map((b) => [
-        uploadDocumentId(tenant, b.path),
-        { name: b.path.slice(prefix.length), size: b.size, type: b.contentType },
-      ]),
+      // An uploaded Parquet file is a table a parquet pipeline reads, never a document of its own.
+      (await deps.blobs.list(tenant, prefix))
+        .filter((b) => !isParquetUpload(b.path))
+        .map((b) => [
+          uploadDocumentId(tenant, b.path),
+          { name: b.path.slice(prefix.length), size: b.size, type: b.contentType },
+        ]),
     );
   };
 
@@ -831,11 +838,14 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
 const chunkView = (hit: Hit): DocumentChunk => {
   const page = pageOf(hit.fields.page);
   const pageEnd = pageOf(hit.fields.pageEnd);
+  const path = hit.fields.headingPath;
+  const heading = Array.isArray(path) ? path.at(-1) : undefined;
   return {
     id: hit.id,
     ...(hit.position === undefined ? {} : { position: hit.position }),
     ...(page === undefined ? {} : { page }),
     ...(pageEnd === undefined ? {} : { pageEnd }),
+    ...(typeof heading === 'string' && heading !== '' ? { heading } : {}),
     text: hit.text,
   };
 };

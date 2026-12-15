@@ -28,6 +28,15 @@ describe('a line in the organisation log', () => {
     },
   );
 
+  it('marks a person who acted through Claude in Utforming', () => {
+    const line = auditLine(
+      entry({ actor: 'employee:test:kari', actorName: 'Kari Nordmann', via: 'design-connector' }),
+      translator('nb'),
+    );
+
+    expect(line.sentence).toMatch(/^Kari Nordmann via Claude /);
+  });
+
   it('names an operator by the name the API gives, never by the stored id', () => {
     const t = translator('en');
     const named = auditLine(entry({ actorName: 'Kari Nordmann' }), t);

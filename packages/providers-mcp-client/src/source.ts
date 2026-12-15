@@ -113,6 +113,7 @@ export class McpToolSource extends PinnedToolSource {
         description: tool.description,
         input: tool.input,
         origin: 'mcp',
+        ...(state.connection.citable ? { citable: true } : {}),
       }),
       call: async (input) => {
         if (typeof input !== 'object' || input === null || Array.isArray(input))

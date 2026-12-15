@@ -270,7 +270,7 @@ export const pgvectorEngine = (options: PgvectorEngineOptions = {}): PgvectorEng
           options.searchConcurrency ?? searchConcurrencyFor(readerPool.options.max ?? 10),
         ),
     });
-    return { ...reads, profiles };
+    return { ...reads, profiles, documentListing: () => ({ query: true, sort: [] }) };
   };
   const owner = options.knowledge?.owner;
   let serverReady: Promise<void> | undefined;

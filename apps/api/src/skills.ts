@@ -18,7 +18,7 @@ import {
   type Score,
   type TestCase,
 } from '@genai/eval';
-import { BlobError, storeZip, type ZipEntry } from '@genai/port-blob';
+import { BlobError, pathIn, storeZip, type ZipEntry } from '@genai/port-blob';
 import { parseSkillRef, skillDecorator, skillResolver } from '@genai/composition';
 import type { RuntimeSkill } from '@genai/strategy-single-call';
 import { optimiserResultMime, type OptimiserResult } from '@genai/strategy-builder';
@@ -39,6 +39,7 @@ import {
 } from './platform-services.js';
 import { requireRight, rightRefused, type Right } from './rights.js';
 import { actorNameOf, changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
+import { platformRefusalPatterns } from './refusal-patterns.js';
 
 export type SkillStatus = 'draft' | 'published';
 export type SkillShareState = 'none' | 'pending_digdir' | 'shared' | 'rejected';
@@ -243,6 +244,28 @@ const invalidId = {
   message: 'must be lowercase letters, digits and dashes, and not import or imports',
 };
 const segmentPattern = /^[A-Za-z0-9æøåÆØÅ][A-Za-z0-9æøåÆØÅ._-]*$/;
+
+/** A skill attachment is a file in `skills/<id>/`, never elsewhere in the organisation's files (ADR 0077). */
+export const skillAttachmentPath = (path: unknown): path is string =>
+  pathIn(path, 'skills') &&
+  path.split('/').length === 3 &&
+  slugPattern.test(path.split('/')[1] ?? '');
+
+const outsideAttachments = (definition: unknown) => {
+  const spec = isRecord(definition) && isRecord(definition.spec) ? definition.spec : {};
+  const attachments = Array.isArray(spec.attachments) ? (spec.attachments as unknown[]) : [];
+  return attachments.flatMap((attachment, i) => {
+    const blob = isRecord(attachment) ? attachment.blob : undefined;
+    return blob === undefined || skillAttachmentPath(blob)
+      ? []
+      : [
+          {
+            path: `spec.attachments.${i}.blob`,
+            message: 'an attachment is a file in skills/<id>/',
+          },
+        ];
+  });
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -617,7 +640,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
     const attachmentSizes: Record<string, number> = {};
     for (const attachment of Array.isArray(attachments) ? attachments : []) {
       const blob = isRecord(attachment) ? attachment.blob : undefined;
-      if (typeof blob !== 'string') continue;
+      if (!skillAttachmentPath(blob)) continue;
       const info = await deps.blobs.head({ tenant: owner, path: blob }).catch(() => undefined);
       if (info) attachmentSizes[blob] = info.size;
     }
@@ -761,7 +784,11 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
           },
         ],
       };
-    const evalContext: EvalContext = { servedModels: [model], modelFamily: familyOf };
+    const evalContext: EvalContext = {
+      servedModels: [model],
+      modelFamily: familyOf,
+      refusalPatterns: platformRefusalPatterns,
+    };
     const runtime = toRuntime(skill, `${skill.metadata.id}@utkast-${draft.version}`);
     const startedAt = new Date().toISOString();
     const results: SkillCaseResult[] = [];
@@ -943,6 +970,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         data: encoder.encode(stringifyYaml(spec.testset)),
       });
     for (const attachment of spec.attachments) {
+      if (!skillAttachmentPath(attachment.blob)) continue;
       const blob = await deps.blobs.get({ tenant: owner, path: attachment.blob });
       if (blob) entries.push({ name: `${folder}/assets/${attachment.name}`, data: blob.body });
     }
@@ -1183,6 +1211,8 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         ...input,
         ...(typeof data.name === 'string' ? { metadata: { name: data.name } } : {}),
       });
+      const outside = outsideAttachments(definition);
+      if (outside.length) return problem(c, 400, 'Invalid skill', outside);
       await saveDraft(
         c,
         'platform.skill.create',
@@ -1251,6 +1281,8 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         return problem(c, 400, 'Invalid request', [
           { path: 'definition', message: 'a definition is required' },
         ]);
+      const outside = outsideAttachments(data.definition);
+      if (outside.length) return problem(c, 400, 'Invalid skill', outside);
       const current = await draftOf(tenant, id);
       try {
         await saveDraft(
@@ -1649,6 +1681,8 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
       if ((await ownIds(tenant)).includes(id))
         return problem(c, 409, 'Conflict', [{ path: 'id', message: `skill ${id} exists` }]);
       const original = found.definition as SkillDefinition;
+      const outside = outsideAttachments(original);
+      if (outside.length) return problem(c, 400, 'Invalid skill', outside);
       const reason = reasonOf(c);
       await inTask(c, principal, tenant, 'platform.skill.copy', id, reason, async () => {
         const attachments: { name: string; blob: string }[] = [];
@@ -1709,7 +1743,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
           fileName: `${id}.zip`,
           contentBase64: Buffer.from(zip).toString('base64'),
         });
-      return c.body(zip.slice().buffer, 200, {
+      return c.body(new Uint8Array(zip), 200, {
         'content-type': 'application/zip',
         'content-disposition': `attachment; filename="${id}.zip"`,
       });

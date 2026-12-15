@@ -1,11 +1,13 @@
 import {
   Button,
+  Details,
   Field,
   Heading,
   Input,
   Label,
   Paragraph,
   Switch,
+  Tag,
   ToggleGroup,
 } from '@digdir/designsystemet-react';
 import { useState } from 'react';
@@ -14,6 +16,7 @@ import { useT, type PlainKey, type T } from '../../i18n';
 import { CancelRequest, OpenClaude } from './ClaudeHandoff';
 import { CodeBundle } from './CodeBundle';
 import { ConnectClaude } from './ConnectClaude';
+import { WaitingTag } from './ConnectorStatus';
 import { axesOf, lookTokens, lookValue, propSettings, textOf, type LookManifest } from './look';
 import { nameOf, nodeLabel, partLabel, variableLabel } from './labels';
 import { zoneKey } from './naming';
@@ -73,10 +76,12 @@ const Head = ({ title, onDone, aside }: { title: string; onDone?: () => void; as
   const t = useT();
   return (
     <div className="studio-ph">
-      <Heading level={2} data-size="2xs" id="studio-panel-h">
-        {title}
-      </Heading>
-      {aside ? <span className="studio-sub">{aside}</span> : null}
+      <div className="studio-ph-title">
+        <Heading level={2} data-size="2xs" id="studio-panel-h">
+          {title}
+        </Heading>
+        {aside ? <span className="studio-sub">{aside}</span> : null}
+      </div>
       {onDone ? (
         <Button variant="tertiary" data-size="sm" onClick={onDone}>
           {t('studio.done')}
@@ -425,13 +430,14 @@ const Waiting = ({
 }) => {
   const ctx = useStudio();
   const t = useT();
+  const sentence = t('studio.fetchSentence');
   return (
     <>
       <div className="studio-ph">
-        <span className="studio-spin" aria-hidden="true" />
         <Heading level={2} data-size="2xs" id="studio-panel-h">
-          {t('studio.waiting')}
+          {t('studio.requestTitle')}
         </Heading>
+        <WaitingTag picked={claude.picked} />
       </div>
       <div className="studio-sec">
         <div className="studio-cmsg">«{claude.text}»</div>
@@ -442,9 +448,15 @@ const Waiting = ({
             version: claude.base,
           })}
         </span>
+      </div>
+      <div className="studio-sec">
+        <span>{t('studio.fetchInClaude')}</span>
+        <div className="studio-row">
+          <code className="studio-say">{sentence}</code>
+          <CopyButton text={sentence} label={t('studio.copy')} />
+        </div>
         <div className="studio-row">
           <OpenClaude prompt={claude.prompt} />
-          <CopyButton text={claude.prompt} label={t('studio.copy')} />
         </div>
         <details className="studio-more">
           <summary>{t('studio.prompt')}</summary>
@@ -503,6 +515,9 @@ const Review = ({
         <Heading level={2} data-size="2xs" id="studio-panel-h">
           {t('studio.newFromClaude')}
         </Heading>
+        <Tag data-size="sm" data-color="success">
+          {t('studio.stateDone')}
+        </Tag>
       </div>
       <div className="studio-sec">
         <span className="studio-sub">
@@ -692,7 +707,13 @@ export const AdjustPanel = ({
       <>
         <Head title={t('studio.claudeCode')} onDone={() => onClaude(null)} />
         <div className="studio-sec">
-          <ConnectClaude api={ctx.api} tenant={ctx.tenant} tenantName={ctx.tenantName} />
+          <ConnectClaude
+            api={ctx.api}
+            tenant={ctx.tenant}
+            tenantName={ctx.tenantName}
+            connection={ctx.connection}
+            onEnded={ctx.connectionEnded}
+          />
         </div>
       </>
     );
@@ -756,9 +777,9 @@ export const AdjustPanel = ({
           <span className="studio-sub">{t('studio.oneHistory')}</span>
         </div>
       ) : null}
-      <div className="studio-sec">
-        <details className="studio-more">
-          <summary>{t('studio.more')}</summary>
+      <Details data-size="sm" className="studio-more-ds">
+        <Details.Summary>{t('studio.more')}</Details.Summary>
+        <Details.Content>
           <div className="studio-pop-col studio-more-body">
             {ctx.kind === 'code' && ctx.detail.origin === 'own' && onCodeSaved ? (
               <CodeBundle onSaved={onCodeSaved} />
@@ -785,8 +806,8 @@ export const AdjustPanel = ({
               </>
             ) : null}
           </div>
-        </details>
-      </div>
+        </Details.Content>
+      </Details>
     </aside>
   );
 };

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
@@ -143,6 +143,23 @@ describe('the GenKI docs', () => {
     ).models;
     return { catalog, models, docs: catalog.datasets.find((d) => d.id === 'digdir/genki-docs') };
   };
+
+  it('the genki-docs seed keeps the heading split', () => {
+    // Named in the file, so it reads as it runs: reading a seed fills in the heading split for one that
+    // names none, before any default by engine.
+    const files = readdirSync(join(local, 'pipelines')).filter((f) => f.endsWith('.yaml'));
+    for (const file of files) {
+      const raw = yaml(join('pipelines', file)) as {
+        spec: { chunking?: { strategy?: { kind?: string } } };
+      };
+      expect(raw.spec.chunking?.strategy?.kind, file).toBeDefined();
+    }
+    const raw = yaml(join('pipelines', 'genki-docs.yaml')) as {
+      spec: { chunking?: { strategy?: { kind?: string } } };
+    };
+    expect(raw.spec.chunking?.strategy?.kind).toBe('header-based');
+    expect(genkiDocs().spec.chunking.strategy).toEqual({ kind: 'header-based' });
+  });
 
   it('the seeded digdir/genki-docs dataset reads from the knowledge endpoint', () => {
     const { catalog, models, docs } = shipped();

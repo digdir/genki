@@ -18,6 +18,10 @@ export interface AnswerFeedback {
 
 /** What the app's last copy did: the answer with this many sources, the link, or nothing. */
 export type AnswerCopied =
-  { kind: 'answer'; sources?: number | undefined } | { kind: 'link' } | { kind: 'failed' };
+  | { kind: 'answer'; sources?: number | undefined }
+  | { kind: 'link' }
+  | { kind: 'failed' }
+  | { kind: 'saved'; project: string }
+  | { kind: 'saveFailed' };
 
 export type AnswerFeedbackStatus = 'sending' | 'sent' | 'failed';

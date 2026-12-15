@@ -164,7 +164,7 @@ describe('kvalitetsmatrise for nye modeller', () => {
     ).toBeTruthy();
   });
 
-  it('refuses to release a model when a test set drops more than three points', async () => {
+  it('lets the operator release a model even when a test set drops more than three points', async () => {
     const { fetch } = serve((path) =>
       path.startsWith('/api/operator/quality/matrix/runs/')
         ? json(
@@ -180,11 +180,13 @@ describe('kvalitetsmatrise for nye modeller', () => {
 
     const result = await screen.findByRole('region', { name: 'Resultat' });
     expect(within(result).getByText('+1,2')).toBeTruthy();
-    expect(within(result).getByText('−4,2').getAttribute('data-color')).toBe('danger');
-    expect(screen.getByRole('heading', { name: 'Modellen kan ikke slippes' })).toBeTruthy();
-    expect(screen.getByText(/Testsettet «Nynorsk» falt 4,2 poeng/)).toBeTruthy();
+    expect(within(result).getByText('−4,2').getAttribute('data-color')).toBe('warning');
+    expect(within(result).getAllByText('30 av 40').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('heading', { name: /kan ikke slippes/ })).toBeNull();
     expect(screen.getByText('Ferdig. Kostnad: 4,31 kr, anslaget var 4,20 kr.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Slipp modellen' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Gjør tilgjengelig: NorLlama-70B 0.9' }),
+    ).toBeTruthy();
   });
 
   it('lets the operator release the model with a reason when no test set got worse', async () => {
@@ -196,18 +198,15 @@ describe('kvalitetsmatrise for nye modeller', () => {
     await open('#/quality-matrix', fetch);
     await startRun();
 
-    const release = await screen.findByRole('button', { name: 'Slipp modellen' });
-    fireEvent.click(release);
-    expect(
-      await screen.findByText('Skriv en begrunnelse på minst 10 tegn. Nå er det 0.'),
-    ).toBeTruthy();
-    const section = screen.getByRole('region', { name: 'Slipp modellen' });
-    fireEvent.change(within(section).getByRole('textbox', { name: /Begrunnelse/ }), {
+    await screen.findByRole('region', { name: 'Resultat' });
+    fireEvent.click(screen.getByRole('button', { name: 'Gjør tilgjengelig: NorLlama-70B 0.9' }));
+    const box = await screen.findByRole('dialog', { name: 'Gjør tilgjengelig: NorLlama-70B 0.9' });
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Begrunnelse' }), {
       target: { value: 'Like god eller bedre i alle testsett' },
     });
-    fireEvent.click(release);
+    fireEvent.click(within(box).getByRole('button', { name: 'Gjør tilgjengelig' }));
 
-    expect(await screen.findByText(/NorLlama-70B 0\.9 er sluppet/)).toBeTruthy();
+    expect(await screen.findByText(/NorLlama-70B 0\.9 er tilgjengelig/)).toBeTruthy();
     expect(calls.find((c) => c.path === '/api/operator/quality/matrix/release')).toMatchObject({
       body: { kind: 'models', name: 'NorLlama-70B 0.9' },
       reason: 'Like god eller bedre i alle testsett',

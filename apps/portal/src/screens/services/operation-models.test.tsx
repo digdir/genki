@@ -42,7 +42,7 @@ const operationModels = [
   {
     kind: 'generate-image',
     models: [
-      { id: 'aivar/borealis-27b', name: 'Borealis-27B', where: 'Norge' },
+      { id: 'aivar/borealis-27b', name: 'Borealis 27B', where: 'Norge' },
       { id: 'foundry-openai/gpt-4.1', name: 'GPT-4.1', where: 'EU' },
     ],
   },
@@ -68,7 +68,7 @@ describe('model per operation in the service setup', () => {
     const select = screen.getByLabelText('Modell for Generate image') as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual([
       'Hovedmodellen',
-      'Borealis-27B (Norge)',
+      'Borealis 27B (Norge)',
       'GPT-4.1 (EU)',
     ]);
     fireEvent.change(select, { target: { value: 'aivar/borealis-27b' } });
@@ -94,7 +94,7 @@ describe('model per operation in the service setup', () => {
       target: { value: 'aivar/borealis-27b' },
     });
     expect(
-      screen.getByText(/^Bilde bruker Borealis-27B\. Avgjørelse bruker samme som chat\./),
+      screen.getByText(/^Bilde bruker Borealis 27B\. Avgjørelse bruker samme som chat\./),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Modell per type kall' }));
     expect(document.activeElement).toBe(screen.getByLabelText('Modell for Generate image'));

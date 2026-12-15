@@ -1,3 +1,4 @@
+import { webDigest } from '@genai/crypto-policy';
 import type { BlockEvent, BlockState, BlockZone } from '@genai/contracts/blocks';
 
 export const bundlePath = 'block/bundle.js';
@@ -61,7 +62,7 @@ const hex = (buffer: ArrayBuffer) =>
 
 export const bundleOf = async (text: string): Promise<Bundle> => {
   const data = new TextEncoder().encode(text);
-  return { text, bytes: data.length, sha256: hex(await crypto.subtle.digest('SHA-256', data)) };
+  return { text, bytes: data.length, sha256: hex(await webDigest('content', data)) };
 };
 
 export const codeDefinition = (

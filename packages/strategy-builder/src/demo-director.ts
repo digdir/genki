@@ -1,5 +1,6 @@
 import {
   approvalUsd,
+  demoBriefMaxChars,
   demoDensities,
   filmCostUsd,
   filmStyles,
@@ -20,7 +21,7 @@ export const directorMaxCalls = 20;
 export const directorLastCallNote =
   'Dette er siste svar i denne runden, uten verktøy. Si kort hva du endret og hva som gjenstår, så operatøren kan be deg fortsette.';
 export const directorHistory = 20;
-export const directorMessageMaxChars = 8000;
+export const directorMessageMaxChars = demoBriefMaxChars;
 
 export const sceneFields = [
   'say',
@@ -56,7 +57,7 @@ export type FilmField = (typeof filmFields)[number];
 const scene = z.looseObject({ id: z.string().min(1), say: z.string() });
 
 export const demoDirectorInput = z.object({
-  message: z.string().trim().min(1).max(2000),
+  message: z.string().trim().min(1).max(demoBriefMaxChars),
   sceneId: z.string().optional(),
   history: z
     .array(
@@ -75,6 +76,10 @@ export const demoDirectorInput = z.object({
     steps: z.array(scene).min(1).max(50),
   }),
   screens: z.array(z.string()).max(100),
+  targets: z
+    .array(z.object({ target: z.string(), focus: z.array(z.string()).min(2).max(3) }))
+    .max(40)
+    .optional(),
   voices: z.array(z.object({ id: z.string(), language: z.string(), needsApproval: z.boolean() })),
 });
 
@@ -132,7 +137,8 @@ export const directorTools: ToolSpec[] = [
   },
   {
     name: 'list_screens',
-    description: 'List the screens of the app the demo films. A scene page must be one of them.',
+    description:
+      "List the screens of the app the demo films, and for a service's app the things a focus can point at. A scene page must be one of the screens.",
     parameters: { type: 'object', properties: {} },
   },
   {
@@ -315,7 +321,11 @@ export const createDirectorSession = (deps: DemoDirectorDeps, input: DemoDirecto
       case 'read_demo':
         return demo;
       case 'list_screens':
-        return { app: demo.app, screens: input.screens };
+        return {
+          app: demo.app,
+          screens: input.screens,
+          ...(input.targets?.length ? { targets: input.targets } : {}),
+        };
       case 'update_scene': {
         const fields = (args.fields ?? {}) as Record<string, unknown>;
         refuseUnsafe(fields);

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   definitionIdPattern,
+  demoMaxSteps,
+  demoStepsFor,
   densityProblem,
   filmPaletteOf,
   filmPalettes,
@@ -11,6 +13,12 @@ import {
 } from './demo-scenes.js';
 
 describe('demo scenes', () => {
+  it('plans eight steps a minute, never more than a demo may have', () => {
+    expect(demoStepsFor(1)).toBe(8);
+    expect(demoStepsFor(5)).toBe(40);
+    expect(demoStepsFor(10)).toBe(demoMaxSteps);
+  });
+
   it('accepts each template with its own fields', () => {
     expect(
       sceneProblem({

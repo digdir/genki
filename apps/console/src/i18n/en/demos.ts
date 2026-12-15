@@ -17,6 +17,13 @@ export const demos = {
   stateCount: '{state} {count}',
   appPortal: 'Portal',
   appConsole: 'Console',
+  appServiceApp: 'The service’s app',
+  fieldService: 'Service',
+  recordsOn: 'Recorded on {hostname}',
+  serviceAppsLoading: 'Fetching the services',
+  serviceAppsNone: 'No service in the test organisation has an active address.',
+  serviceAppsNoTenant: 'Choose the test organisation in the settings first.',
+  serviceAppsOff: 'The recorder signs in to the services’ apps only in genki-test.',
   audienceMunicipality: 'Municipality',
   audienceStateAgency: 'State agency',
   audienceInternal: 'Internal',
@@ -54,7 +61,7 @@ export const demos = {
   recordAgain: 'Record again',
   recordAgainTitle: 'Record «{title}» again',
   recordAgainText:
-    'The recorder runs the whole demo against genki-test and reads the narration. The last good recording is shown until the new one is done.',
+    'The recorder runs the whole demo against genki and reads the narration. The last good recording is shown until the new one is done.',
   recordAgainConfirm: 'Start recording',
   recordingBusy: 'The demo has a recording that has not finished.',
   recordingNotSetUp:
@@ -86,6 +93,7 @@ export const demos = {
   recordedText: 'The video is now on the demo page.',
   toDemo: 'Go to the demo',
   failedTitle: 'The recording failed at step {step} of {steps}',
+  failedBeforeStartTitle: 'The recording stopped before the first step',
   failedStartTitle: 'The start page never became ready',
   failedStartText:
     'The recorder waited for the start page to show «{ready}», but it did not within 30 seconds.',
@@ -178,7 +186,9 @@ export const demos = {
   settingsHeight: 'Height (pixels)',
   settingsTenant: 'Test organisation',
   settingsTenantHelp:
-    'The org. no. of the demo organisation in genki-test. Empty means the smoke test organisation.',
+    'The org. no. of the demo organisation in genki. Empty means the smoke test organisation.',
+  settingsTenantLength: 'An org. no. has 9 digits, this has {count}.',
+  settingsTenantDigitsOnly: 'An org. no. has only digits.',
   settingsLogin: 'Login for recording',
   settingsLoginHelp: 'Who the recorder signs in as. The key lives in the key vault, never here.',
   settingsRetention: 'Kept for (days)',

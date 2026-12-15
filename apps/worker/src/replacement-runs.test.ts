@@ -48,6 +48,12 @@ describe('which runs send a replacement run', () => {
     expect((await send(ended()))?.replaces).toBe('run-1');
   });
 
+  it('a push run ends without sending a replacement run', async () => {
+    const { send, started } = sender();
+    expect(await send(ended({ push: true }))).toBeUndefined();
+    expect(started).toEqual([]);
+  });
+
   it('in lockdown, only a run admitted within 24 hours sends one', async () => {
     const { send, started } = sender(true);
     expect(await send(ended({ admittedAt: '2026-11-17T09:00:00Z' }))).toBeUndefined();

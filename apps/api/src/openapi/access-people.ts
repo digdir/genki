@@ -1,5 +1,5 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
-import { problemContent } from '../http.js';
+import { Problem, problemContent } from '../http.js';
 import { rights } from '../rights.js';
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
@@ -7,6 +7,13 @@ const json = <T extends z.ZodType>(schema: T, description: string) => ({
   content: { 'application/json': { schema } },
 });
 const problem = (description: string) => ({ description, content: problemContent });
+const CodedProblem = Problem.extend({
+  code: z.string().optional().describe('Why, as a stable word a client can act on'),
+}).openapi('CodedProblem');
+const coded = (description: string) => ({
+  description,
+  content: { 'application/problem+json': { schema: CodedProblem } },
+});
 const tenant = z.string().openapi({ param: { name: 'tenant', in: 'path' }, example: '991825827' });
 const service = z
   .string()
@@ -55,7 +62,7 @@ export const accessPeopleRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/access/people',
     summary:
-      "The people in the tenant's organisation who hold a platform right in Altinn, with those rights. Any member",
+      "The people in the tenant's organisation who hold a platform right in Altinn, with those rights. Any member who holds at least one platform right",
     description:
       "Read from Altinn access management through the organisation's system user, and kept for two minutes. When Altinn fails, the last list read is served with `stale: true`. When Entra groups give the rights (no `ALTINN_PEOPLE_URL` or `ALTINN_PDP_URL`, an Entra group setting, and mock rights not asked for), `people` is empty and `source` is `entra-groups`. Reads are not audited.",
     request: { params: z.object({ tenant }) },
@@ -76,8 +83,9 @@ export const accessPeopleRoutes: RouteConfig[] = [
         'People and rights',
       ),
       401: problem('Not signed in'),
+      403: coded('`no_platform_right`: a member without any platform right in this tenant'),
       404: problem('Not a member of this tenant'),
-      503: problem(
+      503: coded(
         '`altinn_not_configured`: no Altinn connection; `altinn_unavailable`: Altinn did not answer and no earlier list is kept',
       ),
     },
@@ -85,7 +93,8 @@ export const accessPeopleRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/access/services',
-    summary: "The tenant's services that are limited to selected people. Any member",
+    summary:
+      "The tenant's services that are limited to selected people. Any member who holds at least one platform right",
     request: { params: z.object({ tenant }) },
     responses: {
       200: json(
@@ -99,6 +108,7 @@ export const accessPeopleRoutes: RouteConfig[] = [
         'Limited services',
       ),
       401: problem('Not signed in'),
+      403: coded('`no_platform_right`: a member without any platform right in this tenant'),
       404: problem('Not a member of this tenant'),
     },
   }),

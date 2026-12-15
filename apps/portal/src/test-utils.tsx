@@ -35,6 +35,26 @@ export const entraGroupsFetch =
     return Response.json({ ...((await response.json()) as object), rightsFrom: 'entra-groups' });
   };
 
+/** Adds an assistant interface to every Service definition answered on paths that match. */
+export const withInterface =
+  (pattern: RegExp, base: typeof globalThis.fetch = mockFetch()): typeof globalThis.fetch =>
+  async (input, init) => {
+    const answer = await base(input, init);
+    if (!pattern.test(String(input)) || (init?.method ?? 'GET') !== 'GET') return answer;
+    const add = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(add);
+      if (!value || typeof value !== 'object') return value;
+      const node = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, add(v)]));
+      return node.kind === 'Service' && node.spec && typeof node.spec === 'object'
+        ? { ...node, spec: { ...node.spec, interface: { layout: { zones: {} } } } }
+        : node;
+    };
+    return new Response(JSON.stringify(add(await answer.json())), {
+      status: answer.status,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
 export const heldFetch = (pattern: RegExp, base: typeof globalThis.fetch = mockFetch()) => {
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -127,14 +147,14 @@ export const expectAccessible = (root: HTMLElement = document.body) => {
 export const renderLive = async (
   hash: string,
   extras: Parameters<typeof mockFetch>[4] = {},
-  override?: (url: string, method: string) => Response | undefined,
+  override?: (url: string, method: string, init?: RequestInit) => Response | undefined,
 ) => {
   const urls: string[] = [];
   const base = mockFetch(undefined, undefined, undefined, undefined, extras);
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     urls.push(url);
-    return override?.(url, init?.method ?? 'GET') ?? base(input, init);
+    return override?.(url, init?.method ?? 'GET', init) ?? base(input, init);
   };
   const auth = mockAnsattporten(kari);
   await auth.login();

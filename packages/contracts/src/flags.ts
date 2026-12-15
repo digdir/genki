@@ -7,11 +7,16 @@ export interface FlagSpec {
 
 export const flags = {
   blockStudio: {
-    description:
-      'New design tools: build and edit design elements in the portal, with or without code',
+    description: 'New design tools: make design elements for a service app, with or without code',
     owner: 'the lab',
     removeBy: '2027-02-28',
     selfService: true,
+  },
+  techniques: {
+    description: 'Techniques: choose how a service works, such as agent, deep research or sparring',
+    owner: 'the lab',
+    removeBy: '2027-04-30',
+    selfService: false,
   },
 } as const satisfies Record<string, FlagSpec>;
 

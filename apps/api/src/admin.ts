@@ -21,6 +21,7 @@ import {
   type SettingsRegistry,
   type SettingWriter,
   type ValidationError,
+  newEditionProblems,
 } from '@genai/definitions';
 import {
   createKernel,
@@ -34,6 +35,7 @@ import {
 import { ModelError } from '@genai/port-model';
 import type { Context } from 'hono';
 import { osloDayEnd } from './content-reason.js';
+import { connectorCaller } from './design-connector/acting.js';
 import { t } from './i18n/index.js';
 import { blockRefProblems } from './interface-catalogue.js';
 import { isOperator, refusedAction, type RightProblem } from './rights.js';
@@ -64,12 +66,15 @@ export interface ContentReason {
   endedAt?: string;
 }
 
+export const auditVias = ['design-connector'] as const;
+
 export interface AuditEntry {
   task: string;
   tenant: string;
   action: string;
   actor: string;
   onBehalfOf?: string;
+  via?: (typeof auditVias)[number];
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
@@ -203,6 +208,15 @@ export const actorOf = (principal: Principal) =>
   principal.kind === 'workload' && principal.issuer === 'platform'
     ? `platform:${principal.subject}`
     : `${principal.kind}:${principal.issuer}:${principal.subject}`;
+
+export const auditActorOf = (person: Principal, tenant: string) =>
+  actorOf(
+    person.kind === 'operator' && person.authorizedFor?.some((a) => a.org === tenant)
+      ? { ...person, kind: 'employee' }
+      : person,
+  );
+
+const samePerson = (a: Principal, b: Principal) => a.issuer === b.issuer && a.subject === b.subject;
 
 export const platformActor = (subject: string, tenant: string): Principal => ({
   kind: 'workload',
@@ -416,6 +430,13 @@ export const createAdmin = (options: AdminOptions) => {
       : [{ path: 'spec.availableTo', message: t('problems.shareOperatorOnly') }];
   };
 
+  const latestBlockOf = async (definition: unknown) => {
+    const d = definition as { kind?: unknown; metadata?: { tenant?: unknown; id?: unknown } };
+    if (d?.kind !== 'Block') return undefined;
+    return (await store.get('Block', String(d.metadata?.tenant), String(d.metadata?.id)))
+      ?.definition;
+  };
+
   const archivedProblems = async (definition: unknown) =>
     options.lifecycle
       ? ((await archivedPublishRefusal(definition, options.lifecycle))?.errors ?? [])
@@ -485,12 +506,21 @@ export const createAdmin = (options: AdminOptions) => {
     (input: ActionInput, principal: Principal) => Promise<Outcome>
   > = {
     'platform.service.publish': async (input, principal) => {
+      if (typeof input.reason !== 'string' || input.reason.trim() === '')
+        return {
+          ok: false,
+          errors: [{ path: 'reason', message: t('services.publishNeedsReason') }],
+          target: definitionTarget(input.definition),
+        };
       const files = (input.files ?? {}) as PromptFiles;
       const sharing = await sharingProblems(input.definition, principal);
       const refusedTarget = definitionTarget(input.definition);
       if (sharing.length > 0)
         return { ok: false, errors: sharing, target: refusedTarget, type: shareOperatorOnlyType };
-      const code = await codeProblems(input.definition, files, principal);
+      const code = [
+        ...(await codeProblems(input.definition, files, principal)),
+        ...newEditionProblems(input.definition, await latestBlockOf(input.definition)),
+      ];
       if (code.length > 0) return { ok: false, errors: code, target: refusedTarget };
       const newService = input.newService === true;
       const expectedLatest = newService
@@ -877,12 +907,15 @@ export const createAdmin = (options: AdminOptions) => {
           target?: string;
         };
     const actor = principal.actor ?? principal;
+    const tenant = principal.tenant ?? platformTenant;
+    const connector = connectorCaller()?.principal;
     await records.appendAudit({
       task: started.task,
-      tenant: principal.tenant ?? platformTenant,
+      tenant,
       action,
-      actor: actorOf(actor),
+      actor: auditActorOf(actor, tenant),
       ...(principal.actor ? { onBehalfOf: principal.tenant } : {}),
+      ...(connector && samePerson(connector, actor) ? { via: 'design-connector' as const } : {}),
       at: now().toISOString(),
       outcome: result.ok ? 'applied' : 'rejected',
       target: result.target || action,
@@ -1051,16 +1084,37 @@ export const createAdmin = (options: AdminOptions) => {
         target: `content:${target}`,
         reason,
       }),
+    /** A person's change to their own data, such as a kept document added: audited, with no right to check. */
+    recordOwnChange: (
+      principal: Principal,
+      action: string,
+      tenant: string,
+      target: string,
+      reason: string,
+    ) =>
+      records.appendAudit({
+        task: newId(),
+        tenant,
+        action,
+        actor: auditActorOf(principal, tenant),
+        at: now().toISOString(),
+        outcome: 'applied',
+        target,
+        reason,
+      }),
     tenantNames: async () =>
       new Map((await (options.tenants?.() ?? [])).map((t) => [t.orgNumber, t.name])),
     check,
     importCheck,
-    audit: (tenant?: string) => records.audit(tenant),
+    audit: async (tenant?: string) =>
+      (await records.audit(tenant)).filter(
+        (e) => !(e.action === 'platform.hook.feedback' && e.target.startsWith('task:')),
+      ),
     events: async (task: string): Promise<Event[]> => {
       const events: Event[] = [];
       try {
         for await (const e of await kernel.events(auditReader, task, { audience: 'audit' }))
-          events.push(e);
+          if (e.type !== 'kernel.feedback') events.push(e);
       } catch (error) {
         if (error instanceof KernelError && error.code === 'not_found') return [];
         throw error;

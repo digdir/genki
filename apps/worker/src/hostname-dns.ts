@@ -1,4 +1,5 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sameSecret } from '@genai/crypto-policy/node';
 import { Resolver } from 'node:dns/promises';
 import {
   lapseAfterMs,
@@ -36,11 +37,6 @@ export interface HostnameDnsDeps {
 export const hostnameDnsIntervalMs = 5 * 60_000;
 export const activeCheckEveryMs = 24 * 3600_000;
 
-const sameValue = (a: string, b: string) => {
-  const digest = (v: string) => createHash('sha256').update(v).digest();
-  return timingSafeEqual(digest(a), digest(b));
-};
-
 const bare = (name: string) => name.toLowerCase().replace(/\.$/, '');
 
 const seen = async (deps: HostnameDnsDeps, claim: HostnameClaim, at: string): Promise<DnsCheck> => {
@@ -53,8 +49,8 @@ const seen = async (deps: HostnameDnsDeps, claim: HostnameClaim, at: string): Pr
   const verificationId = deps.target.verificationId;
   return {
     at,
-    challenge: challenge.some((value) => sameValue(value, claim.token)),
-    asuid: verificationId !== undefined && asuid.some((value) => sameValue(value, verificationId)),
+    challenge: challenge.some((value) => sameSecret(value, claim.token)),
+    asuid: verificationId !== undefined && asuid.some((value) => sameSecret(value, verificationId)),
     target: claim.apex
       ? Array.isArray(target) && deps.target.staticIp !== undefined
         ? target.includes(deps.target.staticIp)

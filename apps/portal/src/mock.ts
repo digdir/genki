@@ -1,4 +1,6 @@
+import { takesConversationFiles } from '@genai/definitions/uploads';
 import { buildExampleUsage, exampleProjects, quotaTokensPerMonth } from './data/usage';
+import { newServiceResidency } from './data/service-form';
 import { platformStepBlocks } from './mock/step-blocks';
 import { examplePng, exampleStepOperations } from './mock/step-operations';
 import { platformRecipes } from './mock/recipes';
@@ -8,30 +10,51 @@ import { buildingBlocksMock } from './mock/building-blocks';
 import { datasetsMock } from './mock/datasets';
 import { keyPoliciesMock } from './mock/key-policies';
 import { accessMock } from './mock/access';
+import { appLoginMock, exampleGuestApps } from './mock/app-login';
 import { maskinportenMock } from './mock/maskinporten';
 import { hooksMock } from './mock/hooks';
 import { triggersMock } from './mock/triggers';
 import { environmentsMock } from './mock/environments';
 import { preferencesMock } from './mock/preferences';
-import { flagsMock } from './mock/flags';
+import { flagsFromSetting, flagsMock } from './mock/flags';
+import { serviceRequestsMock } from './mock/service-requests';
+import { costCapMock } from './mock/cost-cap';
 import { onboardingMock } from './mock/onboarding';
 import { playgroundMock } from './mock/playground';
 import { qualityMock } from './mock/quality';
 import { batchRunsMock } from './mock/batch-runs';
 import { searchEnginesMock } from './mock/search-engines';
 import { skillsMock } from './mock/skills';
-import { exampleAudit, platformStatusMock } from './mock/platform-status';
+import { platformStatusMock } from './mock/platform-status';
+import { exampleAuditRows } from './mock/example/audit';
+import { exampleExtraConnections, exampleToolSyncs } from './mock/example/catalogue';
+import { exampleUsageCatalogues } from './mock/example/usage';
+import { exampleExtraKeys, exampleExtraServiceKeys } from './mock/example/keys';
+import { exampleWorldLimits, exampleWorldPeople } from './mock/example/people';
 import { devtoolsMock } from './mock/devtools';
 import { settingsMock } from './mock/settings';
 import { blocksMock } from './mock/blocks';
 import { designMock } from './mock/design';
 import { themesMock } from './mock/themes';
 import { serviceTabsMock } from './mock/service-tabs';
+import { techniquesMock } from './mock/techniques';
 import { exampleSecretNames } from './data/building-blocks';
+import { fromTemplate } from '@genai/ui-blocks/builder';
 import { inputFieldsOf } from './data/playground';
 import { parseYaml } from './yaml';
 import { reasonProblem } from './components/ReasonField';
 import { clientMock, exampleKeyAudit } from './mock-clients';
+import { exampleRuns as buildExampleRuns } from './mock/example/runs';
+import {
+  exampleExtraEnvironments,
+  exampleExtraServices,
+  exampleHostedClients,
+  exampleHostnames,
+  exampleLifecycles,
+  examplePeopleNames,
+  withPublisherNames,
+} from './mock/example/services';
+import { exampleEnvironments } from './mock/environments';
 import type { ServiceSpec } from './data/service-definition';
 import type {
   ClientView,
@@ -58,14 +81,13 @@ import type {
   TaskRow,
   UsageReport,
 } from './types';
+import { logTasks, logTimelines, playgroundTasks, playgroundTimeline } from './data/log';
 import {
-  logTasks,
-  logTimelines,
-  playgroundTasks,
-  playgroundTimeline,
-  serviceRuns,
-} from './data/log';
-import { exampleQualityFeedback, exampleQualityRuns, exampleQualityTestSets } from './data/quality';
+  exampleQualityFeedback,
+  exampleQualityRuns,
+  exampleQualityTestSets,
+  recentFeedback,
+} from './data/quality';
 
 export const exampleOrganisations: Organisation[] = [
   { orgNumber: '999888777', name: 'Testetaten' },
@@ -103,13 +125,21 @@ const exampleEarlierSpecs: Record<string, Record<number, Record<string, unknown>
   : {
       rapportassistenten: {
         5: {
-          strategy: { id: 'agent-loop', version: 1, config: { maxSteps: 5, tokenBudget: 12000 } },
+          strategy: {
+            id: 'agent-loop',
+            version: 1,
+            config: { maxIterations: 5, budget: { seconds: 45 } },
+          },
           knowledge: { datasets: [{ dataset: 'digdir/kudos' }], runtimeDocuments: true },
           model: { primary: 'aivar/qwen3-8', residency: 'norway' },
           exposure: { chat: true, rest: true },
         },
         6: {
-          strategy: { id: 'agent-loop', version: 1, config: { maxSteps: 6, tokenBudget: 16000 } },
+          strategy: {
+            id: 'agent-loop',
+            version: 1,
+            config: { maxIterations: 6, budget: { seconds: 60 } },
+          },
           output: { kind: 'answer', withSources: false },
           model: { primary: 'aivar/borealis-27b', residency: 'norway' },
           exposure: { chat: true, mcp: true, rest: true },
@@ -130,8 +160,8 @@ export const exampleServices: DefinitionWithHistory[] = [
         id: 'agent-loop',
         version: 1,
         config: {
-          maxSteps: 8,
-          tokenBudget: 20000,
+          maxIterations: 8,
+          budget: { seconds: 60 },
           instructions:
             'Svar saksbehandlere i Testetaten på spørsmål om evalueringer. Bruk bare rapportene og nettsidene. Vis alltid kilden med dato.',
         },
@@ -140,6 +170,9 @@ export const exampleServices: DefinitionWithHistory[] = [
       tools: ['rag@1'],
       model: { primary: 'aivar/borealis-27b', fallback: 'aivar/qwen3-8', residency: 'norway' },
       exposure: { chat: true, mcp: true, openai: true, rest: true },
+      ...(import.meta.env.MODE === 'test'
+        ? {}
+        : { interface: { layout: fromTemplate('knowledge-assistant-next').layout } }),
     },
     [
       ...(import.meta.env.MODE === 'test'
@@ -310,14 +343,14 @@ export const exampleTimeline: TaskTimeline = {
       id: 's4',
       type: 'model',
       title: 'Modellkall',
-      summary: 'Borealis-27B · 4 120 inn, 350 ut',
+      summary: 'Borealis 27B · 4 120 inn, 350 ut',
       at: 2.6,
       durationSeconds: 1.9,
       blocks: [
         {
           kind: 'kv',
           rows: [
-            ['Modell', 'Borealis-27B via AIVAR'],
+            ['Modell', 'Borealis 27B via AIVAR'],
             ['Data behandlet i', 'Norge'],
             ['Reservemodell', 'Ikke brukt'],
           ],
@@ -367,12 +400,22 @@ export const exampleStepFlow: DefinitionWithHistory = {
       spec: {
         purpose: 'Klassifiser og rut innkommende post',
         steps: [
-          { id: 'klassifiser', name: 'Klassifiser', block: 'classify@1' },
+          {
+            id: 'klassifiser',
+            name: 'Klassifiser',
+            block: 'classify@1',
+            params: { labels: ['klage', 'innsyn', 'faktura', 'annet'] },
+          },
           {
             id: 'velg-mottaker',
-            switchOn: 'klassifiser.kategori',
-            cases: [{ when: 'klage', steps: [{ id: 'til-klage', block: 'route@1' }] }],
-            else: [{ id: 'til-arkiv', block: 'route@1' }],
+            switchOn: 'klassifiser.label',
+            cases: [
+              {
+                when: 'klage',
+                steps: [{ id: 'til-klage', block: 'route@1', params: { queue: 'klageenheten' } }],
+              },
+            ],
+            else: [{ id: 'til-arkiv', block: 'route@1', params: { queue: 'arkivet' } }],
           },
         ],
       },
@@ -391,8 +434,6 @@ export const exampleStepFlow: DefinitionWithHistory = {
 export const exampleTestSets: TestSet[] = exampleQualityTestSets;
 
 export const exampleRuns: EvalRunSummary[] = exampleQualityRuns;
-
-export const exampleFeedback: FeedbackItem[] = exampleQualityFeedback;
 
 export const exampleCapabilities: CapabilityModel[] = [
   { id: 'rapportassistenten__default', description: 'Svarer med kilder' },
@@ -423,8 +464,12 @@ const keysSeenIn = (rows: TaskRow[], service: string) => [
   ).values(),
 ];
 
-export const exampleTasks: TaskRow[] =
-  import.meta.env.MODE === 'test' ? logTasks : [...logTasks, ...serviceRuns('rapportassistenten')];
+export const exampleTasks: TaskRow[] = logTasks;
+
+export const exampleFeedback: FeedbackItem[] =
+  import.meta.env.MODE === 'test'
+    ? exampleQualityFeedback
+    : [...recentFeedback, ...exampleQualityFeedback];
 
 export const exampleUsage: UsageReport = buildExampleUsage();
 
@@ -566,12 +611,16 @@ const featureMocks = {
   flags: flagsMock,
   platformStatus: platformStatusMock,
   access: accessMock,
+  appLogin: appLoginMock,
   devtools: devtoolsMock,
   settings: settingsMock,
   blocks: blocksMock,
   design: designMock,
   themes: themesMock,
   serviceTabs: serviceTabsMock,
+  serviceRequests: serviceRequestsMock,
+  costCap: costCapMock,
+  techniques: techniquesMock,
 };
 
 export type FeatureMockOptions = {
@@ -592,6 +641,8 @@ export interface MockExtras {
   shared?: SharedService[];
   access?: AccessView;
   integrations?: IntegrationsView;
+  clients?: ClientView[];
+  example?: boolean;
 }
 
 const json = (body: unknown, status = 200) =>
@@ -641,6 +692,7 @@ const missingReason = () =>
 export const exampleModels: ModelOption[] = [
   {
     id: 'aivar/borealis-27b',
+    name: 'Borealis 27B',
     family: 'borealis',
     residency: 'norway',
     capabilities: ['stream', 'tools', 'json-schema'],
@@ -649,17 +701,27 @@ export const exampleModels: ModelOption[] = [
   },
   {
     id: 'aivar/nora-70b',
+    name: 'Nora 70B',
     family: 'nora',
     residency: 'norway',
     capabilities: ['stream', 'tools', 'json-schema'],
+    price: { inputPerThousand: 0.0238, outputPerThousand: 0.119 },
   },
-  { id: 'aivar/qwen3-8', family: 'qwen3', residency: 'norway', capabilities: ['stream'] },
+  {
+    id: 'aivar/qwen3-8',
+    name: 'Qwen3 8B',
+    family: 'qwen3',
+    residency: 'norway',
+    capabilities: ['stream'],
+    price: { inputPerThousand: 0.0076, outputPerThousand: 0.0459 },
+  },
   {
     id: 'ai-gateway/borealis-27b',
     name: 'Borealis 27B',
     family: 'borealis',
     residency: 'norway',
     capabilities: ['stream', 'tools'],
+    price: { inputPerThousand: 0.0119, outputPerThousand: 0.0952 },
   },
   {
     id: 'foundry-openai/gpt-4.1',
@@ -668,6 +730,9 @@ export const exampleModels: ModelOption[] = [
     residency: 'eu',
     capabilities: ['stream', 'tools', 'json-schema'],
     operations: ['chat', 'generate-image'],
+    price: { inputPerThousand: 0.0184, outputPerThousand: 0.0736 },
+    available: false,
+    reason: 'requires_approval',
   },
   {
     id: 'foundry-openai/gpt-4.1-mini',
@@ -675,6 +740,7 @@ export const exampleModels: ModelOption[] = [
     family: 'gpt-4.1',
     residency: 'eu',
     capabilities: ['stream', 'tools', 'json-schema'],
+    price: { inputPerThousand: 0.0037, outputPerThousand: 0.0147 },
   },
   {
     id: 'foundry-openai/gpt-5',
@@ -682,12 +748,15 @@ export const exampleModels: ModelOption[] = [
     family: 'gpt-5',
     residency: 'global',
     capabilities: ['stream', 'tools'],
+    price: { inputPerThousand: 0.0115, outputPerThousand: 0.092 },
   },
   {
     id: 'foundry-openai/gpt-4o-2m-tps',
+    name: 'GPT-4o',
     family: 'gpt-4o',
     residency: 'global',
     capabilities: ['stream', 'tools', 'json-schema'],
+    price: { inputPerThousand: 0.023, outputPerThousand: 0.092 },
   },
 ];
 
@@ -752,10 +821,9 @@ const readableTypes = ['text/plain', 'text/markdown', 'text/csv', 'application/j
 const mockFileInput = (definition: unknown) => {
   const spec = (definition as { spec?: ServiceSpec } | undefined)?.spec;
   const accepts = spec?.input.accepts ?? [];
-  const documents =
-    spec?.knowledge?.runtimeDocuments === true
-      ? accepts.filter((type) => readableTypes.includes(type))
-      : [];
+  const documents = takesConversationFiles(spec)
+    ? accepts.filter((type) => readableTypes.includes(type))
+    : [];
   const media = accepts.filter((type) => type.startsWith('audio/') || type.startsWith('image/'));
   return {
     documents: documents.length ? { accepts: documents, maxBytes: 2097152, maxCount: 5 } : null,
@@ -848,7 +916,7 @@ export const serviceTemplate = (tenant: string, models: ModelOption[] = exampleM
       strategy: { id: 'single-call', version: 1, config: { instructions: '' } },
       knowledge: { datasets: [], runtimeDocuments: false },
       tools: [],
-      model: { primary: model?.id ?? '', residency: model?.residency ?? 'norway' },
+      model: { primary: model?.id ?? '', residency: newServiceResidency(model?.residency) },
       guardrails: {
         'pii-before-model': { categories: ['national-id', 'd-number', 'phone', 'email'] },
         'pii-out-of-log': { categories: ['national-id', 'd-number', 'phone', 'email'] },
@@ -891,56 +959,122 @@ export const mockFetch = (
   datasets: DatasetSummary[] = exampleDatasets,
   extras: MockExtras = {},
 ): typeof fetch => {
-  let current = structuredClone([...services, ...(extras.stepFlows ?? [exampleStepFlow])]);
+  const example = extras.example ?? import.meta.env.MODE !== 'test';
+  const publishedVersions = new Map<string, Record<string, unknown>>();
+  let current = structuredClone([
+    ...(example ? withPublisherNames([...services, ...exampleExtraServices()]) : services),
+    ...(extras.stepFlows ?? [exampleStepFlow]),
+  ]);
+  const worldRuns = example && !extras.tasks ? buildExampleRuns() : undefined;
   const testSets = extras.testSets ?? exampleTestSets;
   const runs = extras.runs ?? exampleRuns;
   const feedback = extras.feedback ?? exampleFeedback;
   const capabilities = extras.capabilities ?? exampleCapabilities;
   const chatReply = extras.chatReply ?? exampleChatReply;
-  const taskRows = extras.tasks ?? exampleTasks;
+  const taskRows =
+    extras.tasks ??
+    (worldRuns
+      ? [...logTasks, ...worldRuns.rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      : exampleTasks);
+  const ofTenant = (tenant: string) => (t: TaskRow) =>
+    !example || !/^\d{9}\//.test(t.capability) || t.capability.startsWith(`${tenant}/`);
+  const inTenant = (tenant: string | undefined) => (d: DefinitionWithHistory) =>
+    !example || d.tenant === decodeURIComponent(tenant ?? '');
   const trialRows = extras.playgroundTasks ?? playgroundTasks;
+  const runStates = new Map<string, { status: string }>();
+  const withRunState = <R extends TaskRow | undefined>(row: R): R => {
+    const changed = row && runStates.get(row.id);
+    if (!row || !changed) return row;
+    const next: TaskRow = { ...row, status: changed.status };
+    delete next.interrupt;
+    return next as R;
+  };
   const lifecycles = new Map<
     string,
     { state: string; reason?: string; by?: string; byName?: string; at?: string }
-  >();
-  const usageReport =
-    extras.usage ??
-    withMockQuota(
-      import.meta.env.MODE === 'test' ? exampleUsage : buildExampleUsage(new Date().toISOString()),
+  >(example ? Object.entries(exampleLifecycles()) : []);
+  const usageTo = import.meta.env.MODE === 'test' ? undefined : new Date().toISOString();
+  const usageReports = new Map<string, UsageReport>();
+  const usageFor = (tenant: string): UsageReport => {
+    if (extras.usage) return extras.usage;
+    const catalogue = example ? exampleUsageCatalogues[tenant] : undefined;
+    const key = catalogue ? tenant : '';
+    const known = usageReports.get(key);
+    if (known) return known;
+    const built = withMockQuota(
+      usageTo || catalogue ? buildExampleUsage(usageTo, 190, undefined, catalogue) : exampleUsage,
     );
+    usageReports.set(key, built);
+    return built;
+  };
   const shared = extras.shared ?? exampleShared;
-  let access = structuredClone(extras.access ?? exampleAccess);
-  const clientRoutes = clientMock();
+  let access = structuredClone(
+    extras.access ??
+      (example
+        ? { ...exampleAccess, keys: [...exampleExtraKeys(), ...exampleAccess.keys] }
+        : exampleAccess),
+  );
+  const clientRoutes = clientMock(
+    undefined,
+    undefined,
+    example
+      ? {
+          clients: exampleHostedClients(),
+          hostnames: exampleHostnames(),
+          keys: exampleExtraServiceKeys(),
+        }
+      : { clients: extras.clients ?? [] },
+  );
   const batchRuns = featureMocks.batchRuns(extras.features?.batchRuns);
   let self: typeof fetch = () => Promise.resolve(notFound());
   const features: MockHandler[] = [
     featureMocks.design({ fetch: (input, init) => self(input, init), ...extras.features?.design }),
     featureMocks.themes(),
     featureMocks.blocks(extras.features?.blocks),
-    featureMocks.buildingBlocks(extras.features?.buildingBlocks),
+    featureMocks.buildingBlocks({ example, ...extras.features?.buildingBlocks }),
     featureMocks.skills(extras.features?.skills),
-    featureMocks.playground(extras.features?.playground),
+    featureMocks.playground({ catalog: models, ...extras.features?.playground }),
     featureMocks.searchEngines(extras.features?.searchEngines),
     featureMocks.assistant(extras.features?.assistant),
-    featureMocks.datasets(extras.features?.datasets),
+    featureMocks.datasets({ example, ...extras.features?.datasets }),
     featureMocks.onboarding(extras.features?.onboarding),
     featureMocks.maskinporten(extras.features?.maskinporten),
     featureMocks.keyPolicies(extras.features?.keyPolicies),
     featureMocks.hooks(extras.features?.hooks),
     featureMocks.triggers(extras.features?.triggers),
     featureMocks.preferences(extras.features?.preferences),
-    featureMocks.flags(extras.features?.flags),
+    featureMocks.serviceRequests(extras.features?.serviceRequests),
+    featureMocks.costCap(
+      extras.features?.costCap ??
+        (example
+          ? { caps: { rapportassistenten: 500 }, spentKr: { rapportassistenten: 56.15 } }
+          : undefined),
+    ),
+    featureMocks.techniques(extras.features?.techniques),
+    featureMocks.flags(
+      extras.features?.flags ?? (example ? { tenant: { blockStudio: true } } : undefined),
+    ),
     featureMocks.platformStatus(
       extras.features?.platformStatus ??
-        (import.meta.env.MODE === 'test'
-          ? undefined
-          : { audit: [...exampleAudit, ...exampleKeyAudit] }),
+        (example
+          ? {
+              audit: [...exampleAuditRows(), ...exampleKeyAudit],
+              toolConnections: exampleToolSyncs(),
+            }
+          : undefined),
     ),
-    featureMocks.access(extras.features?.access),
+    featureMocks.access(
+      extras.features?.access ??
+        (example ? { people: exampleWorldPeople(), limits: exampleWorldLimits() } : undefined),
+    ),
+    featureMocks.appLogin(
+      extras.features?.appLogin ?? (example ? { apps: exampleGuestApps() } : undefined),
+    ),
     featureMocks.devtools(extras.features?.devtools),
     featureMocks.settings({ catalog: exampleSettingsCatalog, ...extras.features?.settings }),
     batchRuns,
     featureMocks.environments({
+      ...(example ? { initial: { ...exampleEnvironments, ...exampleExtraEnvironments } } : {}),
       latest: (service) =>
         current.find((d) => d.kind === 'Service' && d.id === service)?.latest.version,
       ...extras.features?.environments,
@@ -984,6 +1118,7 @@ export const mockFetch = (
       ...extras.features?.serviceTabs,
     }),
     featureMocks.quality({
+      example,
       published: (service) =>
         current.find((d) => d.kind === 'Service' && d.id === service)?.latest.definition,
       ...extras.features?.quality,
@@ -991,7 +1126,9 @@ export const mockFetch = (
   ];
   let integrations = structuredClone(
     extras.integrations ?? {
-      connections: exampleConnections,
+      connections: example
+        ? [...exampleConnections, ...exampleExtraConnections]
+        : exampleConnections,
       traces: { enabled: true, content: false },
     },
   );
@@ -1032,7 +1169,9 @@ export const mockFetch = (
       return json({
         status: 'ok',
         version: 'mock',
-        builtAt: '2026-10-06T08:00:00Z',
+        builtAt: example
+          ? new Date(Date.now() - 2 * 86_400_000).toISOString()
+          : '2026-10-06T08:00:00Z',
         environment: 'genki-test',
       });
     if (path === '/settings') return json({ data: exampleSettingsCatalog });
@@ -1124,16 +1263,58 @@ export const mockFetch = (
       return json({ environment: 'test', data: exampleStepOperations });
     if (/^\/tenants\/[^/]+\/step-flows\/blocks$/.test(path))
       return json({ blocks: platformStepBlocks });
-    if (/^\/tenants\/[^/]+\/step-flows\/recipes$/.test(path))
-      return json({ recipes: platformRecipes.map((r) => ({ ...r, origin: 'shared' })) });
-    const recipeVersion = /^\/tenants\/[^/]+\/step-flows\/recipes\/([^/]+)\/versions\/(\d+)$/.exec(
-      path,
-    );
+    const ownRecipe = (s: DefinitionWithHistory, version = s.latest.version) => {
+      const flow = s.latest.definition as {
+        metadata?: { name?: string };
+        spec?: {
+          listing?: { title: unknown; summary: unknown };
+          recipe?: { title: unknown; summary: unknown };
+          purpose?: string;
+          settings?: unknown;
+          steps?: unknown;
+        };
+      };
+      const listing = flow.spec?.listing ?? flow.spec?.recipe;
+      if (s.kind !== 'StepFlow' || !listing || version > s.latest.version) return undefined;
+      return {
+        ref: `${s.id}@${version}`,
+        id: s.id,
+        version,
+        origin: 'own',
+        ...(flow.metadata?.name ? { name: flow.metadata.name } : {}),
+        title: listing.title,
+        summary: listing.summary,
+        purpose: flow.spec?.purpose ?? '',
+        settings: flow.spec?.settings ?? { type: 'object', properties: {}, required: [] },
+        steps: flow.spec?.steps ?? [],
+      };
+    };
+    const ownRecipes = (tenant: string) =>
+      current.filter((s) => s.tenant === tenant).flatMap((s) => ownRecipe(s) ?? []);
+    const recipeList = /^\/tenants\/([^/]+)\/step-flows\/(?:techniques|recipes)$/.exec(path);
+    if (recipeList)
+      return json({
+        recipes: [
+          ...ownRecipes(decodeURIComponent(recipeList[1] ?? '')),
+          ...platformRecipes.map((r) => ({ ...r, origin: 'shared' })),
+        ],
+      });
+    const recipeVersion =
+      /^\/tenants\/([^/]+)\/step-flows\/(?:techniques|recipes)\/([^/]+)\/versions\/(\d+)$/.exec(
+        path,
+      );
     if (recipeVersion) {
+      const own = current.find(
+        (s) =>
+          s.tenant === decodeURIComponent(recipeVersion[1] ?? '') &&
+          s.id === decodeURIComponent(recipeVersion[2] ?? ''),
+      );
+      const ownFound = own && ownRecipe(own, Number(recipeVersion[3]));
+      if (ownFound) return json({ recipe: ownFound });
       const found = platformRecipes.find(
         (r) =>
-          r.id === decodeURIComponent(recipeVersion[1] ?? '') &&
-          r.version === Number(recipeVersion[2]),
+          r.id === decodeURIComponent(recipeVersion[2] ?? '') &&
+          r.version === Number(recipeVersion[3]),
       );
       return found ? json({ recipe: { ...found, origin: 'shared' } }) : notFound();
     }
@@ -1176,7 +1357,9 @@ export const mockFetch = (
       if (evalPath[2] === 'test-sets')
         return json({ data: testSets.filter((t) => !service || t.spec.service === service) });
       if (evalPath[2] === 'eval-runs') return json({ data: runs });
-      return json({ data: feedback });
+      return json({
+        data: feedback.filter((f) => !service || !f.service || f.service === service),
+      });
     }
     if (path === '/definitions/validate' && init?.method === 'POST') {
       const errors = validationErrors(JSON.parse(String(init.body)));
@@ -1201,10 +1384,11 @@ export const mockFetch = (
           id: metadata.id,
           version: 1,
           publishedBy: 'employee:ansattporten:kari',
-          publishedAt: '2026-10-06T12:00:00Z',
+          publishedAt: new Date().toISOString(),
           reason: reasonOf(init) ?? '',
           definition: { ...body.definition, metadata: { ...metadata, version: 1 } },
         };
+        publishedVersions.set(`${kind}:${metadata.id}@1`, created.definition);
         current = [
           ...current,
           { kind, tenant: metadata.tenant, id: metadata.id, latest: created, versions: [created] },
@@ -1215,7 +1399,7 @@ export const mockFetch = (
       const summary: VersionSummary = {
         version,
         publishedBy: 'employee:ansattporten:kari',
-        publishedAt: '2026-10-06T12:00:00Z',
+        publishedAt: new Date().toISOString(),
         reason: reasonOf(init) ?? '',
       };
       const latest: PublishedDefinition = {
@@ -1223,6 +1407,7 @@ export const mockFetch = (
         ...summary,
         definition: { ...body.definition, metadata: { ...metadata, version } },
       };
+      publishedVersions.set(`${kind}:${metadata.id}@${version}`, latest.definition);
       current = current.map((s) =>
         s === found ? { ...s, latest, versions: [...s.versions, summary] } : s,
       );
@@ -1232,6 +1417,8 @@ export const mockFetch = (
     const clientReply = clientRoutes(path, url, init, needsReason);
     if (clientReply) return clientReply;
     if (path === '/shared-services') return json({ data: shared });
+    if (/^\/tenants\/[^/]+\/services\/[^/]+\/memory$/.test(path) && init?.method === 'DELETE')
+      return needsReason() ? missingReason() : json({ cleared: 0 });
     const serviceRoute = /^\/tenants\/[^/]+\/services\/([^/]+)$/.exec(path);
     if (serviceRoute && init?.method === 'DELETE') {
       if (needsReason()) return missingReason();
@@ -1278,10 +1465,11 @@ export const mockFetch = (
       }
       return json(lifecycles.get(id) ?? { state: 'active' });
     }
-    if (/^\/tenants\/[^/]+\/services$/.test(path))
+    const serviceList = /^\/tenants\/([^/]+)\/services$/.exec(path);
+    if (serviceList)
       return json({
         data: current
-          .filter((s) => s.kind === 'Service')
+          .filter((s) => s.kind === 'Service' && inTenant(serviceList[1])(s))
           .map((s) => {
             const spec = s.latest.definition.spec as Record<string, unknown>;
             const exposure = (spec.exposure ?? {}) as Record<string, unknown>;
@@ -1294,51 +1482,103 @@ export const mockFetch = (
                 ...(exposure.chat === true ? ['chatOwn'] : []),
                 ...(exposure.rest === true ? ['api'] : []),
                 ...(exposure.mcp === true ? ['mcp'] : []),
+                ...(exposure.openai === true ? ['openai'] : []),
+                ...(exposure.a2a === true ? ['a2a'] : []),
+                ...((spec.batch as { enabled?: unknown } | undefined)?.enabled === true
+                  ? ['batch']
+                  : []),
+                ...(Array.isArray(spec.triggers)
+                  ? (spec.triggers as { kind?: string }[])
+                  : []
+                ).flatMap((trigger) =>
+                  trigger.kind === 'document-arrives'
+                    ? ['fileTrigger']
+                    : trigger.kind === 'queue-message'
+                      ? ['queue']
+                      : trigger.kind === 'schedule'
+                        ? ['schedule']
+                        : [],
+                ),
               ],
               latestVersion: s.latest.version,
               status: lifecycles.get(s.id)?.state === 'paused' ? 'paused' : 'active',
-              statusReason: null,
+              statusReason: lifecycles.get(s.id)?.reason ?? null,
               lifecycle: lifecycles.get(s.id)?.state ?? 'active',
               updatedAt: s.latest.publishedAt,
               updatedBy: s.latest.publishedBy,
-              runsThisWeek: taskRows.filter((t) => t.service === s.id).length,
+              ...(example && examplePeopleNames[s.latest.publishedBy]
+                ? { updatedByName: examplePeopleNames[s.latest.publishedBy] }
+                : {}),
+              runsThisWeek: taskRows.filter(
+                (t) => t.service === s.id && Date.parse(t.createdAt) >= Date.now() - 7 * 86_400_000,
+              ).length,
             };
           }),
       });
+    const runAction = /^\/tenants\/[^/]+\/tasks\/([^/]+)\/(cancel|resume)$/.exec(path);
+    if (runAction && init?.method === 'POST') {
+      const found = withRunState(
+        taskRows.find((t) => t.id === decodeURIComponent(runAction[1] ?? '')),
+      );
+      if (!found) return notFound();
+      if (runAction[2] === 'cancel') {
+        if (!found.cancellable)
+          return json({ title: 'Conflict', type: 'urn:genai:problem:run-not-cancellable' }, 409);
+        runStates.set(found.id, { status: 'cancelled' });
+        return json({ task: found.id, status: 'cancelled' });
+      }
+      const { decision } = JSON.parse(String(init.body ?? '{}')) as { decision?: string };
+      if (!found.interrupt)
+        return json({ title: 'Conflict', type: 'urn:genai:problem:run-not-waiting' }, 409);
+      runStates.set(found.id, { status: 'running' });
+      return json({ task: found.id, status: 'running', decision });
+    }
     const taskOne = /^\/tenants\/[^/]+\/tasks\/([^/]+)$/.exec(path);
     if (taskOne) {
       const found = [...taskRows, ...trialRows].find(
         (t) => t.id === decodeURIComponent(taskOne[1] ?? ''),
       );
-      return found ? json(found) : notFound();
+      return found ? json(withRunState(found)) : notFound();
     }
     const portal = /^\/tenants\/([^/]+)\/(overview|access|usage|tasks|integrations)$/.exec(path);
     if (portal) {
+      const tenantRows = taskRows.filter(ofTenant(decodeURIComponent(portal[1] ?? '')));
       if (portal[2] === 'overview')
         return json({
-          services: services.map((s) => ({
-            id: s.id,
-            name: (s.latest.definition.metadata as { name?: string }).name ?? s.id,
-            latestVersion: s.latest.version,
-            status: lifecycles.get(s.id)?.state === 'paused' ? 'paused' : 'active',
-            statusReason: null,
-            warnings: [],
-            runsThisWeek: taskRows.filter(
-              (t) => t.service === s.id && Date.parse(t.createdAt) >= Date.now() - 7 * 86_400_000,
-            ).length,
-          })),
-          recentTasks: taskRows.slice(0, 5),
-          usageThisMonth: usageReport.totals,
-          qualityWarnings: [
-            { service: 'postsortering', message: 'Treff blant de ti beste falt under 70 %.' },
-          ],
+          services: current
+            .filter(
+              (s) =>
+                s.kind === 'Service' &&
+                inTenant(portal[1])(s) &&
+                lifecycles.get(s.id)?.state !== 'archived',
+            )
+            .map((s) => ({
+              id: s.id,
+              name: (s.latest.definition.metadata as { name?: string }).name ?? s.id,
+              latestVersion: s.latest.version,
+              status: lifecycles.get(s.id)?.state === 'paused' ? 'paused' : 'active',
+              statusReason: lifecycles.get(s.id)?.reason ?? null,
+              warnings: [],
+              runsThisWeek: tenantRows.filter(
+                (t) => t.service === s.id && Date.parse(t.createdAt) >= Date.now() - 7 * 86_400_000,
+              ).length,
+            })),
+          recentTasks: tenantRows.slice(0, 5),
+          usageThisMonth: usageFor(decodeURIComponent(portal[1] ?? '')).totals,
+          qualityWarnings:
+            example && decodeURIComponent(portal[1] ?? '') !== '999888777'
+              ? []
+              : [{ service: 'postsortering', message: 'Treff blant de ti beste falt under 70 %.' }],
           review: {
             pendingToolChanges: integrations.connections.reduce((n, c) => n + c.pending.length, 0),
-            failedTasksLastDay: taskRows.filter((t) => t.status === 'failed').length,
+            failedTasksLastDay: tenantRows.filter(
+              (t) => t.status === 'failed' && Date.parse(t.createdAt) >= Date.now() - 86_400_000,
+            ).length,
           },
         });
       if (portal[2] === 'access') return json(access);
       if (portal[2] === 'usage') {
+        const usageReport = usageFor(decodeURIComponent(portal[1] ?? ''));
         const project = url.searchParams.get('project');
         const environment = url.searchParams.get('environment');
         if (environment)
@@ -1347,6 +1587,9 @@ export const mockFetch = (
             environment,
             byEnvironment: usageReport.byEnvironment?.filter((e) => e.environment === environment),
           });
+        const days = Number(url.searchParams.get('days'));
+        if (!project && !extras.usage && days > 0 && days < usageReport.daily.length)
+          return json(withMockQuota(buildExampleUsage(usageReport.to, days)));
         if (!project) return json(usageReport);
         if (extras.usage)
           return json({
@@ -1356,8 +1599,8 @@ export const mockFetch = (
           });
         return json(
           exampleProjects.some((p) => p.id === project)
-            ? buildExampleUsage(undefined, 190, project)
-            : { ...buildExampleUsage(undefined, 190, project), byProject: [] },
+            ? buildExampleUsage(usageTo, 190, project)
+            : { ...buildExampleUsage(usageTo, 190, project), byProject: [] },
         );
       }
       if (portal[2] === 'integrations') return json(integrations);
@@ -1373,20 +1616,29 @@ export const mockFetch = (
         return json({ title: 'Invalid request', status: 400 }, 400);
       const wantedActor = actor === 'me' ? mockMeActor : actor;
       const frontend = url.searchParams.get('frontend');
-      const rows = url.searchParams.get('origin') === 'playground' ? trialRows : taskRows;
-      const matching = rows.filter(
-        (t) =>
-          (!status || t.status === status) &&
-          (!wanted || t.service === wanted) &&
-          (!environment || t.environment === environment) &&
-          (!wantedActor || t.actor?.id === wantedActor) &&
-          (!frontend || t.frontend === frontend) &&
-          (!from || t.createdAt >= from) &&
-          (!to || t.createdAt <= to),
+      const needle = url.searchParams.get('q')?.trim().toLowerCase();
+      const rows = (url.searchParams.get('origin') === 'playground' ? trialRows : tenantRows).map(
+        withRunState,
       );
+      const matching = rows
+        .filter(
+          (t) =>
+            (!needle ||
+              t.id.toLowerCase().includes(needle) ||
+              (t.excerpt ?? '').toLowerCase().includes(needle)) &&
+            (!status || t.status === status) &&
+            (!wanted || t.service === wanted) &&
+            (!environment || t.environment === environment) &&
+            (!wantedActor || t.actor?.id === wantedActor) &&
+            (!frontend || t.frontend === frontend) &&
+            (!from || t.createdAt >= from) &&
+            (!to || t.createdAt <= to),
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       return json({
         offset,
         limit,
+        ...(needle ? { q: needle, searched: rows.length } : {}),
         data: matching.slice(offset, offset + limit).map((t) =>
           t.status === 'failed' && !t.failure
             ? {
@@ -1425,7 +1677,7 @@ export const mockFetch = (
         datasets: body.datasets ?? [],
         agents: body.agents ?? [],
         ...(body.callsPerMinute ? { callsPerMinute: body.callsPerMinute } : {}),
-        createdAt: '2026-10-06T12:00:00Z',
+        createdAt: new Date().toISOString(),
         expiresAt: null,
         revokedAt: null,
       };
@@ -1438,7 +1690,7 @@ export const mockFetch = (
       const id = decodeURIComponent(revoke[1] ?? '');
       const found = access.keys.find((k) => k.id === id);
       if (!found) return notFound();
-      const revoked = { ...found, revokedAt: '2026-10-06T12:00:00Z' };
+      const revoked = { ...found, revokedAt: new Date().toISOString() };
       access = { ...access, keys: access.keys.map((k) => (k.id === id ? revoked : k)) };
       return json(revoked);
     }
@@ -1535,7 +1787,7 @@ export const mockFetch = (
         const summary = found.versions.find((v) => v.version === Number(version));
         if (!summary) return notFound();
         const earlier = exampleEarlierSpecs[found.id]?.[summary.version];
-        const definition = {
+        const definition = publishedVersions.get(`${wanted}:${found.id}@${summary.version}`) ?? {
           ...found.latest.definition,
           metadata: { ...(found.latest.definition.metadata as object), version: summary.version },
           ...(earlier ? { spec: { ...(found.latest.definition.spec as object), ...earlier } } : {}),
@@ -1545,12 +1797,22 @@ export const mockFetch = (
       return json(found);
     }
     if (area === 'tasks' && kind) {
+      if (taskRows.some((r) => r.id === kind && !ofTenant(tenant)(r))) return notFound();
       const found =
         timelines.find((t) => t.id === kind) ??
+        worldRuns?.timeline(kind) ??
         (/^tp\d+$/.test(kind) ? playgroundTimeline(kind) : undefined);
       return found ? json(found) : notFound();
     }
     return notFound();
   };
   return self;
+};
+
+export const exampleFetch = (flagsSetting: string | undefined) => {
+  const tenant = flagsFromSetting(flagsSetting);
+  return mockFetch(undefined, undefined, undefined, undefined, {
+    example: true,
+    ...(Object.keys(tenant).length ? { features: { flags: { tenant } } } : {}),
+  });
 };

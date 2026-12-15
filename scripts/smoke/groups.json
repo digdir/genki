@@ -50,6 +50,7 @@
         "packages/port-tools/",
         "packages/conversations/",
         "apps/api/src/composition.ts",
+        "apps/api/src/composition/",
         "apps/api/src/run-steps.ts"
       ]
     },

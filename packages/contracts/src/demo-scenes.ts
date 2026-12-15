@@ -81,6 +81,14 @@ export type FilmStyle = (typeof filmStyles)[number];
 export const demoDensities = ['default', 'large'] as const;
 export type DemoDensity = (typeof demoDensities)[number];
 
+export const demoBriefMaxChars = 12_000;
+export const demoMaxMinutes = 5;
+export const demoMaxSteps = 50;
+export const demoStepsPerMinute = 8;
+
+export const demoStepsFor = (minutes: number) =>
+  Math.min(demoMaxSteps, Math.round(minutes * demoStepsPerMinute));
+
 export interface FilmPalette {
   accentBase: string;
   accentTextDefault: string;

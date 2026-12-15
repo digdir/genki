@@ -94,10 +94,13 @@ export const fakeClient = (
 ) => {
   const requests: PlaygroundRunRequest[] = [];
   const paths: string[] = [];
+  // Every other argument the client is called with, so a test sees all that leaves the preview.
+  const calls: unknown[] = [];
   let failing = optionsFail;
   const api = {
     playground: {
-      options: async () => {
+      options: async (...args: unknown[]) => {
+        calls.push(['options', ...args]);
         if (failing > 0) {
           failing -= 1;
           throw new Error('options failed');
@@ -105,11 +108,12 @@ export const fakeClient = (
         return { ...options, services };
       },
       runStream: async (
-        _tenant: string,
+        tenant: string,
         body: PlaygroundRunRequest,
         onEvent: (event: PlaygroundStreamEvent) => void,
         signal?: AbortSignal,
       ) => {
+        calls.push(['runStream', tenant]);
         requests.push(structuredClone(body));
         for (const event of events(body)) {
           if (event instanceof Promise) await event;
@@ -126,5 +130,5 @@ export const fakeClient = (
       return { fields: [{ field: 'kommune', options: [{ value: 'Oslo', count: 3 }] }] };
     },
   } as unknown as ApiClient;
-  return { api, requests, paths };
+  return { api, requests, paths, calls };
 };

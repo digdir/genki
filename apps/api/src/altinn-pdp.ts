@@ -5,6 +5,7 @@ import {
   createMockAltinnPdp,
   httpAltinnAuthorization,
   altinnTokens,
+  isPrivateSigningJwk,
   maskinportenTokens,
   withAltinnActions,
   type AltinnAuthorization,
@@ -44,7 +45,7 @@ const privateKeyOf = (raw: string): JWK => {
   } catch {
     key = undefined;
   }
-  if (!key?.kty || !key.d)
+  if (!key || !isPrivateSigningJwk(key as Record<string, unknown>))
     throw new Error('ALTINN_PDP_MASKINPORTEN_KEY must be a private JWK in JSON');
   return key;
 };
@@ -102,8 +103,8 @@ export const altinnPdpFrom = (
 };
 
 /** Entra ID shows on Ansattporten's login page only when `acr_values` names it. */
-export const loginAcrValues = (entraOnly: boolean, entraGroups: boolean) =>
-  entraOnly ? 'entraid' : entraGroups ? 'substantial entraid' : undefined;
+export const loginAcrValues = (entraOnly: boolean, entraGroups: boolean, byName = false) =>
+  entraOnly && !byName ? 'entraid' : entraGroups ? 'substantial entraid' : undefined;
 
 export const withPdpActions = <V extends { verify(token: string): Promise<VerifiedIdentity> }>(
   verifier: V,

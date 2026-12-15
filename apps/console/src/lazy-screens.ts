@@ -18,6 +18,9 @@ export const BuildingBlocks = screen('buildingBlocks', () =>
   import('./screens/BuildingBlocks').then((m) => m.BuildingBlocks),
 );
 export const Catalog = screen('catalog', () => import('./screens/Catalog').then((m) => m.Catalog));
+export const Datasets = screen('datasets', () =>
+  import('./screens/Datasets').then((m) => m.Datasets),
+);
 export const Demos = screen('demos', () => import('./screens/Demos').then((m) => m.Demos));
 export const Diagnostics = screen('diagnostics', () =>
   import('./screens/Diagnostics').then((m) => m.Diagnostics),

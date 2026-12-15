@@ -2,7 +2,7 @@ title: Se forbruk og kostnad
 language: nb-NO
 voice: nb-NO-PernilleNeural
 viewport: [1920, 1080]
-start: https://portal.genki-test.digdir.cloud/#/statistics
+start: https://portal.genki.digdir.cloud/#/statistics
 signedIn: true
 ready: Forbruk over tid
 steps:

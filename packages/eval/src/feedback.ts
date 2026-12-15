@@ -67,6 +67,56 @@ export const basicPiiRedactor: PiiRedactor = {
   },
 };
 
+const capitalised = String.raw`\p{Lu}\p{Ll}+(?:-\p{Lu}\p{Ll}+)*`;
+const either = (word: string) => `[${word[0]?.toUpperCase()}${word[0]}]${word.slice(1)}`;
+const nameCues = [
+  'heter',
+  'navnet mitt er',
+  'mitt navn er',
+  'hilsen',
+  'mvh',
+  'hei',
+  'kjære',
+  'my name is',
+  'regards',
+  'hi',
+  'hello',
+  'dear',
+].map(either);
+const cuedName = new RegExp(
+  String.raw`(?<!\p{L})((?:${nameCues.join('|')}),?\s+)${capitalised}(?:\s+${capitalised})*`,
+  'gu',
+);
+const fullName = new RegExp(
+  String.raw`(?<![\p{L}\[])${capitalised}(?:\s+${capitalised})+(?!\p{L})`,
+  'gu',
+);
+
+/** Removes full names and a name after a greeting, signature or introduction; a pattern, not a model. */
+export const nameRedactor: PiiRedactor = {
+  redact: (text) => {
+    let count = 0;
+    const out = text
+      .replace(cuedName, (_, cue: string) => {
+        count += 1;
+        return `${cue}[name]`;
+      })
+      .replace(fullName, () => {
+        count += 1;
+        return '[name]';
+      });
+    return { text: out, findings: count > 0 ? [{ category: 'name', count }] : [] };
+  },
+};
+
+export const feedbackRedactor: PiiRedactor = {
+  redact: (text) => {
+    const basic = basicPiiRedactor.redact(text);
+    const named = nameRedactor.redact(basic.text);
+    return { text: named.text, findings: [...basic.findings, ...named.findings] };
+  },
+};
+
 export interface FeedbackInput {
   task: string;
   rating: Feedback['rating'];
@@ -82,31 +132,42 @@ export interface FeedbackRecord extends Feedback {
 export interface FeedbackView {
   rating: Feedback['rating'];
   at: string;
-  task?: string;
+  question?: string;
   comment?: string;
   reasons?: string[];
 }
 
-export const minFeedbackGroup = 5;
+const byDayThenContent = (a: FeedbackView, b: FeedbackView) =>
+  b.at.localeCompare(a.at) ||
+  a.rating.localeCompare(b.rating) ||
+  (a.comment ?? '').localeCompare(b.comment ?? '');
+
+export const maxFeedbackQuestion = 300;
+
+export const feedbackQuestion = (text: string): string | undefined => {
+  const shown = feedbackRedactor.redact(text.trim()).text.slice(0, maxFeedbackQuestion);
+  return shown || undefined;
+};
 
 export const anonymousFeedback = (
   records: FeedbackRecord[],
-  minGroup = minFeedbackGroup,
-): FeedbackView[] => {
-  const sizes = new Map<string, number>();
-  for (const r of records) sizes.set(r.rating, (sizes.get(r.rating) ?? 0) + 1);
-  return records.map((r) =>
-    (sizes.get(r.rating) ?? 0) >= minGroup
-      ? {
-          task: r.task,
-          rating: r.rating,
-          at: r.at,
-          ...(r.comment ? { comment: r.comment } : {}),
-          ...(r.reasons?.length ? { reasons: r.reasons } : {}),
-        }
-      : { rating: r.rating, at: r.at.slice(0, 10) },
-  );
-};
+  questions: ReadonlyMap<string, string> = new Map(),
+): FeedbackView[] =>
+  records
+    .map((r) => {
+      const comment = r.comment ? feedbackRedactor.redact(r.comment).text : undefined;
+      const question = questions.get(r.task);
+      return {
+        rating: r.rating,
+        at: r.at.slice(0, 10),
+        ...(question ? { question } : {}),
+        ...(comment ? { comment } : {}),
+        ...(r.reasons?.length
+          ? { reasons: r.reasons.map((reason) => feedbackRedactor.redact(reason).text) }
+          : {}),
+      };
+    })
+    .sort(byDayThenContent);
 
 /** Keeps the latest record per task and credential; `records` must be newest first. */
 export const currentFeedback = (records: FeedbackRecord[]): FeedbackRecord[] => {
@@ -151,7 +212,7 @@ export const recordFeedback = async (
   input: FeedbackInput,
 ): Promise<FeedbackRecord> => {
   const task = await deps.kernel.task(principal, input.task);
-  const redactor = deps.redactor ?? basicPiiRedactor;
+  const redactor = deps.redactor ?? feedbackRedactor;
   const comment = input.comment ? redactor.redact(input.comment).text : undefined;
   const reasons = (input.reasons ?? []).map((r) => redactor.redact(r).text);
   const entry = feedbackSchema.parse({
@@ -162,7 +223,6 @@ export const recordFeedback = async (
     by: { kind: principal.kind, id: `${principal.issuer}:${principal.subject}` },
     at: (deps.now?.() ?? new Date()).toISOString(),
   });
-  await deps.kernel.annotate(principal, input.task, { type: 'kernel.feedback', data: entry });
   const record = { ...entry, tenant: task.tenant, capability: task.service.capability.id };
   await deps.store.save(record);
   return record;

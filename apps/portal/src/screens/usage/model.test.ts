@@ -16,6 +16,10 @@ import {
   periodOf,
   runsOf,
   series,
+  chartSeries,
+  hasUsage,
+  othersId,
+  usedOnDay,
 } from './model';
 
 const f = createFormat('nb');
@@ -133,5 +137,71 @@ describe('cost with a model that has no price', () => {
       '2026-07',
       '2026-06',
     ]);
+  });
+});
+
+describe('usage chart series', () => {
+  const bar = (values: Record<string, UsageTotals>) => ({
+    key: 'd1',
+    label: '1',
+    full: '1. oktober',
+    today: false,
+    future: false,
+    values,
+    total: Object.values(values).reduce((n, v) => n + v.inputTokens, 0),
+    cost: null,
+    costAtLeast: false,
+  });
+  const cat = (id: string, i = 0) => ({ id, label: id, sub: '', color: `c${i}` });
+
+  it('lists only services with usage on a day, biggest first', () => {
+    const b = bar({ a: u(0, 0, 0), b: u(10, 1, 1), c: u(50, 1, 1) });
+    expect(usedOnDay(b, [cat('a'), cat('b'), cat('c'), cat('d')]).map((r) => r.c.id)).toEqual([
+      'c',
+      'b',
+    ]);
+  });
+
+  it('leaves out services without usage in the period from the legend', () => {
+    const { cats } = chartSeries([bar({ a: u(5, 1, 1), b: u(0, 0, 0) })], [cat('a'), cat('b')], t);
+    expect(cats.map((c) => c.id)).toEqual(['a']);
+  });
+
+  it('folds services beyond the cap into Andre with the summed tokens', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    const b = bar({ a: u(100, 1, 1), b: u(50, 1, 1), c: u(7, 1, 1), d: u(3, 1, 1) });
+    const out = chartSeries(
+      [b],
+      ids.map((id, i) => cat(id, i)),
+      t,
+      2,
+    );
+    expect(out.cats.map((c) => c.id)).toEqual(['a', 'b', othersId]);
+    expect(out.cats.map((c) => c.color).slice(0, 2)).toEqual(['c0', 'c1']);
+    expect(out.bars[0]?.values[othersId]?.inputTokens).toBe(10);
+  });
+
+  it('keeps the total of every bar when services are folded', () => {
+    const b = bar({ a: u(100, 1, 1), b: u(50, 1, 1), c: u(7, 1, 1) });
+    const out = chartSeries([b], [cat('a'), cat('b'), cat('c')], t, 1);
+    const sum = Object.values(out.bars[0]?.values ?? {}).reduce((n, v) => n + v.inputTokens, 0);
+    expect(sum).toBe(b.total);
+  });
+
+  it('leaves services with no tokens and no cost out of the service table', () => {
+    expect([u(0, 0, 0), u(5, 0, 1), u(0, 2, 1)].map(hasUsage)).toEqual([false, true, true]);
+  });
+
+  it('a service with runs but no tokens stays in the table and the sum', () => {
+    expect(hasUsage(u(0, 0, 0, 3))).toBe(true);
+    expect(hasUsage(u(0, 0, 2))).toBe(true);
+  });
+
+  it('a service named others is not merged into the folded rest', () => {
+    const b = bar({ others: u(100, 1, 1), b: u(50, 1, 1), c: u(7, 1, 1) });
+    const out = chartSeries([b], [cat('others'), cat('b'), cat('c')], t, 1);
+    expect(out.cats.map((c) => c.id)).toEqual(['others', othersId]);
+    expect(out.bars[0]?.values.others?.inputTokens).toBe(100);
+    expect(out.bars[0]?.values[othersId]?.inputTokens).toBe(57);
   });
 });

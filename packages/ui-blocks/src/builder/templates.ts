@@ -54,7 +54,7 @@ export const templates: Readonly<Record<TemplateId, Readonly<Record<Zone, readon
     secondary: ['sources', 'document-view'],
   },
   'with-projects': {
-    primary: ['threads', 'projects'],
+    primary: ['projects', 'threads'],
     main: ['approach', 'chat'],
     secondary: ['sources', 'document-view'],
   },
@@ -82,12 +82,12 @@ export interface TemplateSetup {
 
 /**
  * `knowledge-assistant-next` is kunnskapsassistenten's next client as it runs: the next look, with
- * feedback under each answer and no follow-ups, which that look does not draw.
+ * feedback under each answer. Follow-ups stay off, as the catalogue's default.
  */
 export const templateSetups: Readonly<Partial<Record<TemplateId, TemplateSetup>>> = {
   'knowledge-assistant-next': {
     look: 'next',
-    settings: { chat: { feedback: true, followUps: false } },
+    settings: { chat: { feedback: true } },
   },
 };
 

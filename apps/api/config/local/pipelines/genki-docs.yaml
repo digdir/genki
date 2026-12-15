@@ -20,3 +20,6 @@ spec:
     keepExtension: true
     titleFrom: heading
     extensions: [.md, .yaml]
+  chunking:
+    strategy:
+      kind: header-based

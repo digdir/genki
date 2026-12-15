@@ -4,6 +4,7 @@ import { fromTemplate, type AssistantLayout, type ProfileData } from '@genai/ui-
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useBlocksState } from './BlocksStep';
 import { definition, fakeClient, answered } from './draft.test-utils';
+import { drawPreviewFrames } from './frame.test-utils';
 import { draftStart, layoutJson, readLayout } from './layoutStore';
 import { ServicePreview } from './ServicePreview';
 import { TemplatesPanel } from './TemplatesPanel';
@@ -100,6 +101,8 @@ describe('a layout in the draft that pins a block by ref', () => {
 });
 
 describe('the try view', () => {
+  drawPreviewFrames();
+
   const preview = (layout: AssistantLayout, client: ReturnType<typeof fakeClient>) => (
     <ServicePreview
       layout={layout}
@@ -134,5 +137,29 @@ describe('the try view', () => {
     await waitFor(() => expect(screen.getAllByText('Kommunene').length).toBeGreaterThan(0), {
       timeout: 3000,
     });
+  });
+});
+
+describe('the setup view of a read-only preview', () => {
+  const setup = (readOnly: boolean) => (
+    <ServicePreview
+      layout={fromTemplate('knowledge-assistant').layout}
+      mode="setup"
+      address="byggesak.genki.no"
+      run={undefined}
+      onMode={() => undefined}
+      onRemove={() => undefined}
+      readOnly={readOnly}
+    />
+  );
+
+  it('offers no «Fjern» on a design element when read-only', () => {
+    render(setup(true));
+    expect(screen.queryAllByRole('button', { name: /^Fjern / })).toHaveLength(0);
+  });
+
+  it('offers «Fjern» on a design element when it can be changed', () => {
+    render(setup(false));
+    expect(screen.getAllByRole('button', { name: /^Fjern / }).length).toBeGreaterThan(0);
   });
 });

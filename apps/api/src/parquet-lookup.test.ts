@@ -451,7 +451,7 @@ describe('Parquet lookups through the ingestion backend and real reader', () => 
     ).toContain('a lookup file needs a huggingface source; use url otherwise');
     expect(
       messages({ url: definitions, mapping: mapping([lookup({ file: 'data/records.parquet' })]) }),
-    ).toContain('a lookup needs exactly one of file and url');
+    ).toContain('a lookup needs exactly one of file, url and upload');
     expect(
       messages({ url: definitions, mapping: mapping([lookup({ fields: ['record_id'] })]) }),
     ).toContain('record_id is stored twice');

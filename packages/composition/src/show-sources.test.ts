@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Part, Principal } from '@genai/contracts';
-import { platformSettings, SettingsRegistry } from '@genai/definitions';
+import {
+  platformSettings,
+  SettingsRegistry,
+  stepFlowDefinition,
+  type StepFlowDefinition,
+} from '@genai/definitions';
 import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
+import { withGuarantees } from './guarantees.js';
 import { checkOverrides, withSourcesSetting } from './settings-runtime.js';
 
 const tenant = '991825827';
@@ -107,6 +113,37 @@ describe('sources in answers', () => {
     registry.setTenant(tenant, 'answers.showSources', false);
 
     expect(await resultOf(registry, { 'answers.showSources': true })).toEqual(answer);
+  });
+
+  it('a technique answer stays an answer when the organisation turns sources off', async () => {
+    const registry = new SettingsRegistry(platformSettings);
+    registry.setTenant(tenant, 'answers.showSources', false);
+    const technique: StepFlowDefinition = stepFlowDefinition.parse({
+      apiVersion: 'genai/v1',
+      kind: 'StepFlow',
+      metadata: { tenant, id: 'svar' },
+      spec: {
+        purpose: 'Svarer',
+        technique: { purpose: 'answer', presets: [{ id: 'standard' }] },
+        steps: [{ id: 'svar', block: 'answer@1', input: { text: '{{input.query}}' } }],
+      },
+    });
+    const flowAnswering: Strategy = { ...answering, id: 'step-flow' };
+    const runConfig = { ...config(), strategy: { flow: 'svar@1' } };
+
+    const events: Emitted[] = [];
+    for await (const event of withSourcesSetting(
+      registry,
+      withGuarantees(flowAnswering, { flows: () => technique }),
+    ).run(
+      { ...ctx, signal: new AbortController().signal },
+      { data: { question: 'Kan jeg søke?' } },
+      runConfig,
+    ))
+      events.push(event);
+
+    const [text] = events.find((e) => e.type === 'kernel.result')?.data as Part[];
+    expect(text?.body).toEqual({ kind: 'text', text: 'Du kan søke om tilskudd innen fristen.' });
   });
 
   it('refuses the sources setting on a single call', () => {

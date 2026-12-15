@@ -42,6 +42,7 @@ export const shell = defineNamespace({
   showSidebar: 'Vis sidepanelet',
   menuOnboarding: 'Kom i gang',
   menuProfile: 'Profil',
+  menuDevTools: 'For utviklere',
   menuDeveloper: 'Integrasjoner',
   menuDataHandling: 'Slik behandles data',
 });
@@ -57,7 +58,7 @@ export const app = defineNamespace({
     'Plattformen eies og utvikles av Digitaliseringsdirektoratet (Digdir). Kildekoden ligger i kodelageret genki.',
   contactText:
     'Plattformen er under utprøving, og den har ikke et eget kontaktpunkt for brukerstøtte ennå. Ta kontakt med kontaktpersonen deres i Digdir.',
-  loadingStrategies: 'Henter arbeidsmåtene fra plattformen',
+  loadingStrategies: 'Henter teknikkene fra plattformen',
   signedOutTitle: 'Du er logget ut',
   sessionExpired: 'Økten din er utløpt. Logg inn igjen for å fortsette.',
   sessionEnding:
@@ -91,6 +92,7 @@ export const devTools = defineNamespace({
   guardrailsDesc:
     'Regler virksomheten deler. Regler merket som obligatoriske gjelder alle tjenestene, de andre velger hver tjeneste selv.',
   guardrailsNotAvailable: 'Felles regler vises når portalen er koblet til plattformen.',
+  settings: 'Innstillingsnøkler',
   api: 'API-referanse og dokumentasjon',
   apiDesc: 'Referansen til API-et og dokumentasjon for utviklere.',
   openLog: 'Åpne Logg',
@@ -133,14 +135,19 @@ export const profile = defineNamespace({
   themeLight: 'Lyst',
   themeDark: 'Mørkt',
   themeAuto: 'Følg systemet',
+  christmas: 'Julepynt',
+  christmasText: 'Snø, lys og nisseluer fram til 6. januar. Gjelder bare denne nettleseren.',
   savedHere: 'Lagret i denne nettleseren',
   notStored: 'Valget gjelder til du lukker siden. Nettleseren lar oss ikke lagre det.',
   newFeatures: 'Nye funksjoner',
-  newFeaturesLead:
-    'Prøv funksjoner før de er ferdige. Valget ditt gjelder bare deg og kan endres når som helst.',
+  newFeaturesLead: 'Prøv funksjoner før de er ferdige. Du kan slå dem av igjen når som helst.',
   flagBlockStudio: 'Ny utforming',
-  flagBlockStudioText:
-    'Bygg og endre designelementer til tjenestens utforming, med eller uten kode.',
+  flagBlockStudioText: 'Lag egne designelementer til tjenestens app, med eller uten kode.',
+  flagServiceV3: 'Ny tjenesteside',
+  flagServiceV4: 'Ny Katalog og prøveområde',
+  flagTechniques: 'Teknikker',
+  flagTechniquesText:
+    'Velg hvordan tjenesten jobber, for eksempel agent, dyp research eller sparring.',
   flagForYou: 'Slå på for meg',
   flagForOrganisation: 'På for hele {name}',
   flagFollowOrganisation: 'Følg virksomhetens valg',

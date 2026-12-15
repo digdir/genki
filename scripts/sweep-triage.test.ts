@@ -1,13 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { report, seal, publicKeys, type Finding } from './security-sweep.ts';
+import { generateKeys, report, seal, publicKeys, type Finding } from './security-sweep.ts';
 import {
   decision,
   fetchAndTriage,
+  latestAttempt,
   fingerprint,
   ghEnv,
   insideWorkTree,
@@ -61,13 +61,6 @@ const advisory = (over: Partial<Advisory> = {}): Advisory => ({
   state: 'draft',
   ...over,
 });
-
-const rsa = () =>
-  generateKeyPairSync('rsa', {
-    modulusLength: 3072,
-    publicKeyEncoding: { type: 'spki', format: 'pem' },
-    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-  });
 
 describe('fingerprints', () => {
   it('a finding with the same rule, file and title after a line shift has the same fingerprint', () => {
@@ -218,9 +211,25 @@ describe('the ledger file', () => {
   });
 });
 
+describe('run attempts', () => {
+  it('a re-run takes the sealed findings of its latest attempt, and never those of another run', () => {
+    const names = [
+      '7-1/security-sweep.sealed.json',
+      '7-10/security-sweep.sealed.json',
+      '7-3/security-sweep.sealed.json',
+      '70-99/security-sweep.sealed.json',
+      '7-x/security-sweep.sealed.json',
+      '7-11/other.json',
+    ];
+    expect(latestAttempt('7', names)).toBe('7-10/security-sweep.sealed.json');
+    expect(latestAttempt('8', names)).toBeNull();
+    expect(latestAttempt('7', 'not a list')).toBeNull();
+  });
+});
+
 describe('the private folder', () => {
   const sweep = (env: Record<string, string>, calls: string[][] = []) => {
-    const key = rsa();
+    const key = generateKeys();
     const sealed = seal(markdown([invented()]), publicKeys(key.publicKey));
     const lines: string[] = [];
     const deps: Deps = {
@@ -242,9 +251,10 @@ describe('the private folder', () => {
             event: 'schedule',
             url: 'https://example.test/run/7',
           });
+        if (args[0] === 'variable' && args[2] === 'SECURITY_SWEEP_STORAGE_ACCOUNT')
+          return 'genaitestdata1\n';
         if (args[0] === 'run' && args[1] === 'download') {
           const dir = args[args.indexOf('-D') + 1] ?? '';
-          writeFileSync(join(dir, 'security-sweep.sealed.json'), JSON.stringify(sealed));
           writeFileSync(
             join(dir, 'security-sweep-run.json'),
             JSON.stringify({
@@ -261,6 +271,27 @@ describe('the private folder', () => {
         }
         if (args[0] === 'api') return JSON.stringify([[]]);
         throw new Error(`unexpected gh ${args.join(' ')}`);
+      },
+      az: (args) => {
+        calls.push(['az', ...args]);
+        const at = (flag: string) => args[args.indexOf(flag) + 1] ?? '';
+        const scoped =
+          at('--account-name') === 'genaitestdata1' && at('--container-name') === 'security-sweep';
+        const verb = args.slice(0, 3).join(' ');
+        if (scoped && verb === 'storage blob list' && at('--prefix') === '7-')
+          return JSON.stringify([
+            '7-1/security-sweep.sealed.json',
+            '7-2/security-sweep.sealed.json',
+          ]);
+        if (
+          scoped &&
+          verb === 'storage blob download' &&
+          at('--name') === '7-2/security-sweep.sealed.json'
+        ) {
+          writeFileSync(at('--file'), JSON.stringify(sealed));
+          return '';
+        }
+        throw new Error(`unexpected az ${args.join(' ')}`);
       },
     };
     return { deps, key, lines };
@@ -287,6 +318,22 @@ describe('the private folder', () => {
     };
     expect(fetchAndTriage('7', deps)).toBeNull();
     expect(lines.join('\n')).toContain('HTTP 401: Bad credentials');
+  });
+
+  it('takes the sealed findings of the latest run attempt from the private container with the maintainer login, never from the artifact', () => {
+    const calls: string[][] = [];
+    const base = mkdtempSync(join(tmpdir(), 'sweep-'));
+    const keyDir = mkdtempSync(join(tmpdir(), 'key-'));
+    const { deps, key } = sweep(
+      { GENKI_SWEEP_DIR: base, GENKI_SWEEP_KEY: join(keyDir, 'k.pem') },
+      calls,
+    );
+    writeFileSync(join(keyDir, 'k.pem'), key.privateKey, { mode: 0o600 });
+    expect(fetchAndTriage('7', deps)?.fresh).toHaveLength(1);
+    const blobs = calls.filter((c) => c[0] === 'az');
+    expect(blobs.map((c) => c[3])).toEqual(['list', 'download']);
+    for (const blob of blobs) expect(blob[blob.indexOf('--auth-mode') + 1]).toBe('login');
+    expect(statSync(join(base, '7', 'security-sweep.sealed.json')).isFile()).toBe(true);
   });
 
   it('stops when the checkout does not contain the run commit and says to fetch', () => {

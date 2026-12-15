@@ -82,6 +82,12 @@ export const menu: MenuGroup[] = [
         also: ['/model-operations'],
       },
       {
+        id: 'datasets',
+        label: 'frame.itemDatasets',
+        icon: 'M3 4.5C3 3.1 5.7 2 9 2s6 1.1 6 2.5v9c0 1.4-2.7 2.5-6 2.5s-6-1.1-6-2.5zM3 4.5C3 5.9 5.7 7 9 7s6-1.1 6-2.5M3 9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5',
+        path: '/datasets',
+      },
+      {
         id: 'catalog',
         label: 'frame.itemCatalog',
         icon: 'M9 2 13 6 9 10 5 6zM9 10l4 4-4 4-4-4z',

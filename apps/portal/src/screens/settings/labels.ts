@@ -63,7 +63,7 @@ export const settingLabels: Record<string, { label: string; cat: string; desc?: 
   'rag.topK': {
     label: 'Treff når tjenesten bare søker',
     cat: 'Søk',
-    desc: 'Tomt bruker standarden til arbeidsmåten.',
+    desc: 'Tomt bruker standarden til teknikken.',
   },
   'synthesis.contextTopK': {
     label: 'Kontekstvindu etter omrangering',
@@ -85,7 +85,7 @@ export const settingLabels: Record<string, { label: string; cat: string; desc?: 
   'synthesis.temperature': {
     label: 'Temperatur for svaret',
     cat: 'Svar',
-    desc: 'Tomt bruker standarden til arbeidsmåten.',
+    desc: 'Tomt bruker standarden til teknikken.',
   },
   'knowledge.nightWindow': { label: 'Nattvindu for tungt arbeid', cat: 'Søk' },
   'knowledge.heavyThreshold': { label: 'Grense for tungt arbeid (tekstbiter)', cat: 'Søk' },
@@ -130,6 +130,7 @@ export const settingLabels: Record<string, { label: string; cat: string; desc?: 
   'usage.tenantCallsPerMinute': { label: 'Kall per minutt for virksomheten', cat: 'Forbruk' },
   'retention.class': { label: 'Hvor lenge innhold beholdes', cat: 'Oppbevaring' },
   'retention.auditDays': { label: 'Dager revisjonsspor beholdes', cat: 'Oppbevaring' },
+  'uploads.keptIdleDays': { label: 'Dager et eget dokument beholdes ubrukt', cat: 'Oppbevaring' },
   'batch.approvalLimitNok': {
     label: 'Grense per massekjøring før godkjenning (kr)',
     cat: 'Forbruk',

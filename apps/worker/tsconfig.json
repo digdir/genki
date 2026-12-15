@@ -8,6 +8,8 @@
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"],
   "references": [
+    { "path": "../../packages/crypto-policy" },
+
     {
       "path": "../../packages/composition"
     },
@@ -58,6 +60,9 @@
     },
     {
       "path": "../../packages/providers-mcp-client"
+    },
+    {
+      "path": "../../packages/providers-parquet"
     }
   ]
 }

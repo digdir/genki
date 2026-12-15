@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   answerOf,
   fieldInput,
@@ -12,6 +12,7 @@ import {
   type InputField,
   type Part,
   type Principal,
+  type QuestionReading,
   type Usage,
 } from '@genai/contracts';
 import {
@@ -56,7 +57,14 @@ export const priced = (usage: Usage, price: ModelPrice | undefined) =>
     : 0);
 
 export const serviceOrigin = 'service';
-export const draftOrigins = ['builder', 'playground', 'skill-test', 'assistant', 'trial'] as const;
+export const draftOrigins = [
+  'builder',
+  'playground',
+  'skill-test',
+  'assistant',
+  'trial',
+  'memory',
+] as const;
 
 /** Runs a person starts to try a draft out, as opposed to test cases and the assistant's own calls. */
 export const trialOrigins: readonly RunOrigin[] = ['playground', 'trial'];
@@ -82,7 +90,11 @@ export const draftServiceOf = (capabilityId: string): string | undefined => {
   return parts.length === 3 ? parts[1] : undefined;
 };
 
-export type DraftInputPart = { kind: 'text'; text: string } | { kind: 'file'; blob: string };
+export type DraftInputPart =
+  | { kind: 'text'; text: string }
+  | { kind: 'file'; blob: string }
+  /** A file sent with the question, already read by the intake as a real question's is (#1170). */
+  | { kind: 'read'; part: Part };
 
 export interface DraftRunInput {
   principal: Principal;
@@ -99,6 +111,8 @@ export interface DraftRunInput {
   version?: number;
   variant?: string;
   onEvent?: (event: Event) => void | Promise<void>;
+  /** The files the question waited on the worker for: the run's reading step (#1316). */
+  reading?: QuestionReading;
 }
 
 export interface DraftModelUsage {
@@ -320,6 +334,10 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
         out.push(textPart(part.text));
         continue;
       }
+      if (part.kind === 'read') {
+        out.push(part.part);
+        continue;
+      }
       const info = await deps.blobs.head({ tenant, path: part.blob });
       if (!info) return failure(422, `parts[${i}].blob`, `no file ${part.blob}`);
       out.push(blobPart(info));
@@ -353,6 +371,7 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
     maxOutputTokens?: number,
     onEvent?: (event: Event) => void | Promise<void>,
     budget?: Usage,
+    reading?: QuestionReading,
   ): Promise<ServiceRunOutcome> => {
     let task: string | undefined;
     let tail: Promise<void> | undefined;
@@ -363,11 +382,14 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
         { ...principal, tenant },
         capability,
         { data, parts },
-        maxOutputTokens === undefined
-          ? budget
-            ? { budget }
-            : {}
-          : { maxOutputTokens, budget: { outputTokens: maxOutputTokens * 2 } },
+        {
+          ...(maxOutputTokens === undefined
+            ? budget
+              ? { budget }
+              : {}
+            : { maxOutputTokens, budget: { outputTokens: maxOutputTokens * 2 } }),
+          ...(reading ? { reading } : {}),
+        },
       );
       task = invoked.task;
       const id = task;
@@ -422,7 +444,14 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
       await tail;
       const spent = quotaExhaustedProblem(error);
       if (spent)
-        return { ...failure(429, 'quota', spent.detail), code: 'quota_exhausted', quota: spent };
+        return {
+          ...failure(429, 'quota', spent.detail),
+          code:
+            spent.type === 'urn:genai:problem:service-cost-cap-reached'
+              ? 'service_cost_cap_reached'
+              : 'quota_exhausted',
+          quota: spent,
+        };
       if (!task && error instanceof KernelError && error.code === 'forbidden')
         return failure(403, 'service', error.message);
       const failed = failureFromError(error);
@@ -475,7 +504,7 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
       typeof serviceId === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(serviceId)
         ? `${serviceId}/`
         : '';
-    const id = `${draftCapabilityPrefix}${input.origin}/${segment}${createHash('sha256')
+    const id = `${draftCapabilityPrefix}${input.origin}/${segment}${hasher('content')
       .update(
         `${input.tenant}/${(definition as { metadata: { id: string } }).metadata.id}/${Date.now()}/${Math.random()}`,
       )
@@ -562,6 +591,7 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
         undefined,
         input.onEvent,
         input.budget,
+        input.reading,
       );
       return outcome.ok ? { ...outcome, origin: input.origin } : outcome;
     } finally {

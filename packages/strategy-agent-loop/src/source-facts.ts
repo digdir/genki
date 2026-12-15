@@ -15,12 +15,15 @@ export interface SourceFactsQuery {
 export interface SourceFactsReport {
   id: string;
   name?: string;
+  /** The dataset's own description, as its owner wrote it: untrusted data (#1528). */
+  description?: string;
   inScope: boolean;
   documents?: number;
   lastImport?: string;
   newest: { id: string; title?: string; url?: string; date?: string; year?: string }[];
   newestOrder?: string;
   yearField?: string;
+  yearSpan?: { from: string; to: string };
   filterValues: Record<string, { value: string; count: number }[]>;
 }
 
@@ -57,7 +60,7 @@ const sourceFactsArgs = z.looseObject({
 
 const orderNotes: Record<string, string> = {
   'date-within-latest-years':
-    'newest first by publication date among the first documents listed for the latest values of the year field',
+    'newest first by publication date among the first documents listed for the latest values of the year field, up to next year',
   date: 'newest first by publication date among the first documents listed',
   'listing-order': 'the documents carry no date, so they are in the order the index lists them',
 };
@@ -69,6 +72,7 @@ const reportOf = (fact: SourceFactsReport) => ({
   documents: fact.documents ?? 'unknown',
   last_import: fact.lastImport ?? 'not recorded by the platform',
   ...(fact.yearField ? { year_field: fact.yearField } : {}),
+  ...(fact.yearSpan ? { year_span: fact.yearSpan } : {}),
   newest_documents: fact.newest,
   ...(fact.newestOrder ? { newest_order: orderNotes[fact.newestOrder] ?? fact.newestOrder } : {}),
   filter_values: fact.filterValues,
@@ -78,7 +82,7 @@ export const runSourceFacts = async (
   retrieval: AgentRetrieval,
   raw: unknown,
   signal: AbortSignal,
-): Promise<{ content: string; ok: boolean }> => {
+): Promise<{ content: string; ok: boolean; text?: string }> => {
   const args = sourceFactsArgs.safeParse(raw ?? {});
   if (!args.success) return { content: 'Invalid source_facts arguments.', ok: false };
   if (!retrieval.sourceFacts)
@@ -92,10 +96,8 @@ export const runSourceFacts = async (
       },
       signal,
     );
-    return {
-      content: untrustedData('source-facts', JSON.stringify(facts.map(reportOf), null, 1)),
-      ok: true,
-    };
+    const text = JSON.stringify(facts.map(reportOf), null, 1);
+    return { content: untrustedData('source-facts', text), ok: true, text };
   } catch (error) {
     if (signal.aborted) throw error;
     return {

@@ -133,3 +133,19 @@ export const keyGrantPolicy = (
     return inner.decide(principal, action, resource);
   },
 });
+
+/** A guest invokes only the one service its app draws, and needs no Altinn right for it. */
+export const guestPolicy = (inner: PolicyDecisionPoint): PolicyDecisionPoint => ({
+  decide: async (principal, action, resource) => {
+    if (principal.kind !== 'guest') return inner.decide(principal, action, resource);
+    const confined = principal.confinedTo;
+    if (!confined?.service || !confined.client || principal.tenant !== confined.tenant)
+      return deny('a guest acts only through its app');
+    if (action === 'read-audit') return deny('a guest reads no audit');
+    if (action !== 'invoke') return inner.decide(principal, action, resource);
+    const [owner, service] = resource.id.split('/');
+    if (resource.kind !== 'capability' || owner !== confined.tenant || service !== confined.service)
+      return deny(`a guest only reaches the service ${confined.service}`);
+    return { allow: true };
+  },
+});

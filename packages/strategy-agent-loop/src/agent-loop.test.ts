@@ -6,6 +6,7 @@ import { serviceDefinition, toCapabilities } from '@genai/definitions';
 import { createKernel } from '@genai/kernel';
 import { ModelError, type ChatResult } from '@genai/port-model';
 import { ToolRegistry } from '@genai/port-tools';
+import { FIGURES_MIME, figuresOf, maxFiguresPerAnswer, type Figure } from '@genai/contracts';
 import { z } from 'zod';
 import {
   baseConfig,
@@ -15,6 +16,7 @@ import {
   decision,
   harnessCard,
   kari,
+  localKaConfig,
   models,
   readSignal,
   result,
@@ -33,6 +35,7 @@ import {
   exhaustionDefaults,
   evaluatorSystemPrompt,
   exhaustionNudge,
+  figureNote,
   honestMisses,
   noToolCallNudge,
   toolsOnlySystemPrompt,
@@ -67,6 +70,39 @@ describe('agent-loop strategy', () => {
     expect(String(out.loops[0]?.messages[0]?.content)).toContain('brev.txt');
     expect(out.text).toBe('Fristen er 1. mars [1].');
     expect(out.sources[0]).toMatchObject({ chunkId: 'attached:abc:0', title: 'brev.txt' });
+  });
+
+  it('a PDF sent with a question is cited with its page', async () => {
+    const page = (n: number, text: string) => ({
+      mime: 'text/markdown',
+      body: { kind: 'text' as const, text },
+      meta: { attached: true, name: 'rapport.pdf', sha256: 'pdf1', page: n },
+    });
+    const out = await run({
+      parts: [page(2, 'Innledning.'), page(3, 'Fristen er 1. mars.')],
+      scripts: {
+        primary: {
+          loop: [() => result('', [call('generate_response', { query: 'frist' })])],
+          synth: [
+            (request) =>
+              String(request.messages.at(-1)?.content).includes(
+                '--- page=3 ---\nFristen er 1. mars.',
+              )
+                ? 'Fristen er 1. mars [1].'
+                : 'Fant ikke dokumentet.',
+          ],
+        },
+      },
+    });
+
+    expect(out.text).toBe('Fristen er 1. mars [1].');
+    expect(out.sources.find((s) => s.page === 3)).toMatchObject({
+      chunkId: 'attached:pdf1:3:0',
+      document: 'attached:pdf1',
+      title: 'rapport.pdf',
+      page: 3,
+      position: 1,
+    });
   });
 
   it('finalizes by synthesis as soon as read signals cover every claim, numbering markers by the cited sources', async () => {
@@ -107,7 +143,7 @@ describe('agent-loop strategy', () => {
     );
     const synth = out.seen.find((s) => s.kind === 'synth')?.request;
     expect(synth?.messages[0]?.content).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
     );
     expect(synth?.messages[1]?.content).toContain(
       'Question: Hva sier tildelingsbrevet til Digdir for 2025?',
@@ -308,7 +344,7 @@ describe('agent-loop strategy', () => {
 
     // The read check runs alongside the turn after the read, so its hint comes with that turn.
     expect(toolMessages(out.loops[3])[2]).toContain(
-      '[SYSTEM: The chunks you just read came from doc_num="d1" (title="Rapport 1", total_chunks=4). You have read chunk_index(es) [1] from this doc but chunk_index(es) [0 2 3] are still unread in the SAME doc. The answer is often in an adjacent chunk — before issuing any new search, call read_chunks with these exact args: {"doc_num": "d1", "chunk_range": {"from": 0, "to": 3}}.]',
+      '[SYSTEM: The chunks you just read came from doc_num="d1" (title="Rapport 1", total_chunks=4). You have read chunk_index(es) [1] from this doc but chunk_index(es) [0 2 3] are still unread in the SAME doc. The answer is often in an adjacent chunk, so before issuing any new search, call read_chunks with these exact args: {"doc_num": "d1", "chunk_range": {"from": 1, "to": 3}}.]',
     );
   });
 
@@ -668,10 +704,10 @@ describe('agent-loop strategy', () => {
     const system = (o: typeof out) =>
       o.seen.find((s) => s.kind === 'synth')?.request.messages[0]?.content;
     expect(system(out)).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${answerInstructionsLead}\n\nIkke fyll ut med egen kunnskap.\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${answerInstructionsLead}\n\nIkke fyll ut med egen kunnskap.\n\n${untrustedDataNotes.nb}`,
     );
     expect(system(plain)).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
     );
   });
 
@@ -727,8 +763,39 @@ describe('agent-loop strategy', () => {
     expect(new Set(out.seen.map((s) => s.model))).toEqual(new Set(['fallback']));
   });
 
+  it('a service without its own vocabulary gets the default one, and a service that sets one, even empty, gets exactly that', async () => {
+    const planned = async (vocabulary?: Record<string, never>) => {
+      const out = await run({
+        loopOptions: {
+          retrieval: () => retrieval().impl,
+          defaultVocabulary: localKaConfig().vocabulary ?? {},
+          now: () => new Date('2026-10-06T10:00:00Z'),
+        },
+        config: vocabulary
+          ? { ...baseConfig, strategy: { ...baseConfig.strategy, vocabulary } }
+          : baseConfig,
+        scripts: {
+          primary: {
+            loop: [
+              () => result('', [call('plan_queries', { query: 'tildelingsbrev' })]),
+              () => result('Ferdig.'),
+            ],
+          },
+        },
+      });
+      return toolMessages(out.loops[1])[0];
+    };
+
+    expect(await planned()).toMatch(/^Generated 4 queries: .*"tildelingsbrev"$/);
+    expect(await planned({})).toMatch(/^Generated 3 queries: /);
+  });
+
   it('plans queries and inspects filters with the formats the model expects', async () => {
     const out = await run({
+      config: {
+        ...baseConfig,
+        strategy: { ...baseConfig.strategy, vocabulary: localKaConfig().vocabulary },
+      },
       scripts: {
         primary: {
           loop: [
@@ -814,6 +881,96 @@ describe('agent-loop strategy', () => {
 
     expect(out.loops[0]?.tools?.map((t) => t.name)).toContain('klarsprak');
     expect(toolMessages(out.loops[1])[0]).toBe('Klart: vanskelig');
+  });
+
+  const figure = (n: number): Figure => ({
+    title: { nb: `Figur ${n}`, en: `Figure ${n}` },
+    table: { columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }], rows: [{ name: 'A' }] },
+    source: { cite: { nb: 'Kilde: X.', en: 'Source: X.' } },
+  });
+  const figureRegistry = (count: number) =>
+    new ToolRegistry().register({
+      name: 'register',
+      version: '1',
+      description: 'Units',
+      input: z.object({}),
+      run: async () => ({
+        parts: [{ mime: 'text/plain', body: { kind: 'text', text: 'A' } }],
+        figures: Array.from({ length: count }, (_, i) => figure(i + 1)),
+      }),
+    });
+  const figureRun = (count: number, calls = 1) =>
+    run({
+      registry: figureRegistry(count),
+      tools: ['register@1'],
+      config: { ...baseConfig, tools: ['rag@1', 'register@1'] },
+      scripts: {
+        primary: {
+          loop: [
+            ...Array.from({ length: calls }, () => () => result('', [call('register', {})])),
+            () => result('Ferdig (figur 1).'),
+          ],
+        },
+      },
+    });
+
+  it("a tool's figures come with the answer as a figures part, and the model is told their numbers", async () => {
+    const out = await figureRun(1);
+
+    expect(figuresOf(out.parts)).toEqual([figure(1)]);
+    expect(toolMessages(out.loops[1])[0]).toBe(`A\n\n${figureNote(1)}`);
+  });
+
+  it('an answer without figures has no figures part', async () => {
+    const out = await run({
+      registry: githubRegistry(),
+      tools: ['issues@1'],
+      config: { ...baseConfig, tools: ['rag@1', 'issues@1'] },
+      scripts: {
+        primary: {
+          loop: [() => result('', [call('issues', { repo: 'tavla' })]), () => result('Ok.')],
+        },
+      },
+    });
+
+    expect(out.parts.some((p) => p.mime === FIGURES_MIME)).toBe(false);
+  });
+
+  it('a clarification question carries no figures', async () => {
+    const out = await run({
+      registry: figureRegistry(1),
+      tools: ['register@1'],
+      config: { ...baseConfig, tools: ['rag@1', 'register@1'] },
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['x'] })]),
+            () => result('', [call('register', {})]),
+            () => result('', [call('generate_response', { query: 'x' })]),
+          ],
+          sufficiency: [
+            () =>
+              decision('insufficient', 'ask-clarification', {
+                clarification_question: 'Hvilken enhet mener du?',
+                options: ['A', 'B'],
+                context_summary: 'Flere enheter.',
+              }),
+          ],
+        },
+      },
+    });
+
+    expect(out.clarification).toMatchObject({ question: 'Hvilken enhet mener du?' });
+    expect(out.parts.some((p) => p.mime === FIGURES_MIME)).toBe(false);
+  });
+
+  it('figures are numbered in call order across calls and capped per answer', async () => {
+    const out = await figureRun(4, 2);
+
+    expect(figuresOf(out.parts)).toHaveLength(maxFiguresPerAnswer);
+    const second = toolMessages(out.loops[2]).at(-1);
+    expect(second).toContain(figureNote(5));
+    expect(second).not.toContain(figureNote(6));
   });
 
   const githubRegistry = () =>
@@ -1005,10 +1162,11 @@ const readSources = {
 };
 
 describe('agent-loop sources, as headless-rag publishes them', () => {
-  it("a source carries its chunk's page, page range, PDF address and heading path", async () => {
+  it("a source carries its chunk's page, page range, PDF address, element id and heading path", async () => {
     const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';
     const store = new Map([
       ['c1', chunk(1, { page: 12, pageEnd: 13, fileUrl: pdf, headers: ['3 Funn'] })],
+      ['c3', chunk(3, { elementId: 'art_26' })],
       ['c2', chunk(2)],
     ]);
     const out = await run({
@@ -1017,16 +1175,19 @@ describe('agent-loop sources, as headless-rag publishes them', () => {
         primary: {
           loop: [
             () => result('', [call('search', { queries: ['tildelingsbrev'] })]),
-            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2', 'c3'] })]),
           ],
           synth: [() => 'Digdir skal digitalisere offentlig sektor.'],
         },
       },
     });
 
-    expect(out.sources.map((s) => [s.chunkId, s.page, s.pageEnd, s.fileUrl, s.headers])).toEqual([
-      ['c1', 12, 13, pdf, ['3 Funn']],
-      ['c2', undefined, undefined, undefined, undefined],
+    expect(
+      out.sources.map((s) => [s.chunkId, s.page, s.pageEnd, s.fileUrl, s.elementId, s.headers]),
+    ).toEqual([
+      ['c1', 12, 13, pdf, undefined, ['3 Funn']],
+      ['c3', undefined, undefined, undefined, 'art_26', undefined],
+      ['c2', undefined, undefined, undefined, undefined, undefined],
     ]);
   });
 
@@ -1140,6 +1301,70 @@ describe('agent-loop sources, as headless-rag publishes them', () => {
 
     expect(out.seen.filter((x) => x.kind === 'loop')).toHaveLength(4);
     expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c5']);
+  });
+
+  it('an agent search tells the timeline it was reranked and how long the rerank took', async () => {
+    const r = retrieval();
+    const searchWith = (attribution: Record<string, unknown>) =>
+      run({
+        retrieval: {
+          ...r.impl,
+          search: async (queries, options, signal) => ({
+            ...(await r.impl.search(queries, options, signal)),
+            attribution,
+          }),
+        },
+        scripts: {
+          primary: {
+            loop: [
+              () => result('', [call('search', { queries: ['tildelingsbrev'] })]),
+              () => result('Ferdig.'),
+            ],
+          },
+        },
+      });
+
+    const reranked = await searchWith({ rerankEnabled: true, rerankMs: 1400 });
+    const failed = await searchWith({
+      rerankEnabled: true,
+      rerankMs: 10000,
+      rerankError: 'HTTP 500',
+    });
+    const none = await searchWith({});
+
+    const searchOf = (out: typeof none) => out.notices.find((n) => n.kind === 'retrieval');
+    expect(searchOf(reranked)).toMatchObject({ reranked: { ms: 1400 } });
+    expect(searchOf(reranked)?.rerankFailed).toBeUndefined();
+    expect(searchOf(failed)).toMatchObject({ rerankFailed: true });
+    expect(searchOf(failed)?.reranked).toBeUndefined();
+    expect(searchOf(none)?.reranked).toBeUndefined();
+    expect(searchOf(none)?.rerankFailed).toBeUndefined();
+  });
+
+  it('the rerank_results tool warns when the reranker fails and keeps the search order', async () => {
+    const r = retrieval();
+    const out = await run({
+      retrieval: {
+        ...r.impl,
+        rerank: async (_query, chunks, _signal, onDegraded) => {
+          onDegraded?.('HTTP 500');
+          return chunks;
+        },
+      },
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['tildelingsbrev'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2'] })]),
+            () => result('', [call('rerank_results', { query: 'tildelingsbrev' })]),
+            () => result('Ferdig.'),
+          ],
+        },
+      },
+    });
+
+    expect(out.notices).toContainEqual(expect.objectContaining({ stage: 'rerank-failed' }));
+    expect(out.notices.filter((n) => n.stage === 'rerank-failed')).toHaveLength(1);
   });
 
   it('publishes nothing it only saw in search results', async () => {

@@ -1,7 +1,7 @@
 import { createFormat } from '@genai/i18n';
 import { describe, expect, it } from 'vitest';
 import { translator } from '../../i18n';
-import { durationBetween, formatDuration } from './format';
+import { actorText, durationBetween, formatDuration } from './format';
 
 const nb = [createFormat('nb'), translator('nb')] as const;
 const en = [createFormat('en'), translator('en')] as const;
@@ -32,5 +32,17 @@ describe('durationBetween', () => {
     expect(durationBetween('2026-11-11T09:00:00Z', null)).toBeUndefined();
     expect(durationBetween('2026-11-11T09:00:00Z', undefined)).toBeUndefined();
     expect(durationBetween('2026-11-11T09:20:00Z', '2026-11-11T09:00:00Z')).toBeUndefined();
+  });
+});
+
+describe('actorText', () => {
+  it('shows a guest run in the log as a guest with the name', () => {
+    expect(actorText({ kind: 'guest', name: 'Siri Gjest' }, nb[1])).toBe('Gjest: Siri Gjest');
+    expect(actorText({ kind: 'guest', name: 'Siri Gjest' }, en[1])).toBe('Guest: Siri Gjest');
+  });
+
+  it('shows a guest without a name as a guest', () => {
+    expect(actorText({ kind: 'guest' }, nb[1])).toBe('Gjest');
+    expect(actorText({ kind: 'guest' }, en[1])).toBe('Guest');
   });
 });

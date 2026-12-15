@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApiClient } from './api';
 import { mockFetch } from './mock';
 import { Catalog } from './screens/Catalog';
+import { Datasets } from './screens/Datasets';
 import { Policies } from './screens/Policies';
 
 document.getAnimations ??= () => [];
@@ -251,6 +252,18 @@ describe('an operator working on one tenant', () => {
     expect(await screen.findByText(/Du endrer oppføringer for Testetaten/)).toBeTruthy();
   });
 
+  it("serves a tenant's dataset status in mock mode", async () => {
+    at(`/datasets?tenant=${org}`);
+    const api = createApiClient({ baseUrl: '/api', fetch: mockFetch(), token: () => 'ops' });
+    render(<Datasets api={api} />);
+
+    const row = (await screen.findAllByRole('link'))
+      .find((l) => l.closest('tr'))
+      ?.closest('tr') as HTMLElement;
+    expect(await within(row).findByText('Elasticsearch')).toBeTruthy();
+    expect(screen.queryByText(/Fikk ikke hentet status/)).toBeNull();
+  });
+
   it('refuses a mandatory flag on a tenant gate in mock mode', async () => {
     const fetch = mockFetch();
     const put = await fetch(`/api/tenants/${org}/gates/streng`, {
@@ -271,7 +284,7 @@ describe('an operator working on one tenant', () => {
 
 describe("an agency's dataset in the console", () => {
   it("shows the search engine switch under an agency's dataset", async () => {
-    at(`/catalog?tab=dataset&tenant=${org}`);
+    at(`/datasets?tenant=${org}&id=${encodeURIComponent(`${org}/notater`)}&tab=engine`);
     const dataset = {
       id: `${org}/notater`,
       kind: 'dataset',
@@ -290,6 +303,7 @@ describe("an agency's dataset in the console", () => {
     const { api } = platform({
       ...tenantCatalog,
       [`GET /tenants/${org}/catalog?kind=dataset`]: () => [200, { data: [dataset] }],
+      [`GET /tenants/${org}/datasets`]: () => [200, { data: [] }],
       [`GET /tenants/${org}/catalog/dataset/notater/versions`]: () => [200, { data: [] }],
       [`GET /tenants/${org}/datasets/notater/pipelines`]: () => [200, { data: [] }],
       [`GET /tenants/${org}/datasets/notater/engine`]: () => [200, engine],
@@ -310,9 +324,8 @@ describe("an agency's dataset in the console", () => {
         },
       ],
     });
-    render(<Catalog api={api} tab="dataset" />);
+    render(<Datasets api={api} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Åpne .*notater/ }));
     expect(
       await screen.findByRole('button', { name: 'Flytt til kunnskapsdatabasen' }),
     ).toBeTruthy();

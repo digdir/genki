@@ -1,4 +1,5 @@
-import type { Principal } from '@genai/contracts';
+import { demoBriefMaxChars, type Principal } from '@genai/contracts';
+import { directorMessageMaxChars } from '@genai/strategy-builder';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { InMemoryBlobStore } from '@genai/port-blob';
@@ -312,6 +313,24 @@ describe('the demo director conversation', () => {
     expect(platform.seen).toHaveLength(0);
   });
 
+  it('takes a brief of up to the shared limit whole, and refuses a longer one before the model', async () => {
+    const platform = await booted(shorter);
+    const scene = (n: number) =>
+      `Scene ${n}: vis skjermen for tjenester og si hva operatøren ser der, rolig og tydelig. `;
+    const brief = Array.from({ length: 400 }, (_, i) => scene(i + 1))
+      .join('')
+      .slice(0, demoBriefMaxChars);
+
+    expect((await platform.ask({ message: brief })).status).toBe(200);
+    expect(platform.seen[0]?.messages.at(-1)?.content).toContain(brief.trim());
+
+    const over = await platform.ask({ message: `${brief}x` });
+    const problem = await readJson<{ errors: { path: string }[] }>(over);
+    expect(over.status).toBe(400);
+    expect(problem.errors).toMatchObject([{ path: 'message' }]);
+    expect(platform.seen).toHaveLength(2);
+  });
+
   it('answers 503 when the director service is not set up', async () => {
     const platform = await booted(shorter, { publish: false });
 
@@ -395,7 +414,12 @@ describe('the demo director conversation', () => {
         threadId: 't',
         demo: 'playground',
         messages: [
-          { id: 'm', role: 'director', text: 'x'.repeat(9000), at: '2026-11-30T09:00:00Z' },
+          {
+            id: 'm',
+            role: 'director',
+            text: 'x'.repeat(directorMessageMaxChars + 1000),
+            at: '2026-11-30T09:00:00Z',
+          },
         ],
       },
       deleted: false,

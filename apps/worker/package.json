@@ -12,6 +12,7 @@
   "dependencies": {
     "@genai/composition": "0.0.0",
     "@genai/contracts": "0.0.0",
+    "@genai/crypto-policy": "0.0.0",
     "@genai/definitions": "0.0.0",
     "@genai/ingest": "0.0.0",
     "@genai/jobs": "0.0.0",
@@ -25,6 +26,7 @@
     "@genai/providers-documents": "0.0.0",
     "@genai/providers-langfuse": "0.0.0",
     "@genai/providers-mcp-client": "0.0.0",
+    "@genai/providers-parquet": "0.0.0",
     "@genai/providers-pgboss": "0.0.0",
     "@genai/providers-postgres": "0.0.0",
     "yaml": "^2.9.1"

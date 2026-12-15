@@ -4,6 +4,7 @@ import type { states as source } from '../nb/core-states';
 export const states = {
   fallbackRefusal: 'You do not have access to this for the organisation you have chosen.',
   quotaUsedUp: 'The monthly token quota is used up',
+  serviceCostCapUsed: 'The service has used its cost cap for the month',
   tooManySeconds: {
     one: 'Too many requests. Try again in {count} second.',
     other: 'Too many requests. Try again in {count} seconds.',

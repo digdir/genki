@@ -28,6 +28,9 @@
     },
     {
       "path": "../plugins"
+    },
+    {
+      "path": "../strategy-agent-loop"
     }
   ]
 }

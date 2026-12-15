@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApiClient } from './api';
-import { Catalog } from './screens/Catalog';
+import { Datasets } from './screens/Datasets';
 
 document.getAnimations ??= () => [];
 beforeEach(() => window.history.replaceState(null, '', '/'));
@@ -78,15 +78,13 @@ const hit = {
 const platformRoutes = (search: (call: Call) => [number, unknown]): Routes => ({
   'GET /operator/tenants': () => [200, { data: [] }],
   'GET /operator/catalog/entries?kind=dataset': () => [200, { data: [kudos] }],
+  'GET /operator/datasets': () => [200, { data: [] }],
   [`GET /operator/catalog/dataset/${encoded}/versions`]: () => [200, { data: [] }],
   [`GET /operator/datasets/${encoded}/pipelines`]: () => [200, { data: [] }],
   [`POST /operator/datasets/${encoded}/search`]: search,
 });
 
-const openKudos = async (verb: 'Åpne' | 'Vis' = 'Åpne') => {
-  fireEvent.click(await screen.findByRole('button', { name: `${verb} digdir/kudos` }));
-  return screen.findByRole('region', { name: 'Søk i dokumentsamlingen' });
-};
+const openKudos = () => screen.findByRole('region', { name: 'Søk i dokumentsamlingen' });
 
 const searchFor = (panel: HTMLElement, query: string, orgnr?: string) => {
   fireEvent.change(within(panel).getByRole('textbox', { name: 'Søketekst' }), {
@@ -101,9 +99,9 @@ const searchFor = (panel: HTMLElement, query: string, orgnr?: string) => {
 
 describe('searching a dataset in the console', () => {
   it('shows the hits of a search with a filter chosen in the console', async () => {
-    at('/catalog?tab=dataset');
+    at(`/datasets?id=${encoded}&tab=search`);
     const { api, calls } = platform(platformRoutes(() => [200, answer([hit], { found: 1 })]));
-    render(<Catalog api={api} tab="dataset" />);
+    render(<Datasets api={api} />);
 
     const panel = await openKudos();
     searchFor(panel, 'tilskudd', '991825827');
@@ -124,11 +122,11 @@ describe('searching a dataset in the console', () => {
   });
 
   it('says there are no hits when a filter matches nothing', async () => {
-    at('/catalog?tab=dataset');
+    at(`/datasets?id=${encoded}&tab=search`);
     const { api } = platform(
       platformRoutes(() => [200, answer([], { filters: { owner_orgnr: '000000000' } })]),
     );
-    render(<Catalog api={api} tab="dataset" />);
+    render(<Datasets api={api} />);
 
     const panel = await openKudos();
     searchFor(panel, 'tilskudd', '000000000');
@@ -138,7 +136,7 @@ describe('searching a dataset in the console', () => {
   });
 
   it('says the search took too long on a 504', async () => {
-    at('/catalog?tab=dataset');
+    at(`/datasets?id=${encoded}&tab=search`);
     const { api } = platform(
       platformRoutes(() => [
         504,
@@ -150,7 +148,7 @@ describe('searching a dataset in the console', () => {
         },
       ]),
     );
-    render(<Catalog api={api} tab="dataset" />);
+    render(<Datasets api={api} />);
 
     const panel = await openKudos();
     searchFor(panel, 'tilskudd');
@@ -162,7 +160,7 @@ describe('searching a dataset in the console', () => {
   });
 
   it("shows a kernel refusal's reason, not as an engine message", async () => {
-    at('/catalog?tab=dataset');
+    at(`/datasets?id=${encoded}&tab=search`);
     const { api } = platform(
       platformRoutes(() => [
         403,
@@ -174,7 +172,7 @@ describe('searching a dataset in the console', () => {
         },
       ]),
     );
-    render(<Catalog api={api} tab="dataset" />);
+    render(<Datasets api={api} />);
 
     const panel = await openKudos();
     searchFor(panel, 'tilskudd');
@@ -188,9 +186,9 @@ describe('searching a dataset in the console', () => {
   });
 
   it('keeps the chosen filter when the dataset tab is opened again', async () => {
-    at('/catalog?tab=dataset');
+    at(`/datasets?id=${encoded}&tab=search`);
     const { api, calls } = platform(platformRoutes(() => [200, answer([hit])]));
-    const { rerender } = render(<Catalog api={api} tab="dataset" />);
+    render(<Datasets api={api} />);
 
     const panel = await openKudos();
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Søketekst' }), {
@@ -200,8 +198,9 @@ describe('searching a dataset in the console', () => {
       target: { value: '991825827' },
     });
 
-    rerender(<Catalog api={api} tab="model" />);
-    rerender(<Catalog api={api} tab="dataset" />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Oversikt' }));
+    await screen.findByRole('heading', { name: 'Fakta' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Søk' }));
 
     const again = await openKudos();
     expect(calls.filter((c) => c.path === '/operator/catalog/entries?kind=dataset')).toHaveLength(
@@ -216,7 +215,7 @@ describe('searching a dataset in the console', () => {
   });
 
   it('shows the search panel on a read-only platform dataset in the tenant view', async () => {
-    at(`/catalog?tab=dataset&tenant=${org}`);
+    at(`/datasets?tenant=${org}&id=${encoded}&tab=search`);
     const { api, calls } = platform({
       'GET /operator/tenants': () => [
         200,
@@ -227,11 +226,12 @@ describe('searching a dataset in the console', () => {
         200,
         { data: [{ ...kudos, editable: false }] },
       ],
+      [`GET /tenants/${org}/datasets`]: () => [200, { data: [] }],
       [`POST /tenants/${org}/datasets/${encoded}/search`]: () => [200, answer([hit])],
     });
-    render(<Catalog api={api} tab="dataset" />);
+    render(<Datasets api={api} />);
 
-    const panel = await openKudos('Vis');
+    const panel = await openKudos();
     searchFor(panel, 'tilskudd', '991825827');
 
     expect(await within(panel).findByRole('list', { name: 'Treff' })).toBeTruthy();

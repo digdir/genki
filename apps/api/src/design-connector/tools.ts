@@ -52,6 +52,8 @@ export const writingTools = new Set([
 
 export const keptImportFindings = new Set([
   'droppedStyle',
+  'droppedClass',
+  'droppedProperty',
   'droppedStylesheet',
   'droppedBase',
   'colours',
@@ -387,7 +389,7 @@ const getDesignRequest = tool({
   name: 'get_design_request',
   title: 'Read the request from Utforming',
   description:
-    "Read what the person asked for in Utforming's prompt bar: their words, the design element and edition they were looking at, and the parts they had selected, with what those parts hold. Answer it with edit_design_element, passing its request id, so the person sees your change as «Nytt fra Claude» and reviews it change by change.",
+    "Read what the person asked for in Utforming's prompt bar, for example when they say «Svar på Utforming-forespørselen min» (answer my Utforming request): their words, the design element and edition they were looking at, and the parts they had selected, with what those parts hold. Answer it with edit_design_element, passing its request id, so the person sees your change as «Nytt fra Claude» and reviews it change by change.",
   readOnly: true,
   args: z.strictObject({}),
   run: (context) => requestPart(context),

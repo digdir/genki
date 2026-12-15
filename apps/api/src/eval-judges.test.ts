@@ -58,6 +58,64 @@ describe('judges an eval run gets for itself', () => {
     expect(criteria?.usage?.()).toEqual({ inputTokens: 12, outputTokens: 3, costMicroNok: 40 });
   });
 
+  it('gives claim support a judge of its own, picked with the model the test set names, and meters it apart from the criteria judge', async () => {
+    const calls: unknown[][] = [];
+    const meters: string[] = [];
+    const choice = {
+      ...choiceWith(calls),
+      pickJudge: (_c: unknown[], _t: string, served: string[], requested?: string) => {
+        calls.push(['pickJudge', served, requested]);
+        return requested;
+      },
+      meter: () => {
+        meters.push(`meter-${meters.length + 1}`);
+        const n = meters.length;
+        return { inputTokens: n, outputTokens: 0, costMicroNok: () => n };
+      },
+      judgeModel: (_p: Principal, _t: string, model: string, _o: string, meter: unknown) => {
+        calls.push(['judgeModel', model, meter]);
+        return {
+          id: model,
+          family: 'openai',
+          complete: async () => JSON.stringify({ units: [{ id: 1, claim: true }] }),
+        } satisfies JudgeModel;
+      },
+    } as unknown as ModelChoice;
+    const judges = runJudges(() => choice)(kari, {
+      avoid: [],
+      judgeModels: { 'claim-support': 'azure/gpt-small' },
+    });
+    const claims = judges.get('judge:claim-support');
+
+    await claims?.evaluate(
+      {
+        id: 'k',
+        split: 'validation',
+        input: 'Når er fristen?',
+        expected: { sources: [] },
+        grounding: 'answer-only',
+        tags: [],
+        needsReview: false,
+      },
+      { answer: 'Fristen er 1. mai.', retrieved: [], citations: [] },
+      { servedModels: ['foundry/claude'], modelFamily: () => 'anthropic' },
+    );
+
+    expect(calls).toContainEqual(['pickJudge', ['foundry/claude'], 'azure/gpt-small']);
+    expect(calls).toContainEqual([
+      'judgeModel',
+      'azure/gpt-small',
+      expect.objectContaining({ inputTokens: 2 }),
+    ]);
+    expect(claims?.judge).toBe('judge:claim-support@1+azure/gpt-small');
+    expect(claims?.usage?.()).toEqual({ inputTokens: 2, outputTokens: 0, costMicroNok: 2 });
+    expect(judges.get('judge:criteria')?.usage?.()).toEqual({
+      inputTokens: 1,
+      outputTokens: 0,
+      costMicroNok: 1,
+    });
+  });
+
   it('gives a principal without a tenant no criteria judge', () => {
     const operator: Principal = { kind: 'operator', issuer: 'test', subject: 'ops' };
 

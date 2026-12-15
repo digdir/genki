@@ -1,2 +1,5 @@
 #!/bin/sh
+if command -v mise >/dev/null 2>&1; then
+  MISE_TRUSTED_CONFIG_PATHS="$(pwd)${MISE_TRUSTED_CONFIG_PATHS:+:$MISE_TRUSTED_CONFIG_PATHS}" exec mise exec -- node scripts/agent-hook.ts pre-push "$@"
+fi
 exec node scripts/agent-hook.ts pre-push "$@"

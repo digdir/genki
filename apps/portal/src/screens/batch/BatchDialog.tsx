@@ -4,7 +4,7 @@ import { navigate, useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { needsRight, useRights } from '../../Shell';
 import { ErrorState, Loading } from '../../states';
-import { servicePath } from '../service/sections';
+import { batchRunPath } from '../service/sections';
 import { BatchWizard } from './BatchWizard';
 import './batch.css';
 
@@ -66,7 +66,7 @@ export const BatchDialog = ({
             onStarted={(run) => {
               onClose();
               if (onStarted) onStarted(run);
-              else navigate(servicePath(id, 'batch', `/${encodeURIComponent(run)}`));
+              else navigate(batchRunPath(id, run));
             }}
           />
         )}

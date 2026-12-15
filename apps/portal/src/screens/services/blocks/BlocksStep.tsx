@@ -22,7 +22,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useT } from '../../../i18n';
-import { BlocksPanel, takeOut } from './BlocksPanel';
+import { BlocksPanel, takeOut, type ConversationFiles } from './BlocksPanel';
 import { LayoutTransfer } from './LayoutTransfer';
 import { startTemplate, type BlocksStart } from './layoutStore';
 import { ServicePreview, type PreviewMode } from './ServicePreview';
@@ -188,9 +188,14 @@ export const BlocksStep = ({
   address,
   onFullscreen,
   refs,
+  readOnly = false,
+  conversationFiles,
 }: {
   state: BlocksState;
+  /** Chat's files switch, where the builder writes the draft's definition (#1170). */
+  conversationFiles?: ConversationFiles | undefined;
   narrow: boolean;
+  readOnly?: boolean;
   refs?: ReactNode;
   /** «Kopier oppsettet» and «Lim inn oppsett» under the panels; off where they live elsewhere. */
   transfer?: boolean;
@@ -209,6 +214,24 @@ export const BlocksStep = ({
     if (w) setFit(Math.max(leftMin, Math.ceil(w)));
   }, [t, narrow]);
   const width = Math.max(state.width, fit);
+  const panels = (
+    <>
+      {state.tab === 'blocks' ? (
+        <>
+          <BlocksPanel
+            state={state.state}
+            facts={state.facts}
+            onChange={state.change}
+            conversationFiles={conversationFiles}
+          />
+          {refs}
+        </>
+      ) : null}
+      {state.tab === 'templates' ? (
+        <TemplatesPanel current={state.template} onPick={state.pick} />
+      ) : null}
+    </>
+  );
   const left = (
     <div className="blocks-left" data-narrow={narrow || undefined}>
       <ToggleGroup
@@ -223,15 +246,13 @@ export const BlocksStep = ({
         <ToggleGroup.Item value="templates">{t('builderBlocks.tabTemplates')}</ToggleGroup.Item>
         <ToggleGroup.Item value="blocks">{t('builderBlocks.tabBlocks')}</ToggleGroup.Item>
       </ToggleGroup>
-      {state.tab === 'blocks' ? (
-        <>
-          <BlocksPanel state={state.state} facts={state.facts} onChange={state.change} />
-          {refs}
-        </>
-      ) : null}
-      {state.tab === 'templates' ? (
-        <TemplatesPanel current={state.template} onPick={state.pick} />
-      ) : null}
+      {readOnly ? (
+        <fieldset disabled className="blocks-read-only">
+          {panels}
+        </fieldset>
+      ) : (
+        panels
+      )}
       {transfer ? <LayoutTransfer layout={state.layout} onPaste={state.paste} /> : null}
     </div>
   );
@@ -244,6 +265,7 @@ export const BlocksStep = ({
       onMode={state.setMode}
       onRemove={(id, zone) => state.change(takeOut(state.state, id, zone))}
       onFullscreen={onFullscreen}
+      readOnly={readOnly}
     />
   );
   if (narrow)
@@ -279,12 +301,14 @@ export const BlocksFullscreen = ({
   address,
   backHref,
   onExit,
+  readOnly = false,
 }: {
   state: BlocksState;
   run: TryRun | undefined;
   address: string;
   backHref: string;
   onExit: () => void;
+  readOnly?: boolean;
 }) => {
   const t = useT();
   return (
@@ -298,6 +322,7 @@ export const BlocksFullscreen = ({
         onMode={state.setMode}
         onRemove={(id, zone) => state.change(takeOut(state.state, id, zone))}
         onExitFullscreen={onExit}
+        readOnly={readOnly}
         height={state.height}
       />
       <ResizeHandle

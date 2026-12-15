@@ -15,6 +15,7 @@ import {
   SidebarLeftIcon,
 } from '@navikt/aksel-icons';
 import { Alert, Avatar, Button, Divider, SkipLink } from '@digdir/designsystemet-react';
+import { altinnActionNames } from '@genai/contracts';
 import {
   createContext,
   useCallback,
@@ -28,8 +29,10 @@ import {
   type ReactNode,
 } from 'react';
 import type { ApiClient } from './api';
+import { useChristmas } from './christmas';
+import { ChristmasLights, Snow } from './components/ChristmasDecor';
 import { Icon, type IconComponent } from './components/Icon';
-import { useFlag } from './flags';
+import { useFlag, useTechniquesPrototype } from './flags';
 import { formatOrgNumber, hasOwnName, organisationName, profileFor } from './data/organisations';
 import { restoringScroll, useEscape, useNarrow } from './hooks';
 import { translator, useT, type PlainKey, type T } from './i18n';
@@ -111,8 +114,13 @@ export const designNavItem: NavItem = {
   icon: PaletteIcon,
 };
 
-const withDesign = (items: readonly NavItem[]) =>
-  items.flatMap((item) => (item.path === '/services' ? [item, designNavItem] : [item]));
+const foldedIntoCatalogue = (proto: boolean): readonly string[] =>
+  proto ? ['/shared-services', '/datasets', '/developer'] : ['/datasets', '/developer'];
+
+export const catalogueNav = (items: readonly NavItem[], studio: boolean, proto = false) =>
+  items
+    .filter((item) => !foldedIntoCatalogue(proto).includes(item.path))
+    .flatMap((item) => (item.path === '/playground' && studio ? [item, designNavItem] : [item]));
 
 export const navigation: readonly NavItem[] = navigationGroups.flatMap(
   (g): readonly NavItem[] => g.items,
@@ -169,15 +177,6 @@ const legacyRights: Record<string, readonly PortalRight[]> = {
   write: ['manage-services', 'manage-datasets', 'register-building-blocks', 'view-usage'],
 };
 
-// The action names in the Altinn resource; the portal's own labels may differ.
-const altinnActionNames: Record<PortalRight, string> = {
-  'use-services': 'Bruke tjenester',
-  'manage-services': 'Administrere tjenester',
-  'manage-datasets': 'Administrere datasett',
-  'register-building-blocks': 'Registrere byggeklosser',
-  'view-usage': 'Se forbruk og kostnad',
-};
-
 const toRight = (action: string) =>
   allRights.find(
     (r) =>
@@ -204,9 +203,16 @@ const RightsContext = createContext<readonly PortalRight[]>([]);
 
 export const RightsProvider = RightsContext.Provider;
 
+export const runLogRights: readonly PortalRight[] = ['manage-services', 'view-usage'];
+export const datasetContentRights: readonly PortalRight[] = ['manage-datasets', 'manage-services'];
+
 export const useRights = () => {
   const rights = useContext(RightsContext);
-  return { rights, has: (right: PortalRight) => rights.includes(right) };
+  return {
+    rights,
+    has: (right: PortalRight) => rights.includes(right),
+    hasAny: (wanted: readonly PortalRight[]) => wanted.some((right) => rights.includes(right)),
+  };
 };
 
 export const needsRight = (right: PortalRight, t: T = nbT) =>
@@ -240,6 +246,7 @@ const userMenuLinks: readonly (readonly [string, PlainKey])[] = [
   ['#/profile', 'shell.menuProfile'],
   ['#/onboarding', 'shell.menuOnboarding'],
   ['#/data-handling', 'shell.menuDataHandling'],
+  ['#/developer', 'shell.menuDevTools'],
 ];
 
 const moveFocus = (event: KeyboardEvent<HTMLElement>) => {
@@ -321,6 +328,7 @@ const NavLinks = ({
 }) => {
   const t = useT();
   const studio = useFlag('blockStudio');
+  const proto = useTechniquesPrototype();
   return (
     <div className="nav-groups">
       {navigationGroups.map((group, i) => {
@@ -334,7 +342,7 @@ const NavLinks = ({
               </span>
             ) : null}
             <ul className="nav-list" aria-labelledby={headingId}>
-              {(studio ? withDesign(group.items) : group.items).map((item: NavItem) => {
+              {catalogueNav(group.items, studio, proto).map((item: NavItem) => {
                 const active = isActive(path, item);
                 return (
                   <li key={item.path}>
@@ -472,6 +480,7 @@ export const Shell = ({
   const userInSidebar = !narrow && !unregistered;
   const userInMenu = narrow && !unregistered;
   const userBelow = userInSidebar || userInMenu;
+  const christmas = useChristmas();
   const brand = (
     <a className="brand" href="#/overview">
       <img src="/emblem-felleslosning.svg" alt="" width={32} height={32} />
@@ -615,6 +624,7 @@ export const Shell = ({
   return (
     <div className={userInSidebar ? 'shell no-header' : 'shell'}>
       <SkipLink href="#hovedinnhold">{t('shell.skipToContent')}</SkipLink>
+      {christmas ? <Snow /> : null}
       {userInSidebar ? null : (
         <header className="header">
           <div className="header-bar">
@@ -670,6 +680,7 @@ export const Shell = ({
           </nav>
         )}
         <main id="hovedinnhold" className="main" tabIndex={-1}>
+          {christmas ? <ChristmasLights /> : null}
           <div className="main-inner">
             <LockdownBanner api={api} />
             {gated ? (

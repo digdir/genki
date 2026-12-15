@@ -33,6 +33,7 @@ export const common = {
   actorOperator: 'genki administrator',
   approverDigdir: 'Digdir',
   actorEmployee: 'Employee at the organisation',
+  actorViaClaude: '{who} via Claude',
   actorPlatform: 'The platform',
   seconds: '{value} s',
   ore: '{value} øre',

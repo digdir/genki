@@ -41,7 +41,16 @@ export interface IndexChunk {
   seqTo?: number;
   textStart?: number;
   textEnd?: number;
+  /**
+   * The line embedded and searched before the chunk's text, and never shown or part of its span:
+   * the document title and the heading path joined by " > " (`parts-section`, issue 636).
+   */
+  contextLine?: string;
 }
+
+/** What a chunk is embedded by: its context line, a blank line and its text, or its text alone. */
+export const embeddedText = (chunk: { text: string; contextLine?: string | undefined }) =>
+  chunk.contextLine ? `${chunk.contextLine}\n\n${chunk.text}` : chunk.text;
 
 export interface IndexPhrase {
   id: string;

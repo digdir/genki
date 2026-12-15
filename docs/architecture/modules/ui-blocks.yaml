@@ -19,6 +19,7 @@ responsibilities:
   - Narrow the documents by the dataset's facets, and show the collection and its documents
   - Every token a block's stylesheet reads can be changed through its own CSS variable
   - Draw a declarative block's template with Designsystemet components, data only as text (`@genai/ui-blocks/declarative`)
+  - Seasonal decorations the portal and a service's assistant share, only where turned on (`@genai/ui-blocks/seasonal`)
 files:
   - packages/ui-blocks/src/approach/Approach.tsx
   - packages/ui-blocks/src/sources/Sources.tsx
@@ -28,6 +29,7 @@ files:
   - packages/ui-blocks/src/corpus/Corpus.tsx
   - packages/ui-blocks/src/documents/Documents.tsx
   - packages/ui-blocks/src/declarative/Render.tsx
+  - packages/ui-blocks/src/seasonal/Decorations.tsx
   - packages/ui-blocks/src/i18n.ts
 input: Steps, sources, footnotes, counts, facets, documents and state as props
 output: Rendered components and callbacks

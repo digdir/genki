@@ -28,7 +28,7 @@ const bicep = (args: string[]) =>
   });
 
 interface Template {
-  parameters: Record<string, { defaultValue?: unknown }>;
+  parameters: Record<string, { defaultValue?: unknown; allowedValues?: unknown[] }>;
   variables: Record<string, string>;
   resources: {
     name: string;
@@ -69,11 +69,9 @@ const appSettings = (values: Record<string, unknown>, template: Template) => {
 describe.skipIf(!hasAz && !process.env.CI)('the production switches in the template', () => {
   let template: Template;
   let test: Record<string, unknown>;
-  let prod: Record<string, unknown>;
   beforeAll(() => {
     template = JSON.parse(bicep(['build', '--file', join(root, 'infra/main.bicep')])) as Template;
     test = parameters('test');
-    prod = parameters('prod');
   }, 240_000);
 
   const apps = () => {
@@ -82,7 +80,7 @@ describe.skipIf(!hasAz && !process.env.CI)('the production switches in the templ
     return found.properties;
   };
 
-  it('keeps genki-test as today by default: test tier, locked, traces tagged test, test-runner keys on', () => {
+  it('with no issuer set: test tier, locked, traces tagged test, test-runner keys on', () => {
     expect(appSettings(test, template)).toEqual({
       GENAI_ENV: 'test',
       GENAI_LOCKDOWN: 'true',
@@ -91,8 +89,11 @@ describe.skipIf(!hasAz && !process.env.CI)('the production switches in the templ
     });
   });
 
-  it('keeps prod as today by default: the environment name as tier and no other switch', () => {
-    expect(appSettings(prod, template)).toEqual({ GENAI_ENV: 'prod' });
+  it('defaults to the environment name as tier and no other switch, for the one environment test', () => {
+    expect(appSettings({ environmentName: 'test', appEnv: {} }, template)).toEqual({
+      GENAI_ENV: 'test',
+    });
+    expect(template.parameters.environmentName).toMatchObject({ allowedValues: ['test'] });
     expect(template.parameters.platformTier?.defaultValue).toBe("[parameters('environmentName')]");
     expect(template.parameters.lockdown?.defaultValue).toBe(false);
     expect(template.parameters.tracesEnvironment?.defaultValue).toBe('');
@@ -100,25 +101,19 @@ describe.skipIf(!hasAz && !process.env.CI)('the production switches in the templ
   });
 
   it('sets the switches only through their parameters, never in appEnv', () => {
-    for (const values of [test, prod])
-      expect(Object.keys(values.appEnv as object).filter((k) => switches.includes(k))).toEqual([]);
+    expect(Object.keys(test.appEnv as object).filter((k) => switches.includes(k))).toEqual([]);
   });
 
-  it('wires the scheduled demo recorder in genki-test only, with the key digest from the deploy', () => {
+  it('wires the scheduled demo recorder, with the key digest from the deploy', () => {
     const testEnv = test.appEnv as Record<string, unknown>;
     expect(testEnv.GENAI_DEMO_RECORDER).toBe('scheduled');
     expect(testEnv).toHaveProperty('DEMO_RECORDER_KEY_SHA256');
-    const prodEnv = prod.appEnv as Record<string, unknown>;
-    expect(prodEnv).not.toHaveProperty('GENAI_DEMO_RECORDER');
-    expect(prodEnv).not.toHaveProperty('DEMO_RECORDER_KEY_SHA256');
   });
 
-  it('lists Kudos for cited PDFs in test and prod, in a form the API reads entry by entry', () => {
-    for (const values of [test, prod]) {
-      const listed = String((values.appEnv as Record<string, unknown>).GENAI_DOCUMENT_FILE_ORIGINS);
-      expect(remoteFileOriginsFrom(listed)).toContain('https://kudos.dfo.no');
-      expect(remoteFileOriginsFrom(listed)).toHaveLength(listed.split(',').length);
-    }
+  it('lists Kudos for cited PDFs, in a form the API reads entry by entry', () => {
+    const listed = String((test.appEnv as Record<string, unknown>).GENAI_DOCUMENT_FILE_ORIGINS);
+    expect(remoteFileOriginsFrom(listed)).toContain('https://kudos.dfo.no');
+    expect(remoteFileOriginsFrom(listed)).toHaveLength(listed.split(',').length);
   });
 
   it('turns the parameters into app settings that are left out when off', () => {

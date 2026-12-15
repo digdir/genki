@@ -46,6 +46,8 @@ import {
   type Run,
   type StateScope,
   type Strategy,
+  type TurnSteering,
+  type UserContext,
 } from './spi.js';
 
 export interface KernelLimits {
@@ -68,6 +70,8 @@ export interface KernelOptions {
   ports: Record<string, PortProvider>;
   policy: PolicyDecisionPoint;
   quota?: QuotaCheck;
+  /** Gives back what `quota` held for a run that then failed to start. */
+  quotaReturned?: (run: { tenant: string; task: string; principal: Principal }) => void;
   log?: EventLog;
   tasks?: TaskStore;
   state?: StateStore;
@@ -201,6 +205,10 @@ interface Live {
   budget: BudgetNode;
   maxOutputTokens?: number;
   entryPoint?: string;
+  userInstructions?: string;
+  userContext?: UserContext;
+  steering?: TurnSteering;
+  project?: string;
   checkpoint?: unknown;
   responder?: Principal;
   lastSeq: number;
@@ -309,6 +317,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
   const newId = options.newId ?? (() => crypto.randomUUID());
   const now = options.now ?? (() => new Date());
   const live = new Map<string, Live>();
+  const resuming = new Set<string>();
   const idle: (() => void)[] = [];
   let stopping = false;
   const settleIdle = () => {
@@ -696,6 +705,10 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       task: l.task.id,
       ...(l.task.thread === undefined ? {} : { thread: l.task.thread }),
       ...(l.entryPoint === undefined ? {} : { entryPoint: l.entryPoint }),
+      ...(l.userInstructions === undefined ? {} : { userInstructions: l.userInstructions }),
+      ...(l.userContext === undefined ? {} : { userContext: l.userContext }),
+      ...(l.steering === undefined ? {} : { steering: l.steering }),
+      ...(l.project === undefined ? {} : { project: l.project }),
       signal: l.controller.signal,
       budget,
       state: {
@@ -738,7 +751,9 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
           principal: l.principal,
           task: l.task.id,
           capability: l.capability.descriptor.id,
-          signal: l.controller.signal,
+          signal: useOptions.signal
+            ? AbortSignal.any([l.controller.signal, useOptions.signal])
+            : l.controller.signal,
           meter: (usage, model, end) =>
             chargeLive(l, usage, { port, ref, ...(model ? { model } : {}), ...end }),
           outputLimit: () => outputLimit(l),
@@ -788,10 +803,6 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     );
     if (!decision.allow) throw new KernelError('forbidden', decision.reason);
     if (!parent && stopping) throw new KernelError('server_stopped', 'the server is stopping');
-    if (!parent) {
-      const spent = await options.quota?.({ tenant, capability: capability.descriptor.id });
-      if (spent) throw new KernelError('quota_exhausted', spent);
-    }
     const depth = parent ? parent.depth + 1 : 0;
     if (depth > limits.maxDepth)
       throw new KernelError('limit_exceeded', `invocation depth over ${limits.maxDepth}`);
@@ -800,6 +811,17 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     );
     if (running.length >= limits.maxConcurrentPerTenant) {
       throw new KernelError('limit_exceeded', `tenant ${tenant} has too many running tasks`);
+    }
+    const taskId = newId();
+    if (!parent) {
+      const spent = await options.quota?.({
+        tenant,
+        capability: capability.descriptor.id,
+        principal,
+        run: true,
+        task: taskId,
+      });
+      if (spent) throw new KernelError('quota_exhausted', spent);
     }
 
     const thread = invokeOptions.thread ?? parent?.task.thread;
@@ -821,7 +843,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     const controller = new AbortController();
     const l: Live = {
       task: {
-        id: newId(),
+        id: taskId,
         service: {
           capability: { id: capability.descriptor.id, version: capability.descriptor.version },
           strategy: { id: strategy.id, version: strategy.version },
@@ -853,6 +875,14 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
         ? {}
         : { maxOutputTokens: invokeOptions.maxOutputTokens }),
       ...(invokeOptions.entryPoint === undefined ? {} : { entryPoint: invokeOptions.entryPoint }),
+      ...(invokeOptions.userInstructions === undefined
+        ? {}
+        : { userInstructions: invokeOptions.userInstructions }),
+      ...(invokeOptions.userContext === undefined
+        ? {}
+        : { userContext: invokeOptions.userContext }),
+      ...(invokeOptions.steering === undefined ? {} : { steering: invokeOptions.steering }),
+      ...(invokeOptions.project === undefined ? {} : { project: invokeOptions.project }),
       lastSeq: -1,
       chain: Promise.resolve(),
       eventCount: 0,
@@ -877,21 +907,28 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       );
     }
     live.set(l.task.id, l);
-    await persist(l);
-    await emit(l, { type: 'kernel.task.status', data: { status: 'queued' } }, 'kernel');
-    await emit(
-      l,
-      {
-        type: 'kernel.task.input',
-        data: {
-          input,
-          ...(invokeOptions.evaluation ? { evaluation: invokeOptions.evaluation } : {}),
+    try {
+      await persist(l);
+      await emit(l, { type: 'kernel.task.status', data: { status: 'queued' } }, 'kernel');
+      await emit(
+        l,
+        {
+          type: 'kernel.task.input',
+          data: {
+            input,
+            ...(invokeOptions.evaluation ? { evaluation: invokeOptions.evaluation } : {}),
+            ...(invokeOptions.reading ? { reading: invokeOptions.reading } : {}),
+          },
+          audience: 'audit',
         },
-        audience: 'audit',
-      },
-      principalRef(principal),
-    );
-    await persist(l);
+        principalRef(principal),
+      );
+      await persist(l);
+    } catch (error) {
+      live.delete(l.task.id);
+      if (!parent) options.quotaReturned?.({ tenant, task: taskId, principal });
+      throw error;
+    }
 
     const run = runFor(l, 0);
     runInBackground(l, () => strategy.run(contextFor(l), input, capability.config));
@@ -976,32 +1013,50 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     invoke: (principal, capabilityId, input, invokeOptions) =>
       invoke(principal, capabilityId, input, invokeOptions),
 
-    resume: async (principal, taskId, interruptId, response) => {
+    resume: async (principal, taskId, interruptId, response, resumeOptions = {}) => {
       const stored = await authorize(principal, taskId, 'resume');
       const pending = stored.task.pendingInterrupt;
-      if (stored.task.status !== 'interrupted' || pending?.id !== interruptId) {
+      if (
+        resuming.has(taskId) ||
+        stored.task.status !== 'interrupted' ||
+        pending?.id !== interruptId
+      ) {
         throw new KernelError('invalid_state', `task ${taskId} is not waiting on ${interruptId}`);
       }
       if (pending.expiresAt && Date.parse(pending.expiresAt) < now().getTime()) {
         throw new KernelError('invalid_state', `interrupt ${interruptId} has expired`);
       }
       if (stopping) throw new KernelError('server_stopped', 'the server is stopping');
+      const responder =
+        principal.kind === 'operator' && resumeOptions.onBehalfOf
+          ? resumeOptions.onBehalfOf
+          : principal;
       const l = revive(stored);
       if (!l.strategy.resume)
         throw new KernelError('invalid_state', `strategy ${l.strategy.id} cannot resume`);
       const resumeStrategy = l.strategy.resume.bind(l.strategy);
-      delete l.task.pendingInterrupt;
-      l.responder = principal;
-      await emit(
-        l,
-        {
-          type: 'kernel.interrupt.resolved',
-          data: { interrupt: interruptId, responder: principalRef(principal), response },
-          audience: 'audit',
-        },
-        principalRef(principal),
-      );
+      resuming.add(taskId);
+      try {
+        const current = (await load(taskId)).task;
+        if (current.status !== 'interrupted' || current.pendingInterrupt?.id !== interruptId)
+          throw new KernelError('invalid_state', `task ${taskId} is not waiting on ${interruptId}`);
+        delete l.task.pendingInterrupt;
+        l.responder = responder;
+        await emit(
+          l,
+          {
+            type: 'kernel.interrupt.resolved',
+            data: { interrupt: interruptId, responder: principalRef(responder), response },
+            audience: 'audit',
+          },
+          principalRef(principal),
+        );
+      } catch (error) {
+        resuming.delete(taskId);
+        throw error;
+      }
       const run = runFor(l, l.lastSeq + 1);
+      void run.result.catch(() => undefined).finally(() => resuming.delete(taskId));
       runInBackground(l, () =>
         resumeStrategy(contextFor(l), l.checkpoint, response, l.capability.config),
       );

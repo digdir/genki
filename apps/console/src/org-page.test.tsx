@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rightLabelsByLanguage } from '@genai/contracts';
 import { App } from './App';
 import { mockEntra, operatorRole } from './auth';
+import { org as enOrg } from './i18n/en/org';
+import { org as nbOrg } from './i18n/nb/org';
 import { mockFetch } from './mock';
+import { rightKeys } from './screens/org/AccessTab';
 
 document.getAnimations ??= () => [];
 HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
@@ -263,5 +267,74 @@ describe('the organisation page', () => {
 
     const people = await screen.findByRole('region', { name: 'Personer' });
     expect(await within(people).findByText('Marte Solheim')).toBeTruthy();
+  });
+});
+
+describe('the people of an organisation in the console', () => {
+  const answering = (status: number, body: unknown): typeof globalThis.fetch => {
+    const base = mockFetch();
+    return async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const answer = await base(input, init);
+      return /\/access\/people$/.test(url) && answer.ok ? Response.json(body, { status }) : answer;
+    };
+  };
+
+  const showPeople = async (fetch: typeof globalThis.fetch) => {
+    await signedIn(`${page}&tab=access`, fetch);
+    fireEvent.click(await screen.findByRole('button', { name: 'Vis personer' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Se innhold fra Eksempeldirektoratet',
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Begrunnelse/ }), {
+      target: { value: 'Sak DIG-4520, sjekker hvem som har tilgang' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Se innholdet' }));
+  };
+
+  it('names each right as the portal and the API do, in both languages', () => {
+    const labels = (texts: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(rightKeys).map(([right, key]) => [right, texts[key.replace('org.', '')]]),
+      );
+    expect(labels(nbOrg)).toEqual(rightLabelsByLanguage.nb);
+    expect(labels(enOrg)).toEqual(rightLabelsByLanguage.en);
+  });
+
+  it('lists the rights of each person instead of invented roles, with no last sign-in', async () => {
+    await showPeople(mockFetch());
+    const people = await screen.findByRole('region', { name: 'Personer' });
+    expect(
+      await within(people).findByText('Bruke tjenester og Administrere dokumentsamlinger'),
+    ).toBeTruthy();
+    expect(within(people).queryByText('Sist innlogget')).toBeNull();
+    expect(within(people).queryByText('Utvikler')).toBeNull();
+  });
+
+  it('says the colleague list is not connected when Altinn is not set up, not a generic error', async () => {
+    await showPeople(
+      answering(503, {
+        status: 503,
+        title: 'Altinn is not connected',
+        code: 'altinn_not_configured',
+      }),
+    );
+    expect(
+      await screen.findByText(/Kollegalisten fra Altinn er ikke koblet til her ennå/),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Prøv igjen' })).toBeNull();
+  });
+
+  it('says Entra ID groups give the rights instead of showing an empty Altinn list', async () => {
+    await showPeople(
+      answering(200, {
+        people: [],
+        at: '2026-11-26T11:00:00Z',
+        stale: false,
+        source: 'entra-groups',
+      }),
+    );
+    expect(await screen.findByText(/Rettighetene gis i gruppene i Entra ID/)).toBeTruthy();
+    expect(screen.queryByText('Ingen personer har rettigheter i Altinn ennå.')).toBeNull();
   });
 });

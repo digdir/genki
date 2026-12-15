@@ -220,7 +220,8 @@ describe('platform rights on the tenant routes', () => {
     expect(usage.status).toBe(403);
     expect(await usage.json()).toMatchObject(refusal('Se forbruk og kostnad'));
     expect((await call(`/tenants/${digdir}/usage`, 'ingrid')).status).toBe(200);
-    expect((await call(`/tenants/${digdir}/tasks`, 'erik')).status).toBe(200);
+    expect((await call(`/tenants/${digdir}/tasks`, 'erik')).status).toBe(403);
+    expect((await call(`/tenants/${digdir}/tasks?actor=me`, 'erik')).status).toBe(200);
   });
 
   it('lets the caller read their own run timeline without manage-services', async () => {

@@ -24,9 +24,10 @@ import {
   type SettingsRegistry,
 } from '@genai/definitions';
 import { refusedRight, type Access } from './access.js';
-import { requireRight, rights, rightsOf, seesUsage } from './rights.js';
+import { isOperator, requireRight, rights, rightsOf, seesUsage } from './rights.js';
 import {
   actorOf,
+  auditVias,
   operatorOnlyRefused,
   operatorOnlySettingType,
   settingsConflictMessage,
@@ -55,8 +56,10 @@ import { osloDay } from './content-reason.js';
 import { t } from './i18n/index.js';
 import { readOnlyInLockdown } from './lockdown.js';
 import { onlyTypes, toTimeline, type TaskReader } from './timeline.js';
+import { hiddenKeptTurns, withoutTurnContent, type KeptTurnsOf } from './kept-turns.js';
 import { withContentReason } from './openapi/content-reason.js';
 import { isPersonActor, type ActorNames } from './actor-names.js';
+import type { AuditTargetNames } from './audit-target-names.js';
 import { shownReason } from './system-reasons.js';
 import type { ServiceDrafts } from './service-drafts.js';
 
@@ -66,6 +69,7 @@ const draftOriginNames: Record<DraftOrigin, () => string> = {
   'skill-test': () => t('runs.originSkillTest'),
   assistant: () => t('runs.originAssistant'),
   trial: () => t('runs.originTrial'),
+  memory: () => t('runs.originMemory'),
 };
 
 export interface PlatformApiOptions {
@@ -75,6 +79,8 @@ export interface PlatformApiOptions {
   admin: Admin;
   access: Access;
   tasks: TaskReader;
+  /** The runs that read a kept document, whose content others may not read (ADR 0077). */
+  keptTurns?: KeptTurnsOf;
   models?: ModelAdmin;
   tenantDirectory?: () => Promise<
     { orgNumber: string; name: string; status?: 'active' | 'onboarding' | 'paused' }[]
@@ -87,10 +93,12 @@ export interface PlatformApiOptions {
   inbox?: (viewer: Principal) => Promise<InboxItem[]>;
   lifecycle?: (tenant: string, service: string) => Promise<{ state: string }>;
   names?: ActorNames;
+  targetNames?: AuditTargetNames;
   drafts?: Pick<ServiceDrafts, 'followPublish'>;
   now?: () => Date;
   lockdown?: boolean;
   rightsFromEntraGroups?: boolean;
+  accessContact?: string;
 }
 
 const tenantParam = z
@@ -228,9 +236,17 @@ const AuditEntry = z
     actor: z.string(),
     actorName: z.string().optional(),
     onBehalfOf: z.string().optional(),
+    via: z
+      .enum(auditVias)
+      .optional()
+      .describe('Set when the person acted through a connector, such as Claude in Utforming'),
     at: z.string(),
     outcome: z.enum(['applied', 'rejected']),
     target: z.string(),
+    targetName: z
+      .string()
+      .optional()
+      .describe('The human name of the target, such as the title of a demo, when it has one'),
     reason: z.string(),
     systemReason: z
       .literal(true)
@@ -304,6 +320,11 @@ const RunStats = z
         }),
       )
       .optional(),
+    citedSources: z
+      .number()
+      .int()
+      .optional()
+      .describe('How many distinct chunks the answer cites; absent until the run has a result'),
   })
   .openapi('RunStats');
 
@@ -328,6 +349,12 @@ const Timeline = z
     costMicroNok: z.number().int().nullable().optional(),
     priced: z.boolean().optional(),
     erasure: RunErasure.optional(),
+    contentHidden: z
+      .literal('kept-document')
+      .optional()
+      .describe(
+        "The run read the person's own kept document: its question, answer, model text and read chunks are left out for everyone but the person, an operator always, and colleagues unless the service shows kept turns",
+      ),
     steps: z.array(
       z.object({
         id: z.string(),
@@ -370,9 +397,36 @@ const Timeline = z
           )
           .optional()
           .describe('The chunks a read step read, in order'),
+        phase: z
+          .string()
+          .optional()
+          .describe(
+            'The phase the step belongs to: plan, search, assess or answer for agent-loop, the top-level step id for a step flow',
+          ),
+        phaseTitle: z.string().optional().describe("The phase's name in the caller's language"),
+        costNok: z
+          .number()
+          .nullable()
+          .optional()
+          .describe(
+            "What the step's model, embedding and rerank calls cost in kroner; null when one had no price; absent without view-usage",
+          ),
         raw: z.unknown().optional(),
       }),
     ),
+    evidence: z
+      .array(
+        z.object({
+          step: z.string(),
+          read: z.array(z.string()).describe('Chunk ids the step read'),
+          cited: z.array(z.string()).describe('Chunk ids the step cited'),
+          claims: z.object({ checked: z.number().int(), supported: z.number().int() }).optional(),
+        }),
+      )
+      .optional()
+      .describe(
+        'What each step of a technique run read, cited and checked; left out for a hidden kept turn',
+      ),
     omittedSteps: z.number().int().optional().describe('How many steps the types filter left out'),
     stats: RunStats,
   })
@@ -427,6 +481,9 @@ const routes = {
           email: z.string().optional().openapi({
             description: "The signed-in person's email, only when the login token carried one",
           }),
+          operator: z.literal(true).optional().openapi({
+            description: 'Present for a platform operator, who may approve what needs one',
+          }),
           lockdownReadOnly: z.literal(true).optional().openapi({
             description:
               'Present only in a locked environment when the login may only read: not a trusted Entra login and not in MEMBER_ENTRA_GROUPS',
@@ -434,6 +491,10 @@ const routes = {
           rightsFrom: z.literal('entra-groups').optional().openapi({
             description:
               'Present when Entra ID groups give the rights instead of Altinn, so apps name the right place to change them',
+          }),
+          accessContact: z.string().optional().openapi({
+            description:
+              'Who adds people to the Entra ID groups, from ACCESS_CONTACT; present only with rightsFrom',
           }),
         }),
         'Organisations',
@@ -1041,7 +1102,13 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
       !startedBy(found, principal) && refusedRight(c, acting, tenant, 'manage-services');
     if (lacking) return lacking;
     const erasure = await options.tasks.erasure?.(tenant, task);
-    const timeline = toTimeline(
+    const capabilities = await store.capabilities();
+    const hidden = await hiddenKeptTurns(options.keptTurns, principal, [found], {
+      managesServices: requireRight(acting, tenant, 'manage-services').ok,
+      configOf: (id) =>
+        capabilities.find((c) => c.capability.descriptor.id === id)?.capability.config,
+    });
+    const full = toTimeline(
       found,
       await options.tasks.events(task),
       now(),
@@ -1052,6 +1119,7 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
         ...(erasure ? { erasure } : {}),
       },
     );
+    const timeline = hidden.has(found.id) ? withoutTurnContent(full) : full;
     return c.json(types ? onlyTypes(timeline, types) : timeline, 200);
   });
 
@@ -1089,8 +1157,12 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
           rights: [...rightsOf(principal, orgNumber)],
         })),
         ...(principal.email ? { email: principal.email } : {}),
+        ...(isOperator(principal) ? { operator: true as const } : {}),
         ...(options.lockdown && readOnlyInLockdown(principal) ? { lockdownReadOnly: true } : {}),
         ...(options.rightsFromEntraGroups ? { rightsFrom: 'entra-groups' as const } : {}),
+        ...(options.rightsFromEntraGroups && options.accessContact
+          ? { accessContact: options.accessContact }
+          : {}),
       },
       200,
     );
@@ -1451,11 +1523,20 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
       entries.filter((e) => named(e.actor)).map((e) => e.actor),
     );
     const detailed = await withFlagDetails(entries, { events: admin.events, names: options.names });
+    const targetNames = await options.targetNames?.(
+      tenant,
+      entries.map((e) => e.target),
+    );
     return c.json(
       {
         data: detailed.map((e) => {
           const actorName = named(e.actor) ? names?.get(e.actor) : undefined;
-          const shown = { ...e, ...shownReason(e.reason) };
+          const targetName = targetNames?.get(e.target);
+          const shown = {
+            ...e,
+            ...shownReason(e.reason),
+            ...(targetName ? { targetName } : {}),
+          };
           return actorName ? { ...shown, actorName } : shown;
         }),
         total: shown.length,

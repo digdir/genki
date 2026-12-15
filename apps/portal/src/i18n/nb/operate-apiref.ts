@@ -99,7 +99,7 @@ export const apirefArea = {
     asRestDesc: 'Samme input som i skjemaet under.',
     variants: 'Varianter',
     variantsIntro:
-      'En tjeneste kan ha flere varianter. Hver variant kan endre noe fra tjenesten, for eksempel modell eller arbeidsmåte. Hver variant har et offentlig navn, og kan ha et alias slik at eksisterende integrasjoner beholder navnene de bruker i dag.',
+      'En tjeneste kan ha flere varianter. Hver variant kan endre noe fra tjenesten, for eksempel modell eller teknikk. Hver variant har et offentlig navn, og kan ha et alias slik at eksisterende integrasjoner beholder navnene de bruker i dag.',
     variantsTable: 'Tabell over varianter',
     colVariant: 'Variant',
     colPublicName: 'Offentlig navn',
@@ -107,8 +107,7 @@ export const apirefArea = {
     colOverrides: 'Endrer fra tjenesten',
     variantDefault: 'Standard',
     overrideNone: 'Ingenting. Bruker tjenestens innstillinger.',
-    overrideRetrieveOnly:
-      'Arbeidsmåte: ett steg. Resultat: tekstbiter uten svar. Ingen modellkall.',
+    overrideRetrieveOnly: 'Teknikk: ett steg. Resultat: tekstbiter uten svar. Ingen modellkall.',
     version: 'Utgave',
     versionHint: 'Navnet endres ikke. Utgaven velges i kallet.',
     versionLatest: 'Siste publiserte ({latest})',
@@ -205,7 +204,7 @@ export const apirefArea = {
     'models.desc': 'Modellene tjenestene kan bruke, filtrert på hvor de kjører og hva de kan.',
     'models.p.residency': 'norway, eu eller global',
     'models.p.capability': 'For eksempel tools. Kan gjentas.',
-    'models.p.strategy': 'Bare modeller arbeidsmåten kan bruke',
+    'models.p.strategy': 'Bare modeller teknikken kan bruke',
     'models.e0.title': '400 Ukjent residency',
     'models.e0.text': 'Verdien er ikke norway, eu eller global.',
     'ds-list.summary': 'List dokumentsamlinger',
@@ -227,6 +226,14 @@ export const apirefArea = {
     'ds-facets.p.tenant': 'Eieren av dokumentsamlingen',
     'ds-facets.p.dataset-config-key': 'Navnet på dokumentsamlingen',
     'ds-facets.p.fields': 'Felter, skilt med komma',
+    'ds-documents.summary': 'List dokumentene et filter gir',
+    'ds-documents.desc':
+      'Én side av dokumentene i dokumentsamlingen som filteret tar med, med tittel, filterfelter og antallet i alt.',
+    'ds-documents.p.filter': 'Filteret, som JSON i samme form som filters når du spør',
+    'ds-documents.p.q':
+      'Tekst som tittelen eller et filterfelt utenom dokument-id-en, som virksomheten, skal inneholde',
+    'ds-documents.p.limit': 'Hvor mange dokumenter på siden, fra 1 til 100',
+    'ds-documents.p.offset': 'Hvor siden begynner, et multiplum av limit, høyst 100000',
     'inn-catalog.summary': 'List innstillingene',
     'inn-catalog.desc':
       'Alle innstillingene plattformen har, med type, grenser og hvilke lag som kan endre dem.',

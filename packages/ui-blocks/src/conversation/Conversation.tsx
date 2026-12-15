@@ -1,5 +1,6 @@
 import { Button, Card, Heading, Paragraph } from '@digdir/designsystemet-react';
 import { ArrowsCirclepathIcon, MagnifyingGlassIcon } from '@navikt/aksel-icons';
+import { useFormat } from '@genai/i18n/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Answer, type AnswerTarget } from '../answer/Answer.js';
 import { finishedText } from '../answer/copy.js';
@@ -14,6 +15,7 @@ import { useT } from './i18n.js';
 import { answerVisibleText } from './search.js';
 import { ThreadLoading } from './ThreadLoading.js';
 import type {
+  AnswerEstimate,
   ConversationActionParts,
   ConversationAnswer,
   ConversationClarification,
@@ -64,6 +66,12 @@ export interface ConversationProps {
   onFetchAgain?: (() => void) | undefined;
   /** One of the answers a question back offers was chosen. */
   onReply?: ((turn: ConversationClarification, option: string) => void) | undefined;
+  /**
+   * What a file sent with a question offers: `saved` reads «Lagret i Dine dokumenter», `save` is the
+   * button «Lagre i Dine dokumenter»; neither, the name alone (#1171). Without it, one line of names.
+   */
+  keepAttachment?:
+    ((name: string) => { saved: true } | { save: () => void } | undefined) | undefined;
   /** Where a footnote or a document leads, for a new tab and for copying. */
   href?: ((turn: ConversationAnswer, target: SourceTarget) => string | undefined) | undefined;
   /** An id for each footnote, unique in the page: each answer counts its footnotes from 0. */
@@ -139,6 +147,27 @@ export interface ConversationProps {
   className?: string | undefined;
 }
 
+const overdueAt = ({ seconds, since }: AnswerEstimate, margin: number) =>
+  since + seconds * 1000 + Math.max(margin, seconds * 500);
+
+const EstimateLine = ({ estimate }: { estimate: AnswerEstimate }) => {
+  const t = useT();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+  const waited = Math.max(0, Math.floor((now - estimate.since) / 1000));
+  const minutes = Math.max(1, Math.round(estimate.seconds / 60));
+  return (
+    <Paragraph data-size="sm" variant="long" className="uib-conversation-slow">
+      {waited < 60
+        ? t('conversation.waitedSeconds', { seconds: waited, minutes })
+        : t('conversation.waitedMinutes', { elapsed: Math.floor(waited / 60), minutes })}
+    </Paragraph>
+  );
+};
+
 const classes = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ');
 
 const stillMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -211,6 +240,7 @@ export const Conversation = ({
   pending = false,
   onFetchAgain,
   onReply,
+  keepAttachment,
   href,
   citationId,
   target,
@@ -241,6 +271,7 @@ export const Conversation = ({
   className,
 }: ConversationProps) => {
   const t = useT();
+  const f = useFormat();
   const plain = answerVariant === 'plain';
   // For the eye: the answer's own line, «… svarte:», still tells a screen reader who answered.
   const answerLabel =
@@ -301,7 +332,9 @@ export const Conversation = ({
   // that it is coming, each block once it is finished, and how it ended. Only answers seen on
   // their way: a thread read back says nothing. A failed answer is said by its own alert.
   const [announcement, setAnnouncement] = useState('');
-  const live = useRef(new Map<string, { status: string; finished: string }>());
+  const live = useRef(
+    new Map<string, { status: string; finished: string; readingSaid?: boolean }>(),
+  );
   const lastSeen = useRef<string | undefined>(undefined);
   useEffect(() => {
     const turn = turns.at(-1);
@@ -337,6 +370,12 @@ export const Conversation = ({
       return;
     }
     if (turn.status === 'streaming') {
+      // Its files are read before the run: said once in words, while the line counts for the eye.
+      if (turn.reading?.documents.length && !known.readingSaid) {
+        known.readingSaid = true;
+        setAnnouncement(t('answer.readingFiles', { names: f.list([...turn.reading.documents]) }));
+        return;
+      }
       const finished = finishedText(turn.text);
       if (finished && finished !== known.finished) {
         known.finished = finished;
@@ -369,19 +408,26 @@ export const Conversation = ({
   useEffect(() => {
     if (!waiting) return;
     const timers: ReturnType<typeof setTimeout>[] = [];
+    const estimate = waiting.estimate;
     if (slowAfter !== false)
       timers.push(
-        setTimeout(() => {
-          setSlowFor(waiting);
-          if (slowSaid.current.has(waiting.id)) return;
-          slowSaid.current.add(waiting.id);
-          setAnnouncement(t('conversation.slow'));
-        }, slowAfter),
+        setTimeout(
+          () => {
+            setSlowFor(waiting);
+            if (slowSaid.current.has(waiting.id)) return;
+            slowSaid.current.add(waiting.id);
+            setAnnouncement(t(estimate ? 'conversation.slowerThanEstimate' : 'conversation.slow'));
+          },
+          estimate ? Math.max(0, overdueAt(estimate, slowAfter) - Date.now()) : slowAfter,
+        ),
       );
     timers.push(setTimeout(() => stalled.current?.(waiting), stalledAfter));
     return () => timers.forEach(clearTimeout);
   }, [waiting, slowAfter, stalledAfter]);
-  const slow = waiting !== undefined && slowFor === waiting;
+  const slow =
+    waiting !== undefined &&
+    (slowFor === waiting || (waiting.estimate !== undefined && slowFor?.id === waiting.id));
+  const onEstimate = !slow && slowAfter !== false ? waiting?.estimate : undefined;
 
   // The thread is read through a region that is already in the page: one that arrives with its
   // words was inserted, not changed, and says nothing. The timer makes the words a change.
@@ -585,7 +631,36 @@ export const Conversation = ({
             </Paragraph>
             {/* Under the words and not over them: the words are what the reader wrote, the
                 documents what they wrote it about. */}
-            {turn.attachments?.length ? (
+            {turn.attachments?.length && keepAttachment ? (
+              <ul className="uib-conversation-attachments uib-conversation-attachment-list">
+                {turn.attachments.map((name, at) => {
+                  const keep = keepAttachment(name);
+                  return (
+                    <li key={`${name}-${at}`} className="uib-conversation-attachment">
+                      <Paragraph data-size="sm" asChild>
+                        <span>{name}</span>
+                      </Paragraph>
+                      {keep && 'saved' in keep ? (
+                        <Paragraph data-size="sm" asChild>
+                          <span className="uib-conversation-attachment-kept">
+                            {t('conversation.attachmentKept')}
+                          </span>
+                        </Paragraph>
+                      ) : keep ? (
+                        <Button
+                          variant="tertiary"
+                          data-size="sm"
+                          aria-label={t('conversation.keepAttachmentName', { name })}
+                          onClick={keep.save}
+                        >
+                          {t('conversation.keepAttachment')}
+                        </Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : turn.attachments?.length ? (
               <Paragraph data-size="sm" className="uib-conversation-attachments">
                 {t('conversation.attachments', { names: turn.attachments.join(', ') })}
               </Paragraph>
@@ -626,6 +701,7 @@ export const Conversation = ({
           status={turn.status}
           sources={turn.sources}
           markers={turn.markers}
+          figures={turn.figures}
           noAnswer={turn.noAnswer}
           onOpenCitation={
             onOpenCitation && ((citation, goal) => onOpenCitation(turn, citation, goal))
@@ -641,9 +717,11 @@ export const Conversation = ({
           documentFootnotes={documentFootnotes}
           numberEachFootnote={numberEachFootnote}
           shownFootnote={shownFootnote?.turnId === turn.id ? shownFootnote.citation : undefined}
-          closingQuestion={closingQuestion}
+          closingQuestion={closingQuestion && !turn.plan}
           onRegenerate={onRegenerate && (() => regenerate(turn, question))}
           failure={turn.failure}
+          reading={turn.reading}
+          checking={turn.checking}
           actions={rowFor(turn)}
           assistantName={assistantName}
           headingLevel={headingLevel}
@@ -705,8 +783,10 @@ export const Conversation = ({
       {/* A line and not an alert: nothing has gone wrong yet, and «Avbryt» is still the way out. */}
       {slow ? (
         <Paragraph data-size="sm" variant="long" className="uib-conversation-slow">
-          {t('conversation.slow')}
+          {t(waiting?.estimate ? 'conversation.slowerThanEstimate' : 'conversation.slow')}
         </Paragraph>
+      ) : onEstimate ? (
+        <EstimateLine estimate={onEstimate} />
       ) : null}
       <p aria-live="polite" className="ds-sr-only">
         {reading && noticeSaid ? t('conversation.loading') : announcement}

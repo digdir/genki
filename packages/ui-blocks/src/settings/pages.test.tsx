@@ -337,6 +337,57 @@ describe('«Om deg»', () => {
     expect(onForget).toHaveBeenLastCalledWith('m1');
   });
 
+  it('changes a memory in place with «Endre», and saves only on «Lagre»', () => {
+    const onEdit = vi.fn();
+    render(
+      <SettingsAboutYou
+        memories={{
+          groups: [{ title: 'Fra tråder', items: [{ id: 'm1', text: 'Jobber med KI.' }] }],
+          onForget: () => {},
+          onEdit,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Endre: Jobber med KI.' }));
+    const field = screen.getByRole('textbox', { name: 'Endre minnet' });
+    fireEvent.change(field, { target: { value: 'Jobber med KI i staten.' } });
+    expect(onEdit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre' }));
+    expect(onEdit).toHaveBeenLastCalledWith('m1', 'Jobber med KI i staten.');
+    expect(screen.queryByRole('textbox', { name: 'Endre minnet' })).toBeNull();
+  });
+
+  it('forgets everything only after «Glem alt» is confirmed', () => {
+    const onForgetAll = vi.fn();
+    render(
+      <SettingsAboutYou
+        memories={{
+          groups: [{ title: 'Fra tråder', items: [{ id: 'm1', text: 'Jobber med KI.' }] }],
+          onForget: () => {},
+          onForgetAll,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Glem alt' }));
+    expect(onForgetAll).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Avbryt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Glem alt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Glem alt' }));
+    expect(onForgetAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds a subject typed in place, and promises nothing about the sources', () => {
+    const onAdd = vi.fn();
+    render(<SettingsAboutYou subjects={{ values: [], onAdd, onRemove: () => {} }} />);
+    expect(screen.queryByText(/prioriterer kilder/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Legg til' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nytt fagområde' }), {
+      target: { value: 'Datadeling' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Legg til' }));
+    expect(onAdd).toHaveBeenLastCalledWith('Datadeling');
+  });
+
   it('says there is nothing to choose without a reader', () => {
     render(<SettingsAboutYou />);
     expect(nothingYet()).toBeTruthy();

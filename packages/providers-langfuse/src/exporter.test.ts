@@ -105,6 +105,7 @@ const run = async (
   fail = false,
   beforeSend?: (traces: { trace: string; task: string }[]) => Promise<boolean>,
   sampleRateFor?: ExporterDeps['sampleRateFor'],
+  withoutContent?: ExporterDeps['withoutContent'],
 ) => {
   const tasks = new InMemoryTaskStore();
   const exporter = createTraceExporter(
@@ -114,6 +115,7 @@ const run = async (
       tasks: async (id) => (await tasks.get(id))?.task,
       ...(beforeSend ? { beforeSend } : {}),
       ...(sampleRateFor ? { sampleRateFor } : {}),
+      ...(withoutContent ? { withoutContent } : {}),
     },
   );
   const capabilities: Capability[] = [
@@ -260,6 +262,17 @@ describe('trace exporter', () => {
     const root = received.flatMap((r) => r.spans).find((s) => s.name === 'kunnskapsassistenten');
     expect(attr(root, 'langfuse.observation.input')).toContain(personalNumber);
     expect(attr(root, 'langfuse.observation.output')).toContain(secretAnswer);
+  });
+
+  it('sends no content of a kept turn to a trace sink, also when content is on', async () => {
+    const { url, received } = await collector();
+
+    await run({ content: true }, url, false, undefined, undefined, async () => true);
+
+    const raw = received.map((r) => r.raw).join('');
+    expect(received.flatMap((r) => r.spans).length).toBeGreaterThan(0);
+    expect(raw).not.toContain(personalNumber);
+    expect(raw).not.toContain(secretAnswer);
   });
 
   it('authenticates to Langfuse and adds a pseudonymous user id when a pseudonym key is set', async () => {

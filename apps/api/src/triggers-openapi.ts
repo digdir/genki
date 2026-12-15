@@ -61,18 +61,22 @@ export const triggerRoutes: RouteConfig[] = withContentReasons([
       200: json(z.object({ data: z.array(Trigger) }), 'Triggers'),
       401: problem('Not signed in'),
       403: problem('Missing right'),
+      404: problem('Not a member of the tenant'),
     },
   }),
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/triggers/{id}/runs',
-    summary: 'Recent runs of one trigger, newest first, with a link to each task timeline',
+    summary:
+      'Recent runs of one trigger, newest first, with a link to each task timeline (manage-services or view-usage)',
     request: {
       params: z.object({ tenant: tenantParam, id: idParam }),
       query: z.object({ limit: z.string().optional() }),
     },
     responses: {
       200: json(z.object({ trigger: Trigger, data: z.array(TriggerRun) }), 'Runs'),
+      401: problem('Not signed in'),
+      403: problem('Missing right: manage-services or view-usage'),
       404: problem('No such trigger'),
     },
   }),

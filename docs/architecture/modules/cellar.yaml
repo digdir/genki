@@ -1,0 +1,17 @@
+id: cellar
+plane: external
+name: CELLAR
+note: EU law source
+icon: source
+color: '#607b88'
+status: External
+external: true
+summary: The Publications Office's open store behind EUR-Lex, ingested into the EU documents dataset.
+description: The Publications Office's open store behind EUR-Lex. Its SPARQL endpoint lists EU acts in force and Commission documents, and its REST resources serve their XHTML by content negotiation (issue 1376).
+responsibilities: []
+files: []
+input: ''
+output: ''
+replaces: []
+edges: []
+keywords: cellar eur-lex eu external

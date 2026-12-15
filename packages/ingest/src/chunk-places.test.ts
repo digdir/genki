@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { placeChunks } from './chunk-places.js';
+import { knowledgeChunkId, placeChunks, placePartsChunks } from './chunk-places.js';
+import { htmlParts } from './html-parts.js';
+import { partsSectionChunks } from './parts-section.js';
+import { textLayerParts } from './text-layer-parts.js';
 import { chunkDocument, type ChunkDocumentConfig } from './chunk-document.js';
 import { joinPages } from './converter.js';
 import { chunkId } from './ids.js';
@@ -151,5 +154,120 @@ describe('chunks in the knowledge database', () => {
     );
 
     expect(doc.chunks.map((c) => c.pageFrom)).toEqual([1, 2, 2]);
+  });
+});
+
+describe('chunks placed from parts', () => {
+  /** A document's chunks from one file's parts, placed as an index job places them. */
+  const placed = (units: ReturnType<typeof textLayerParts>) => {
+    const parts = partsSectionChunks(units, { splitMaxLength: 4000 });
+    const doc = toIndexDocument(
+      'veileder',
+      { id: 'veileder', title: 'Veileder' },
+      parts.map((chunk, position) => ({
+        chunk_id: `c${position}`,
+        chunk_index: position,
+        content_markdown: chunk.text,
+      })),
+      [],
+    );
+    const file = {
+      name: 'veileder',
+      sha256: sha('a'),
+      pages: [],
+      parts: { conversion: '7', derivation: 'test', units },
+    };
+    return placePartsChunks(
+      doc,
+      [file],
+      parts.map((chunk) => ({ file: 0, chunk })),
+    ).chunks;
+  };
+
+  const elementIds = (html: string, splitMaxLength = 4000) => {
+    const units = htmlParts(html);
+    const parts = partsSectionChunks(units, { splitMaxLength });
+    const doc = toIndexDocument(
+      'side',
+      { id: 'side', title: 'Side' },
+      parts.map((chunk, position) => ({
+        chunk_id: `c${position}`,
+        chunk_index: position,
+        content_markdown: chunk.text,
+      })),
+      [],
+    );
+    const file = {
+      name: 'side.html',
+      pages: [],
+      parts: { conversion: '7', derivation: 'html-parts', units },
+    };
+    return placePartsChunks(
+      doc,
+      [file],
+      parts.map((chunk) => ({ file: 0, chunk })),
+    ).chunks.map((c) => [c.text.slice(0, 12), c.metadata?.element_id]);
+  };
+
+  it("a chunk keeps the id its first part's selector starts from", () => {
+    expect(
+      elementIds(
+        '<html><body><main><div id="art_26"><h2>Article 26</h2><p>Deployers shall take measures.</p></div></main></body></html>',
+      ),
+    ).toEqual([['Article 26\n\n', 'art_26']]);
+  });
+
+  it("a chunk that starts mid-section keeps the id of its section's heading", () => {
+    const long = (n: number) => `Paragraph ${n} ${'tekst '.repeat(30)}`;
+    const ids = elementIds(
+      `<html><body><main><h2 id="art_3">Article 3</h2><p>${long(1)}</p><p>${long(2)}</p><p>${long(3)}</p></main></body></html>`,
+      250,
+    );
+    expect(ids.length).toBeGreaterThan(1);
+    expect(ids.slice(1).map(([text]) => text)).toContain('Paragraph 2 ');
+    expect(ids.map(([, id]) => id)).toEqual(ids.map(() => 'art_3'));
+  });
+
+  it("a chunk with no id around its first part or on its section's heading keeps none", () => {
+    const ids = elementIds(
+      '<html><body><main><h2>Ansvar</h2><p>Om ansvar.</p></main></body></html>',
+    );
+    expect(ids).toEqual([['Ansvar\n\nOm a', undefined]]);
+  });
+
+  it("a chunk takes its section heading's id only when that id is the heading's own", () => {
+    const long = (n: number) => `Paragraph ${n} ${'tekst '.repeat(30)}`;
+    const ids = elementIds(
+      `<html><body><main><div id="intro"><h2>Ansvar</h2></div><p>${long(1)}</p><p>${long(2)}</p><p>${long(3)}</p></main></body></html>`,
+      250,
+    );
+    expect(ids.length).toBeGreaterThan(1);
+    expect(ids[0]?.[1]).toBe('intro');
+    expect(ids.slice(1).map(([, id]) => id)).toEqual(ids.slice(1).map(() => undefined));
+  });
+
+  it('a chunk keeps its id raw, not CSS-escaped', () => {
+    expect(
+      elementIds(
+        '<html><body><main><section id="1. ledd/a"><h2>Ledd</h2><p>Tekst.</p></section></main></body></html>',
+      ),
+    ).toEqual([['Ledd\n\nTekst.', '1. ledd/a']]);
+  });
+
+  it('a section unit gives a chunk no page, for Word and HTML; only a page unit does', () => {
+    // A web page's units are sections, as a Word file's are (both from sectionUnits).
+    const sections = htmlParts(
+      '<main><h2>Ansvar</h2><p>Om ansvar.</p><h2>Personvern</h2><p>Om personvern.</p></main>',
+    );
+    const fromSections = placed(sections);
+    expect(fromSections.map((c) => [c.text, c.pageFrom, c.pageTo, c.headingPath])).toEqual([
+      ['Ansvar\n\nOm ansvar.', undefined, undefined, ['Ansvar']],
+      ['Personvern\n\nOm personvern.', undefined, undefined, ['Personvern']],
+    ]);
+    // The chunk id still names its unit, as before.
+    expect(fromSections[1]?.id).toBe(knowledgeChunkId('veileder', sha('a'), 2, 1));
+
+    const fromPages = placed(textLayerParts(['Første side.', 'Andre side.']));
+    expect(fromPages.map((c) => [c.pageFrom, c.pageTo])).toEqual([[1, 2]]);
   });
 });

@@ -53,7 +53,7 @@ const rules: [RegExp, ApiTag][] = [
   ],
   [/^\/tenants\/\{tenant\}\/(datasets|knowledge|catalog)(\/|$)/, 'Datasets and knowledge'],
   [
-    /^\/tenants\/\{tenant\}\/(access|api-keys|api-key-policies|clients|maskinporten-clients|design-connector|me|flags|integrations|tool-connections|secrets|connectors|private-networks|building-blocks|plugins|hooks|tracing)(\/|$)/,
+    /^\/tenants\/\{tenant\}\/(access|kept-documents|api-keys|api-key-policies|clients|maskinporten-clients|design-connector|me|flags|integrations|tool-connections|secrets|connectors|private-networks|building-blocks|plugins|hooks|tracing)(\/|$)/,
     'Access and extensions',
   ],
   [
@@ -61,7 +61,7 @@ const rules: [RegExp, ApiTag][] = [
     'Work and quality',
   ],
   [
-    /^\/tenants\/\{tenant\}\/(definitions|blocks|block-drafts|themes|services|service-drafts|skills|skill-tools|step-flows|playground|proposals|settings|pins|export|import)(\/|$)/,
+    /^\/tenants\/\{tenant\}\/(definitions|blocks|block-drafts|themes|services|service-drafts|skills|skill-tools|step-flows|techniques|playground|proposals|settings|pins|export|import)(\/|$)/,
     'Services and definitions',
   ],
   [/^\/(definitions|services|settings|shared-services)(\/|$)/, 'Services and definitions'],

@@ -1,4 +1,5 @@
 import type { ApiContext } from '../api';
+import type { AddressOutcome } from '../types';
 
 export interface EnvironmentView {
   name: string;
@@ -11,10 +12,10 @@ export interface EnvironmentView {
 export interface ServiceEnvironments {
   environments: EnvironmentView[];
   latestVersion: number;
+  address?: AddressOutcome;
 }
 
 export const productionEnvironment = 'prod';
-export const environmentNamePattern = /^[a-z][a-z0-9-]{0,31}$/;
 
 export const environmentsApi = ({ get, request, tenantPath }: ApiContext) => {
   const base = (tenant: string, service: string) =>
@@ -24,13 +25,6 @@ export const environmentsApi = ({ get, request, tenantPath }: ApiContext) => {
   return {
     list: (tenant: string, service: string, signal?: AbortSignal) =>
       get<ServiceEnvironments>(base(tenant, service), signal),
-    add: (tenant: string, service: string, name: string, reason: string, description?: string) =>
-      request<ServiceEnvironments>(
-        'POST',
-        base(tenant, service),
-        description ? { name, description } : { name },
-        { 'change-reason': reason },
-      ),
     describe: (
       tenant: string,
       service: string,

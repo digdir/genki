@@ -11,6 +11,8 @@ export const policies = defineNamespace({
   chooseTenant: 'Velg en virksomhet',
   atLeast: 'minst {threshold}',
   noRegression: 'ingen tilbakegang',
+  noDecrease: 'ingen nedgang',
+  reportOnly: 'bare til rapport',
   kindRegex: 'Mønster',
   kindDenylist: 'Ordliste',
   kindLlmJudge: 'KI-vurdering',

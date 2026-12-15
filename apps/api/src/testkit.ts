@@ -28,7 +28,7 @@ import {
   trustedEntraScope,
   type createTokenVerifier,
 } from '@genai/identity';
-import type { EnvironmentTier } from '@genai/composition';
+import type { EnvironmentTier, KnowledgeOrphans } from '@genai/composition';
 import type { BlobStore } from '@genai/port-blob';
 import type { DiscoveredModelStore, ProcessorRecordCheck } from '@genai/port-model';
 import type { FederatedTokens } from '@genai/kernel';
@@ -57,6 +57,7 @@ import {
 } from './maskinporten-clients.js';
 import { kernelTaskReader } from './timeline.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
+import type { ExecutionStore } from './ingestion.js';
 
 export const digdir = '991825827';
 export const other = '999888777';
@@ -192,6 +193,7 @@ export const setup = (
     lifecycle?: PlatformOptions['lifecycle'];
     organisationName?: PlatformOptions['organisationName'];
     registeredName?: PlatformOptions['registeredName'];
+    targetNames?: PlatformOptions['targetNames'];
     settings?: SettingDefinition[];
   } = {},
 ) => {
@@ -225,6 +227,7 @@ export const setup = (
       ...(options.lifecycle ? { lifecycle: options.lifecycle } : {}),
       ...(options.organisationName ? { organisationName: options.organisationName } : {}),
       ...(options.registeredName ? { registeredName: options.registeredName } : {}),
+      ...(options.targetNames ? { targetNames: options.targetNames } : {}),
     },
   });
   const send = (path: string, who: string | undefined, init: SendInit = {}) =>
@@ -277,6 +280,8 @@ export const testService = (id: string, tenant?: string) => {
 
 export interface BootOptions {
   people?: Record<string, Principal>;
+  /** A person's kept documents and project documents (ADR 0077, #1188). */
+  kept?: import('./kept-documents.js').KeptDocumentsService;
   verifier?: ReturnType<typeof createTokenVerifier>;
   maskinportenIssuers?: string[];
   modules?: PlatformModuleFactory[];
@@ -297,6 +302,8 @@ export interface BootOptions {
   demoRecorder?: 'scheduled';
   demoRecorderTrust?: Parameters<typeof createPlatform>[0]['demoRecorderTrust'];
   demoRecorderJob?: (recording: string) => Promise<void>;
+  demoRecorderSignIn?: Parameters<typeof createPlatform>[0]['demoRecorderSignIn'];
+  hosting?: Parameters<typeof createPlatform>[0]['hosting'];
   configEntries?: InMemoryConfigEntryStore;
   blockOrigin?: string;
   assembly?: Assembly;
@@ -310,6 +317,8 @@ export interface BootOptions {
   appLockdown?: boolean;
   hostnames?: Parameters<typeof createPlatform>[0]['hostnames'];
   binder?: Parameters<typeof createPlatform>[0]['binder'];
+  knowledgeOrphans?: Pick<KnowledgeOrphans, 'list'>;
+  ingestionExecutions?: ExecutionStore;
 }
 
 const noLiveDrafts: NonNullable<PlatformInput['liveDrafts']> = {
@@ -346,6 +355,7 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     ...(options.mediaOutput ? { mediaOutput: options.mediaOutput } : {}),
     ...(options.processorRecords ? { processorRecords: options.processorRecords } : {}),
     ...(options.blobStore ? { blobStore: options.blobStore } : {}),
+    ...(options.kept ? { kept: options.kept } : {}),
     ...(options.federatedTokens ? { federatedTokens: options.federatedTokens } : {}),
     ...(options.blockOrigin ? { blockOrigin: options.blockOrigin } : {}),
     ...(options.assembly ? { assembly: options.assembly } : {}),
@@ -356,12 +366,16 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     ...(options.discoveredModels ? { discoveredModels: options.discoveredModels } : {}),
     ...(options.hostnames ? { hostnames: options.hostnames } : {}),
     ...(options.binder ? { binder: options.binder } : {}),
+    ...(options.knowledgeOrphans ? { knowledgeOrphans: options.knowledgeOrphans } : {}),
+    ...(options.ingestionExecutions ? { ingestionExecutions: options.ingestionExecutions } : {}),
     ...(options.demoRecorderKeyDigest
       ? { demoRecorderKeyDigest: options.demoRecorderKeyDigest }
       : {}),
     ...(options.demoRecorder ? { demoRecorder: options.demoRecorder } : {}),
     ...(options.demoRecorderTrust ? { demoRecorderTrust: options.demoRecorderTrust } : {}),
     ...(options.demoRecorderJob ? { demoRecorderJob: options.demoRecorderJob } : {}),
+    ...(options.demoRecorderSignIn ? { demoRecorderSignIn: options.demoRecorderSignIn } : {}),
+    ...(options.hosting ? { hosting: options.hosting } : {}),
     modules: options.modules ?? [...platformModules, maskinportenClientsModule],
     policy: (options.policy ?? ((inner) => inner))(
       altinnPolicy({
@@ -412,6 +426,7 @@ export const bootPlatform = async (options: BootOptions = {}) => {
       ...(options.appLockdown ? { lockdown: true } : {}),
       unmaskedInput: platform.unmaskedInput,
       themeProblems: platform.themeProblems,
+      missingFlows: platform.missingFlows,
       tenantQuota: platform.quota,
       inbox: platform.inbox,
       tenantDirectory: () => platform.directory.list(),

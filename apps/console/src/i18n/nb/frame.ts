@@ -11,6 +11,7 @@ export const frame = defineNamespace({
   itemAudit: 'Logg',
   itemModels: 'Modeller',
   itemCatalog: 'Katalog',
+  itemDatasets: 'Dokumentsamlinger',
   itemSharedServices: 'Delte tjenester',
   itemQuality: 'Kvalitet',
   itemFlags: 'Funksjonsbrytere',

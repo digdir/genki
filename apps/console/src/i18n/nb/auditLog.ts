@@ -22,6 +22,7 @@ export const auditLog = defineNamespace({
   colTime: 'Tid',
   colReason: 'Begrunnelse',
   digdirPerson: '{name}, Digdir',
+  viaClaude: '{who} via Claude',
   actionWithTarget: '{action}: {target}',
   more: 'Vis flere',
   noMatch: 'Ingen hendelser passer filtrene.',

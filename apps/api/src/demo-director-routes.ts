@@ -1,5 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
+  demoBriefMaxChars,
   demoVoiceOf,
   demoVoices,
   maxCostCapUsd,
@@ -54,7 +56,12 @@ import {
 } from './demo-director.js';
 import { fileTooLargeType, recorderKeyType, recorderModeOf } from './demo-routes.js';
 import { connectorCaller } from './design-connector/acting.js';
-import { demoAiPrincipal, demoAiTokensToday, demoWriterModel } from './demo-writer.js';
+import {
+  demoAiPrincipal,
+  demoAiTokensToday,
+  demoFocusTargets,
+  demoWriterModel,
+} from './demo-writer.js';
 import {
   demoKind,
   demoSpec,
@@ -75,6 +82,7 @@ import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { documentDemoDirectorRoutes } from './openapi/demo-director.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 import { runPlatformService } from './platform-services.js';
+import { storedSystemReason } from './system-reasons.js';
 
 export const directorUnavailableType = 'urn:genai:problem:demo-director-unavailable';
 export const directorFailedType = 'urn:genai:problem:demo-director-failed';
@@ -110,7 +118,7 @@ export const directorRequest = z.strictObject({
     .string()
     .trim()
     .min(1)
-    .max(2000)
+    .max(demoBriefMaxChars)
     .refine(
       (text) => !secretPathIn(text),
       'this looks like a key or token; keys belong in Key Vault, never in a demo',
@@ -155,7 +163,7 @@ export interface PreviewSpec {
 }
 
 export const previewIdOf = (voice: string, text: string, respell?: Record<string, string>) =>
-  createHash('sha256')
+  hasher('content')
     .update(JSON.stringify([voice, text, respell ?? {}]))
     .digest('hex')
     .slice(0, 16);
@@ -394,6 +402,7 @@ export const createDemoDirectorModule =
                     history,
                     demo: base,
                     screens,
+                    targets: [...(demoFocusTargets[demo.spec.app] ?? [])],
                     voices: demoVoices.map((v) => ({
                       id: v.id,
                       language: v.language,
@@ -840,7 +849,7 @@ export const createDemoDirectorModule =
               'platform.demo.recording.finish',
               {
                 tenant,
-                reason: 'recorded by the demo recorder',
+                reason: storedSystemReason('demoRecorder'),
                 target: `demo-line-preview:${id}`,
               },
               () =>

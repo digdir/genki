@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -69,7 +69,9 @@ describe.skipIf(!hasAz && !process.env.CI)('the assistant host in the template',
       "[and(parameters('assistantHostEnabled'), variables('infra'))]",
     );
     expect(read('infra/env/test.bicepparam')).toMatch(/^param assistantHostEnabled = true$/m);
-    expect(read('infra/env/prod.bicepparam')).not.toMatch(/assistantHostEnabled/);
+    expect(readdirSync(join(root, 'infra/env')).filter((f) => f.endsWith('.bicepparam'))).toEqual([
+      'test.bicepparam',
+    ]);
   });
 
   it('runs in an environment of its own, with one replica at least', () => {
@@ -90,6 +92,33 @@ describe.skipIf(!hasAz && !process.env.CI)('the assistant host in the template',
     expect(module('assistant-host').properties.parameters).not.toHaveProperty('minReplicas');
   });
 
+  const runDeadlineSeconds = 300;
+  const gracePeriod = (within: Resource[], name: string) => {
+    const app = within.find((r) => r.type === 'Microsoft.App/containerApps' && r.name === name);
+    if (!app) throw new Error(`no container app ${name}`);
+    return (app.properties.template as unknown as { terminationGracePeriodSeconds?: number })
+      .terminationGracePeriodSeconds;
+  };
+
+  it('keeps a scaled-in replica up until the longest run has streamed its answer', () => {
+    expect(
+      gracePeriod(host(), "[format('{0}-assistant', parameters('name'))]"),
+    ).toBeGreaterThanOrEqual(runDeadlineSeconds);
+  });
+
+  it('keeps a stopping API or portal replica up until the longest run has streamed its answer', () => {
+    const apps = module('containerapps').properties.template?.resources ?? [];
+    expect(gracePeriod(apps, "[format('{0}-api', parameters('name'))]")).toBeGreaterThanOrEqual(
+      runDeadlineSeconds,
+    );
+    expect(
+      gracePeriod(
+        apps,
+        "[format('{0}-{1}', parameters('name'), variables('webApps')[copyIndex()].app)]",
+      ),
+    ).toBeGreaterThanOrEqual(runDeadlineSeconds);
+  });
+
   it('the host identity has no role on genki’s Key Vault or Postgres: only AcrPull, and Secrets User on its own vault', () => {
     const own = roles(host());
     expect(own).toHaveLength(1);
@@ -97,10 +126,13 @@ describe.skipIf(!hasAz && !process.env.CI)('the assistant host in the template',
     expect(module('assistant-host-infra').properties.template?.variables?.acrPull).toBe(acrPull);
     const vault = module('assistant-host-vault', host());
     expect(JSON.stringify(vault.properties)).toContain("'{0}-hostkv'");
-    const vaultRoles = roles(vault.properties.template?.resources ?? []);
+    const vaultRoles = roles(vault.properties.template?.resources ?? []).filter(
+      (r) => !JSON.stringify(r).includes("parameters('metadataReaderPrincipalId')"),
+    );
     expect(vaultRoles.map((r) => r.properties.roleDefinitionId)).toEqual([
       expect.stringContaining("variables('secretsUser')"),
     ]);
+    expect(JSON.stringify(vault.properties.parameters)).not.toContain('metadataReaderPrincipalId');
     expect(vault.properties.template?.variables?.secretsUser).toBe(secretsUser);
     const text = JSON.stringify(host());
     expect(text).not.toMatch(/api-id|Microsoft\.DBforPostgreSQL|keyVaultUri|-kv-/);

@@ -2,13 +2,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { Principal } from '@genai/contracts';
+import { hasSettingPath, type Principal } from '@genai/contracts';
 import {
+  agentLoopPhases,
   datedSystemPromptTemplate,
   defaultSystemPrompt,
   systemPromptWithDate,
 } from '@genai/strategy-agent-loop';
-import { strategyCatalogue, type StrategyEntry } from './strategy-catalogue.js';
+import { pipelineOf, strategyCatalogue, type StrategyEntry } from './strategy-catalogue.js';
 import { bootPlatform, digdir } from './testkit.js';
 
 const people: Record<string, Principal> = {
@@ -68,6 +69,7 @@ describe('the strategy catalogue', () => {
       s.title,
       s.description,
       ...s.pipeline.flatMap((p) => [p.title, p.description]),
+      ...s.phases.flatMap((p) => [p.title, p.description]),
     ]);
 
     expect(texts.every((x) => x.nb.length > 0 && x.en.length > 0)).toBe(true);
@@ -126,6 +128,31 @@ describe('the strategy catalogue', () => {
     const sent = systemPromptWithDate(new Date('2026-10-20T10:00:00Z'));
 
     expect(sent).toBe(datedSystemPromptTemplate.replace('{date}', '20. oktober 2026'));
+  });
+
+  it("the catalogue's phase titles come from the strategy, so the pipeline cannot drift from the phases", async () => {
+    const { body } = await listed();
+    const agent = body.data.find((s) => s.id === 'agent-loop');
+
+    expect(agent?.phases).toEqual(agentLoopPhases);
+    expect(agent?.pipeline.map((p) => p.title)).toEqual(agentLoopPhases.map((p) => p.title));
+    for (const entry of body.data)
+      expect(entry.pipeline, entry.id).toEqual(pipelineOf(entry.phases));
+  });
+
+  it('names in each phase only settings the config schema of its strategy has', async () => {
+    const { send } = await bootPlatform({ people });
+    const { body } = await listed();
+
+    for (const entry of body.data) {
+      const schema = (await (await send(entry.schema, 'kari')).json()) as Record<string, unknown>;
+      const missing = entry.phases
+        .flatMap((p) => p.settings)
+        .filter((s) => !hasSettingPath(schema, s));
+      expect(missing, entry.id).toEqual([]);
+      for (const phase of entry.phases.filter((p) => p.instructions))
+        expect(phase.settings, `${entry.id} ${phase.id}`).toContain(phase.instructions);
+    }
   });
 
   it('starts an agent with eight rounds when a service switches to it', async () => {

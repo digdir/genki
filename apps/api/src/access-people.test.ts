@@ -89,6 +89,9 @@ const people = {
   user: person('Ingrid Bruker', digdir, ['use-services']),
   data: person('Dag Data', digdir, ['manage-datasets']),
   ola: person('Ola Annen', other),
+  none: person('Nils Ingen', digdir, []),
+  usage: person('Una Forbruk', digdir, ['view-usage']),
+  otherNone: person('Olga Ingen', other, []),
   operator: { kind: 'operator', issuer: 'test', subject: 'drift', tenant: digdir } as Principal,
 };
 
@@ -271,6 +274,55 @@ describe('the people of an organisation and their rights', () => {
   });
 });
 
+describe("who may read colleagues' rights", () => {
+  const lists = ['people', 'services'] as const;
+  const read = async (
+    send: Awaited<ReturnType<typeof boot>>['send'],
+    as: string,
+    tenant = digdir,
+  ) => Promise.all(lists.map((list) => send(`/tenants/${tenant}/access/${list}`, as)));
+
+  it('refuses a member who holds no platform right to see who has access', async () => {
+    const { send } = await boot();
+    for (const res of await read(send, 'none')) {
+      expect(res.status).toBe(403);
+      expect(await readJson<{ code: string }>(res)).toMatchObject({ code: 'no_platform_right' });
+    }
+  });
+
+  it('lets a member with any single right, even only Se forbruk og kostnad, see who has access', async () => {
+    const { send } = await boot();
+    for (const res of await read(send, 'usage')) expect(res.status).toBe(200);
+  });
+
+  it('answers a member of another organisation as not found, with or without rights there', async () => {
+    const { send } = await boot();
+    for (const as of ['ola', 'otherNone'])
+      for (const res of await read(send, as)) expect(res.status).toBe(404);
+  });
+
+  it('refuses a rightless member in their own organisation without leaking it to another', async () => {
+    const { send } = await boot();
+    for (const res of await read(send, 'otherNone', other)) expect(res.status).toBe(403);
+    for (const res of await read(send, 'otherNone', digdir)) expect(res.status).toBe(404);
+  });
+
+  it('refuses a rightless member before telling them that Entra groups give the rights', async () => {
+    const source = peopleSourceFrom(
+      { MEMBER_ENTRA_GROUPS: '11111111-2222-3333-4444-555555555555' },
+      testData,
+      resource,
+    );
+    const { send } = await boot(source);
+    expect((await send(`/tenants/${digdir}/access/people`, 'none')).status).toBe(403);
+  });
+
+  it('refuses a rightless member before telling them whether Altinn is connected', async () => {
+    const { send } = await boot({ kind: 'not-configured', key });
+    expect((await send(`/tenants/${digdir}/access/people`, 'none')).status).toBe(403);
+  });
+});
+
 describe('limiting a service to selected people', () => {
   it('limits a service to the chosen people and lists the limit with names', async () => {
     const { send } = await boot();
@@ -377,6 +429,97 @@ describe('limiting a service to selected people', () => {
       reason: 'Legger til Kari i piloten',
     });
     expect(res.status).toBe(200);
+  });
+});
+
+describe('rotating the access person key', () => {
+  const rotated = personKeys([
+    { version: 1, secret: 'test-secret' },
+    { version: 2, secret: 'newer-secret' },
+  ]);
+  const rotatedSource = (): PeopleSource => ({
+    kind: 'test-data',
+    key: rotated,
+    directory: altinnDirectory(peopleFromTestData(testData, { resource, key: rotated })),
+  });
+
+  it('moves a person chosen under an older key version to the current one when the list is saved', async () => {
+    const { send } = await boot(rotatedSource());
+    expect((await limit(send, 'kari', [kariId])).status).toBe(200);
+    const listed = await readJson<{ services: { members: unknown }[] }>(
+      await send(`/tenants/${digdir}/access/services`, 'user'),
+    );
+    expect(listed.services[0]?.members).toEqual([
+      { id: rotated('01017012345'), name: 'Kari Nordmann' },
+    ]);
+    expect((await ask(send, 'kari', 'rapport')).status).toBe(200);
+  });
+
+  it('lists a limit saved before the rotation under the current ids, so nobody shows twice', async () => {
+    let afterRotation = false;
+    const before = peopleFromTestData(testData, { resource, key });
+    const after = peopleFromTestData(testData, { resource, key: rotated });
+    const { send } = await boot({
+      kind: 'test-data',
+      key: rotated,
+      directory: altinnDirectory(
+        { list: (org) => (afterRotation ? after : before).list(org) },
+        { seconds: 0 },
+      ),
+    });
+    expect((await limit(send, 'kari', [kariId])).status).toBe(200);
+    afterRotation = true;
+    const listed = await readJson<{ services: { members: Record<string, unknown>[] }[] }>(
+      await send(`/tenants/${digdir}/access/services`, 'user'),
+    );
+    const view = await readJson<{ people: { id: string }[] }>(
+      await send(`/tenants/${digdir}/access/people`, 'kari'),
+    );
+    expect(listed.services[0]?.members).toEqual([
+      { id: rotated('01017012345'), name: 'Kari Nordmann' },
+    ]);
+    expect(view.people.map((p) => p.id)).toContain(rotated('01017012345'));
+    expect(JSON.stringify(listed)).not.toContain('formerIds');
+    expect(JSON.stringify(listed)).not.toContain(kariId);
+  });
+
+  it('sends the portal only the current id of each person', async () => {
+    const { send } = await boot(rotatedSource());
+    const view = await readJson<{ people: Record<string, unknown>[] }>(
+      await send(`/tenants/${digdir}/access/people`, 'kari'),
+    );
+    expect(view.people.map((p) => Object.keys(p).sort())).toEqual([
+      ['id', 'name', 'rights'],
+      ['id', 'name', 'rights'],
+    ]);
+  });
+
+  it('starts against Altinn with only a numbered person key secret', () => {
+    const settings = {
+      ALTINN_PEOPLE_URL: 'https://platform.tt02.altinn.no',
+      ALTINN_SUBSCRIPTION_KEY: 'k',
+      MASKINPORTEN_ISSUER: 'https://test.maskinporten.no/',
+      ALTINN_PEOPLE_MASKINPORTEN_CLIENT_ID: 'c',
+      ALTINN_PEOPLE_MASKINPORTEN_KEY: '{"kty":"RSA","d":"x"}',
+    };
+    expect(
+      peopleSourceFrom(
+        { ...settings, ACCESS_PERSON_KEY_SECRET_2: 'y'.repeat(32) },
+        testData,
+        resource,
+      ).kind,
+    ).toBe('altinn');
+    expect(() =>
+      peopleSourceFrom(
+        {
+          ...settings,
+          ACCESS_PERSON_KEY_SECRET: 'x'.repeat(32),
+          ACCESS_PERSON_KEY_SECRET_2: 'kort',
+        },
+        testData,
+        resource,
+      ),
+    ).toThrow('ACCESS_PERSON_KEY_SECRET_2 must be at least 32 characters');
   });
 });
 

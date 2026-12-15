@@ -13,6 +13,26 @@ import {
   type QueueWork,
   type RunJobs,
 } from '@genai/jobs';
+import {
+  CellarListingIncomplete,
+  CellarQueryRefused,
+  CellarRecordRefused,
+  CellarUnavailable,
+  ConversionRefused,
+  DocumentTooLargeError,
+  failedStep,
+  FileChanged,
+  FileGone,
+  HttpStatusError,
+  IndexFault,
+  PageGone,
+  ResponseTooLarge,
+  StaleRecord,
+  type FailureStep,
+} from '@genai/ingest';
+import { GateError } from '@genai/kernel';
+import { EmbeddingError } from '@genai/port-embedding';
+import { GenerationBusy } from '@genai/port-knowledge';
 import type { StoredConversions } from '@genai/port-knowledge';
 import {
   executionScope,
@@ -54,6 +74,8 @@ export interface WorkerJobServers<Pool> {
   /** Wraps the knowledge server's run jobs, so records waiting on a conversion count as open work. */
   knowledgeRunJobs?: (jobs: RunJobs) => RunJobs;
   onError?: (error: unknown) => void;
+  /** Given the platform queue once it is open, before any of its queues is worked. */
+  platformOpened?: (queue: JobQueue) => void;
   /** Where each failed attempt of a knowledge job is logged. */
   log: (msg: string, fields: Record<string, unknown>) => void;
 }
@@ -90,16 +112,85 @@ const errorKind = (error: unknown) => {
   return {
     error: error instanceof Error ? error.name : typeof error,
     ...(typeof code === 'string' || typeof code === 'number' ? { code: String(code) } : {}),
-    // Only genki's own detail: a library's, such as node-postgres's, can quote a row.
-    ...(error instanceof KnowledgeJobFailed && error.detail ? { detail: error.detail } : {}),
+    // Only genki's own detail and CELLAR's public refusal text: a library's detail can quote a row.
+    ...((error instanceof KnowledgeJobFailed ||
+      error instanceof CellarQueryRefused ||
+      error instanceof CellarRecordRefused) &&
+    error.detail
+      ? { detail: error.detail }
+      : {}),
   };
 };
 
-/**
- * A job queue whose `knowledge.*` handlers log each failed attempt before pg-boss records it on the
- * job (issue 532): the queue, the job id, the attempt, what follows and the error's name and code,
- * never its message or the job's data, so no source id (ADR 0042). Every `work` goes through it, the night window's too.
- */
+/** Every field a failed knowledge job's log line may hold; no message, URL or source id (ADR 0042). */
+export const failureLineFields = [
+  'queue',
+  'job',
+  'attempt',
+  'next',
+  'step',
+  'error',
+  'code',
+  'reason',
+  'status',
+  'limit',
+  'size',
+  'detail',
+] as const;
+
+export const safeFailureFields = (fields: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(
+    failureLineFields.flatMap((name) => {
+      const value = fields[name];
+      return typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))
+        ? [[name, value]]
+        : [];
+    }),
+  );
+
+const measured = (error: { limit?: number; size?: number }) => ({
+  reason: 'too_large',
+  ...(error.limit !== undefined ? { limit: error.limit } : {}),
+  ...(error.size !== undefined ? { size: error.size } : {}),
+});
+
+/** A known error's fixed reason code and safe facts, never its message (issue 1486). */
+const reasonOf = (error: unknown): Record<string, unknown> => {
+  if (error instanceof HttpStatusError) return { reason: 'http_status', status: error.status };
+  if (error instanceof ResponseTooLarge || error instanceof DocumentTooLargeError)
+    return measured(error);
+  if (error instanceof ConversionRefused) return { reason: error.reason };
+  if (error instanceof EmbeddingError) return { reason: 'embedding' };
+  if (error instanceof GateError) return { reason: 'gate_refused', code: error.refusal };
+  if (error instanceof CellarQueryRefused) return { reason: 'cellar_query_refused' };
+  if (error instanceof CellarRecordRefused) return { reason: 'cellar_record_refused' };
+  if (error instanceof CellarUnavailable) return { reason: 'cellar_unavailable' };
+  if (error instanceof CellarListingIncomplete) return { reason: 'cellar_listing_incomplete' };
+  if (error instanceof IndexFault) return { reason: error.reason };
+  if (error instanceof GenerationBusy) return { reason: 'generation_busy' };
+  if (error instanceof StaleRecord) return { reason: 'stale_record' };
+  if (error instanceof PageGone) return { reason: 'page_gone' };
+  if (error instanceof FileChanged) return { reason: 'file_changed' };
+  if (error instanceof FileGone) return { reason: 'file_gone' };
+  if (error instanceof Error && error.name === 'AbortError') return { reason: 'aborted' };
+  return {};
+};
+
+/** The step a queue's job works in when no step marked its error. */
+const queueStep: Record<string, FailureStep> = {
+  'knowledge.convert': 'convert',
+  'knowledge.ingest': 'fetch',
+};
+
+/** A failed job's step, error name and code, and a known error's reason and facts (issue 1486). */
+export const failureFields = (queue: string, error: unknown): Record<string, unknown> =>
+  safeFailureFields({
+    step: failedStep(error) ?? queueStep[queue] ?? 'other',
+    ...errorKind(error),
+    ...reasonOf(error),
+  });
+
+/** Logs every failed `knowledge.*` attempt with only `failureLineFields`, never a message (ADR 0042). */
 const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
   new Proxy(queue, {
     get(target, property) {
@@ -117,13 +208,16 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
                     await handler(job);
                   } catch (error) {
                     const last = job.retryCount >= definition.retryLimit;
-                    log('a knowledge job failed', {
-                      queue: definition.name,
-                      job: job.id,
-                      attempt: job.retryCount + 1,
-                      next: !last ? 'retry' : definition.deadLetter ? 'dead letter' : 'none',
-                      ...errorKind(error),
-                    });
+                    log(
+                      'a knowledge job failed',
+                      safeFailureFields({
+                        queue: definition.name,
+                        job: job.id,
+                        attempt: job.retryCount + 1,
+                        next: !last ? 'retry' : definition.deadLetter ? 'dead letter' : 'none',
+                        ...failureFields(definition.name, error),
+                      }),
+                    );
                     throw error;
                   }
                 }
@@ -157,6 +251,7 @@ export const openWorkerJobs = async <Pool>(
       },
     ),
   );
+  servers.platformOpened?.(platform);
   await workQueues(platform, servers.work);
   const runJobs: RunJobs[] = [
     servers.runJobs(servers.platform.worker, platform, knowledgePlatformQueues),
@@ -327,6 +422,7 @@ export const conversionRunJobs = (
   redrive: (run) => jobs.redrive(run),
   runs: () => jobs.runs(),
   ...(jobs.openKeys ? { openKeys: jobs.openKeys.bind(jobs) } : {}),
+  ...(jobs.deadLetterError ? { deadLetterError: jobs.deadLetterError.bind(jobs) } : {}),
 });
 
 /**

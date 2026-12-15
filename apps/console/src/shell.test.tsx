@@ -91,7 +91,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('console menu', () => {
-  it('shows the eleven drawn items in the groups Arbeid and Plattform', async () => {
+  it('shows the twelve drawn items in the groups Arbeid and Plattform', async () => {
     await open('#/tenants');
 
     const work = within(menu()).getByRole('list', { name: 'Arbeid' });
@@ -99,6 +99,7 @@ describe('console menu', () => {
     expect(linkNames(work)).toEqual(['Til behandling', 'Virksomheter', 'Drift', 'Logg']);
     expect(linkNames(platform)).toEqual([
       'Modeller',
+      'Dokumentsamlinger',
       'Katalog',
       'Delte tjenester',
       'Kvalitet',

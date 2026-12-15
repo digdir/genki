@@ -24,6 +24,7 @@ import {
   sourceUrl,
 } from '../../data/playground';
 import { useT, type T } from '../../i18n';
+import { AnswerFigures } from '../AnswerFigures';
 import { AnswerMarkdown, type CiteRenderer } from '../AnswerMarkdown';
 import { Icon } from '../Icon';
 import { OverflowMenu } from '../OverflowMenu';
@@ -244,9 +245,15 @@ const SourceDetail = ({
             href={pageLink}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label={t('playground.readPageNewTab', { page: source.page ?? 0, title })}
+            aria-label={
+              source.page === undefined
+                ? t('playground.readSectionNewTab', { title })
+                : t('playground.readPageNewTab', { page: source.page, title })
+            }
           >
-            {t('playground.readPage', { page: source.page ?? 0 })}
+            {source.page === undefined
+              ? t('playground.readSection')
+              : t('playground.readPage', { page: source.page })}
           </Link>
         </p>
       ) : null}
@@ -382,6 +389,7 @@ export const AnswerCard = ({
             {t('playground.aiAnswer')}
           </Tag>
           <AnswerMarkdown text={result.text} cite={citeRenderer(result, setOpenSource, t)} />
+          <AnswerFigures figures={result.figures} />
         </>
       )}
       {result.sources.length && layout !== 'card' ? (

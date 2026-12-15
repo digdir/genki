@@ -19,6 +19,7 @@ import { designConnector as enDesignConnector } from './en/design-connector.js';
 import { errors as enErrors } from './en/errors.js';
 import { liveDrafts as enLiveDrafts } from './en/live-drafts.js';
 import { problems as enProblems } from './en/problems.js';
+import { techniques as enTechniques } from './en/techniques.js';
 import { blockDrafts } from './nb/block-drafts.js';
 import { blockImport } from './nb/block-import.js';
 import { templateErrors } from './nb/block-template.js';
@@ -27,6 +28,7 @@ import { designConnector } from './nb/design-connector.js';
 import { errors } from './nb/errors.js';
 import { liveDrafts } from './nb/live-drafts.js';
 import { problems } from './nb/problems.js';
+import { techniques } from './nb/techniques.js';
 
 export const nb = defineCatalogue({
   problems,
@@ -36,6 +38,7 @@ export const nb = defineCatalogue({
   blockDrafts,
   designConnector,
   liveDrafts,
+  techniques,
   ...content,
 });
 export const en = {
@@ -46,6 +49,7 @@ export const en = {
   blockDrafts: enBlockDrafts,
   designConnector: enDesignConnector,
   liveDrafts: enLiveDrafts,
+  techniques: enTechniques,
   ...enContent,
 } satisfies Translation<typeof nb>;
 export type ApiKey = MessageKey<typeof nb>;

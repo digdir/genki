@@ -1,63 +1,37 @@
-import {
-  Button,
-  Chip,
-  EXPERIMENTAL_FileUpload as FileUpload,
-  Input,
-  Paragraph,
-  Tag,
-  Textarea,
-  ValidationMessage,
-} from '@digdir/designsystemet-react';
-import { GlobeIcon } from '@navikt/aksel-icons';
+import { Button, Tag, Textarea } from '@digdir/designsystemet-react';
 import { useId, useState, type ReactNode } from 'react';
-import { Icon } from '../../components/Icon';
 import { useT } from '../../i18n';
+import { newDatasetHref } from '../datasets/model';
 import './setup-layout.css';
 
 // Oppsett parts the definition cannot hold yet; kept in memory only, never sent to the API.
 
-interface Kept {
-  pages: string[];
-  documents: string[];
-  wish: string;
-}
-
-const kept = new Map<string, Kept>();
-const empty: Kept = { pages: [], documents: [], wish: '' };
+const kept = new Map<string, string>();
 
 /** What was entered for this service in this page session, kept across area switches. */
 const useKept = (service: string) => {
   const [, rerender] = useState(0);
-  // Read and change what is kept, so one part of the form never undoes another.
-  const update = (change: (current: Kept) => Kept) => {
-    kept.set(service, change(kept.get(service) ?? empty));
+  const update = (wish: string) => {
+    kept.set(service, wish);
     rerender((n) => n + 1);
   };
-  return [kept.get(service) ?? empty, update] as const;
+  return [kept.get(service) ?? '', update] as const;
 };
 
 /** Forgets everything kept; on logout and in tests. */
 export const forgetNotYetSaved = () => kept.clear();
 
-/** An https address, checked with the URL parser rather than a pattern. */
-const webAddress = (text: string): string | undefined => {
-  try {
-    const url = new URL(text.trim());
-    return url.protocol === 'https:' && url.hostname.includes('.') ? url.href : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
 const Part = ({
   id,
   label,
   help,
+  coming,
   children,
 }: {
   id: string;
   label: string;
   help: string;
+  coming?: boolean;
   children: ReactNode;
 }) => {
   const t = useT();
@@ -67,9 +41,11 @@ const Part = ({
         <span id={`${id}-label`} className="area-label">
           {label}
         </span>
-        <Tag data-size="sm" data-color="neutral">
-          {t('setupList.comingTag')}
-        </Tag>
+        {coming ? (
+          <Tag data-size="sm" data-color="neutral">
+            {t('setupList.comingTag')}
+          </Tag>
+        ) : null}
       </span>
       <span id={`${id}-help`} className="meta area-help">
         {help}
@@ -79,139 +55,27 @@ const Part = ({
   );
 };
 
-const ChosenList = ({
-  label,
-  items,
-  removeLabel,
-  onRemove,
-  readOnly,
-}: {
-  label: string;
-  items: string[];
-  removeLabel: (item: string) => string;
-  onRemove: (index: number) => void;
-  readOnly: boolean;
-}) =>
-  items.length ? (
-    <ul className="chosen-list" aria-label={label}>
-      {items.map((item, i) => (
-        <li key={`${item}-${i}`}>
-          {readOnly ? (
-            <Tag data-size="sm" data-color="neutral">
-              {item}
-            </Tag>
-          ) : (
-            <Chip.Removable
-              data-size="sm"
-              aria-label={removeLabel(item)}
-              onClick={() => onRemove(i)}
-            >
-              {item}
-            </Chip.Removable>
-          )}
-        </li>
-      ))}
-    </ul>
-  ) : null;
-
-/** Web pages and own documents under Kilder, after the datasets. */
-export const MoreSources = ({ service, readOnly }: { service: string; readOnly: boolean }) => {
+/** Web pages and own documents under Kunnskap, as new document collections for this service. */
+export const MoreSources = ({ service, canCreate }: { service: string; canCreate: boolean }) => {
   const t = useT();
   const id = useId();
-  const [value, update] = useKept(service);
-  const [address, setAddress] = useState('');
-  const [invalid, setInvalid] = useState(false);
-  const addPage = () => {
-    const url = webAddress(address);
-    setInvalid(!url);
-    if (!url) return;
-    update((cur) => ({ ...cur, pages: cur.pages.includes(url) ? cur.pages : [...cur.pages, url] }));
-    setAddress('');
-  };
+  const parts = [
+    ['web', 'setupList.webPages', 'setupList.webPagesHelp'],
+    ['upload', 'setupList.ownDocuments', 'setupList.ownDocumentsHelp'],
+  ] as const;
   return (
     <>
-      <Part id={`${id}-web`} label={t('setupList.webPages')} help={t('setupList.webPagesHelp')}>
-        <ChosenList
-          label={t('setupList.webPagesChosen')}
-          items={value.pages}
-          removeLabel={(url) => t('setupList.webPagesRemove', { url })}
-          onRemove={(i) =>
-            update((cur) => ({ ...cur, pages: cur.pages.filter((_p, j) => j !== i) }))
-          }
-          readOnly={readOnly}
-        />
-        {readOnly ? null : (
-          <div className="area-search-row">
-            <Input
-              type="url"
-              // «Kommer»: pages are not saved anywhere yet, so the field and its button are off.
-              disabled
-              placeholder="https://"
-              aria-labelledby={`${id}-web-label`}
-              aria-describedby={`${id}-web-help${invalid ? ` ${id}-web-error` : ''}`}
-              aria-invalid={invalid || undefined}
-              value={address}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setInvalid(false);
-              }}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter') return;
-                e.preventDefault();
-                addPage();
-              }}
-            />
-            <Button variant="secondary" data-size="sm" aria-disabled>
-              <Icon icon={GlobeIcon} />
-              {t('setupList.webPagesAdd')}
+      {parts.map(([kind, label, help]) => (
+        <Part key={kind} id={`${id}-${kind}`} label={t(label)} help={t(help)}>
+          {!canCreate ? null : (
+            <Button asChild variant="secondary" data-size="sm" className="align-start">
+              <a href={newDatasetHref(kind, service)} aria-describedby={`${id}-${kind}-label`}>
+                {t('setupList.createDataset')}
+              </a>
             </Button>
-          </div>
-        )}
-        {invalid ? (
-          <ValidationMessage id={`${id}-web-error`}>
-            {t('setupList.webPagesInvalid')}
-          </ValidationMessage>
-        ) : null}
-      </Part>
-      <Part
-        id={`${id}-docs`}
-        label={t('setupList.ownDocuments')}
-        help={t('setupList.ownDocumentsHelp')}
-      >
-        <ChosenList
-          label={t('setupList.ownDocumentsChosen')}
-          items={value.documents}
-          removeLabel={(name) => t('setupList.ownDocumentsRemove', { name })}
-          onRemove={(i) =>
-            update((cur) => ({ ...cur, documents: cur.documents.filter((_d, j) => j !== i) }))
-          }
-          readOnly={readOnly}
-        />
-        {readOnly ? null : (
-          // «Kommer»: documents are not saved anywhere yet, so the drop zone is read-only and off.
-          <FileUpload>
-            <Paragraph data-size="sm" data-field="description">
-              {t('setupList.ownDocumentsDrop')}
-            </Paragraph>
-            <Button asChild variant="secondary" data-size="sm" aria-disabled>
-              <span>{t('setupList.ownDocumentsPick')}</span>
-            </Button>
-            <input
-              type="file"
-              disabled
-              multiple
-              accept=".pdf,.doc,.docx,.txt,.md"
-              aria-labelledby={`${id}-docs-label`}
-              aria-describedby={`${id}-docs-help`}
-              onChange={(e) => {
-                const names = Array.from(e.target.files ?? [], (f) => f.name);
-                update((cur) => ({ ...cur, documents: [...cur.documents, ...names] }));
-                e.target.value = '';
-              }}
-            />
-          </FileUpload>
-        )}
-      </Part>
+          )}
+        </Part>
+      ))}
     </>
   );
 };
@@ -220,19 +84,21 @@ export const MoreSources = ({ service, readOnly }: { service: string; readOnly: 
 export const ResultWish = ({ service, readOnly }: { service: string; readOnly: boolean }) => {
   const t = useT();
   const id = useId();
-  const [value, update] = useKept(service);
+  const [wish, update] = useKept(service);
   return (
-    <Part id={`${id}-wish`} label={t('setupList.resultWish')} help={t('setupList.resultWishHelp')}>
+    <Part
+      id={`${id}-wish`}
+      label={t('setupList.resultWish')}
+      help={t('setupList.resultWishHelp')}
+      coming
+    >
       <Textarea
         rows={3}
         aria-labelledby={`${id}-wish-label`}
         aria-describedby={`${id}-wish-help ${id}-wish-note`}
         readOnly={readOnly}
-        value={value.wish}
-        onChange={(e) => {
-          const wish = e.target.value;
-          update((cur) => ({ ...cur, wish }));
-        }}
+        value={wish}
+        onChange={(e) => update(e.target.value)}
       />
       <p id={`${id}-wish-note`} className="meta">
         {t('setupList.notSavedYet')}

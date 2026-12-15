@@ -216,6 +216,7 @@ export interface AuditEntry {
   action: string;
   actor: string;
   onBehalfOf?: string;
+  via?: 'design-connector';
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
@@ -441,7 +442,13 @@ export type MatrixColumnStatus = 'in_use' | 'new' | 'allowed' | 'review';
 export interface QualityMatrix {
   columns: { name: string; status: MatrixColumnStatus }[];
   baseline: number[];
-  rows: { testSet: string; kind: string; scores: (number | null)[]; advisoryJudge?: string }[];
+  rows: {
+    testSet: string;
+    kind: string;
+    scores: (number | null)[];
+    cases?: ({ passed: number; total: number } | null)[];
+    advisoryJudge?: string;
+  }[];
 }
 
 export interface MatrixRun {
@@ -752,10 +759,55 @@ export interface ConfigVersion {
   reason: string;
 }
 
+/** A run of a dataset pipeline, as `GET …/pipelines/{id}/executions` lists it (newest first). */
+export interface PipelineRun {
+  id: string;
+  dataset: string;
+  pipeline: string;
+  status: 'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled';
+  startedBy: string;
+  startedByName?: string | undefined;
+  startedAt: string;
+  endedAt?: string | undefined;
+  error?: string;
+  /** Runs as knowledge jobs in the worker; only such a run is sent back or admitted again. */
+  runsAsJobs?: boolean;
+  /** In lockdown, on a queued or running run not being cancelled: when its admission runs out. */
+  admissionRunsOutAt?: string;
+  /** Someone asked to cancel the run; it ends when its jobs have ended. */
+  cancelRequestedAt?: string;
+  /** The engine switch whose fill this run is; the switch controls it. */
+  engineSwitch?: string;
+  /** A replacement run: the run whose end started it. */
+  replaces?: string;
+  /** A push run: the files of one upload or delete. */
+  push?: true;
+  report?: {
+    stored: number;
+    skipped: number;
+    failed: string[];
+    failedDocuments?: number;
+    /** What the listing found, set once it has ended. */
+    new?: number;
+    changed?: number;
+    deleted?: number;
+    unchanged?: number;
+    chunks?: number;
+  };
+}
+
 export interface IngestionBackend {
   name: string;
   available: boolean;
   reason?: string;
+}
+
+/** What the pipelines list says of a dataset's chunking (issue 1276). */
+export interface PipelineChunking {
+  default: { kind: string } & Record<string, unknown>;
+  /** kinds: the strategy kinds that chunk from conversion parts. */
+  parts: { available: boolean; reason?: string; kinds?: string[] };
+  locked: Record<string, string>;
 }
 
 export interface JsonSchema {
@@ -922,6 +974,23 @@ export interface DatasetSearchRequest {
   limit?: number;
 }
 
+/** A dataset's conversion counts on the knowledge server, per file (#921). */
+export interface ConversionState {
+  conversions: {
+    converter: string;
+    version: string;
+    settings: Record<string, unknown>;
+    settingsHash: string;
+    derivation: { name: string; version: number };
+    files: number;
+    refused: number;
+  }[];
+  textLayerOnly: number;
+  short: number;
+  unmeasured: number;
+  failed: number | null;
+}
+
 /** The engine a platform dataset searches now, and the switch it is in, if any. */
 export interface DatasetEngine {
   dataset: string;
@@ -1066,6 +1135,16 @@ export interface QuarantinedDefinition {
   version?: number | string;
   errors: (string | { path?: string; message: string })[];
   at: string;
+}
+
+/** Data on the knowledge server for a dataset the catalog has never known (issue 250). */
+export interface KnowledgeOrphan {
+  dataset: string;
+  generations: string[];
+  documents: number;
+  chunks: number;
+  lastChange?: string;
+  checkedAt: string;
 }
 
 export type ApiBindings = Record<ModelOperation, string>;

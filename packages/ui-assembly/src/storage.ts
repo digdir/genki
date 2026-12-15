@@ -72,3 +72,39 @@ export const useStoredValue = <T>(
   );
   return [value, set] as const;
 };
+
+const draftKey = (service: string) => `assistant.${service}.signedOutDraft`;
+const draftLifeMs = 30 * 60_000;
+
+/** The unsent question, kept in the tab for the same person while they sign in again. */
+export const signedOutDraft = {
+  read: (service: string, owner: string | undefined, now = Date.now()) => {
+    try {
+      const raw = sessionStorage.getItem(draftKey(service));
+      if (!raw || !owner) return '';
+      const kept = JSON.parse(raw) as { owner?: unknown; savedAt?: unknown; text?: unknown };
+      const age = typeof kept.savedAt === 'number' ? now - kept.savedAt : -1;
+      return kept.owner === owner && age >= 0 && age <= draftLifeMs && typeof kept.text === 'string'
+        ? kept.text
+        : '';
+    } catch {
+      return '';
+    }
+  },
+  write: (service: string, owner: string, text: string, now = Date.now()) => {
+    try {
+      if (text.trim())
+        sessionStorage.setItem(draftKey(service), JSON.stringify({ owner, savedAt: now, text }));
+      else sessionStorage.removeItem(draftKey(service));
+    } catch {
+      return;
+    }
+  },
+  remove: (service: string) => {
+    try {
+      sessionStorage.removeItem(draftKey(service));
+    } catch {
+      return;
+    }
+  },
+};

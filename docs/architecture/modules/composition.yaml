@@ -9,15 +9,17 @@ packages:
   - '@genai/composition'
 summary: Builds the kernel and its registries from config and stores, for the API and the worker alike.
 description: One runtime builder that both composition roots call. It builds the model, knowledge,
-  rerank, embedding and tool routers, wraps every service strategy in settings, guardrails, hooks and
-  document scope, applies the catalogs stored as config entries, compiles published services into
+  rerank, embedding and tool routers, wraps every service strategy in settings, guardrails, hooks,
+  document scope and left-out documents, applies the catalogs stored as config entries, compiles published services into
   capabilities with the platform cost limits and quarantines the ones that fail. The API adds HTTP,
   admin modules and platform strategies on top; the worker runs triggers on the same kernel.
 responsibilities:
   - Build routers, ports, strategies, registry and kernel from catalogs, secrets and stores
+  - Search a person's own kept documents beside the service's datasets, only in their own chat turns, and in a thread of their project its documents too, and mark a turn that read one and its conversation (ADR 0077)
   - Create the one model gate, with lockdown admission, plug-in egress guards and the log for calls
     outside a run (outside-run:<tenant>:<day>)
   - Wrap every service strategy in settings, guardrails, hooks and document scope
+  - Leave the documents a question took out of its filter's selection out of every dataset search
   - Run the raw tier, an operator's descriptor call as a kernel task of its own, in test only, on
     synthetic data with every PII category masked (ADR 0047)
   - Keep the maturity of each operation kind per environment, set by one operator and audited, and the
@@ -32,6 +34,8 @@ responsibilities:
   - Log the model connections without a processor record at start, and warn or refuse typed calls
     on them by GENAI_PROCESSOR_RECORDS
   - Compile published services into capabilities and quarantine invalid ones
+  - Serve the built-in tools state-organisation@1 (ADR 0058) and state-accounts@1, which sums DFØ's state accounts and appropriations kept row by row; sync both nightly in the worker, where a bad read changes nothing (ADR 0082)
+  - Serve the built-in tool stortinget@1 over Stortinget's cases and written questions, synced a session at a time from data.stortinget.no under Stortinget's limit of 100 calls a minute (ADR 0082)
   - Apply per-agency building-block settings (on/off, timeouts) to every service run, in the API and the worker
   - Keep the config entry store, tenant secret vault and change feed contracts
   - List the model connections again on one replica per interval, claimed in the store, and load
@@ -47,16 +51,32 @@ files:
   - packages/composition/src/hook-runtime.ts
   - packages/composition/src/settings-runtime.ts
   - packages/composition/src/document-scope.ts
+  - packages/composition/src/left-out.ts
   - packages/composition/src/boot-guard.ts
   - packages/composition/src/outside-run.ts
   - packages/composition/src/operation-try.ts
   - packages/composition/src/operation-governance.ts
   - packages/composition/src/operation-descriptors.ts
   - packages/composition/src/connection-migration.ts
+  - packages/composition/src/kept-search.ts
+  - packages/composition/src/state-accounts-store.ts
+  - packages/composition/src/state-accounts-rows.ts
+  - packages/composition/src/state-accounts-tool.ts
+  - packages/composition/src/stortinget-copy.ts
+  - packages/composition/src/stortinget-store.ts
+  - packages/composition/src/stortinget-sync.ts
+  - packages/composition/src/stortinget-tool.ts
 input: Catalogs, secrets, definition and config stores, policy
 output: A kernel with every strategy registered, and the registries behind it
 replaces: []
 edges:
+  - to: crypto-policy
+    label: Algorithms by purpose
+    kind: call
+    target: call
+    witness:
+      file: packages/composition/src/webhook-signature.ts
+      imports: '@genai/crypto-policy'
   - to: operations
     label: Descriptor executor and registry
     kind: call
@@ -93,12 +113,19 @@ edges:
       file: packages/composition/src/state-register.ts
       contains: brregUnitsUrl(form, n)
   - to: statsregnskapet
-    label: Reads the state accounts to check the register
+    label: Reads the state accounts and appropriations, every row, nightly
     kind: http
     target: http
     witness:
       file: packages/composition/src/state-accounts.ts
       contains: '[accountsHost]'
+  - to: data-stortinget
+    label: Reads each session's cases, votes and written questions, nightly
+    kind: http
+    target: http
+    witness:
+      file: packages/composition/src/stortinget-sync.ts
+      contains: '[{ host: stortingetHost, port: 443 }]'
   - to: providers-mcp-client
     label: Composes tool sources and the egress guard
     kind: call
@@ -120,6 +147,13 @@ edges:
     witness:
       file: packages/composition/src/retrieval-ports.ts
       imports: '@genai/port-rerank'
+  - to: ingest
+    label: Names a searched conversation file as the intake does
+    kind: call
+    target: call
+    witness:
+      file: packages/composition/src/conversation-files.ts
+      imports: '@genai/ingest'
   - to: retrieval
     label: Retrieval pipeline for agent and RAG strategies
     kind: call

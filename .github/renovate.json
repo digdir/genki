@@ -28,7 +28,8 @@
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "enabled": true,
-    "labels": ["security"]
+    "labels": ["security"],
+    "minimumReleaseAge": null
   },
   "lockFileMaintenance": {
     "enabled": true,
@@ -77,6 +78,13 @@
       "description": "Node stays on 24 in mise, engines and the Docker image, so dev, CI and production move together",
       "matchDatasources": ["docker", "node-version"],
       "matchPackageNames": ["node"],
+      "allowedVersions": "/^24\\./",
+      "groupName": "node 24"
+    },
+    {
+      "description": "mise's Node joins the Docker image's in the same pull request",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["node"],
       "allowedVersions": "/^24\\./",
       "groupName": "node 24"
     },

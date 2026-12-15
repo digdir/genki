@@ -3,12 +3,15 @@ import { adoptionKind, blockKey, latestUsdNok } from '@genai/composition';
 import type { Part, Principal } from '@genai/contracts';
 import { validateDefinition, variantId, variantModelOf, type Variant } from '@genai/definitions';
 import { residencies, residencyAllows, type Residency } from '@genai/port-model';
+import { newServiceResidency } from './residency.js';
 import { z } from 'zod';
 import {
   answerText,
   bootstrapMean,
   caseTypeOf,
   caseView,
+  cellSupportJudgeId,
+  claimSupportJudgeId,
   criteriaJudgeId,
   defaultObserve,
   evalRun,
@@ -16,6 +19,7 @@ import {
   mean,
   perCaseMeans,
   judgedAgainst,
+  readsCandidate,
   runState,
   splitsFor,
   staleJudges,
@@ -29,6 +33,9 @@ import {
   type TestCase,
   type TestSet,
   type SinkAgreement,
+  type OptInEvaluator,
+  trajectoryId,
+  researchChecksId,
 } from '@genai/eval';
 import {
   backgroundLeases,
@@ -38,7 +45,7 @@ import {
 } from './background-lease.js';
 import { actorOf } from './admin.js';
 import { appendVersion } from './config-store.js';
-import { definitionSubject } from './definition-subject.js';
+import { answerSubject, definitionSubject } from './definition-subject.js';
 import {
   connectionsCovering,
   deliveryGate,
@@ -54,6 +61,7 @@ import type { ModuleDeps } from './platform-modules.js';
 import { serviceDrafts } from './service-drafts.js';
 import { chooseEnvironment } from './service-environments.js';
 import { runCanceller } from './tenant-run-cancel.js';
+import { platformRefusalPatterns } from './refusal-patterns.js';
 
 export const judgedModels = (byModel: DraftModelUsage[]) =>
   byModel.filter(judgedAgainst).map((m) => m.model);
@@ -291,6 +299,7 @@ export const runSummary = (
     judges: run.provenance.judges,
     ...(stale.length > 0 ? { staleJudges: stale } : {}),
     cost: usage ? usage.costMicroNok : null,
+    ...(run.usage?.answers ? { answerCost: run.usage.answers.costMicroNok } : {}),
     tokens: { input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0 },
     ...(run.error ? { error: run.error } : {}),
     sinkJudges: sinkJudgesOf(run, isSinkJudge, agreements),
@@ -497,7 +506,10 @@ const modelsOf = (definition: Record<string, unknown>) => {
 };
 
 // Without a chosen variant, the first one, as the draft runner does.
-export const answeringModel = ({ definition, variant }: Subject) => {
+export const answeringModel = ({
+  definition,
+  variant,
+}: Pick<Subject, 'definition'> & Partial<Subject>) => {
   const variants = isRecord(definition.spec) ? definition.spec.variants : undefined;
   const list = Array.isArray(variants) ? (variants as Variant[]) : [];
   const chosen = variant === undefined ? list[0] : list.find((v) => variantId(v) === variant);
@@ -652,6 +664,7 @@ export const serviceEval = (
           context: {
             servedModels: usedModels.length ? usedModels : served,
             modelFamily: choice.familyOf,
+            refusalPatterns: platformRefusalPatterns,
           },
         },
       );
@@ -705,6 +718,13 @@ export const serviceEval = (
     return summarize(results.filter((r): r is CaseResult => r !== undefined));
   };
 
+  const optInEvaluatorIds: Record<OptInEvaluator, string> = {
+    'claim-support': claimSupportJudgeId,
+    'cell-support': cellSupportJudgeId,
+    trajectory: trajectoryId,
+    research: researchChecksId,
+  };
+
   /** The deterministic evaluators that compute a publishing gate's metric from the answers alone. */
   const gateEvaluators: Record<string, string> = {
     'klarsprak-overall': 'klarsprak-checklist',
@@ -717,11 +737,13 @@ export const serviceEval = (
     return Array.isArray(gates) ? gates.filter((g): g is string => typeof g === 'string') : [];
   };
 
-  const evaluatorsFor = (cases: TestCase[], gates: string[] = []) => [
+  const evaluatorsFor = (cases: TestCase[], gates: string[] = [], set?: TestSet) => [
     'contract',
     ...(cases.some((c) => c.expected.sources.length > 0) ? ['retrieval'] : []),
+    ...(cases.some((c) => c.grounding === 'sources-and-answer') ? ['claim-coverage'] : []),
     ...(cases.some((c) => caseTypeOf(c) === 'criteria') ? [criteriaJudgeId] : []),
     ...new Set(gates.flatMap((g) => (gateEvaluators[g] ? [gateEvaluators[g]] : []))),
+    ...new Set((set?.spec.evaluators ?? []).map((e) => optInEvaluatorIds[e.id])),
   ];
 
   const save = (stored: StoredRun) => deps.evalStores.runs.save(stored);
@@ -782,6 +804,7 @@ export const serviceEval = (
         !s.run.tested?.selected &&
         !s.run.tested?.split &&
         !s.run.tested?.variant &&
+        !readsCandidate(s.run) &&
         (s.subject === subject || s.run.tested?.version === found.version),
     );
   };
@@ -906,7 +929,7 @@ export const serviceEval = (
     return reasons;
   };
 
-  /** The residency a run of the definition has: as stated, or its primary model's. */
+  /** The residency a run of the definition has: as stated, or as completion fills it from its primary model. */
   const runResidency = (definition: Record<string, unknown>): Residency => {
     const stated = (
       isRecord(definition.spec) && isRecord(definition.spec.model)
@@ -915,7 +938,7 @@ export const serviceEval = (
     ) as Residency | undefined;
     if (stated && residencies.includes(stated)) return stated;
     const primary = modelsOf(definition)[0];
-    return primary ? choice.residencyOf(primary) : 'global';
+    return primary ? newServiceResidency(choice.residencyOf(primary)) : 'global';
   };
 
   /**
@@ -1079,9 +1102,13 @@ export const serviceEval = (
             id: first.id,
             capability: prepared.capability,
             testSet: go.set,
-            evaluators: [...evaluatorsFor(cases, gatesOf(go.spec)), ...sinkJudges.map((j) => j.id)],
+            evaluators: [
+              ...evaluatorsFor(cases, gatesOf(go.spec), go.set),
+              ...sinkJudges.map((j) => j.id),
+            ],
             provenance: { commit: first.provenance.commit, data: first.provenance.data },
             splits: first.splits,
+            repeats: first.repeats,
             ...(sink ? { sink: sink.id } : {}),
             ...(sinkJudges.length > 0 ? { sinkJudges: sinkJudges.map((j) => j.snapshot) } : {}),
             // The judge is picked outside every model the service may answer with, fallback too.
@@ -1177,7 +1204,7 @@ export const serviceEval = (
             ...(usdNok && result.usage ? { usage: { ...result.usage, usdNok } } : {}),
             provenance: { ...result.provenance, services: named(result.provenance.services) },
             ...(first.tested ? { tested: first.tested } : {}),
-            progress: { done: cases.length, total: cases.length },
+            progress: { done: cases.length * first.repeats, total: cases.length * first.repeats },
             ...(pace ? { pace } : {}),
             ...(run.resumes ? { resumes: run.resumes } : {}),
           };
@@ -1236,7 +1263,7 @@ export const serviceEval = (
     subject: Subject,
     split?: CaseSplit,
     only?: string[],
-    options: { trace?: boolean } = {},
+    options: { trace?: boolean; data?: string; repeats?: number } = {},
   ) => {
     if (!deps.evalCapability) throw new Error('the platform has no eval capability');
     // Locked cases never leave the platform, so a run of them alone sends nothing anywhere.
@@ -1307,17 +1334,20 @@ export const serviceEval = (
         ? await deps.traceSinks.experimentUrl(tenant, sink, runId).catch(() => undefined)
         : undefined;
     const startedAt = leases.now().toISOString();
+    const validated = validateDefinition(subject.definition, deps.plugins);
+    const spec = validated.ok ? validated.definition.spec : subject.definition.spec;
     const first: EvalRun = {
       id: runId,
       testSet: { tenant, id: set.metadata.id, version: set.metadata.version },
       capability: prepared.capability,
       splits: split ? splitsFor(split) : ['train', 'validation', 'holdout'],
-      repeats: 1,
+      repeats: options.repeats ?? 1,
       startedAt,
       endedAt: startedAt,
       provenance: {
         commit: deps.appVersion ?? 'dev',
-        data: 'live',
+        // What the service read: the live catalog, or a candidate generation it was granted.
+        data: options.data ?? 'live',
         servedModels: [],
         judges: [],
         services: [],
@@ -1327,7 +1357,7 @@ export const serviceEval = (
       byTag: {},
       incomplete: [],
       status: 'running',
-      progress: { done: 0, total: cases.length },
+      progress: { done: 0, total: cases.length * (options.repeats ?? 1) },
       tested: {
         version: subject.version,
         ...(subject.draftRevision ? { draftRevision: subject.draftRevision } : {}),
@@ -1339,11 +1369,10 @@ export const serviceEval = (
         ...(subject.environment ? { environment: subject.environment } : {}),
         ...(model ? { model } : {}),
         ...(only ? { selected: only } : {}),
+        answers: answerSubject(spec, subject.files),
       },
       ...leases.stamp(),
     };
-    const validated = validateDefinition(subject.definition, deps.plugins);
-    const spec = validated.ok ? validated.definition.spec : subject.definition.spec;
     const record = { tenant, service, subject: definitionSubject(spec) };
     let task = '';
     const lease = leases.hold(`${tenant}/${first.id}`, first, (run) =>

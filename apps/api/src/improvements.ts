@@ -337,7 +337,7 @@ export const improvements = (deps: ModuleDeps, evals: ServiceEval) => {
     if (!allowsInstructions(base.definition))
       return refused(
         409,
-        'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Arbeidsmåte.',
+        'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Teknikk.',
         'spec.improve.allow',
       );
     if (language !== undefined && !answerLanguages.includes(language))

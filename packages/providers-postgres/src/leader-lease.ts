@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import type { Pool, PoolClient, QueryConfig, QueryResultRow } from 'pg';
 
 const keyOf = (name: string) =>
-  createHash('sha256').update(name).digest().readBigInt64BE(0).toString();
+  hasher('content').update(name).digest().readBigInt64BE(0).toString();
 
 export interface LeaderLease {
   readonly held: boolean;

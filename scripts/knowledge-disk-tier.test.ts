@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 // The knowledge server's disk performance tier (issue 599); see infra/README.md, "Disk tier".
 
 const root = join(import.meta.dirname, '..');
-const read = (path: string) => readFileSync(join(root, path), 'utf8');
 
 // Checked as Azure gets it, as in worker-resources.test.ts: GitHub's runners have the Azure CLI.
 const hasAz = (() => {
@@ -81,6 +80,8 @@ describe.skipIf(!hasAz && !process.env.CI)("the knowledge server's disk tier", (
       "if(empty(parameters('performanceTier')), createObject(), createObject('tier', parameters('performanceTier')))",
     );
     expect(postgres('postgres').properties.parameters).not.toHaveProperty('performanceTier');
-    expect(read('infra/env/prod.bicepparam')).not.toContain('knowledgePostgresPerformanceTier');
+    expect(readdirSync(join(root, 'infra/env')).filter((f) => f.endsWith('.bicepparam'))).toEqual([
+      'test.bicepparam',
+    ]);
   });
 });

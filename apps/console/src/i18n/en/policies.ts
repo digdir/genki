@@ -12,6 +12,8 @@ export const policies = {
   chooseTenant: 'Choose an organisation',
   atLeast: 'at least {threshold}',
   noRegression: 'no regression',
+  noDecrease: 'no decrease',
+  reportOnly: 'report only',
   kindRegex: 'Pattern',
   kindDenylist: 'Word list',
   kindLlmJudge: 'AI judgement',

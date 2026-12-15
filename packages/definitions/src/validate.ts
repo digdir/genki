@@ -4,6 +4,7 @@ import { checkBuiltInLook } from './block-look.js';
 import { checkBlockTemplate } from './block-template.js';
 import { parse as parseYaml } from 'yaml';
 import { flowSettingRefs } from './flow-settings.js';
+import { checkTechnique } from './technique.js';
 import { checkSettingValue, type SettingDefinition } from './settings.js';
 import type { z } from 'zod';
 import {
@@ -679,6 +680,7 @@ const checkStepFlow = (
         path: 'spec.steps',
         message: `a step reads settings.${name}, which spec.settings does not declare`,
       });
+  errors.push(...checkTechnique(definition));
   return errors;
 };
 

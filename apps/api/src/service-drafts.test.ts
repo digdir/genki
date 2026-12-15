@@ -94,6 +94,7 @@ const boot = async (lockdown = false) => {
       admin,
       drafts: platform.serviceDrafts,
       environments: (tenant, id) => environmentsOf(platform.configEntries, tenant, id),
+      serviceAddress: platform.serviceAddress,
       lockdown,
     },
   });
@@ -343,15 +344,15 @@ describe('opening a draft with rebase=clean', () => {
     });
   });
 
-  it('opening a behind draft without manage-services does not rebase it and says it is behind', async () => {
+  it('refuses a member who holds only use-services to open a draft, and leaves it unrebased', async () => {
     const env = await boot();
     const saved = await env.saveDraft({ purpose: 'Svarer grundig' });
     await env.publish({ settings: { 'search.topK': 5 } }, saved.body.revision as number);
 
     const opened = await env.send('GET', `${env.draftPath}?rebase=clean`, undefined, 'reader');
+    const plain = await env.send('GET', env.draftPath, undefined, 'reader');
 
-    expect(opened.status).toBe(200);
-    expect(opened.body).toMatchObject({ revision: saved.body.revision, behind: true });
+    expect([opened.status, plain.status]).toEqual([403, 403]);
     expect(await env.draft()).toMatchObject({ baseVersion: 1, revision: saved.body.revision });
   });
 
@@ -627,6 +628,12 @@ describe('where a publish goes', () => {
       { name: 'prod', version: 1, followsPublishes: false },
       { name: 'test', version: 2, followsPublishes: true },
     ]);
+  });
+
+  it('says why a publish gave the service no address', async () => {
+    const env = await boot();
+    const result = await env.publish({ purpose: 'Svarer grundig' });
+    expect(result.body.address).toEqual({ outcome: 'skipped', reason: 'no_zone' });
   });
 
   it('says prod follows a publish when the service has no other environment', async () => {

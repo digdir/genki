@@ -11,6 +11,7 @@ const groupSettings = [
   'SERVICE_ENTRA_GROUPS',
   'SERVICE_ENTRA_CLIENT_IDS',
   'ENTRA_EMAIL_DOMAIN',
+  'ACCESS_CONTACT',
 ];
 
 const hasAz = (() => {
@@ -58,6 +59,7 @@ const noGroups = {
   SERVICE_ENTRA_GROUPS: '',
   SERVICE_ENTRA_CLIENT_IDS: '',
   ENTRA_EMAIL_DOMAIN: 'digdir.no',
+  ACCESS_CONTACT: '',
 };
 
 describe.skipIf(!hasAz && !process.env.CI)(
@@ -74,7 +76,7 @@ describe.skipIf(!hasAz && !process.env.CI)(
       expect(env).toEqual(noGroups);
     }, 240_000);
 
-    it('passes the group variables through to genki-test as set', () => {
+    it('passes the group variables through to genki as set', () => {
       expect(
         appEnv('test', {
           OPERATOR_ENTRA_GROUPS: 'operators',
@@ -82,6 +84,7 @@ describe.skipIf(!hasAz && !process.env.CI)(
           SERVICE_ENTRA_GROUPS: 'employees',
           SERVICE_ENTRA_CLIENT_IDS: 'ka-backend',
           ENTRA_EMAIL_DOMAIN: 'example.no',
+          ACCESS_CONTACT: 'Platform team',
         }),
       ).toEqual({
         OPERATOR_ENTRA_GROUPS: 'operators',
@@ -89,11 +92,12 @@ describe.skipIf(!hasAz && !process.env.CI)(
         SERVICE_ENTRA_GROUPS: 'employees',
         SERVICE_ENTRA_CLIENT_IDS: 'ka-backend',
         ENTRA_EMAIL_DOMAIN: 'example.no',
+        ACCESS_CONTACT: 'Platform team',
       });
     }, 240_000);
 
-    it('gives prod no group rights until its own variables are set', () => {
-      expect(appEnv('prod', {})).toEqual(noGroups);
+    it('gives no group rights while the group variables are unset', () => {
+      expect(appEnv('test', {})).toEqual(noGroups);
     }, 240_000);
   },
 );

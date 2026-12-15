@@ -238,4 +238,30 @@ describe('admin audit', () => {
     expect(await reader.audit(ORG_A)).toEqual([]);
     expect((await reader.audit()).map((a) => a.task)).toEqual(['audit-task']);
   });
+
+  it('keeps that a person acted through the design connector, on the tenant and the platform read', async () => {
+    const records = await PostgresAdminRecords.open(runtime);
+    const entry = {
+      tenant: ORG_A,
+      action: 'platform.block.draft.edit',
+      actor: 'employee:test:kari',
+      at: '2026-10-07T08:00:00.000Z',
+      outcome: 'applied' as const,
+      target: 'block:kort',
+      reason: 'Forslag fra Claude',
+    };
+    await records.appendAudit({ ...entry, task: 'via-connector', via: 'design-connector' });
+    await records.appendAudit({ ...entry, task: 'in-person' });
+
+    const read = (await records.audit(ORG_A)).filter((a) =>
+      ['via-connector', 'in-person'].includes(a.task),
+    );
+    expect(read.map((a) => [a.task, a.via])).toEqual([
+      ['via-connector', 'design-connector'],
+      ['in-person', undefined],
+    ]);
+    expect((await records.audit()).find((a) => a.task === 'via-connector')?.via).toBe(
+      'design-connector',
+    );
+  });
 });

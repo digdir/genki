@@ -163,6 +163,13 @@ const executionStatuses = [
   'failed',
   'cancelled',
 ] as const;
+const engineFields = {
+  engine: z
+    .string()
+    .optional()
+    .describe("The endpoint's search engine, when the endpoint is known"),
+  engineTitle: z.string().optional().describe("That engine's name"),
+};
 const LastExecution = z.object({
   status: z.enum(executionStatuses),
   startedBy: z
@@ -177,6 +184,13 @@ const LastExecution = z.object({
   endedAt: z.string().nullable(),
   stored: z.number().int().nullable(),
   skipped: z.number().int().nullable(),
+  failed: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      'Documents the run could not read plus those sent to dead letters; null before the run has a report',
+    ),
 });
 const SkippedDocument = z.object({
   document: z.string(),
@@ -188,10 +202,12 @@ const SkippedDocument = z.object({
     'conversion_failed',
     'unreachable',
     'too_large',
+    'not_consolidated',
   ]),
 });
 
 const DatasetWithStatus = Dataset.extend({
+  ...engineFields,
   effectiveResidency: Residency,
   embeddingResidency: Residency.nullable().optional(),
   editable: z.boolean(),
@@ -204,6 +220,8 @@ const DatasetWithStatus = Dataset.extend({
     'database',
     'parquet',
     'episerver',
+    'cellar',
+    'stortinget',
     'endpoint',
     'none',
   ]),
@@ -257,13 +275,6 @@ const DatasetListItem = DatasetWithStatus.extend({
     .describe('How many published services and adopted building blocks of the tenant read it'),
 }).openapi('DatasetListItem');
 
-const engineFields = {
-  engine: z
-    .string()
-    .optional()
-    .describe("The endpoint's search engine, when the endpoint is known"),
-  engineTitle: z.string().optional().describe("That engine's name"),
-};
 const DatasetEffective = z
   .object({
     endpoint: z.string(),
@@ -309,12 +320,17 @@ const DatasetDeleteResult = z
         .optional()
         .describe("The connection made for the dataset's endpoint source"),
       secret: z.string().optional().describe('The API key kept for that connection'),
+      knowledgeRecords: z
+        .boolean()
+        .describe(
+          'True for a dataset on the knowledge database: a knowledge.drop job removes its records and partitions shortly after, and its id can be used again once it has',
+        ),
     }),
     kept: z.object({
       knowledgeRecords: z
         .boolean()
         .describe(
-          'True for a dataset on the knowledge database: its records and partitions stay until the drop job exists (issue 250), and its id is held',
+          'Deprecated: the same as removed.knowledgeRecords, removed in a later release. True for a dataset on the knowledge database, whose records and partitions a knowledge.drop job removes',
         ),
       generations: z.array(z.string()).describe('Generations the engine refused to drop'),
     }),
@@ -323,7 +339,7 @@ const DatasetDeleteResult = z
 
 const PipelineSpec = pipelineSpec.extend({}).openapi('IngestionPipelineSpec', {
   description:
-    'Parquet sources accept url (one file), urls with a stable table name, or huggingface with dataset and file, or dataset, table and files (a glob or list). Shards are sorted and downloaded sequentially. mapping.maxRows caps rows across the table before filtering; maxBytes caps each file on disk (default 1 GiB, maximum 20 GiB), never above the platform ceiling. Pages and row groups have decompression limits. Duplicate row ids in sharded tables or any shard failure fail the run without promotion. Single-file document ids stay unchanged. mapping.lookups (at most 3) join fields from another Parquet file on a key: file (same Hugging Face dataset and revision) or url, key (lookup column), on (source column) and fields (columns, optionally renamed with as). Each lookup file is read once per run, before the first shard; a row without a matching key gets no joined fields, the run report counts matches and misses, and a key repeated with different values, more than maxRows rows or more than maxMemoryBytes fails the run; the lookups of one mapping may set at most 256 MiB of maxMemoryBytes together. Document ids do not change.',
+    "Parquet sources accept url (one file), urls with a stable table name, huggingface with dataset and file, or dataset, table and files (a glob or list), or upload with the name of a .parquet file uploaded to the pipeline's own dataset (document ids from upload://{tenant}/{dataset}/{name}, so a file uploaded again under the same name updates its documents; a missing file fails the run). An upload pipeline leaves .parquet files out. On a dataset on the knowledge database, a run lists each row as a document whose record keeps the mapped row, indexes only new and changed rows, and deletes a row after two complete listings without it; a row over 1 MiB is skipped as too_large and a listing over 256 MiB fails. Such a run reports document counts only, not report.source.uploads or report.source.lookups. Shards are sorted and downloaded sequentially. mapping.maxRows caps rows across the table before filtering; maxBytes caps each file on disk (default 1 GiB, maximum 20 GiB), never above the platform ceiling. Pages and row groups have decompression limits. Duplicate row ids in sharded tables or any shard failure fail the run without promotion. Single-file document ids stay unchanged. mapping.lookups (at most 3) join fields from another Parquet file on a key: file (same Hugging Face dataset and revision), url or upload (a .parquet file uploaded to the same dataset), key (lookup column), on (source column) and fields (columns, optionally renamed with as). Each lookup file is read once per run, before the first shard; a row without a matching key gets no joined fields, the run report counts matches and misses, and a key repeated with different values, more than maxRows rows or more than maxMemoryBytes fails the run; the lookups of one mapping may set at most 256 MiB of maxMemoryBytes together. Document ids do not change.",
 });
 const Pipeline = z
   .object({
@@ -339,10 +355,49 @@ const Pipeline = z
 const PipelineVersion = Pipeline.extend({
   deleted: z.boolean().describe('True on the version that removed the pipeline'),
 }).openapi('IngestionPipelineHistoryEntry');
-const PipelineInput = pipelineSpec.extend({ id: z.string() }).openapi('IngestionPipelineInput');
+/**
+ * A pipeline body's chunking: a strategy left out is filled in when the pipeline is saved (issue
+ * 1275), by its engine or its last version, so the body promises no default of its own.
+ */
+const savedChunking = pipelineSpec.shape.chunking.unwrap();
+const ChunkingInput = savedChunking
+  .extend({
+    strategy: savedChunking.shape.strategy
+      .unwrap()
+      .optional()
+      .describe(
+        'When left out, the strategy the pipeline was last saved with; for a new pipeline {kind: parts-section, splitMaxLength: 4000} on a dataset on the knowledge database, and header-based on any other engine',
+      ),
+  })
+  .prefault({});
+const PipelineInput = pipelineSpec
+  .extend({ id: z.string(), chunking: ChunkingInput })
+  .openapi('IngestionPipelineInput');
 const PipelineChange = pipelineSpec
-  .extend({ id: z.string().optional() })
+  .extend({ id: z.string().optional(), chunking: ChunkingInput })
   .openapi('IngestionPipelineChange', { description: 'The whole spec; id is ignored' });
+/** What the pipeline form shows of a dataset's chunking (issue 1276). */
+const PipelineChunking = z
+  .object({
+    default: savedChunking.shape.strategy
+      .unwrap()
+      .describe('The strategy a new pipeline that names none is saved with'),
+    parts: z
+      .object({
+        available: z.boolean(),
+        reason: z.string().optional(),
+        kinds: z.array(z.string()).describe('The strategy kinds that chunk from conversion parts'),
+      })
+      .describe(
+        'Whether a parts strategy can be used on this dataset, and why not, in the language Accept-Language names',
+      ),
+    locked: z
+      .record(z.string(), z.string())
+      .describe(
+        'The pipelines whose chunking cannot change, each with the reason, in the language Accept-Language names: a pipeline on the knowledge database keeps the chunking its generation was filled with, and a deleted one keeps it for a save under its id',
+      ),
+  })
+  .openapi('IngestionPipelineChunking');
 const ScheduledPipeline = Pipeline.extend({ nextRunAt: z.string().nullable() }).openapi(
   'IngestionPipeline',
 );
@@ -375,9 +430,46 @@ const Execution = z
           .int()
           .optional()
           .describe('A run that runs as jobs: documents whose jobs ended as dead letters'),
+        new: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "A run on the knowledge database: documents its listing found that the pipeline's records lack, set once the listing ends; a push run adds them one document at a time",
+          ),
+        changed: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            'Documents the listing found changed since the last run; a push run adds them one document at a time',
+          ),
+        deleted: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "Documents the run deletes: those the source no longer holds by its delete rule, after enough complete listings without them, or a push run's deleted files",
+          ),
+        unchanged: z
+          .number()
+          .int()
+          .optional()
+          .describe('Documents the listing found unchanged, which the run leaves as they are'),
+        chunks: z
+          .number()
+          .int()
+          .optional()
+          .describe('Chunks written so far, added as each document is stored'),
         generation: z.string().optional(),
         promoted: z.boolean().optional(),
         previous: z.string().optional(),
+        joined: z
+          .string()
+          .optional()
+          .describe(
+            'A push run that ended at once: every file of it already waited in this earlier push run, which writes it',
+          ),
         usage: z
           .record(z.string(), z.record(z.string(), z.unknown()))
           .optional()
@@ -409,6 +501,18 @@ const Execution = z
       .optional()
       .describe("The generation an engine switch's run writes into, on the knowledge database"),
     engineSwitch: z.string().optional().describe('The engine switch that started the run'),
+    replaces: z
+      .string()
+      .optional()
+      .describe(
+        'A replacement run: the run whose end started it, to convert its text-layer or short files again',
+      ),
+    push: z
+      .literal(true)
+      .optional()
+      .describe(
+        "A push run: the files of one upload or one file delete in a dataset on the knowledge database, written beside the pipeline's other runs. It is never the dataset's latest run.",
+      ),
   })
   .openapi('IngestionExecution');
 const PipelineEstimate = z
@@ -538,6 +642,10 @@ const EngineSwitch = z
     state: z.enum(switchStates),
     reason: z.string().optional(),
     embedding: Embedding.optional(),
+    chunking: z.record(z.string(), z.unknown()).optional().openapi({
+      description:
+        "A rebuild on the dataset's own endpoint on the knowledge database: the chunking its new generation is filled with",
+    }),
     estimate: z.object({ costNok: Range, durationMinutes: Range }),
     progress: z.object({
       percent: z.number(),
@@ -675,6 +783,12 @@ const StartSwitch = z
     method: SwitchMethod,
     embedding: Embedding.optional(),
     options: z.record(z.string(), z.unknown()).optional(),
+    chunking: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe(
+        "A pipeline's chunking: rebuilds the dataset in a new generation on its own endpoint on the knowledge database, by reingest. Activating saves it on the dataset's pipelines; rolling back saves the earlier one again",
+      ),
     documents: z
       .array(z.string())
       .min(1)
@@ -696,6 +810,12 @@ const UploadResult = z
         reason: z.enum(['unsupported_type', 'too_large', 'empty', 'bad_name']),
       }),
     ),
+    run: z
+      .string()
+      .optional()
+      .describe(
+        "For a dataset on the knowledge database whose upload pipeline has had a full run that succeeded: the push run that writes the stored files, watched in the pipeline's executions. When the same file already waits in a push, the run is that earlier one. Without it, the files are only stored, and a run of the pipeline reads them.",
+      ),
   })
   .openapi('DatasetUploadResult');
 const UploadedFile = Upload.extend({ uploadedAt: z.string() }).openapi('DatasetUpload');
@@ -921,6 +1041,10 @@ const PublicModel = z
       .describe(
         'Listed in the setting models.recommended, or, when that is empty, the model new services start with (services.defaultModel)',
       ),
+    candidate: z
+      .literal(true)
+      .optional()
+      .describe('Not released yet: listed only to operators until the quality matrix releases it'),
     available: z
       .boolean()
       .describe(
@@ -932,6 +1056,41 @@ const PublicModel = z
       .describe('Why a model is not available: refused by the policy, or waiting for an approval'),
   })
   .openapi('AvailableModel');
+
+const ConversionState = z
+  .object({
+    conversions: z.array(
+      z.object({
+        converter: z.string(),
+        version: z.string(),
+        settings: z.record(z.string(), z.unknown()),
+        settingsHash: z.string(),
+        derivation: z.object({ name: z.string(), version: z.number().int() }),
+        files: z.number().int().describe('Files of the dataset with a conversion of this kind'),
+        refused: z.number().int().describe('Of those, files the converter refused'),
+      }),
+    ),
+    textLayerOnly: z
+      .number()
+      .int()
+      .describe(
+        'Files with only a text-layer conversion, which a replacement run sends to Docling',
+      ),
+    short: z
+      .number()
+      .int()
+      .describe("Files whose one kept Docling conversion is cut short, and not this release's"),
+    unmeasured: z
+      .number()
+      .int()
+      .describe('Files with a conversion whose page count is not measured yet'),
+    failed: z
+      .number()
+      .int()
+      .nullable()
+      .describe('Files with an open convert dead letter, each once; null without a job queue'),
+  })
+  .openapi('ConversionState');
 
 const list = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item) });
 
@@ -978,10 +1137,30 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
       request: { params: params() },
       responses: {
         200: json(
-          z.object({ data: z.array(ScheduledPipeline), backend: BackendStatus }),
+          z.object({
+            data: z.array(ScheduledPipeline),
+            backend: BackendStatus,
+            chunking: PipelineChunking,
+          }),
           'Pipelines',
         ),
         ...guarded(base),
+      },
+    }),
+    createRoute({
+      method: 'get',
+      path: `${base.path}/datasets/{dataset}/conversions`,
+      summary: `Conversion counts of ${scope} on the knowledge server, per file (${who(base)})`,
+      request: { params: params() },
+      responses: {
+        200: json(ConversionState, 'Counts'),
+        ...guarded(base),
+        ...(isTenant(base)
+          ? { 403: either('The API key does not reach this dataset') }
+          : { 404: either('Not found, or not on the knowledge server') }),
+        502: either('The knowledge server did not answer'),
+        503: either('The knowledge server cannot count conversions yet'),
+        504: either('Counting took too long'),
       },
     }),
     createRoute({
@@ -1374,10 +1553,17 @@ const datasetRoutes = (base: Base): RouteConfig[] => {
       path: `${base.path}/datasets`,
       summary: tenantSide
         ? 'Datasets the tenant sees, with ingestion status and where data is stored (any member of the tenant)'
-        : 'Every dataset on the platform (operators)',
+        : 'Every dataset on the platform, platform datasets with their ingestion status as on a tenant list (operators)',
       request: { params: z.object(base.params) },
       responses: {
-        200: json(list(tenantSide ? DatasetListItem : Dataset), 'Datasets'),
+        200: json(
+          list(
+            tenantSide
+              ? DatasetListItem
+              : z.union([DatasetWithStatus, Dataset.extend(engineFields)]),
+          ),
+          'Datasets',
+        ),
         ...withoutNotFound(base, guarded(base)),
       },
     }),
@@ -1525,6 +1711,28 @@ const knowledgeEndpointRoutes: RouteConfig[] = [
   }),
   createRoute({
     method: 'get',
+    path: '/operator/knowledge/orphans',
+    summary:
+      'Data on the knowledge server for datasets the catalog has never known, as the nightly check found it; nothing deletes it (operators)',
+    responses: {
+      200: json(
+        list(
+          z.object({
+            dataset: z.string(),
+            generations: z.array(z.string()),
+            documents: z.number().int(),
+            chunks: z.number().int(),
+            lastChange: z.string().optional(),
+            checkedAt: z.string(),
+          }),
+        ),
+        'Knowledge data without a catalog entry',
+      ),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'get',
     path: '/operator/knowledge/secrets',
     summary: 'Platform secret references endpoints may use; never the values (operators)',
     responses: {
@@ -1596,7 +1804,7 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'post',
       path: '/tenants/{tenant}/datasets/{id}/uploads',
       summary:
-        'Upload files (PDF, Word, text, Markdown, HTML) to a dataset with an upload source (needs manage-datasets, audited when a file is stored)',
+        'Upload files (PDF, Word, text, Markdown, HTML, and Parquet for a parquet pipeline) to a dataset (needs manage-datasets, audited when a file is stored)',
       request: {
         params,
         headers: reasonHeader,
@@ -1605,21 +1813,26 @@ const uploadRoutes: RouteConfig[] = (() => {
           'multipart/form-data',
         ),
       },
+      description:
+        'In a dataset on the knowledge database, the stored files are pushed at once: one push run writes them beside any open run of the pipeline, and the answer names it under run. The upload is refused, and nothing stored, where a run start would be: 403 in lockdown, 409 while the dataset is being deleted or switched to another search engine.',
       responses: {
         201: json(UploadResult, 'What was stored and what was skipped'),
         400: problem('Not multipart/form-data, no files, or a missing reason'),
         ...failures,
+        403: problem('Missing the right manage-datasets, or the environment is locked'),
+        409: problem('The dataset is being deleted, or switched to another search engine'),
         413: problem('Too many files, or the request is too large'),
       },
     }),
     createRoute({
       method: 'get',
       path: '/tenants/{tenant}/datasets/{id}/uploads',
-      summary: 'Files uploaded to a dataset (any member of the tenant, like reading the dataset)',
+      summary: 'Files uploaded to a dataset (manage-datasets or manage-services)',
       request: { params },
       responses: {
         200: json(list(UploadedFile), 'Files'),
         401: failures[401],
+        403: problem('Missing the right manage-datasets or manage-services'),
         404: failures[404],
       },
     }),
@@ -1627,7 +1840,7 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'get',
       path: '/tenants/{tenant}/datasets/{id}/uploads/{name}',
       summary:
-        'Download an uploaded file as it was sent (any person in the tenant, own datasets only; not audited)',
+        'Download an uploaded file as it was sent (a person with manage-datasets or manage-services, own datasets only; not audited)',
       description:
         "The bytes as stored, with the file type from its extension, content-disposition attachment, x-content-type-options nosniff and a sandbox content security policy, so the browser saves it and never runs it. A shared dataset's files stay with the organisation that owns it.",
       request: { params: params.extend({ name: param('veileder.pdf') }) },
@@ -1640,13 +1853,14 @@ const uploadRoutes: RouteConfig[] = (() => {
               'text/plain',
               'text/markdown',
               'text/html',
+              'application/vnd.apache.parquet',
               'application/octet-stream',
             ].map((type) => [type, { schema: z.string().openapi({ format: 'binary' }) }]),
           ),
         },
         401: failures[401],
         403: {
-          description: `${uploadPeopleOnlyType}: an API key or system caller`,
+          description: `${uploadPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
           content: problemContent,
         },
         404: {
@@ -1659,11 +1873,19 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'delete',
       path: '/tenants/{tenant}/datasets/{id}/uploads/{name}',
       summary: 'Remove an uploaded file (needs manage-datasets, audited)',
+      description:
+        "In a dataset on the knowledge database, the file's document is removed at once by a push run of one, listed in the pipeline's executions; refused as an upload is.",
       request: {
         params: params.extend({ name: param('veileder.pdf') }),
         headers: reasonHeader,
       },
-      responses: { 204: empty('Removed'), 400: problem('A missing reason'), ...failures },
+      responses: {
+        204: empty('Removed'),
+        400: problem('A missing reason'),
+        ...failures,
+        403: problem('Missing the right manage-datasets, or the environment is locked'),
+        409: problem('The dataset is being deleted, or switched to another search engine'),
+      },
     }),
   ];
 })();
@@ -1935,7 +2157,7 @@ const publicModelRoutes: RouteConfig[] = [
     summary:
       'Enabled models the caller may use, with price, filtered by residency, capabilities or the needs of a strategy (any signed-in caller or API key)',
     description:
-      "A model the tenant's building block policy refuses or holds for approval is left out, unless all=true, which lists it with available false and a reason. Models another tenant owns are never listed.",
+      "A model the tenant's building block policy refuses or holds for approval is left out, unless all=true, which lists it with available false and a reason. Models another tenant owns are never listed. A model that is not released yet is listed only to operators, marked candidate.",
     request: {
       query: z.object({
         all: z
@@ -2108,6 +2330,12 @@ const DocumentChunk = z
     position: z.number().int().optional(),
     page: z.number().int().optional(),
     pageEnd: z.number().int().optional(),
+    heading: z
+      .string()
+      .optional()
+      .describe(
+        'The innermost heading of the section the chunk is cut from. A chunk of a file read by section, such as a Word file or a web page, has a heading and no page',
+      ),
     text: z.string(),
   })
   .openapi('DatasetDocumentChunk');
@@ -2133,7 +2361,7 @@ const documentRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/datasets/{id}/documents',
     summary:
-      "One page of the documents in a dataset in the tenant's catalogue (any person in the tenant; not audited)",
+      "One page of the documents in a dataset in the tenant's catalogue (a person with manage-datasets or manage-services; not audited)",
     description: `The tenant's own datasets, the platform datasets shared with it and the datasets other organisations opened to all (searchScope all), by id or alias, read through the dataset's knowledge port. No model is called. ${documentsOrder}`,
     request: {
       params: z.object({ tenant, id: param('digdir/kudos') }),
@@ -2158,7 +2386,7 @@ const documentRoutes: RouteConfig[] = [
           .string()
           .optional()
           .describe(
-            `Searches document titles, at most ${maxDocumentQueryLength} characters, when listing.query is true; for failed and pending documents it matches the id or file name`,
+            `Searches the documents, at most ${maxDocumentQueryLength} characters, when listing.query is true: on the knowledge database their titles and the values of the dataset's declared filter fields other than the document id; for failed and pending documents it matches the id or file name`,
           ),
         sort: z
           .enum(documentSortKeys)
@@ -2207,7 +2435,9 @@ const documentRoutes: RouteConfig[] = [
                 query: z.boolean(),
                 sort: z.array(z.enum(documentSortKeys)),
               })
-              .describe('What the engine can do with the list: search titles, and the sort keys'),
+              .describe(
+                'What the engine can do with the list: search it, and the sort keys; no built-in engine sorts yet',
+              ),
             query: z.string().optional(),
             sort: z
               .object({ key: z.enum(documentSortKeys), order: z.enum(['asc', 'desc']) })
@@ -2222,7 +2452,10 @@ const documentRoutes: RouteConfig[] = [
         'One page of documents',
       ),
       401: either('Not signed in'),
-      403: typedProblem(datasetDocumentsPeopleOnlyType, 'An API key or system caller'),
+      403: {
+        description: `${datasetDocumentsPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+        content: problemContent,
+      },
       404: either("No such tenant for you, or no such dataset in the tenant's catalogue"),
       422: {
         description:
@@ -2246,7 +2479,7 @@ const documentRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/datasets/{id}/documents/{doc}',
     summary:
-      "One document in a dataset in the tenant's catalogue, with the start of its text (any person in the tenant; not audited)",
+      "One document in a dataset in the tenant's catalogue, with the start of its text (a person with manage-datasets or manage-services; not audited)",
     description:
       "The same datasets as the list: the tenant's own, the platform datasets shared with it and those other organisations opened to all. Read through the dataset's knowledge port by the document's id. No model is called.",
     request: {
@@ -2261,7 +2494,10 @@ const documentRoutes: RouteConfig[] = [
     responses: {
       200: json(DatasetDocumentDetail, 'The document'),
       401: either('Not signed in'),
-      403: typedProblem(datasetDocumentsPeopleOnlyType, 'An API key or system caller'),
+      403: {
+        description: `${datasetDocumentsPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+        content: problemContent,
+      },
       404: {
         description: `No such tenant for you or no such dataset in the tenant's catalogue; or ${datasetDocumentNotFoundType}: the dataset has no document with that id`,
         content: problemContent,

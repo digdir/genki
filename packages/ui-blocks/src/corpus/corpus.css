@@ -30,4 +30,9 @@
   .uib-corpus-detail {
     flex-basis: 100%;
   }
+
+  /* The choice of documents in the corner «Ny tråd» has. */
+  .uib-corpus-choice .ds-input {
+    --dsc-input-border-radius: var(--genai-corpus-field-radius, var(--ds-border-radius-xl));
+  }
 }

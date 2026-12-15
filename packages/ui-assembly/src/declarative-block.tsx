@@ -5,7 +5,12 @@ import {
   type TemplateEvent,
   type TemplateSlotFills,
 } from '@genai/contracts/block-template';
-import { withPropDefaults, type BlockState, type RefBlockPayload } from '@genai/contracts/blocks';
+import {
+  withPropDefaults,
+  withTextSettings,
+  type BlockState,
+  type RefBlockPayload,
+} from '@genai/contracts/blocks';
 import { Render } from '@genai/ui-blocks/declarative';
 import { useContext, useState } from 'react';
 import { BlockHostContext } from './block-events.js';
@@ -51,7 +56,7 @@ export const DeclarativeBlock = ({
       <Render
         template={withSlotFills(payload.template, slots)}
         data={data}
-        texts={payload.texts}
+        texts={withTextSettings(payload.texts, settings)}
         locale={host.locale}
         props={withPropDefaults(payload.props, settings)}
         state={state}

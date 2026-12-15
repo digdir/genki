@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -112,8 +113,17 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
     const pin = writes.find((w) => w.url.includes('/draft/blocks/999888777/kildeliste-kompakt'));
     expect(pin).toMatchObject({ method: 'PUT', body: { version: 2, zone: 'main' } });
     expect(await waitFor(() => rowOf(group, 'Kildeliste kompakt').textContent)).toContain(
-      'v2 · Innhold',
+      'v2 · Midten',
     );
+  });
+
+  it('links to the service’s own theme in Tema', async () => {
+    const group = await openInterface(chatOnly);
+    expect(
+      group
+        .getByRole('link', { name: 'Farger og panelbredder for tjenesten' })
+        .getAttribute('href'),
+    ).toBe('#/design/theme?service=rapportassistenten');
   });
 
   it('stays on Designelementer after a pin, so the person sees what happened', async () => {
@@ -153,13 +163,51 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
       expect(found.textContent).toContain('Nyere: v3');
       return within(found);
     });
-    expect(row.getByText('v2 · Innhold')).toBeTruthy();
+    expect(row.getByText('v2 · Midten')).toBeTruthy();
     expect(row.getByRole('button', { name: 'Bruk den, Kildeliste kompakt' })).toBeTruthy();
     expect(writes).toEqual([]);
     fireEvent.click(row.getByRole('button', { name: 'Bruk den, Kildeliste kompakt' }));
     await waitFor(() =>
       expect(writes.at(-1)).toMatchObject({ method: 'PUT', body: { version: 3 } }),
     );
+  });
+
+  it('lets the service change every text of a pinned designelement, saving only what differs from the element', async () => {
+    const group = await openInterface(pinnedAt('999888777/kildeliste-kompakt@3'));
+    const row = within(await waitFor(() => rowOf(group, 'Kildeliste kompakt')));
+    fireEvent.click(await row.findByText('Innstillinger'));
+    const none = (await row.findByRole('textbox', { name: 'Ingen kilder' })) as HTMLInputElement;
+    expect(none.value).toBe('Ingen kilder');
+    expect(row.getByRole('textbox', { name: 'Åpne' })).toBeTruthy();
+    fireEvent.change(none, { target: { value: 'Fant ingen kilder ennå' } });
+    fireEvent.click(row.getByRole('button', { name: 'Lagre innstillingene' }));
+    await waitFor(() =>
+      expect(writes.at(-1)).toMatchObject({
+        method: 'PUT',
+        body: { version: 3, settings: { 'text.none': 'Fant ingen kilder ennå' } },
+      }),
+    );
+  });
+
+  it('keeps a pinned designelement’s settings open when the screen turns narrow and the list draws anew', async () => {
+    const group = await openInterface(pinnedAt('999888777/kildeliste-kompakt@3'));
+    const row = within(await waitFor(() => rowOf(group, 'Kildeliste kompakt')));
+    fireEvent.click(await row.findByText('Innstillinger'));
+    const none = await row.findByRole('textbox', { name: 'Ingen kilder' });
+    await waitFor(() => expect((none.closest('details') as HTMLDetailsElement).open).toBe(true));
+    const wide = window.innerWidth;
+    try {
+      act(() => {
+        window.innerWidth = 400;
+        window.dispatchEvent(new Event('resize'));
+      });
+      const again = within(await screen.findByRole('region', { name: 'Fra Utforming' }));
+      const field = await again.findByRole('textbox', { name: 'Ingen kilder' });
+      expect(field).not.toBe(none);
+      expect((field.closest('details') as HTMLDetailsElement).open).toBe(true);
+    } finally {
+      window.innerWidth = wide;
+    }
   });
 
   it('takes a designelement out of the testutgave', async () => {
@@ -208,19 +256,23 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
     await auth.login();
     window.location.hash = '#/services/rapportassistenten/interface';
     render(<App auth={auth} fetch={fetch} live />);
-    await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
+    await screen.findByRole('status', { name: 'Henter tjenesten' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText('Byggeren kan ikke endre dette oppsettet')).toBeNull();
     release();
+    await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
+    expect(screen.queryByText('Byggeren kan ikke endre dette oppsettet')).toBeNull();
     await openBlocks();
     expect(await screen.findByRole('region', { name: 'Fra Utforming' })).toBeTruthy();
   });
 
   it('pins nothing while what the person changed could not be saved', async () => {
     await openInterface(chatOnly, true);
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
     fireEvent.click(
-      within(screen.getByRole('group', { name: 'Høyre' })).getByRole('switch', { name: 'Kilder' }),
+      within(screen.getByRole('group', { name: 'Høyre panel' })).getByRole('switch', {
+        name: 'Kilder',
+      }),
     );
     const group = within(screen.getByRole('region', { name: 'Fra Utforming' }));
     const row = within(rowOf(group, 'Kildeliste kompakt'));
@@ -229,7 +281,7 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
     expect(writes).toEqual([]);
     expect(
       (
-        within(screen.getByRole('group', { name: 'Høyre' })).getByRole('switch', {
+        within(screen.getByRole('group', { name: 'Høyre panel' })).getByRole('switch', {
           name: 'Kilder',
         }) as HTMLInputElement
       ).checked,
@@ -239,8 +291,8 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
   it('keeps a ref in the layout when the Utforming tab saves', async () => {
     const layout = pinnedAt('999888777/kildeliste-kompakt@3');
     await openInterface(layout);
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
-    const right = within(screen.getByRole('group', { name: 'Høyre' }));
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
+    const right = within(screen.getByRole('group', { name: 'Høyre panel' }));
     fireEvent.click(right.getByRole('switch', { name: 'Kilder' }));
     await waitFor(
       () => expect(writes.some((w) => w.method === 'PUT' && w.url.endsWith('/draft'))).toBe(true),
@@ -305,9 +357,9 @@ describe('the service’s Utforming tab with blockStudio off', () => {
     await auth.login();
     window.location.hash = '#/services/rapportassistenten/interface';
     render(<App auth={auth} fetch={recording(chatOnly)} live />);
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
     await openBlocks();
-    await screen.findByRole('group', { name: 'Høyre' });
+    await screen.findByRole('group', { name: 'Høyre panel' });
     expect(screen.queryByRole('region', { name: 'Fra Utforming' })).toBeNull();
   });
 });

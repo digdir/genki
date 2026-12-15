@@ -1,7 +1,7 @@
 import { Alert, Button, Heading, Paragraph, Search, Skeleton } from '@digdir/designsystemet-react';
 import { intlLocale } from '@genai/i18n';
 import { useFormat } from '@genai/i18n/react';
-import { FunnelIcon, PencilWritingIcon } from '@navikt/aksel-icons';
+import { FunnelIcon, PencilWritingIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
   useEffect,
   useId,
@@ -37,6 +37,8 @@ export interface ThreadsProps {
   newThreadHref?: string | undefined;
   /** A plain click on «Ny tråd». */
   onNewThread?: (() => void) | undefined;
+  /** Links under «Ny tråd» and above the list, such as «Prosjekter», over a thin line. */
+  shortcuts?: ReactNode;
   /** A rename, which gives the rows a menu; a rejection puts the name back, `'gone'` drops the row. */
   onRename?: ((thread: ThreadItem, title: string) => unknown) | undefined;
   /** A confirmed delete; a rejected promise puts the row back, and `'gone'` counts as deleted. */
@@ -92,6 +94,7 @@ export const Threads = ({
   onOpenThread,
   newThreadHref,
   onNewThread,
+  shortcuts,
   onRename,
   onDelete,
   onShowFilters,
@@ -304,6 +307,7 @@ export const Threads = ({
                   current={thread.id === currentId}
                   time={nav ? undefined : rowTime(thread.updatedAt, f, timeWords)}
                   dataset={thread.dataset}
+                  done={thread.done ? t('threads.done') : undefined}
                   wrap={nav}
                   onOpen={
                     onOpenThread ? () => onOpenThread(hostThread(thread.id) ?? thread) : undefined
@@ -376,13 +380,15 @@ export const Threads = ({
                 onNewThread();
               }}
             >
+              {/* The design's button leads with a plus, as the folded panel's «Ny tråd». */}
+              {nav ? <PlusIcon aria-hidden="true" /> : null}
               {empty ? t('threads.firstThread') : t('threads.newThread')}
-              {/* The design's button is its words alone. */}
               {nav ? null : <PencilWritingIcon aria-hidden="true" />}
             </a>
           </Button>
         </NewThreadRow>
       ) : null}
+      {shortcuts ? <div className="uib-threads-shortcuts">{shortcuts}</div> : null}
 
       {/* Hidden on screen, where the groups name themselves; kept so the outline does not jump. */}
       <Heading

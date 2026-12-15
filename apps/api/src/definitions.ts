@@ -16,9 +16,13 @@ import {
   type PublishedVersion,
   type Validated,
   type ValidationError,
+  newEditionProblems,
 } from '@genai/definitions';
-import { refusedRight, type Access } from './access.js';
+import { refusedAnyRight, refusedRight, type Access } from './access.js';
+import { definitionReaders } from './rights.js';
+import type { Principal } from '@genai/contracts';
 import type { ActorNames } from './actor-names.js';
+import type { AddressOutcome } from './hostname-claims.js';
 import {
   actorOf,
   blockPublisherProblems,
@@ -46,6 +50,7 @@ import { definitionVersion } from './schemas.js';
 import { tenantNotRegistered } from './tenant-gate.js';
 import { environmentViews, type EnvironmentPointers } from './service-environments.js';
 import { withContentReason } from './openapi/content-reason.js';
+import { ServiceAddressOutcome } from './openapi/access.js';
 import { connectorCaller } from './design-connector/acting.js';
 
 export interface DefinitionsApiOptions {
@@ -56,8 +61,14 @@ export interface DefinitionsApiOptions {
   access: Access;
   drafts?: Pick<ServiceDrafts, 'outdated' | 'followPublish'>;
   environments?: (tenant: string, service: string) => Promise<EnvironmentPointers>;
+  serviceAddress?: (
+    tenant: string,
+    service: string,
+    principal: Principal,
+  ) => Promise<AddressOutcome>;
   unmaskedInput?: (definition: Definition) => Promise<UnmaskedInputUse[]>;
   themeProblems?: (definition: Definition) => Promise<ValidationError[]>;
+  missingFlows?: (definition: Definition) => Promise<ValidationError[]>;
   names?: ActorNames;
   now?: () => Date;
   registered?: (tenant: string) => Promise<boolean>;
@@ -135,6 +146,9 @@ const PublishResult = PublishedDefinition.extend({
   environments: z.array(PublishedEnvironment).optional().openapi({
     description:
       "A service's environments after the publish: those that follow publishes run the new version, a pinned prod keeps the version in use until it is promoted",
+  }),
+  address: ServiceAddressOutcome.optional().openapi({
+    description: "A service's address after the publish, or why genki gave it none",
   }),
 }).openapi('PublishResult');
 
@@ -275,7 +289,8 @@ const routes = {
     createRoute({
       method: 'get',
       path: '/tenants/{tenant}/definitions/{kind}/{id}',
-      summary: 'Get the latest version of a definition and its history',
+      summary:
+        'Get the latest version of a definition and its history; a service needs manage-services',
       request: { params: z.object({ tenant: tenantParam, kind: kindParam, id: idParam }) },
       responses: {
         200: {
@@ -283,7 +298,10 @@ const routes = {
           description: 'Found',
         },
         401: { content: problemContent, description: 'Not authenticated' },
-        403: { content: problemContent, description: 'Not allowed for this tenant' },
+        403: {
+          content: problemContent,
+          description: 'Missing right: a service definition needs manage-services',
+        },
         404: { content: problemContent, description: 'Not found' },
       },
     }),
@@ -292,7 +310,7 @@ const routes = {
     createRoute({
       method: 'get',
       path: '/tenants/{tenant}/definitions/{kind}/{id}/versions/{version}',
-      summary: 'Get one published version',
+      summary: 'Get one published version; a service needs manage-services',
       request: {
         params: z.object({
           tenant: tenantParam,
@@ -311,7 +329,10 @@ const routes = {
           description: 'Found',
         },
         401: { content: problemContent, description: 'Not authenticated' },
-        403: { content: problemContent, description: 'Not allowed for this tenant' },
+        403: {
+          content: problemContent,
+          description: 'Missing right: a service definition needs manage-services',
+        },
         404: { content: problemContent, description: 'Not found' },
       },
     }),
@@ -468,11 +489,24 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
     const unmaskedInput = unmasked.length ? { unmaskedInput: unmasked } : {};
     const errors = [
       ...(await admin.check(validated.definition, read.files, acting ?? principal)),
+      ...newEditionProblems(
+        validated.definition,
+        validated.definition.kind === 'Block'
+          ? (
+              await store.get(
+                'Block',
+                validated.definition.metadata.tenant,
+                validated.definition.metadata.id,
+              )
+            )?.definition
+          : undefined,
+      ),
       ...(await publishRefusals(store, validated.definition)),
       ...(validated.definition.kind === 'Service'
         ? await blockRefProblems(store, validated.definition)
         : []),
       ...((await options.themeProblems?.(validated.definition)) ?? []),
+      ...((await options.missingFlows?.(validated.definition)) ?? []),
     ];
     if (errors.length > 0)
       return problem(c, 422, 'Invalid definition', { errors, ...unmaskedInput });
@@ -581,9 +615,13 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
     const pointers = service
       ? await options.environments?.(tenant, service).catch(() => undefined)
       : undefined;
+    const address = service
+      ? await options.serviceAddress?.(tenant, service, acting).catch(() => undefined)
+      : undefined;
     const body = {
       ...published(result.value, await namesOf([result.value])),
       ...(warnings.length ? { warnings } : {}),
+      ...(address ? { address } : {}),
       ...(pointers
         ? {
             environments: environmentViews(pointers, result.value.version).map(
@@ -619,7 +657,10 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
     const principal = await auth.authenticate(c.req.raw);
     if (!principal) return problem(c, 401, 'Not authenticated');
     const { tenant, kind, id } = c.req.valid('param');
-    if (!access(principal, tenant, c.req.raw)) return problem(c, 404, 'Not found');
+    const acting = access(principal, tenant, c.req.raw);
+    if (!acting) return problem(c, 404, 'Not found');
+    const lacking = kind === 'services' && refusedAnyRight(c, acting, tenant, definitionReaders);
+    if (lacking) return lacking;
     const history = await store.versions(kinds[kind], tenant, id);
     const latest = history.at(-1);
     if (!latest) return problem(c, 404, 'Not found');
@@ -640,7 +681,10 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
     const principal = await auth.authenticate(c.req.raw);
     if (!principal) return problem(c, 401, 'Not authenticated');
     const { tenant, kind, id, version } = c.req.valid('param');
-    if (!access(principal, tenant, c.req.raw)) return problem(c, 404, 'Not found');
+    const acting = access(principal, tenant, c.req.raw);
+    if (!acting) return problem(c, 404, 'Not found');
+    const lacking = kind === 'services' && refusedAnyRight(c, acting, tenant, definitionReaders);
+    if (lacking) return lacking;
     const found = await store.get(kinds[kind], tenant, id, version);
     if (!found) return problem(c, 404, 'Not found');
     return c.json(published(found, await namesOf([found])), 200);

@@ -1,3 +1,6 @@
+import type { ClientStore } from '@genai/identity';
+import type { FoundAnswer } from './answer-document.js';
+import type { KeptDocumentsService } from './kept-documents.js';
 import type { BlockDraftStore } from '@genai/block-ops';
 import type {
   EnvironmentTier,
@@ -8,6 +11,7 @@ import type {
   OperationTryOutcome,
 } from '@genai/composition';
 import type { Event, Principal, Task } from '@genai/contracts';
+import type { AddressOutcome } from './hostname-claims.js';
 import type {
   DefinitionStore,
   PluginSchemas,
@@ -18,6 +22,7 @@ import type { CandidateStore, EvalRunStore, FeedbackStore, TestSetStore } from '
 import type { Capability as KernelCapability, Kernel, TaskStore } from '@genai/kernel';
 import type { TriggerRunStore } from '@genai/jobs';
 import type { BlobStore } from '@genai/port-blob';
+import type { RuntimeDocumentStore } from '@genai/adapter-openai';
 import type { IndexWriterRouter, KnowledgeRouter } from '@genai/port-knowledge';
 import type { ModelRouter, ProcessorRecordCheck, Residency } from '@genai/port-model';
 import type { ConnectionRegistry } from '@genai/providers-mcp-client';
@@ -28,6 +33,7 @@ import type { WorkloadTrust } from './binder-token.js';
 import type { CatalogRegistry } from './catalog-registry.js';
 import type { ChangeTopic } from './change-feed.js';
 import type { ConfigEntryStore } from './config-store.js';
+import type { DatasetDrops } from '@genai/composition';
 import type { ApiLog } from './failure-log.js';
 import type { OperationsOverview } from './operations.js';
 import type { DraftDecoration, DraftRunner, ModelPrice } from './draft-runner.js';
@@ -53,6 +59,7 @@ import type { TrackedWork } from './tracked-work.js';
 import type { InboxItem } from './operator-inbox.js';
 import type { Assembly } from './assembly.js';
 import type { LiveDrafts } from './live-drafts/module.js';
+import type { DemoServiceApps } from './demo-service-apps.js';
 
 export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   platformTenant: string;
@@ -63,6 +70,9 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   plugins: PluginSchemas;
   settings: SettingsRegistry;
   configEntries: ConfigEntryStore;
+  clients?: Pick<ClientStore, 'list'>;
+  /** Finished drops of deleted datasets on the knowledge database (issue 250). */
+  datasetDrops?: Pick<DatasetDrops, 'list'>;
   blockDrafts: BlockDraftStore;
   flags: Flags;
   models: ModelRouter;
@@ -80,12 +90,25 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   };
   connections: ConnectionRegistry;
   blobs: BlobStore;
+  /** The one intake for files a person sends: checks, and PDF and Word read by the worker (ADR 0077). */
+  uploads: RuntimeDocumentStore;
+  /** A person's kept documents («Dine dokumenter», ADR 0077); absent without a database and a worker. */
+  kept?: KeptDocumentsService;
+  /** Whether the caller owns this project of theirs (#1172): its documents are reached only then. */
+  ownProject?: (principal: Principal, project: string) => Promise<boolean>;
+  answerOf?: (
+    principal: Principal,
+    conversation: string,
+    task: string,
+  ) => Promise<FoundAnswer | undefined>;
   prices: Record<string, ModelPrice>;
   quota?(
     tenant: string,
     options?: { fresh?: boolean },
   ): Promise<{ usedTokens: number; monthlyTokens: number; exhausted: boolean }>;
   tenantOperations?(tenant: string): Promise<OperationsOverview>;
+  serviceSpend?(tenant: string, service: string, since: string): Promise<number>;
+  costCapClock?(): Date;
   drafts: DraftRunner;
   /** The capability that runs an eval as a kernel task (`platform.eval.run`). */
   evalCapability?: string;
@@ -95,6 +118,7 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   demoRecorder?: 'scheduled';
   demoRecorderTrust?: WorkloadTrust;
   demoRecorderJob?: (recording: string) => Promise<void>;
+  demoServiceApps?: DemoServiceApps;
   /** Resolves a tenant's secret references, only for the hosts each secret is set for. */
   tenantSecrets?: TenantSecrets;
   /** The egress rules every outbound call to a tenant's own endpoint follows (ADR 0015). */
@@ -106,6 +130,12 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   traceDeliveries?: TraceDeliveryStore;
   evalSlots?: EvalSlots;
   pinService?(tenant: string, service: string, version: number): Promise<string | undefined>;
+  serviceAddress?(
+    tenant: string,
+    service: string,
+    principal: Principal,
+    reason: string,
+  ): Promise<AddressOutcome>;
   kernel: Kernel;
   operations?: {
     tier: EnvironmentTier;
@@ -117,7 +147,11 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   enrichmentTask?: TrackedWork;
   /** Runs a direct dataset search as a kernel task, so its embedding counts like a run's (#678). */
   datasetSearchTask?: TrackedWork;
-  publishCheck?(definition: unknown, publisher: string): Promise<ValidationError[]>;
+  publishCheck?(
+    definition: unknown,
+    publisher: string,
+    files?: Record<string, string>,
+  ): Promise<ValidationError[]>;
   tasks: TaskIndex;
   inbox?(viewer: Principal): Promise<InboxItem[]>;
   task(id: string): Promise<Task | undefined>;

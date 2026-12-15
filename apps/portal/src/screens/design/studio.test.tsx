@@ -6,6 +6,7 @@ import type { ApiClient } from '../../api';
 import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
+import { useClaudeAnswer } from './ClaudeHandoff';
 import { useNewArrival } from './NewElement';
 import { studioAt, withStudio } from './studio.test-utils';
 
@@ -101,6 +102,24 @@ describe('task 1 and 10: an element in a service’s app, in dark mode', () => {
   });
 });
 
+describe('the element being edited in the sample app', () => {
+  it('opens Dokumentvisning with a sample document, so its parts can be pointed at', async () => {
+    await open('991825827/document-view');
+    await waitFor(
+      () =>
+        expect(
+          within(liveFrame() as HTMLElement).getByRole('button', { name: 'Tilbake til svaret' }),
+        ).toBeTruthy(),
+      { timeout: 4000 },
+    );
+  });
+
+  it('names the element it marks in the sample', async () => {
+    await open('999888777/kildeliste');
+    expect(liveFrame()?.querySelector('.studio-focus-name')?.textContent).toBe('Kildeliste');
+  });
+});
+
 describe('task 2: change a built-in element’s look and text, and make an edition', () => {
   it('edits the heading in place, picks tighter spacing and makes v2 with the changes in the reason', async () => {
     const { fetch, sent } = recording();
@@ -189,6 +208,72 @@ describe('task 3: ask Claude through the connector and take part of the answer',
     expect(source.value).toContain('padding: size.5');
     expect(source.value).not.toMatch(/size: sm\n\s+text:\n\s+t: title/);
     await waitFor(() => expect(sent.some((s) => s.method === 'DELETE')).toBe(true));
+  });
+
+  it('says how Claude picks the request up, shows it waiting, then done when Claude’s edit lands', async () => {
+    const base = mockFetch();
+    const held: (() => void)[] = [];
+    let allowed = 0;
+    const nextRead = () => {
+      const read = held.shift();
+      if (read) read();
+      else allowed += 1;
+    };
+    await open('999888777/kildeliste', async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const read =
+        (init?.method ?? 'GET') === 'GET' &&
+        new URL(url, 'http://mock').pathname.endsWith('/design-connector/request');
+      if (read && allowed > 0) allowed -= 1;
+      else if (read) await new Promise<void>((resolve) => held.push(resolve));
+      return base(input, init);
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Be Claude om en endring' }), {
+      target: { value: 'Mer luft' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send til Claude' }));
+    await within(panel()).findByRole('heading', { name: 'Forespørsel til Claude' });
+    expect(within(panel()).getByText('Venter')).toBeTruthy();
+    expect(within(panel()).getByText('Svar på Utforming-forespørselen min')).toBeTruthy();
+    nextRead();
+    expect(await within(panel()).findByText('Claude har hentet den')).toBeTruthy();
+    expect(within(panel()).getByRole('button', { name: /Kopier/ })).toBeTruthy();
+    nextRead();
+    await within(panel()).findByRole('heading', { name: 'Nytt fra Claude' });
+    expect(within(panel()).getByText('Ferdig')).toBeTruthy();
+  });
+
+  it('takes no answer meant for another request', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = {
+        design: {
+          openHandoff: async () => ({ id: 'other', answered: { edition: 3, at: '' } }),
+          detail: vi.fn(),
+        },
+      } as unknown as ApiClient;
+      const waiting = {
+        phase: 'waiting' as const,
+        id: 'mine',
+        text: 'x',
+        prompt: '',
+        element: 'kildeliste',
+        base: 2,
+        selection: '',
+        ids: [],
+      };
+      const answers: unknown[] = [];
+      const Probe = () => {
+        useClaudeAnswer(api, '999888777', waiting, (c) => answers.push(c), vi.fn());
+        return null;
+      };
+      render(<Probe />);
+      await act(() => vi.advanceTimersByTimeAsync(9000));
+      expect(answers).toEqual([]);
+      expect(api.design.detail).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reviews Claude’s first look for a genki element the organisation has not changed yet', async () => {
@@ -508,16 +593,94 @@ describe('a new design element', () => {
     fireEvent.change(within(sheet()).getByLabelText('Velg skjermbilde', { selector: 'input' }), {
       target: { files: [new File(['x'], 'skjerm.png', { type: 'image/png' })] },
     });
-    fireEvent.change(
-      within(sheet()).getByRole('textbox', { name: 'Hva skal det gjøre? (valgfritt)' }),
-      { target: { value: 'forslag til spørsmål' } },
-    );
-    fireEvent.click(within(sheet()).getByRole('button', { name: 'Høyre panel' }));
+    fireEvent.change(within(sheet()).getByRole('textbox', { name: 'Hva skal det gjøre?' }), {
+      target: { value: 'forslag til spørsmål' },
+    });
+    fireEvent.click(within(sheet()).getByRole('radio', { name: 'Høyre panel' }));
     fireEvent.click(make());
     const link = await within(sheet()).findByRole('link', { name: /Åpne Claude/ });
     expect(new URL(link.getAttribute('href') ?? '').searchParams.get('q')).toBe(
-      'Lag et nytt designelement i genki fra skjermbildet med import_design. Plassering: Høyre panel. Det skal: forslag til spørsmål.',
+      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Høyre panel. Det skal: forslag til spørsmål. Bruk skjermbildet jeg legger ved.',
     );
+  });
+
+  it('makes an element from a description alone, and names no tool to the person', async () => {
+    await studioAt('#/design/new');
+    await screen.findAllByRole('link', { name: /Kildeliste/ });
+    const sheet = screen.getByRole('dialog', { name: 'Nytt designelement' });
+    const make = () => within(sheet).getByRole('button', { name: '✦ Lag i Claude' });
+    expect(make().getAttribute('aria-disabled')).toBe('true');
+    expect(sheet.textContent).not.toContain('import_design');
+    fireEvent.change(within(sheet).getByRole('textbox', { name: 'Hva skal det gjøre?' }), {
+      target: { value: 'en boks med tre lenker' },
+    });
+    expect(make().getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(make());
+    expect(await within(sheet).findByText('Venter')).toBeTruthy();
+    expect(sheet.textContent).not.toContain('import_design');
+  });
+
+  it('keeps the HTML field hidden until the person asks for it, and says why it cannot start only when tried', async () => {
+    await studioAt('#/design/new');
+    await screen.findAllByRole('link', { name: /Kildeliste/ });
+    const sheet = screen.getByRole('dialog', { name: 'Nytt designelement' });
+    const html = () =>
+      within(sheet).queryByRole('textbox', { name: 'HTML eller lenke til en Claude-artefakt' });
+
+    expect(html()).toBeNull();
+    expect(within(sheet).queryByText('Beskriv det eller legg ved et skjermbilde.')).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: '✦ Lag i Claude' }));
+    expect(within(sheet).getByText('Beskriv det eller legg ved et skjermbilde.')).toBeTruthy();
+    fireEvent.click(within(sheet).getByText('Har du HTML eller en lenke?'));
+    expect(
+      await within(sheet).findByRole('textbox', {
+        name: 'HTML eller lenke til en Claude-artefakt',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('makes an element from pasted HTML alone', async () => {
+    await studioAt('#/design/new');
+    await screen.findAllByRole('link', { name: /Kildeliste/ });
+    const sheet = screen.getByRole('dialog', { name: 'Nytt designelement' });
+    fireEvent.click(within(sheet).getByText('Har du HTML eller en lenke?'));
+    fireEvent.change(
+      await within(sheet).findByRole('textbox', {
+        name: 'HTML eller lenke til en Claude-artefakt',
+      }),
+      { target: { value: '<div class="border">Hei</div>' } },
+    );
+    fireEvent.click(within(sheet).getByRole('button', { name: '✦ Lag i Claude' }));
+    const link = await within(sheet).findByRole('link', { name: /Åpne Claude/ });
+    expect(new URL(link.getAttribute('href') ?? '').searchParams.get('q')).toContain(
+      '<div class="border">Hei</div>',
+    );
+  });
+
+  it('closing the HTML field leaves its text out of what goes to Claude', async () => {
+    await studioAt('#/design/new');
+    await screen.findAllByRole('link', { name: /Kildeliste/ });
+    const sheet = screen.getByRole('dialog', { name: 'Nytt designelement' });
+    const toggle = within(sheet).getByText('Har du HTML eller en lenke?');
+    fireEvent.click(toggle);
+    fireEvent.change(
+      await within(sheet).findByRole('textbox', {
+        name: 'HTML eller lenke til en Claude-artefakt',
+      }),
+      { target: { value: '<div class="hidden">Skjult</div>' } },
+    );
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(
+        within(sheet).queryByRole('textbox', { name: 'HTML eller lenke til en Claude-artefakt' }),
+      ).toBeNull(),
+    );
+    fireEvent.change(within(sheet).getByRole('textbox', { name: 'Hva skal det gjøre?' }), {
+      target: { value: 'en boks med tre lenker' },
+    });
+    fireEvent.click(within(sheet).getByRole('button', { name: '✦ Lag i Claude' }));
+    const link = await within(sheet).findByRole('link', { name: /Åpne Claude/ });
+    expect(new URL(link.getAttribute('href') ?? '').searchParams.get('q')).not.toContain('Skjult');
   });
 
   it('opens the element that arrives while it waits, not one that was there before', async () => {
@@ -546,27 +709,63 @@ describe('a new design element', () => {
   });
 });
 
+const withStatus = (authorized: boolean) => {
+  const base = mockFetch();
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (new URL(url, 'http://mock').pathname.endsWith('/design-connector/status'))
+      return Response.json(
+        authorized ? { authorized, authorizedUntil: '2099-01-01T00:00:00.000Z' } : { authorized },
+      );
+    return base(input, init);
+  };
+  return fetch;
+};
+
 describe('Claude Code', () => {
   it('shows the connector address and the command from the Claude menu, and ends every connection', async () => {
     await open('999888777/kildeliste');
-    fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude · koblet til' }));
     fireEvent.click(screen.getByRole('button', { name: 'Koble til Claude Code' }));
     expect(await screen.findByText('http://localhost:8080/mcp/design')).toBeTruthy();
-    expect(screen.getByText(/^Sist brukt /)).toBeTruthy();
     expect(
       screen.getByText(
         'claude mcp add --transport http genki-design http://localhost:8080/mcp/design',
       ),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Koble fra Claude' }));
-    expect(await screen.findByText('Koblet fra. Claude må koble til på nytt.')).toBeTruthy();
+    expect(await screen.findByText('Koblingen er avsluttet')).toBeTruthy();
+  });
+
+  it('Utforming says Claude is connected only when the person has authorised the connector', async () => {
+    await open('999888777/kildeliste', withStatus(false));
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude · ikke koblet til' }));
+    expect(screen.getByText('Claude er ikke koblet til ennå')).toBeTruthy();
+    expect(screen.queryByText(/Claude er koblet til/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Koble til' }));
+    expect(await screen.findByText('http://localhost:8080/mcp/design')).toBeTruthy();
+    cleanup();
+
+    await open('999888777/kildeliste', withStatus(true));
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude · koblet til' }));
+    expect(screen.getByText('Claude er koblet til')).toBeTruthy();
+  });
+
+  it('ending the connection shows it as not connected', async () => {
+    await open('999888777/kildeliste');
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude · koblet til' }));
+    expect(screen.getByText(/^Claude er koblet til · sist brukt /)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Koble til Claude Code' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Koble fra Claude' }));
+    expect(await screen.findByText('Koblingen er avsluttet')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Claude · ikke koblet til' })).toBeTruthy();
   });
 
   it('says Claude cannot connect yet where the API has no connector', async () => {
     const base = mockFetch();
     await open('999888777/kildeliste', async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (new URL(url, 'http://mock').pathname.endsWith('/design-connector'))
+      if (/\/design-connector(\/status)?$/.test(new URL(url, 'http://mock').pathname))
         return Response.json({ title: 'Not found', status: 404 }, { status: 404 });
       return base(input, init);
     });

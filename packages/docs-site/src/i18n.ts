@@ -45,7 +45,7 @@ const nbLabels = defineNamespace({
   shortAccess: 'Altinn eller Entra-grupper',
   shortInterfaces: 'Portal, assistenter, API',
   shortServices: 'Definert i konfigurasjon',
-  shortFramework: 'Oppgaver, arbeidsmåter, guardrails',
+  shortFramework: 'Oppgaver, teknikker, guardrails',
   shortKnowledge: 'Egne data, søkbare med RAG',
   shortTools: 'MCP, OpenAPI, A2A',
   shortQuality: 'Evals og porter',
@@ -91,7 +91,7 @@ const nbStatus = defineNamespace({
   choose: 'Velg merkelapp',
   all: 'Alle',
   option: '{label} ({count})',
-  builtExplain: 'finnes i koden og er prøvd i testmiljøet',
+  builtExplain: 'finnes i koden og er prøvd i genki',
   partialExplain: 'finnes delvis, og utforskes',
   plannedExplain: 'planlagt senere',
   groupBlocks: 'Overordnede byggeklosser',
@@ -197,7 +197,7 @@ const nbOverview = defineNamespace({
   acrossLink: 'For utviklere',
   contributeTitle: 'Bidra',
   contributeBody:
-    'Nye arbeidsmåter, verktøy, datasett-kilder og modeller kommer inn som pakker bak faste kontrakter. Beslutninger tas åpent i ADR-er.',
+    'Nye teknikker, verktøy, datasett-kilder og modeller kommer inn som pakker bak faste kontrakter. Beslutninger tas åpent i ADR-er.',
   contributeLink: 'Les arkitekturbeslutningene',
 });
 
@@ -232,7 +232,7 @@ const nbGetStarted = defineNamespace({
   channels: 'De andre kanalene',
   mcp: 'POST /api/mcp, ett verktøy per variant',
   a2a: 'GET /a2a for agentkort, POST /a2a/:agent',
-  rest: '/api/datasets, /api/facets, /api/conversations, /api/feedback',
+  rest: '/api/datasets, /api/facets, /api/documents, /api/conversations, /api/feedback',
   read: 'Les videre',
   repo: 'Repoet',
   repoBody: 'README, kode og issues for digdir/genki',
@@ -294,7 +294,7 @@ const enLabels: Translation<typeof nbLabels> = {
   shortAccess: 'Altinn or Entra groups',
   shortInterfaces: 'Portal, assistants, API',
   shortServices: 'Defined in configuration',
-  shortFramework: 'Tasks, ways of working, guardrails',
+  shortFramework: 'Tasks, techniques, guardrails',
   shortKnowledge: 'Your own data, searchable with RAG',
   shortTools: 'MCP, OpenAPI, A2A',
   shortQuality: 'Evals and gates',
@@ -343,7 +343,7 @@ const enStatus: Translation<typeof nbStatus> = {
   choose: 'Choose a label',
   all: 'All',
   option: '{label} ({count})',
-  builtExplain: 'exists in the code and has been tried in the test environment',
+  builtExplain: 'exists in the code and has been tried in genki',
   partialExplain: 'partly exists, and is being explored',
   plannedExplain: 'planned for later',
   groupBlocks: 'Building block areas',
@@ -449,7 +449,7 @@ const enOverview: Translation<typeof nbOverview> = {
   acrossLink: 'For developers',
   contributeTitle: 'Contribute',
   contributeBody:
-    'New ways of working, tools, dataset sources and models come in as packages behind fixed contracts. Decisions are made in the open in ADRs.',
+    'New techniques, tools, dataset sources and models come in as packages behind fixed contracts. Decisions are made in the open in ADRs.',
   contributeLink: 'Read the architecture decisions',
 };
 
@@ -485,7 +485,7 @@ const enGetStarted: Translation<typeof nbGetStarted> = {
   channels: 'The other channels',
   mcp: 'POST /api/mcp, one tool per variant',
   a2a: 'GET /a2a for agent cards, POST /a2a/:agent',
-  rest: '/api/datasets, /api/facets, /api/conversations, /api/feedback',
+  rest: '/api/datasets, /api/facets, /api/documents, /api/conversations, /api/feedback',
   read: 'Read on',
   repo: 'The repository',
   repoBody: 'README, code and issues for digdir/genki',

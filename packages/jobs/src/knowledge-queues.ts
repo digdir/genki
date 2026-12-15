@@ -54,11 +54,17 @@ const convertFields = {
  */
 const docling = { converter: z.literal('docling') };
 const parts = { parts: z.literal(true) };
+/**
+ * An HTML file's parts, derived from the page's bytes the index job kept in Blob storage (issue
+ * 1306): only ever a parts job.
+ */
+const html = { converter: z.literal('html') };
 const convertPayload = z.union([
   z.strictObject(convertFields),
   z.strictObject({ ...convertFields, ...docling }),
   z.strictObject({ ...convertFields, ...parts }),
   z.strictObject({ ...convertFields, ...docling, ...parts }),
+  z.strictObject({ ...convertFields, ...html, ...parts }),
 ]);
 const documentPayload = z.strictObject({ run: id, tenant, generation: id, record: id });
 /**
@@ -108,19 +114,36 @@ export interface SeedTarget {
 
 const retried = { retryLimit: 2, retryDelaySeconds: 30, retryBackoff: true } as const;
 
+/** Six hours: a full CELLAR listing took about 110 minutes on 5 December 2026 (issue 1404). */
 export const knowledgeIngestQueue = defineQueue({
   name: 'knowledge.ingest',
   policy: 'exclusive',
   payload: runPayload,
-  expireInSeconds: 2 * hour,
+  expireInSeconds: 6 * hour,
   heartbeatSeconds: minute,
   ...retried,
   deadLetter: true,
 });
 
+/** Unused since issue 250, which pushes on `knowledge.push-2`; removed in a later release. */
 export const knowledgePushQueue = defineQueue({
   name: 'knowledge.push',
   policy: 'exclusive',
+  payload: pushPayload,
+  expireInSeconds: 15 * minute,
+  heartbeatSeconds: minute,
+  ...retried,
+  deadLetter: true,
+});
+
+/**
+ * One uploaded or deleted document of a push run (issue 250): `stately`, so a file sent again while
+ * its job runs waits as one queued job, which reads the file when it runs. A policy cannot change
+ * in place, so it is a new queue beside the unused `knowledge.push`.
+ */
+export const knowledgePush2Queue = defineQueue({
+  name: 'knowledge.push-2',
+  policy: 'stately',
   payload: pushPayload,
   expireInSeconds: 15 * minute,
   heartbeatSeconds: minute,
@@ -221,7 +244,10 @@ export const knowledgeBuildQueue = defineQueue({
   deadLetter: false,
 });
 
-/** Nightly at the window's start: the freeze check and the recall check (ADR 0042, "Heavy work"). */
+/**
+ * Nightly at the window's start: the freeze check, the check for knowledge data the catalog does
+ * not know (issue 250) and the recall check (ADR 0042, "Heavy work").
+ */
 export const knowledgeCheckQueue = defineQueue({
   name: 'knowledge.check',
   policy: 'singleton',
@@ -281,6 +307,7 @@ export const knowledgeRederiveQueue = defineQueue({
 export const knowledgePlatformQueues: QueueDefinition[] = [
   knowledgeIngestQueue,
   knowledgePushQueue,
+  knowledgePush2Queue,
   knowledgeActivateQueue,
   knowledgeDropQueue,
   knowledgeFieldsQueue,
@@ -307,6 +334,7 @@ export const heavyQueueNames = ['knowledge.build', 'knowledge.fill'] as const;
 export const runQueueNames = [
   'knowledge.ingest',
   'knowledge.push',
+  'knowledge.push-2',
   'knowledge.convert',
   'knowledge.replace',
   'knowledge.index',

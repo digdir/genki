@@ -103,7 +103,7 @@ export const withPlaygroundChanges = (
               i === index ? { ...own, model: setup.model } : v,
             ) as typeof service.spec.variants,
           })
-        : applySpec(service, (d) => withModel(d.spec, setup.model, d.spec.model.residency));
+        : applySpec(service, (d) => withModel(d.spec, setup.model));
   }
   const datasetChanges = changes.flatMap((c) => (c.kind === 'dataset' ? [c] : []));
   if (datasetChanges.length) {
@@ -176,6 +176,18 @@ export const useBaseInstructions = (
     setRound((n) => n + 1);
   };
   return { baseOf, refresh };
+};
+
+export const openOrStartDraft = async (
+  api: ApiClient,
+  tenant: string,
+  id: string,
+  reason: string,
+) => {
+  const opened = await api.quality.openDraft(tenant, id, reason);
+  if (opened) return opened;
+  const { latest } = await api.getDefinition(tenant, 'Service', id);
+  return { definition: latest.definition, files: latest.files ?? {}, revision: 0 };
 };
 
 export const saveInDraft = async (

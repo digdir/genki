@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import { createApiClient } from '../../api';
@@ -7,7 +7,6 @@ import { RightsProvider } from '../../Shell';
 import { LiveChanges } from '../changes/LiveChanges';
 import { LiveTransfer } from '../settings/LiveTransfer';
 import { TestRun } from './TestRun';
-import { History } from './History';
 
 const asManager = (ui: ReactNode) => (
   <RightsProvider value={['manage-services']}>{ui}</RightsProvider>
@@ -85,9 +84,6 @@ const platform = (routes: Record<string, (call: Call) => unknown>) => {
 };
 
 const service = `/tenants/${tenant}/definitions/services/klarsprak`;
-const prodOnly = () => ({
-  environments: [{ name: 'prod', version: 2, followsPublishes: true }],
-});
 const history = () => ({
   kind: 'Service',
   tenant,
@@ -102,77 +98,7 @@ const history = () => ({
   },
   versions: [versionRow(1, 'Første'), versionRow(2, 'Kortere')],
 });
-const published = (version: number) => ({
-  ...versionRow(version, 'x'),
-  kind: 'Service',
-  tenant,
-  id: 'klarsprak',
-  definition: definition('x', version),
-});
-
 describe('service definition sections', () => {
-  it('restores an earlier edition by publishing its content again, without asking for a reason or promising the test edition keeps its changes', async () => {
-    const { api, calls } = platform({
-      [`GET ${service}`]: history,
-      [`GET ${service}/versions/1`]: () => ({
-        ...published(1),
-        definition: definition('Svar langt.', 1),
-      }),
-      [`GET /tenants/${tenant}/services/klarsprak/environments`]: prodOnly,
-      'POST /definitions': () => published(3),
-    });
-    render(asManager(<History api={api} tenant={tenant} serviceId="klarsprak" />));
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Gjenopprett denne utgaven' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('heading').textContent).toMatch(/^Gjenopprette utgaven fra /);
-    expect(within(dialog).queryByText(/Testutgaven beholder/)).toBeNull();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Gjenopprett denne utgaven' }));
-
-    await waitFor(() =>
-      expect(calls.some((c) => c.method === 'POST' && c.path === '/definitions')).toBe(true),
-    );
-    const publish = calls.find((c) => c.method === 'POST' && c.path === '/definitions');
-    const sent = (publish?.body as { definition: { metadata: Record<string, unknown> } })
-      .definition;
-    expect(sent.metadata.version).toBeUndefined();
-    expect(JSON.stringify(sent)).toContain('Svar langt.');
-    expect(decodeURIComponent(publish?.headers.get('change-reason') ?? '')).toMatch(
-      /^Gjenopprettet utgaven fra /,
-    );
-  });
-
-  it('restores an earlier edition with the sharing of the edition in use', async () => {
-    const withSharing = (version: number, availableTo: string[]) => {
-      const d = definition('Svar langt.', version);
-      return { ...d, spec: { ...d.spec, availableTo } };
-    };
-    const { api, calls } = platform({
-      [`GET ${service}`]: () => {
-        const h = history();
-        return { ...h, latest: { ...h.latest, definition: withSharing(2, ['999888777']) } };
-      },
-      [`GET ${service}/versions/1`]: () => ({
-        ...published(1),
-        definition: withSharing(1, ['111222333']),
-      }),
-      [`GET /tenants/${tenant}/services/klarsprak/environments`]: prodOnly,
-      'POST /definitions': () => published(3),
-    });
-    render(asManager(<History api={api} tenant={tenant} serviceId="klarsprak" />));
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Gjenopprett denne utgaven' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Gjenopprett denne utgaven' }));
-
-    await waitFor(() =>
-      expect(calls.some((c) => c.method === 'POST' && c.path === '/definitions')).toBe(true),
-    );
-    const publish = calls.find((c) => c.method === 'POST' && c.path === '/definitions');
-    const sent = (publish?.body as { definition: { spec: { availableTo?: unknown } } }).definition;
-    expect(sent.spec.availableTo).toEqual(['999888777']);
-  });
-
   it('test runs the definition in use once and links the run in the log', async () => {
     const { api, calls } = platform({
       [`GET ${service}`]: history,

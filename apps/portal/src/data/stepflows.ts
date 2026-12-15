@@ -416,7 +416,7 @@ export interface Strategy {
   fields: StrategyField[];
 }
 
-const models = ['Borealis-27B (Norge)', 'Qwen3.8-27B (Norge)', 'GPT-4.1 (EU)', 'GPT-4.1 mini (EU)'];
+const models = ['Borealis 27B (Norge)', 'Qwen3 8B (Norge)', 'GPT-4.1 (EU)', 'GPT-4.1 mini (EU)'];
 
 export const strategies: Strategy[] = [
   {

@@ -117,6 +117,7 @@ resource host 'Microsoft.App/containerApps@2025-02-02-preview' = {
         }
       ]
       scale: { minReplicas: minReplicas, maxReplicas: maxReplicas }
+      terminationGracePeriodSeconds: 330
     }
   }
 }

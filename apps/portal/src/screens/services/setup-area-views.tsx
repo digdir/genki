@@ -187,6 +187,8 @@ export const InputArea = ({
   readOnly,
   onFields,
   onFiles,
+  fileTypes,
+  onFileTypes,
   ask,
 }: {
   fields: InputFieldSpec[];
@@ -199,6 +201,9 @@ export const InputArea = ({
   readOnly: boolean;
   onFields: (on: boolean) => void;
   onFiles: (on: boolean) => void;
+  /** Text only, or text with PDF and Word, which the platform reads to text (ADR 0077). */
+  fileTypes: 'documents' | 'text';
+  onFileTypes: (types: 'documents' | 'text') => void;
   ask?: ((q: string) => void) | undefined;
 }) => {
   const t = useT();
@@ -315,7 +320,13 @@ export const InputArea = ({
         <div className="file-limits area-block">
           <Field>
             <Label htmlFor={`${id}-types`}>{t('setupList.fileTypes')}</Label>
-            <Select id={`${id}-types`} defaultValue="text">
+            <Select
+              id={`${id}-types`}
+              value={fileTypes}
+              disabled={readOnly}
+              onChange={(e) => onFileTypes(e.target.value === 'text' ? 'text' : 'documents')}
+            >
+              <Select.Option value="documents">{t('setupList.fileTypesDocuments')}</Select.Option>
               <Select.Option value="text">{t('setupList.fileTypesText')}</Select.Option>
             </Select>
           </Field>

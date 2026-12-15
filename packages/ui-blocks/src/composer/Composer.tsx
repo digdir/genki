@@ -2,7 +2,6 @@ import { Button, Chip, Paragraph, Textfield } from '@digdir/designsystemet-react
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  PaperclipIcon,
   PaperplaneIcon,
   PlusIcon,
   StopIcon,
@@ -23,7 +22,7 @@ import { classes, hasFiles } from '../dom.js';
 import { AttachmentList, useAttachmentText, useUploadAnnouncement } from './Attachments.js';
 import { useT } from './i18n.js';
 import { shortcutModifier, useComposerShortcut } from './shortcut.js';
-import type { ComposerAttachments } from './types.js';
+import type { ComposerAttachments, ComposerMode } from './types.js';
 
 export type * from './types.js';
 
@@ -47,6 +46,7 @@ export interface ComposerProps {
   /** Questions under the field that are sent as they are. */
   followUps?: readonly string[] | undefined;
   attachments?: ComposerAttachments | undefined;
+  modes?: readonly ComposerMode[] | undefined;
   /** Draws «Bla til bunnen» over the field. Leave it out when the conversation is at its end. */
   onScrollToBottom?: (() => void) | undefined;
   /** The host's controls beside the send button, such as the variant picker. */
@@ -117,6 +117,7 @@ export const Composer = ({
   showDisclaimer = true,
   followUps,
   attachments,
+  modes,
   onScrollToBottom,
   actions,
   note,
@@ -259,7 +260,8 @@ export const Composer = ({
       }
     : {};
 
-  // The upload button: at the start of the row inline, with the controls under the field when stacked.
+  // The upload button, «+» named «Last opp dokumenter»: at the start of the row inline, bottom left
+  // under the field when stacked (#1170 Q13, Q14).
   const attach =
     unavailable && !inline ? (
       <Button
@@ -270,7 +272,7 @@ export const Composer = ({
         data-color="neutral"
         variant="tertiary"
       >
-        <PaperclipIcon aria-hidden />
+        <PlusIcon aria-hidden />
         <span className="uib-composer-attach-text">{t('composer.attachSoon')}</span>
       </Button>
     ) : attachments?.onAdd ? (
@@ -294,13 +296,14 @@ export const Composer = ({
         <Button
           aria-label={text.attach}
           className="uib-composer-attach"
+          title={text.attach}
           // Pinned to neutral, as kunnskapsassistenten draws it: a tool, not the action.
           data-color="neutral"
           icon
           onClick={() => picker.current?.click()}
           variant="tertiary"
         >
-          {inline ? <PlusIcon aria-hidden /> : <PaperclipIcon aria-hidden />}
+          <PlusIcon aria-hidden />
         </Button>
       </>
     ) : null;
@@ -376,6 +379,21 @@ export const Composer = ({
         />
         <div className="uib-composer-controls">
           {inline ? null : attach}
+          {modes?.length ? (
+            <div className="uib-composer-modes">
+              {modes.map((mode) => (
+                <Chip.Checkbox
+                  key={mode.id}
+                  data-color={actionColor}
+                  data-size="sm"
+                  checked={mode.on}
+                  onChange={(event) => mode.onChange(event.currentTarget.checked)}
+                >
+                  {mode.label}
+                </Chip.Checkbox>
+              ))}
+            </div>
+          ) : null}
           {actions ? <div className="uib-composer-actions">{actions}</div> : null}
           {working && onCancel ? (
             <Button

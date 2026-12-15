@@ -8,6 +8,7 @@ import {
   type Part,
   type Principal,
 } from '@genai/contracts';
+import { withoutSteering } from '@genai/kernel';
 
 export interface CapabilityEntry {
   id: string;
@@ -76,7 +77,26 @@ export interface SourceRecord {
   position?: number;
   version?: string | number;
   publishedAt?: string;
+  /** A source from a tool's own data, not a document (#758). */
+  kind?: 'lookup';
+  credit?: SourceCredit;
 }
+
+/** Whom a tool's data is credited to, in the answer's language, and under which licence. */
+export interface SourceCredit {
+  text: string;
+  licence?: string;
+  url?: string;
+}
+
+const creditOf = (raw: unknown): SourceCredit | undefined => {
+  if (!isRecord(raw) || typeof raw.text !== 'string') return undefined;
+  return {
+    text: raw.text,
+    ...(typeof raw.licence === 'string' ? { licence: raw.licence } : {}),
+    ...(typeof raw.url === 'string' ? { url: raw.url } : {}),
+  };
+};
 
 export const excerptLength = 300;
 
@@ -228,6 +248,11 @@ const protocolProperties: Record<string, JSONSchema> = {
     type: 'object',
     description:
       'Per-call overrides. Accepts `retrieve-filter-by`, `retrieve-auto-filter` and `retrieve-top-k` (1 to 200); any other key is refused. Optional.',
+  },
+  genai_mode: {
+    type: 'string',
+    description:
+      "Run this one question in a mode the service's owner offers, such as `research`, with that mode's monthly cap per person. Optional.",
   },
 };
 
@@ -397,7 +422,7 @@ export const defaultInput = (
   history: History[],
 ): Input => ({
   ...(query ? { parts: [{ mime: 'text/plain', body: { kind: 'text', text: query } }] } : {}),
-  data: { ...args, query: query ?? '', history },
+  data: { ...withoutSteering(args), query: query ?? '', history },
 });
 
 export interface ToolOutput {
@@ -410,8 +435,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const isSource = (v: unknown): v is SourceRecord => isRecord(v) && typeof v.chunkId === 'string';
 
-const toChunk = (record: SourceRecord): Record<string, unknown> => {
+export const sourceChunk = (record: SourceRecord): Record<string, unknown> => {
   const s = withPlainHeadings(record);
+  const credit = creditOf(s.credit);
   return {
     chunk_id: s.chunkId,
     ...(s.document === undefined ? {} : { doc_num: s.document }),
@@ -425,6 +451,8 @@ const toChunk = (record: SourceRecord): Record<string, unknown> => {
     ...(s.headers?.length
       ? { metadata: Object.fromEntries(s.headers.map((h, i) => [`Header ${i + 1}`, h])) }
       : {}),
+    ...(s.kind === 'lookup' ? { kind: s.kind } : {}),
+    ...(credit ? { credit } : {}),
   };
 };
 
@@ -575,7 +603,7 @@ export const defaultOutput = (parts: Part[]): ToolOutput => {
   for (const p of parts) {
     if (p.mime !== SOURCES_MIME || p.body.kind !== 'json' || !isRecord(p.body.json)) continue;
     const body = p.body.json;
-    if (Array.isArray(body.sources)) chunks.push(...body.sources.filter(isSource).map(toChunk));
+    if (Array.isArray(body.sources)) chunks.push(...body.sources.filter(isSource).map(sourceChunk));
     for (const [from, to] of Object.entries(extras))
       if (body[from] !== undefined) structured[to] = body[from];
   }

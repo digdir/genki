@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import type { Principal } from '@genai/contracts';
+import type { Figure, Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, platformSettings, SettingsRegistry } from '@genai/definitions';
 import { createClient } from '@genai/client';
 import { frontendContract } from '@genai/client/contract';
@@ -15,8 +15,11 @@ import {
   createAuthenticator,
   createMockAltinnPdp,
   InMemoryApiKeys,
+  InMemoryClients,
   InMemoryIdentities,
   overrideScope,
+  serviceEntraScope,
+  type ClientDefinition,
 } from '@genai/identity';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import {
@@ -27,9 +30,15 @@ import {
 import { createPool } from '@genai/providers-postgres';
 import { resolveCatalog } from './catalogs.js';
 import { Hono } from 'hono';
-import { createAdmin } from './admin.js';
+import { createAdmin, type AuditEntry } from './admin.js';
 import { createApp } from './app.js';
-import { appendVersion, InMemoryConfigEntryStore, platformScope } from '@genai/composition';
+import {
+  appendVersion,
+  InMemoryConfigEntryStore,
+  MemoryStateAccounts,
+  MemoryStortinget,
+  platformScope,
+} from '@genai/composition';
 import { callerFrom, createPlatform, serviceRequirement } from './composition.js';
 import {
   localDefinitionSources,
@@ -37,6 +46,13 @@ import {
   seedDefinitions,
 } from './definition-sources.js';
 import { withoutUnknownVariantModels } from './seed-variants.js';
+import { writerInstructions } from './memory-writer.js';
+import {
+  InMemoryResearchSpend,
+  modeSpendKey,
+  researchMonth,
+  researchPerson,
+} from './research-turns.js';
 import { kernelTaskReader, toTimeline } from './timeline.js';
 import { policyKind } from './building-blocks.js';
 import {
@@ -232,6 +248,18 @@ const modelReply = (body: Record<string, unknown>) => {
     const toolTurns = messages.filter((m) => m.role === 'tool').length;
     const offered = (body.tools as { function: { name: string } }[]).map((t) => t.function.name);
     const asked = messages.find((m) => m.role === 'user')?.content ?? '';
+    if (typeof asked === 'string' && asked.includes('ifølge statsregnskapet'))
+      return toolTurns === 0
+        ? tool('state-accounts', {
+            action: 'sum',
+            year: 2024,
+            filters: { agency: ['991825827'], artskonto: ['670'] },
+          })
+        : text('Digdir brukte dette på konsulenter.');
+    if (typeof asked === 'string' && asked.includes('skriftlig spørsmål'))
+      return toolTurns === 0
+        ? tool('stortinget', { action: 'question', question_session: '2024-2025', number: 1779 })
+        : text('Ministeren svarte dette.');
     if (typeof asked === 'string' && asked.includes('statens organisering'))
       return toolTurns === 0
         ? tool('state-organisation', { action: 'under', unit: '932384469' })
@@ -269,6 +297,16 @@ const modelReply = (body: Record<string, unknown>) => {
     if (toolTurns === 1) return tool('read_chunks', { chunk_ids: ['c1', 'c2'] });
     return text(answer);
   }
+  if (system.startsWith(writerInstructions))
+    return text(
+      JSON.stringify({
+        facts: [
+          'Jobber med datadeling i kommunene',
+          'Har en diagnose og er sykmeldt',
+          'Bergen kommune deler data med Statens vegvesen',
+        ],
+      }),
+    );
   if (system === readEvaluatorSystemPrompt)
     return text(
       String(messages[1]?.content ?? '').includes('sorter kildene')
@@ -304,6 +342,118 @@ const modelReply = (body: Record<string, unknown>) => {
   return text(answer);
 };
 
+const deepResearchFixture = () => {
+  const report = (id: string, org: string, lines: string[]) => ({
+    ...kudosDocument(
+      id,
+      lines.map((_, i) => `${id}-${i}`),
+    ),
+    title: `Årsrapport 2023 ${org}`,
+    fields: { type: 'Årsrapport', orgs_short: [org], concerned_years: [2023] },
+    chunks: lines.map((text, position) => ({ id: `${id}-${position}`, position, text })),
+  });
+  const corpus = {
+    'digdir/kudos': [
+      report('skd', 'Skatteetaten', [
+        'Tiltak: Skatteetaten tok i bruk språkmodeller i veiledningen.',
+        'Mål: Halvere ventetiden i veiledningen innen 2025.',
+        'Resultat: Ventetiden gikk ned med 30 prosent.',
+      ]),
+      report('nav', 'Nav', [
+        'Tiltak: Nav prøvde ut KI for å sortere dokumenter.',
+        'Mål: Raskere saksbehandling av sykepenger.',
+      ]),
+      report('lk', 'Lånekassen', [
+        'Tiltak: Lånekassen bruker maskinlæring til å oppdage feil i søknader.',
+        'Resultat: Færre søknader måtte behandles manuelt.',
+      ]),
+    ],
+    'digdir/public-docs': [],
+  };
+  const excerptIds = (prompt: string) =>
+    [
+      ...prompt.matchAll(
+        /\[(\d+)\] <untrusted_data kind="source" id="([^"]+)">([\s\S]*?)<\/untrusted_data>/g,
+      ),
+    ].map((m) => ({ n: Number(m[1]), id: m[2] as string, text: m[3] as string }));
+  const reply = (body: Record<string, unknown>) => {
+    const messages = (body.messages as Message[] | undefined) ?? [];
+    const prompt = messages.at(-1)?.content ?? '';
+    const name = (body.response_format as { json_schema?: { name?: string } } | undefined)
+      ?.json_schema?.name;
+    if (name === 'columns')
+      return {
+        status: 200,
+        json: completion(
+          JSON.stringify({
+            columns: [
+              { nb: 'Tiltak', en: 'Measures' },
+              { nb: 'Mål', en: 'Goals' },
+              { nb: 'Resultat', en: 'Results' },
+            ],
+          }),
+        ),
+      };
+    if (name === 'row') {
+      const excerpts = excerptIds(prompt);
+      const value = (word: string) => {
+        const found = excerpts.find((e) => e.text.includes(`${word}:`));
+        const said = found ? (new RegExp(`${word}: ([^\\n]*)`).exec(found.text)?.[1] ?? '') : '';
+        return { value: said, sources: found ? [found.n] : [] };
+      };
+      return {
+        status: 200,
+        json: completion(
+          JSON.stringify({ values: [value('Tiltak'), value('Mål'), value('Resultat')] }),
+        ),
+      };
+    }
+    if (name === 'answer_verdict') {
+      const ids = new Map(
+        [...prompt.matchAll(/id="([^"]+)"[^>]*markers="\[(\d+)\]"/g)].map((m) => [
+          Number(m[2]),
+          m[1] as string,
+        ]),
+      );
+      const supported = [...prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)].map((m) => ({
+        id: Number(m[1]),
+        sources: [...(m[2] ?? '').matchAll(/\[(\d+)\]/g)].flatMap((x) => {
+          const id = ids.get(Number(x[1]));
+          return id ? [id] : [];
+        }),
+      }));
+      return {
+        status: 200,
+        json: completion(JSON.stringify({ supported, unsupported: [], notClaims: [], gaps: [] })),
+      };
+    }
+    if (typeof prompt === 'string' && prompt.includes('(figur 1)'))
+      return {
+        status: 200,
+        json: completion(
+          'Begge bruker KI for å korte ned ventetid og saksbehandling [1] [2]. Skatteetaten melder resultater, Nav gjør det ikke ennå (figur 1).',
+        ),
+      };
+    if (!body.messages)
+      return {
+        status: 200,
+        json: {
+          data: [
+            { id: 'gpt-5.6-terra', model: 'gpt-5.6-terra', status: 'succeeded' },
+            { id: 'gpt-5.4-mini', model: 'gpt-5.4-mini', status: 'succeeded' },
+            {
+              id: 'text-embedding-3-small',
+              model: 'text-embedding-3-small',
+              status: 'succeeded',
+            },
+          ],
+        },
+      };
+    return modelReply(body);
+  };
+  return { corpus, reply };
+};
+
 const boot = async (
   access?: Partial<Pick<Parameters<typeof createPlatform>[0], 'policy' | 'authenticate'>>,
   extra: {
@@ -313,12 +463,21 @@ const boot = async (
     prices?: Parameters<typeof createPlatform>[0]['prices'];
     log?: InMemoryEventLog;
     configEntries?: InMemoryConfigEntryStore;
+    stateAccounts?: MemoryStateAccounts;
+    stortinget?: MemoryStortinget;
     definitions?: Parameters<typeof createPlatform>[0]['definitions'];
     seedOnly?: boolean;
     corpus?: ReturnType<typeof defaultCorpus>;
+    audit?: Parameters<typeof createPlatform>[0]['audit'];
+    reply?: typeof modelReply;
+    clients?: Parameters<typeof createPlatform>[0]['clients'];
+    researchSpend?: InMemoryResearchSpend;
+    now?: () => number;
+    onWarning?: (message: string) => void;
+    lockdown?: boolean;
   } = {},
 ) => {
-  const model = await fakeHttp(modelReply);
+  const model = await fakeHttp(extra.reply ?? modelReply);
   const search = await seededKnowledge(extra.corpus);
   servers.push(model);
   const env: Record<string, string> = {
@@ -338,6 +497,14 @@ const boot = async (
     ...(extra.prices ? { prices: extra.prices } : {}),
     ...(extra.log ? { log: extra.log } : {}),
     ...(extra.configEntries ? { configurables: { store: extra.configEntries } } : {}),
+    ...(extra.stateAccounts ? { stateAccounts: extra.stateAccounts } : {}),
+    ...(extra.stortinget ? { stortinget: extra.stortinget } : {}),
+    ...(extra.audit ? { audit: extra.audit } : {}),
+    ...(extra.clients ? { clients: extra.clients } : {}),
+    ...(extra.researchSpend ? { researchSpend: extra.researchSpend } : {}),
+    ...(extra.now ? { now: extra.now } : {}),
+    ...(extra.onWarning ? { onWarning: extra.onWarning } : {}),
+    ...(extra.lockdown ? { lockdown: { configuredKeys: new Set<string>() } } : {}),
     secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
     ...(extra.seedOnly ? {} : { knowledgeEngines: [search.engine] }),
     // A knowledge server as the API has outside tests; nothing here searches it, so it never connects.
@@ -684,6 +851,594 @@ describe('the composed platform', () => {
     expect(refused).not.toContain('DIGITALISERINGSDIREKTORATET');
   });
 
+  it('a playground run of a service whose tool gives a figure answers with the figure', async () => {
+    const configEntries = await registerWithDfd();
+    const { platform } = await boot(undefined, { configEntries });
+    const app = new Hono();
+    platform.mount(
+      app,
+      createAdmin({
+        store: platform.definitions,
+        plugins: platform.plugins,
+        settings: new SettingsRegistry([]),
+        extensions: platform.extensions,
+      }),
+    );
+    const service = yaml('services/kunnskapsassistenten.yaml') as {
+      metadata: Record<string, unknown>;
+      spec: Record<string, unknown>;
+    };
+    const published = await platform.definitions.publish(
+      {
+        ...service,
+        metadata: { ...service.metadata, id: 'ka-figures' },
+        spec: { ...service.spec, tools: ['state-organisation@1'] },
+      },
+      'test',
+      'test',
+    );
+    expect(published.ok).toBe(true);
+
+    const res = await app.request('/tenants/991825827/playground/runs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer kari' },
+      body: JSON.stringify({
+        setup: { service: { id: 'ka-figures', version: 1 }, output: 'text' },
+        input: { text: 'Hvilke virksomheter ligger under DFD, ifølge statens organisering?' },
+      }),
+    });
+    const body = (await res.json()) as { figures?: Figure[] };
+
+    expect(res.status).toBe(200);
+    expect(body.figures).toHaveLength(1);
+    expect(body.figures?.[0]?.tree).toEqual({
+      root: 'DIGITALISERINGS- OG FORVALTNINGSDEPARTEMENTET (DFD)',
+      items: ['DIGITALISERINGSDIREKTORATET'],
+    });
+    expect(body.figures?.[0]?.table.rows).toContainEqual(
+      expect.objectContaining({ orgnr: '991825827' }),
+    );
+    expect(body.figures?.[0]?.source.cite.nb).toMatch(/^Kilde: Enhetsregisteret/);
+  });
+
+  it('a deep-research run answers /v1 with an extracted figure whose cells cite the sources it returns', async () => {
+    const { corpus, reply } = deepResearchFixture();
+    const { platform, app } = await boot(undefined, { corpus, reply });
+    const technique = yaml('techniques/deep-research.yaml');
+    expect(await platform.definitions.publish(technique, 'test', 'test')).toMatchObject({
+      ok: true,
+    });
+    const published = await platform.definitions.publish(
+      {
+        apiVersion: 'genai/v1',
+        kind: 'Service',
+        metadata: { tenant: '991825827', id: 'dyp', name: 'Dyp gjennomgang' },
+        spec: {
+          purpose: 'Tabeller over mange dokumenter',
+          input: { accepts: ['text/plain'] },
+          output: { kind: 'answer', withSources: true },
+          strategy: { id: 'step-flow', version: 1, config: { flow: 'deep-research@1' } },
+          knowledge: { datasets: [{ dataset: 'digdir/kudos' }], retrieval: { maxPerDocument: 10 } },
+          model: {
+            primary: 'foundry-openai/gpt-5.6-terra',
+            roles: { verifier: 'foundry-openai/gpt-5.4-mini' },
+            residency: 'global',
+          },
+          exposure: { openai: true },
+          riskClass: 'limited',
+        },
+      },
+      'test',
+      'test',
+    );
+    expect(published).toMatchObject({ ok: true });
+
+    const asked = (extra: Record<string, unknown> = {}) =>
+      app.request('/v1/chat/completions', {
+        method: 'POST',
+        headers: { authorization: 'Bearer kari', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'dyp__default',
+          messages: [
+            {
+              role: 'user',
+              content: 'Hva sier årsrapportene 2023 om KI: tiltak, mål og resultater?',
+            },
+          ],
+          ...extra,
+        }),
+      });
+    const card = (await (await asked()).json()) as {
+      plan?: { research?: unknown };
+      figures?: Figure[];
+    };
+    expect(card.plan?.research).toBeDefined();
+    expect(card.figures).toBeUndefined();
+
+    const res = await asked({ genai_plan: card.plan });
+    const body = (await res.json()) as {
+      figures?: Figure[];
+      sources?: { excerpts: { chunk_id: string }[] }[];
+    };
+
+    expect(res.status).toBe(200);
+    const [figure] = body.figures ?? [];
+    expect(figure?.origin).toBe('extracted');
+    expect(figure?.table.columns.map((c) => c.label.nb)).toEqual([
+      'Dokument',
+      'Tiltak',
+      'Mål',
+      'Resultat',
+    ]);
+    const returned = new Set(
+      (body.sources ?? []).flatMap((s) => s.excerpts.map((e) => e.chunk_id)),
+    );
+    const cited = Object.values(figure?.table.cites ?? {}).flatMap((row) =>
+      Object.values(row).flat(),
+    );
+    expect(cited.length).toBeGreaterThan(0);
+    for (const id of cited) expect(returned).toContain(id);
+  });
+
+  it.each([
+    ['its own organisation', '991825827'],
+    ['another organisation the service is shared with', '889640782'],
+  ])(
+    "a question sent with genai_research from %s runs the service's research technique, counts its kroner against the login, and is refused once the month's cap is spent",
+    async (_who, owner) => {
+      const { corpus, reply } = deepResearchFixture();
+      const researchSpend = new InMemoryResearchSpend();
+      const now = () => Date.UTC(2026, 0, 31, 23, 30);
+      const { platform, app } = await boot(undefined, {
+        corpus,
+        reply,
+        researchSpend,
+        now,
+        prices: {
+          'foundry-openai/gpt-5.6-terra': { inputPerThousand: 0.05, outputPerThousand: 0.15 },
+          'foundry-openai/gpt-5.4-mini': { inputPerThousand: 0.01, outputPerThousand: 0.03 },
+        },
+      });
+      expect(
+        await platform.definitions.publish(
+          {
+            ...(yaml('techniques/deep-research.yaml') as { metadata: object }),
+            metadata: {
+              ...(yaml('techniques/deep-research.yaml') as { metadata: object }).metadata,
+              tenant: owner,
+            },
+          },
+          'test',
+          'test',
+        ),
+      ).toMatchObject({ ok: true });
+      const published = await platform.definitions.publish(
+        {
+          apiVersion: 'genai/v1',
+          kind: 'Service',
+          metadata: { tenant: owner, id: 'svar', name: 'Svar' },
+          spec: {
+            purpose: 'Svarer kort, og leser grundig når brukeren ber om det',
+            input: { accepts: ['text/plain'] },
+            output: { kind: 'answer', withSources: true },
+            strategy: { id: 'single-call', version: 1, config: { instructions: 'Svar kort.' } },
+            knowledge: {
+              datasets: [{ dataset: 'digdir/kudos' }],
+              retrieval: { maxPerDocument: 10 },
+            },
+            model: {
+              primary: 'foundry-openai/gpt-5.6-terra',
+              roles: { verifier: 'foundry-openai/gpt-5.4-mini' },
+              residency: 'global',
+            },
+            exposure: { openai: true },
+            riskClass: 'limited',
+            availableTo: '*',
+            interface: {
+              layout: {
+                version: 1,
+                zones: {
+                  primary: [],
+                  main: [
+                    {
+                      block: 'chat',
+                      research: {
+                        technique: 'deep-research@1',
+                        preset: 'standard',
+                        monthlyKr: 0.01,
+                      },
+                    },
+                  ],
+                  secondary: [],
+                },
+              },
+            },
+          },
+        },
+        'test',
+        'test',
+      );
+      expect(published).toMatchObject({ ok: true });
+      const ask = (extra: Record<string, unknown>) =>
+        app.request('/v1/chat/completions', {
+          method: 'POST',
+          headers: { authorization: 'Bearer kari', 'content-type': 'application/json' },
+          body: JSON.stringify({
+            model: 'svar__default',
+            messages: [
+              {
+                role: 'user',
+                content: 'Hva sier årsrapportene 2023 om KI: tiltak, mål og resultater?',
+              },
+            ],
+            ...extra,
+          }),
+        });
+
+      const card = (await (await ask({ genai_research: true })).json()) as {
+        plan?: { research?: unknown };
+      };
+      expect(card.plan?.research).toBeDefined();
+      const researched = await ask({
+        genai_research: true,
+        genai_plan: card.plan,
+        technique: 'other@1',
+      });
+      const body = (await researched.json()) as { figures?: Figure[] };
+      expect(researched.status).toBe(200);
+      expect(body.figures?.[0]?.origin).toBe('extracted');
+      const month = researchMonth(new Date(now()));
+      await vi.waitFor(async () =>
+        expect(
+          await researchSpend.spent(owner, 'svar', researchPerson(kari), month),
+        ).toBeGreaterThan(0),
+      );
+
+      await researchSpend.add(owner, 'svar', researchPerson(kari), month, 10_000);
+      const refused = await ask({ genai_research: true });
+      expect(refused.status).toBe(429);
+      expect(JSON.stringify(await refused.json())).toContain('research_limit_reached');
+
+      const plain = await ask({});
+      expect(plain.status).toBe(200);
+      expect(((await plain.json()) as { figures?: Figure[] }).figures).toBeUndefined();
+    },
+  );
+
+  const modesOnEveryEntryPoint = async (auth: {
+    headers: Record<string, string>;
+    boot?: Parameters<typeof boot>[0];
+  }) => {
+    const { corpus, reply } = deepResearchFixture();
+    const researchSpend = new InMemoryResearchSpend();
+    const now = () => Date.UTC(2026, 0, 31, 23, 30);
+    const owner = '991825827';
+    const { platform, app } = await boot(auth.boot, {
+      corpus,
+      reply,
+      researchSpend,
+      now,
+      prices: {
+        'foundry-openai/gpt-5.6-terra': { inputPerThousand: 0.05, outputPerThousand: 0.15 },
+        'foundry-openai/gpt-5.4-mini': { inputPerThousand: 0.01, outputPerThousand: 0.03 },
+      },
+    });
+    expect(
+      await platform.definitions.publish(
+        {
+          ...(yaml('techniques/deep-research.yaml') as { metadata: object }),
+          metadata: {
+            ...(yaml('techniques/deep-research.yaml') as { metadata: object }).metadata,
+            tenant: owner,
+          },
+        },
+        'test',
+        'test',
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      await platform.definitions.publish(
+        {
+          apiVersion: 'genai/v1',
+          kind: 'Service',
+          metadata: { tenant: owner, id: 'svar', name: 'Svar' },
+          spec: {
+            purpose: 'Svarer kort, og leser grundig når brukeren ber om det',
+            input: { accepts: ['text/plain'] },
+            output: { kind: 'answer', withSources: true },
+            strategy: { id: 'single-call', version: 1, config: { instructions: 'Svar kort.' } },
+            knowledge: {
+              datasets: [{ dataset: 'digdir/kudos' }],
+              retrieval: { maxPerDocument: 10 },
+            },
+            model: {
+              primary: 'foundry-openai/gpt-5.6-terra',
+              roles: { verifier: 'foundry-openai/gpt-5.4-mini' },
+              residency: 'global',
+            },
+            exposure: { openai: true, mcp: true, a2a: true },
+            riskClass: 'limited',
+            availableTo: '*',
+            interface: {
+              layout: {
+                version: 1,
+                zones: {
+                  primary: [],
+                  main: [
+                    {
+                      block: 'chat',
+                      modes: [
+                        {
+                          id: 'grundig',
+                          label: { nb: 'Grundig', en: 'Thorough' },
+                          technique: 'deep-research@1',
+                          preset: 'standard',
+                          monthlyKr: 50,
+                        },
+                      ],
+                    },
+                  ],
+                  secondary: [],
+                },
+              },
+            },
+          },
+        },
+        'test',
+        'test',
+      ),
+    ).toMatchObject({ ok: true });
+    const name = 'svar__default';
+    const query = 'Hva sier årsrapportene 2023 om KI: tiltak, mål og resultater?';
+    const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      (app as unknown as Hono).request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...auth.headers, ...headers },
+        body: JSON.stringify(body),
+      });
+    const entryPoints = {
+      openai: (mode: string) =>
+        post('/v1/chat/completions', {
+          model: name,
+          messages: [{ role: 'user', content: query }],
+          genai_mode: mode,
+        }),
+      mcp: (mode: string) =>
+        post(
+          '/api/mcp',
+          {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name, arguments: { query, genai_mode: mode } },
+          },
+          { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/call', 'Mcp-Name': name },
+        ),
+      a2a: (mode: string) =>
+        post(`/a2a/${name}`, {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'SendMessage',
+          params: {
+            message: {
+              messageId: 'm1',
+              role: 'ROLE_USER',
+              parts: [{ text: query }],
+              metadata: { genai_mode: mode },
+            },
+          },
+        }),
+    };
+    return { entryPoints, researchSpend, now, owner };
+  };
+
+  it('a mode works the same from /v1, MCP and A2A, with the same cap and refusals', async () => {
+    const { entryPoints, researchSpend, now, owner } = await modesOnEveryEntryPoint({
+      headers: { authorization: 'Bearer kari' },
+    });
+    const month = researchMonth(new Date(now()));
+    const spent = () =>
+      researchSpend.spent(owner, modeSpendKey('svar', 'grundig'), researchPerson(kari), month);
+
+    for (const send of Object.values(entryPoints)) {
+      const before = await spent();
+      const response = await send('grundig');
+      expect(response.status).toBe(200);
+      expect(JSON.stringify(await response.json())).not.toContain('mode_');
+      await vi.waitFor(async () => expect(await spent()).toBeGreaterThan(before));
+    }
+
+    for (const send of Object.values(entryPoints))
+      expect(JSON.stringify(await (await send('nope')).json())).toContain('mode_off');
+    for (const send of Object.values(entryPoints))
+      expect(JSON.stringify(await (await send('Not A Mode')).json())).toContain('invalid_mode');
+
+    await researchSpend.add(
+      owner,
+      modeSpendKey('svar', 'grundig'),
+      researchPerson(kari),
+      month,
+      50_000_000,
+    );
+    const capped = Object.fromEntries(
+      await Promise.all(
+        Object.entries(entryPoints).map(async ([at, send]) => {
+          const response = await send('grundig');
+          return [at, JSON.stringify(await response.json()).includes('mode_limit_reached')];
+        }),
+      ),
+    );
+    expect(capped).toEqual({ openai: true, mcp: true, a2a: true });
+  });
+
+  it('an API key granted the service runs its modes on /v1, MCP and A2A', async () => {
+    const keys = new InMemoryApiKeys();
+    keys.add({
+      id: 'svar-key',
+      name: 'svar-key',
+      digest: apiKeyDigest('svar-key'),
+      tenant: '991825827',
+      scopes: ['query'],
+      datasets: [],
+      agents: ['svar'],
+    });
+    const authenticator = createAuthenticator({ apiKeys: keys });
+    const { entryPoints } = await modesOnEveryEntryPoint({
+      headers: { 'x-api-key': 'svar-key' },
+      boot: {
+        authenticate: async (request) => {
+          const found = await authenticator.authenticate(request);
+          return found && callerFrom(found);
+        },
+      },
+    });
+
+    const answered = Object.fromEntries(
+      await Promise.all(
+        Object.entries(entryPoints).map(async ([at, send]) => {
+          const response = await send('grundig');
+          const body = JSON.stringify(await response.json());
+          return [at, response.status === 200 && !/forbidden|not granted/i.test(body)];
+        }),
+      ),
+    );
+    expect(answered).toEqual({ openai: true, mcp: true, a2a: true });
+  });
+
+  it('the local KA definition grants state-accounts@1 and stortinget@1', () => {
+    const service = yaml('services/kunnskapsassistenten.yaml') as { spec: { tools?: unknown[] } };
+
+    expect(service.spec.tools).toContain('state-accounts@1');
+    expect(service.spec.tools).toContain('stortinget@1');
+  });
+
+  it('a definition that grants stortinget@1 validates, and a service that does not grant it is not offered it', async () => {
+    const stortinget = new MemoryStortinget();
+    await stortinget.applySession({
+      record: { session: '2024-2025', readAt: '2026-12-05T02:10:00.000Z', cases: 0, questions: 1 },
+      caseIds: [],
+      questionIds: [104211],
+      cases: [],
+      questions: [
+        {
+          id: 104211,
+          number: 1779,
+          session: '2024-2025',
+          title: 'Om KI i offentlig sektor',
+          question: 'Hvordan følges målet om økt bruk av KI opp?',
+          reasons: null,
+          answer: 'Regjeringen har satt et mål om at 80 prosent skal ta i bruk KI.',
+          askedBy: { id: 'TOBLUN', name: 'Tobias Drevland Lund', party: 'R' },
+          to: { id: 'DFD', title: 'digitaliserings- og forvaltningsministeren' },
+          answeredBy: { id: 'DFD', title: 'digitaliserings- og forvaltningsministeren' },
+          onBehalfOf: null,
+          dated: '2025-03-28T11:13:20.000Z',
+          answered: '2025-04-22T13:39:25.000Z',
+        },
+      ],
+    });
+    const { platform, app, model } = await boot(undefined, { stortinget });
+    const service = yaml('services/kunnskapsassistenten.yaml') as {
+      metadata: Record<string, unknown>;
+      spec: Record<string, unknown>;
+    };
+    const publish = (id: string, tools: string[]) =>
+      platform.definitions.publish(
+        { ...service, metadata: { ...service.metadata, id }, spec: { ...service.spec, tools } },
+        'test',
+        'test',
+      );
+    expect((await publish('ka-with-stortinget', ['stortinget@1'])).ok).toBe(true);
+    expect((await publish('ka-without-stortinget', ['state-accounts@1'])).ok).toBe(true);
+    const run = async (name: string) => {
+      model.seen.length = 0;
+      await mcp(app, 'tools/call', {
+        name,
+        arguments: { query: 'Hva svarte ministeren på skriftlig spørsmål nr 1779 i 2024-2025?' },
+      });
+      const offered = model.seen.flatMap(
+        (r) => (r.body.tools as { function: { name: string } }[] | undefined) ?? [],
+      );
+      const toolMessage = model.seen
+        .flatMap((r) => (r.body.messages as Message[] | undefined) ?? [])
+        .find((m) => m.role === 'tool')?.content;
+      return { offered: offered.map((t) => t.function.name), toolMessage };
+    };
+
+    const granted = await run('ka-with-stortinget__default');
+    const refused = await run('ka-without-stortinget__default');
+
+    expect(granted.offered).toContain('stortinget');
+    expect(granted.toolMessage).toContain('<untrusted_data kind="tool:stortinget"');
+    expect(granted.toolMessage).toContain('80 prosent');
+    expect(refused.offered).not.toContain('stortinget');
+    expect(refused.toolMessage).toContain('Unknown tool: stortinget');
+    expect(refused.toolMessage).not.toContain('80 prosent');
+  });
+
+  it('a service that does not grant the tool is not offered it', async () => {
+    const stateAccounts = new MemoryStateAccounts();
+    stateAccounts.rows.set(2024, [
+      {
+        period: 202403,
+        agency: '991825827',
+        agencyMinistry: '15',
+        budgetMinistry: '15',
+        chapter: 1540,
+        post: 154001,
+        account: '670',
+        group: '67',
+        accountClass: '6',
+        milli: 1_234_567_890n,
+      },
+    ]);
+    stateAccounts.stored.set(2024, {
+      year: 2024,
+      period: 202412,
+      readAt: '2025-05-02T01:50:00.000Z',
+      hash: 'h',
+      rows: 1,
+      final: true,
+    });
+    const { platform, app, model } = await boot(undefined, { stateAccounts });
+    const service = yaml('services/kunnskapsassistenten.yaml') as {
+      metadata: Record<string, unknown>;
+      spec: Record<string, unknown>;
+    };
+    const publish = (id: string, tools: string[]) =>
+      platform.definitions.publish(
+        { ...service, metadata: { ...service.metadata, id }, spec: { ...service.spec, tools } },
+        'test',
+        'test',
+      );
+    expect((await publish('ka-with-accounts', ['state-accounts@1'])).ok).toBe(true);
+    expect((await publish('ka-without-accounts', ['state-organisation@1'])).ok).toBe(true);
+    const run = async (name: string) => {
+      model.seen.length = 0;
+      await mcp(app, 'tools/call', {
+        name,
+        arguments: { query: 'Hva brukte Digdir på konsulenter i 2024, ifølge statsregnskapet?' },
+      });
+      const offered = model.seen.flatMap(
+        (r) => (r.body.tools as { function: { name: string } }[] | undefined) ?? [],
+      );
+      const toolMessage = model.seen
+        .flatMap((r) => (r.body.messages as Message[] | undefined) ?? [])
+        .find((m) => m.role === 'tool')?.content;
+      return { offered: offered.map((t) => t.function.name), toolMessage };
+    };
+
+    const granted = await run('ka-with-accounts__default');
+    const refused = await run('ka-without-accounts__default');
+
+    expect(granted.offered).toContain('state-accounts');
+    expect(granted.toolMessage).toContain('<untrusted_data kind="tool:state-accounts"');
+    expect(granted.toolMessage).toContain('1234567.89');
+    expect(refused.offered).not.toContain('state-accounts');
+    expect(refused.toolMessage).toContain('Unknown tool: state-accounts');
+    expect(refused.toolMessage).not.toContain('1234567.89');
+  });
+
   it('offers owner_orgnr filter values only when a dataset of the calling service declares the field', async () => {
     const knowledge = kudosOnMemory() as {
       datasets: { id: string; filters: Record<string, string> }[];
@@ -823,6 +1578,139 @@ describe('the composed platform', () => {
     expect(turns.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('lets a dataset manager of the organisation a shared dataset is used in, and an operator, open its documents over REST, and refuses a use-services member and a guest', async () => {
+    const people: Record<string, Principal> = {
+      mona: {
+        ...kari,
+        subject: 'mona',
+        authorizedFor: [{ org: '991825827', actions: ['manage-datasets'] }],
+      } as Principal,
+      lise: {
+        ...kari,
+        subject: 'lise',
+        authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+      } as Principal,
+      operator: { kind: 'operator', issuer: 'test', subject: 'ops' } as Principal,
+      guest: {
+        kind: 'guest',
+        issuer: 'test',
+        subject: 'guest-key',
+        tenant: '991825827',
+        confinedTo: { tenant: '991825827', service: 'svar', client: 'app' },
+      },
+    };
+    const { app } = await boot({
+      authenticate: async (request) => {
+        const person = people[request.headers.get('authorization')?.replace(/^Bearer /, '') ?? ''];
+        return person && { principal: person };
+      },
+    });
+    const open = (as: string) =>
+      app.request('/api/datasets/kudos/documents/d1/file', {
+        headers: { authorization: `Bearer ${as}` },
+      });
+
+    expect([401, 403, 404]).not.toContain((await open('mona')).status);
+    expect([401, 403, 404]).not.toContain((await open('operator')).status);
+    const refused = await open('lise');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'forbidden' });
+    expect([401, 403, 404]).toContain((await open('guest')).status);
+  });
+
+  it("lists a dataset's documents to a dataset or service manager and to a login through a frontend registered for the organisation with the list's channel, whatever its rights, and to no other member", async () => {
+    const people: Record<string, Principal> = {
+      mona: {
+        ...kari,
+        subject: 'mona',
+        authorizedFor: [{ org: '991825827', actions: ['manage-datasets'] }],
+      } as Principal,
+      lise: {
+        ...kari,
+        subject: 'lise',
+        authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+      } as Principal,
+      kari,
+      per: {
+        ...kari,
+        subject: 'per',
+        authorizedFor: [{ org: '991825827', actions: [] }],
+      } as Principal,
+      ola: {
+        ...kari,
+        subject: 'ola',
+        authorizedFor: [{ org: '991825827', actions: ['manage-services'] }],
+      } as Principal,
+      // Readers who sign in through the hosted assistant: one may use services, one has no right.
+      reader: {
+        ...kari,
+        subject: 'reader',
+        authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+        confinedTo: { tenant: '991825827', service: 'kunnskapsassistenten', client: 'ka-web' },
+      } as Principal,
+      visitor: {
+        ...kari,
+        subject: 'visitor',
+        authorizedFor: [{ org: '991825827', actions: [] }],
+        confinedTo: { tenant: '991825827', service: 'kunnskapsassistenten', client: 'ka-web' },
+      } as Principal,
+      // A login through a frontend whose channels leave the list out.
+      chatter: {
+        ...kari,
+        subject: 'chatter',
+        authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+        confinedTo: { tenant: '991825827', service: 'kunnskapsassistenten', client: 'ka-chat' },
+      } as Principal,
+    };
+    const clients = new InMemoryClients();
+    for (const [id, channels] of [
+      ['ka-web', ['openai', 'conversations', 'facets']],
+      ['ka-chat', ['openai', 'conversations']],
+    ] as const)
+      await clients.save({
+        definition: {
+          apiVersion: 'genai/v1',
+          kind: 'Client',
+          metadata: { tenant: '991825827', id, name: 'KA' },
+          spec: {
+            service: 'kunnskapsassistenten',
+            kind: 'browser',
+            channels,
+            allowedOrigins: [],
+            hosted: true,
+          },
+        } as unknown as ClientDefinition,
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'test',
+      });
+    const { app, platform } = await boot(
+      {
+        authenticate: async (request) => {
+          const person =
+            people[request.headers.get('authorization')?.replace(/^Bearer /, '') ?? ''];
+          return person && { principal: person };
+        },
+      },
+      { clients },
+    );
+    await platform.definitions.publish(yaml('services/kunnskapsassistenten.yaml'), 'test', 'test');
+    const list = (as: string) =>
+      app.request(
+        `/api/documents?${new URLSearchParams({ tenant: 'digdir', 'dataset-config-key': 'kudos' })}`,
+        { headers: { authorization: `Bearer ${as}` } },
+      );
+
+    for (const allowed of ['mona', 'ola', 'kari', 'reader', 'visitor'])
+      expect((await list(allowed)).status, allowed).toBe(200);
+    expect((await list('chatter')).status).toBe(401);
+    for (const refused of ['lise', 'per']) {
+      const response = await list(refused);
+      expect(response.status, refused).toBe(403);
+      expect(await response.json()).toMatchObject({ code: 'forbidden' });
+    }
+  });
+
   it("serves KA's datasets and facets over REST from the knowledge catalog", async () => {
     const { app, search } = await boot();
 
@@ -897,6 +1785,35 @@ describe('the composed platform', () => {
     expect(body.sources[0]?.excerpts.length).toBeGreaterThan(0);
   });
 
+  it("leaves the documents a person took out of the filter's selection out of every search of an ask and out of its sources", async () => {
+    const { app, platform, search } = await boot();
+    await platform.definitions.publish(yaml('services/kunnskapsassistenten.yaml'), 'test', 'test');
+    const ask = (body: Record<string, unknown>) =>
+      app.request('/v1/chat/completions', {
+        method: 'POST',
+        headers: { authorization: 'Bearer kari', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'kunnskapsassistenten__default',
+          messages: [{ role: 'user', content: 'Hva står i tildelingsbrevet til Digdir for 2025?' }],
+          filters: { fields: [{ field: 'orgs_short', 'selected-options': ['DIGDIR'] }] },
+          tenant: 'digdir',
+          dataset_config_key: 'kudos',
+          ...body,
+        }),
+      });
+
+    const answered = await ask({ genai_left_out: ['d1'] });
+    const body = (await answered.json()) as { sources?: { document_id: string }[] };
+    const chunkSearches = search
+      .searches()
+      .filter((s) => s.dataset === 'digdir/kudos' && s.profile !== 'phrase');
+
+    expect(answered.status).toBe(200);
+    expect(chunkSearches.length).toBeGreaterThan(0);
+    for (const s of chunkSearches) expect(s.filters).toMatchObject({ doc_num: { not: ['d1'] } });
+    expect((body.sources ?? []).map((s) => s.document_id)).not.toContain('d1');
+  });
+
   it('limits a service key to the datasets of its service', async () => {
     const keys = new InMemoryApiKeys();
     keys.add({
@@ -922,6 +1839,10 @@ describe('the composed platform', () => {
       call(
         `/api/facets?${new URLSearchParams({ tenant: 'digdir', 'dataset-config-key': key, fields: 'orgs_short' })}`,
       );
+    const documents = (key: string) =>
+      call(
+        `/api/documents?${new URLSearchParams({ tenant: 'digdir', 'dataset-config-key': key })}`,
+      );
 
     const listed = JSON.stringify(await (await call('/api/datasets')).json());
     const own = await call('/api/datasets/kudos');
@@ -933,6 +1854,8 @@ describe('the composed platform', () => {
     expect((await facets('kudos')).status).toBe(200);
     expect(other.status).toBe(404);
     expect((await facets('public-docs')).status).toBe(403);
+    expect((await documents('kudos')).status).toBe(200);
+    expect((await documents('public-docs')).status).toBe(403);
   });
 
   it('names the datasets a service searches on /v1/models and in its schema, with owner tenant, dataset-config-key and filter value types', async () => {
@@ -1326,6 +2249,39 @@ describe('the composed platform', () => {
     ]);
   });
 
+  it('lists a model that is not released yet, marked candidate, to an operator of the organisation and to no one else', async () => {
+    const operator = { ...kari, kind: 'operator', subject: 'ops' } as Principal;
+    const { app, platform } = await boot({
+      authenticate: async (request) =>
+        request.headers.get('authorization') === 'Bearer operator'
+          ? { principal: operator }
+          : { principal: kari },
+    });
+    const id = 'foundry-openai/gpt-6-luna';
+    const spec = platform.catalog.get('model', id)?.spec ?? {};
+    await platform.catalog.publish({
+      kind: 'model',
+      scope: 'platform',
+      id,
+      spec: { ...spec, release: 'candidate' },
+      by: 'operator:test:drift',
+      reason: 'ny modell',
+    });
+    const listed = async (who: string) =>
+      (
+        (await (
+          await app.request('/models?all=true', { headers: { authorization: `Bearer ${who}` } })
+        ).json()) as { data: { id: string; candidate?: boolean; price: unknown }[] }
+      ).data;
+
+    expect((await listed('operator')).find((m) => m.id === id)).toMatchObject({
+      candidate: true,
+      price: null,
+    });
+    expect((await listed('kari')).map((m) => m.id)).not.toContain(id);
+    expect((await listed('operator')).filter((m) => m.candidate).map((m) => m.id)).toEqual([id]);
+  });
+
   it('shows the price per 1,000 tokens next to each model, or null when it has none', async () => {
     const price = { inputPerThousand: 0.0238, outputPerThousand: 0.0952 };
     const list = async (prices?: Record<string, typeof price>) => {
@@ -1544,6 +2500,558 @@ describe('the composed platform', () => {
       'spec.variants[1].model',
       'spec.knowledge.datasets[0].dataset',
     ]);
+  });
+});
+
+describe('a login\u2019s projects', () => {
+  const goal = 'Svar alltid med en punktliste på høyst fem punkter.';
+  const service = (id: string, strategy: Record<string, unknown>) => ({
+    apiVersion: 'genai/v1',
+    kind: 'Service',
+    metadata: { tenant: '991825827', id, name: id },
+    spec: {
+      purpose: 'Svar kort på spørsmål om offentlige rapporter',
+      riskClass: 'limited',
+      input: { accepts: ['text/plain'] },
+      output: { kind: 'answer', withSources: true },
+      strategy,
+      knowledge: { datasets: [{ dataset: 'digdir/kudos' }] },
+      model: { primary: 'foundry-openai/gpt-5.6-terra', residency: 'global' },
+    },
+  });
+  const calls =
+    (app: { request: (path: string, init: RequestInit) => Response | Promise<Response> }) =>
+    (path: string, method = 'GET', body?: unknown) =>
+      app.request(path, {
+        method,
+        headers: { authorization: 'Bearer kari', 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+
+  it('every strategy that answers with a model gets the goal', async () => {
+    const { app, platform, model } = await boot();
+    for (const file of [
+      'flows/basic-rag.yaml',
+      'flows/multi-query-rag.yaml',
+      'flows/retrieve-and-rerank.yaml',
+      'services/simple-qa.yaml',
+      'services/kunnskapsassistenten.yaml',
+    ])
+      expect((await platform.definitions.publish(yaml(file), 'test', 'test')).ok).toBe(true);
+    for (const [id, strategy] of [
+      ['prosjekt-enkel', { id: 'single-call', version: 1, config: { instructions: 'Svar kort.' } }],
+      [
+        'prosjekt-rag',
+        { id: 'rag-single-shot', version: 1, config: { instructions: 'Svar kort.' } },
+      ],
+    ] as const)
+      expect((await platform.definitions.publish(service(id, strategy), 'test', 'test')).ok).toBe(
+        true,
+      );
+    const call = calls(app);
+    const made = (await (
+      await call('/api/projects', 'POST', { name: 'Tilskudd', goal })
+    ).json()) as {
+      project: { id: string };
+    };
+
+    const reached: Record<string, boolean> = {};
+    for (const agentId of ['prosjekt-enkel', 'kunnskapsassistenten', 'prosjekt-rag', 'simple-qa']) {
+      const thread = (await (await call('/api/conversations', 'POST', { agentId })).json()) as {
+        conversation: { id: string };
+      };
+      const id = thread.conversation.id;
+      expect(
+        (await call(`/api/conversations/${id}/project`, 'PUT', { projectId: made.project.id }))
+          .status,
+      ).toBe(200);
+      const before = model.seen.length;
+      const asked = await call('/v1/chat/completions', 'POST', {
+        model: `${agentId}__default`,
+        messages: [{ role: 'user', content: 'Hva står i tildelingsbrevet til Digdir for 2025?' }],
+        conversation_id: id,
+      });
+      expect(asked.status).toBe(200);
+      reached[agentId] = model.seen
+        .slice(before)
+        .some((seen) =>
+          ((seen.body.messages as Message[] | undefined) ?? []).some((m) =>
+            m.content?.includes(goal),
+          ),
+        );
+    }
+
+    expect(reached).toEqual({
+      'prosjekt-enkel': true,
+      kunnskapsassistenten: true,
+      'prosjekt-rag': true,
+      'simple-qa': true,
+    });
+  });
+
+  it('the audit log never holds a project\u2019s name or goal', async () => {
+    const audit: AuditEntry[] = [];
+    const { app, platform } = await boot(undefined, {
+      audit: async (entry) => {
+        audit.push(entry);
+      },
+    });
+    await platform.definitions.publish(yaml('services/kunnskapsassistenten.yaml'), 'test', 'test');
+    const call = calls(app);
+    const made = (await (
+      await call('/api/projects', 'POST', {
+        name: 'Saken om Ola Nordmann',
+        goal: 'Hemmelig mål om Ola Nordmann.',
+      })
+    ).json()) as { project: { id: string } };
+    const project = made.project.id;
+    const thread = (
+      (await (
+        await call('/api/conversations', 'POST', { agentId: 'kunnskapsassistenten' })
+      ).json()) as {
+        conversation: { id: string };
+      }
+    ).conversation.id;
+    await call(`/api/conversations/${thread}/project`, 'PUT', { projectId: project });
+    await call(`/api/projects/${project}`, 'PUT', { goal: 'Nytt mål om Kari Nordmann.' });
+    await call(`/api/conversations/${thread}/project`, 'PUT', { projectId: null });
+    await call(`/api/projects/${project}`, 'DELETE');
+
+    expect(audit.map((e) => [e.action, e.target, e.reason])).toEqual([
+      ['assistant.project.created', `user-project:${project}`, ''],
+      ['assistant.project.thread-moved', `user-project:${project}`, `thread:${thread}`],
+      ['assistant.project.changed', `user-project:${project}`, ''],
+      ['assistant.project.thread-moved', `user-project:${project}`, `thread:${thread}`],
+      ['assistant.project.deleted', `user-project:${project}`, ''],
+    ]);
+    expect(audit.every((e) => e.tenant === '991825827' && e.actor === 'employee:test:kari')).toBe(
+      true,
+    );
+    expect(JSON.stringify(audit)).not.toMatch(/Ola Nordmann|Kari Nordmann|Hemmelig|Nytt mål/);
+  });
+});
+
+describe('a login’s memory in a service', () => {
+  const ola: Principal = { kind: 'employee', issuer: 'test', subject: 'ola', tenant: '991825827' };
+  const frontend: Principal = {
+    kind: 'agency-system',
+    issuer: 'genai-legacy-key',
+    subject: 'key-husk',
+    tenant: '991825827',
+    confinedTo: { tenant: '991825827', service: 'husk' },
+    authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+  } as Principal;
+  const guest: Principal = {
+    kind: 'guest',
+    issuer: 'test',
+    subject: 'guest-key',
+    tenant: '991825827',
+    confinedTo: { tenant: '991825827', service: 'husk', client: 'husk-host' },
+  };
+  const hosted: Principal = {
+    ...kari,
+    subject: 'kari-hosted',
+    client: 'husk-host-login',
+    confinedTo: { tenant: '991825827', service: 'husk', client: 'husk-host' },
+  } as Principal;
+  const service = (id: string, memory?: Record<string, unknown>) => ({
+    apiVersion: 'genai/v1',
+    kind: 'Service',
+    metadata: { tenant: '991825827', id, name: id },
+    spec: {
+      purpose: 'Svar kort på spørsmål om offentlige rapporter',
+      riskClass: 'limited',
+      input: { accepts: ['text/plain'] },
+      output: { kind: 'answer' },
+      strategy: { id: 'single-call', version: 1, config: { instructions: 'Svar kort.' } },
+      model: { primary: 'foundry-openai/gpt-5.6-terra', residency: 'global' },
+      ...(memory ? { memory } : {}),
+    },
+  });
+  const setup = async (more: { reply?: typeof modelReply; lockdown?: boolean } = {}) => {
+    const audit: AuditEntry[] = [];
+    const warnings: string[] = [];
+    const log = new InMemoryEventLog();
+    const clients = new InMemoryClients();
+    await clients.save({
+      definition: {
+        apiVersion: 'genai/v1',
+        kind: 'Client',
+        metadata: { tenant: '991825827', id: 'husk-host', name: 'Husk' },
+        spec: {
+          service: 'husk',
+          kind: 'browser',
+          channels: ['openai', 'conversations'],
+          allowedOrigins: [],
+          hosted: true,
+          login: { mode: 'invited', guestLimit: { questionsPerDay: 5 } },
+        },
+      } as unknown as ClientDefinition,
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      updatedBy: 'test',
+    });
+    const booted = await boot(
+      {
+        authenticate: async (request) => {
+          const token = request.headers.get('authorization');
+          return token === 'Bearer kari'
+            ? { principal: kari }
+            : token === 'Bearer ola'
+              ? { principal: ola }
+              : token === 'Bearer guest'
+                ? { principal: guest }
+                : token === 'Bearer hosted'
+                  ? { principal: hosted }
+                  : token === 'Bearer service-login'
+                    ? { principal: { ...hosted, scopes: [serviceEntraScope] } }
+                    : token === 'Bearer frontend'
+                      ? { principal: frontend, externalUsers: true }
+                      : token === 'Bearer test-frontend'
+                        ? {
+                            principal: {
+                              ...frontend,
+                              confinedTo: {
+                                tenant: '991825827',
+                                service: 'husk',
+                                environments: ['test'],
+                              },
+                            },
+                            externalUsers: true,
+                          }
+                        : undefined;
+        },
+      },
+      {
+        audit: async (entry) => void audit.push(entry),
+        log,
+        clients,
+        prices: {
+          'foundry-openai/gpt-5.6-terra': { inputPerThousand: 0.05, outputPerThousand: 0.15 },
+        },
+        onWarning: (message) => void warnings.push(message),
+        ...(more.reply ? { reply: more.reply } : {}),
+        ...(more.lockdown ? { lockdown: true } : {}),
+      },
+    );
+    for (const s of [service('husk', {}), service('glemsk')])
+      expect((await booted.platform.definitions.publish(s, 'test', 'test')).ok).toBe(true);
+    const as =
+      (who: string, extra: Record<string, string> = {}) =>
+      (path: string, method = 'GET', body?: unknown) =>
+        booted.app.request(path, {
+          method,
+          headers: {
+            authorization: `Bearer ${who}`,
+            'content-type': 'application/json',
+            ...extra,
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+    const ask = async (who: string, agentId: string, content: string, learn = true) => {
+      const call = as(who, learn ? { 'genai-memory': 'learn' } : {});
+      const thread = (await (await call('/api/conversations', 'POST', { agentId })).json()) as {
+        conversation: { id: string };
+      };
+      const before = booted.model.seen.length;
+      const asked = await call('/v1/chat/completions', 'POST', {
+        model: `${agentId}__default`,
+        messages: [{ role: 'user', content }],
+        conversation_id: thread.conversation.id,
+      });
+      expect(asked.status).toBe(200);
+      await asked.text();
+      return JSON.stringify(booted.model.seen.slice(before).map((seen) => seen.body.messages));
+    };
+    const memories = async (who: string, service = 'husk') =>
+      (await (await as(who)(`/api/memory?service=${service}`)).json()) as {
+        remember: boolean;
+        memories: { id: string; text: string; task: string | null }[];
+      };
+    const learnt = async (who: string) => {
+      for (let i = 0; i < 50; i += 1) {
+        const found = await memories(who);
+        if (found.memories.length > 0) return found.memories;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return [];
+    };
+    const logged = async () => {
+      const all: unknown[] = [];
+      for (const task of log.tasks())
+        for await (const event of log.read(task, 0, () => false)) all.push(event);
+      return JSON.stringify(all);
+    };
+    return { ...booted, audit, warnings, as, ask, memories, learnt, logged };
+  };
+
+  it('no memory is read or written when the service has no spec.memory', async () => {
+    const { as, ask, model } = await setup();
+    const off = await as('kari')('/api/memory?service=glemsk');
+    expect(off.status).toBe(404);
+    expect(((await off.json()) as { code: string }).code).toBe('memory_off');
+    const seen = await ask('kari', 'glemsk', 'Jeg jobber med datadeling i kommunene.');
+    expect(seen).not.toContain('user_context');
+    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
+  });
+
+  it('no memory is learnt when the user has not turned remember on, while «Om deg» is used', async () => {
+    const { as, ask, memories, model } = await setup();
+    expect(
+      (await as('kari')('/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' })).status,
+    ).toBe(200);
+    const seen = await ask('kari', 'husk', 'Jeg jobber med datadeling i kommunene.');
+    expect(seen).toContain('<user_context>');
+    expect(seen).toContain('Rolle: Rådgiver');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await memories('kari')).memories).toEqual([]);
+    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
+  });
+
+  it('learns at most the user’s own work facts, and reads them in the next thread', async () => {
+    const { as, ask, learnt } = await setup();
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    const saved = await learnt('kari');
+    expect(saved.map((m) => m.text)).toEqual(['Jobber med datadeling i kommunene']);
+    expect(saved[0]?.task).toMatch(/.+/);
+    const next = await ask('kari', 'husk', 'Hva sier rapportene om det jeg jobber med?');
+    expect(next).toContain('Jobber med datadeling i kommunene');
+  });
+
+  it('learns from a login confined to the hosted app of the service', async () => {
+    const { as, ask, learnt } = await setup();
+    await as('hosted')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('hosted', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    expect((await learnt('hosted')).map((m) => m.text)).toEqual([
+      'Jobber med datadeling i kommunene',
+    ]);
+  });
+
+  it('learns in lockdown from a hosted app’s login, which may invoke only its service', async () => {
+    const { as, ask, learnt } = await setup({ lockdown: true });
+    await as('service-login')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('service-login', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    expect((await learnt('service-login')).map((m) => m.text)).toEqual([
+      'Jobber med datadeling i kommunene',
+    ]);
+  });
+
+  it('warns with the step only when learning fails', async () => {
+    const { as, ask, memories, warnings } = await setup({
+      reply: (body) =>
+        JSON.stringify(body).includes('Du velger hva')
+          ? { ...modelReply(body), status: 400 }
+          : modelReply(body),
+    });
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    const learning = () => warnings.filter((w) => w.startsWith('memory learning'));
+    for (let i = 0; i < 50 && learning().length === 0; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(learning()).toEqual(['memory learning failed: writer']);
+    expect(warnings.join('\n')).not.toMatch(/datadeling|kommunene|rådgiver/i);
+    expect((await memories('kari')).memories).toEqual([]);
+  });
+
+  it('a memory of one login is neither read, changed nor forgotten by another', async () => {
+    const { as, ask, learnt, memories } = await setup();
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    const [mine] = await learnt('kari');
+    expect((await memories('ola')).memories).toEqual([]);
+    expect(
+      (await as('ola')(`/api/memory/${mine?.id}?service=husk`, 'PATCH', { text: 'x' })).status,
+    ).toBe(404);
+    expect((await as('ola')(`/api/memory/${mine?.id}?service=husk`, 'DELETE')).status).toBe(404);
+    await as('ola')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    expect(await ask('ola', 'husk', 'Hva er nytt?')).not.toContain('datadeling');
+    expect((await memories('kari')).memories).toHaveLength(1);
+  });
+
+  it('«Glem alt» forgets every memory, so the next turn reads none', async () => {
+    const { as, ask, learnt, memories } = await setup();
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    await learnt('kari');
+    const cleared = await as('kari')('/api/memory?service=husk', 'DELETE');
+    expect(await cleared.json()).toEqual({ success: true, forgotten: 1 });
+    expect((await memories('kari')).memories).toEqual([]);
+    expect(await ask('kari', 'husk', 'Hva er nytt?')).not.toContain('user_context');
+  });
+
+  it('the audit log never holds a memory’s text', async () => {
+    const { as, ask, learnt, audit } = await setup();
+    const call = as('kari');
+    await call('/api/memory/about?service=husk', 'PUT', {
+      role: 'Rådgiver',
+      note: 'Hemmelig notat',
+    });
+    await call('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    const [saved] = await learnt('kari');
+    await call(`/api/memory/${saved?.id}?service=husk`, 'PATCH', { text: 'Jobber med deling' });
+    await call(`/api/memory/${saved?.id}?service=husk`, 'DELETE');
+    await call('/api/memory?service=husk', 'DELETE');
+    const memoryEvents = audit.filter((e) => e.action.startsWith('assistant.memory.'));
+    expect(memoryEvents.map((e) => e.action)).toEqual([
+      'assistant.memory.about-changed',
+      'assistant.memory.setting-changed',
+      'assistant.memory.saved',
+      'assistant.memory.changed',
+      'assistant.memory.forgotten',
+      'assistant.memory.cleared',
+    ]);
+    expect(JSON.stringify(audit)).not.toMatch(/Rådgiver|Hemmelig|datadeling|deling/);
+  });
+
+  it('a guest of a hosted app has memory off, and nothing is read or learnt for one', async () => {
+    const { as, ask, model } = await setup();
+    const call = as('guest');
+    for (const [path, method, body] of [
+      ['/api/memory?service=husk', 'GET'],
+      ['/api/memory/settings?service=husk', 'PUT', { remember: true }],
+      ['/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' }],
+    ] as const) {
+      const off = await call(path, method, body);
+      expect(off.status).toBe(404);
+      expect(((await off.json()) as { code: string }).code).toBe('memory_off');
+    }
+    const seen = await ask(
+      'guest',
+      'husk',
+      'Jeg er rådgiver og jobber med datadeling i kommunene.',
+    );
+    expect(seen).not.toContain('user_context');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
+  });
+
+  it('a service shared from another organisation with the same id neither reads nor learns the caller’s memory', async () => {
+    const { platform, as, ask, memories, model } = await setup();
+    const shared = service('husk', {});
+    const theirs = {
+      ...shared,
+      metadata: { ...shared.metadata, tenant: '889640782' },
+      spec: {
+        ...shared.spec,
+        availableTo: ['991825827'],
+        variants: [{ id: 'default', publicName: 'delt-husk' }],
+      },
+    };
+    expect((await platform.definitions.publish(theirs, 'test', 'test')).ok).toBe(true);
+    const call = as('kari', { 'genai-memory': 'learn' });
+    await call('/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' });
+    await call('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    const thread = (await (
+      await call('/api/conversations', 'POST', { agentId: 'husk' })
+    ).json()) as {
+      conversation: { id: string };
+    };
+    const before = model.seen.length;
+    const asked = await call('/v1/chat/completions', 'POST', {
+      model: 'delt-husk',
+      messages: [
+        { role: 'user', content: 'Jeg er rådgiver og jobber med datadeling i kommunene.' },
+      ],
+      conversation_id: thread.conversation.id,
+    });
+    expect(asked.status).toBe(200);
+    await asked.text();
+    const seen = JSON.stringify(model.seen.slice(before).map((one) => one.body.messages));
+    expect(seen).not.toContain('Rådgiver');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(model.seen.some((one) => JSON.stringify(one.body).includes('Du velger hva'))).toBe(
+      false,
+    );
+    expect((await memories('kari')).memories).toEqual([]);
+    expect(await ask('kari', 'husk', 'Hva er nytt?')).toContain('Rolle: Rådgiver');
+  });
+
+  it('a pinned version without spec.memory neither reads nor learns, while prod has memory', async () => {
+    const { platform, as, ask, model } = await setup();
+    const forgetful = await platform.definitions.publish(service('husk'), 'test', 'test');
+    expect(forgetful.ok).toBe(true);
+    const pinned = (await platform.definitions.get('Service', '991825827', 'husk'))?.version;
+    expect((await platform.definitions.publish(service('husk', {}), 'test', 'test')).ok).toBe(true);
+    const call = as('kari', { 'genai-memory': 'learn', 'genai-version': String(pinned) });
+    await as('kari')('/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' });
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    const thread = (await (
+      await call('/api/conversations', 'POST', { agentId: 'husk' })
+    ).json()) as {
+      conversation: { id: string };
+    };
+    const before = model.seen.length;
+    const asked = await call('/v1/chat/completions', 'POST', {
+      model: 'husk__default',
+      messages: [
+        { role: 'user', content: 'Jeg er rådgiver og jobber med datadeling i kommunene.' },
+      ],
+      conversation_id: thread.conversation.id,
+    });
+    expect(asked.status).toBe(200);
+    expect(asked.headers.get('genai-service-version')).toBe(String(pinned));
+    await asked.text();
+    expect(JSON.stringify(model.seen.slice(before).map((one) => one.body.messages))).not.toContain(
+      'Rådgiver',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(model.seen.some((one) => JSON.stringify(one.body).includes('Du velger hva'))).toBe(
+      false,
+    );
+    expect(await ask('kari', 'husk', 'Hva er nytt?')).toContain('Rolle: Rådgiver');
+  });
+
+  it('learns nothing from a channel that does not show «Husket · Angre»', async () => {
+    const { as, ask, memories, model } = await setup();
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.', false);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await memories('kari')).memories).toEqual([]);
+    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
+  });
+
+  it('the memory writer’s own run keeps nothing readable once the facts are saved', async () => {
+    const { as, ask, learnt, logged, model } = await setup();
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    expect(await learnt('kari')).toHaveLength(1);
+    const events = await logged();
+    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(true);
+    expect(events).not.toContain('Du velger hva');
+    expect(events).not.toContain('\\"facts\\"');
+  });
+
+  it('a frontend bound to the service keeps each person’s memory apart, only in its own service', async () => {
+    const { as } = await setup();
+    const u1 = as('frontend', { 'x-user-id': 'u1' });
+    const u2 = as('frontend', { 'x-user-id': 'u2' });
+    const put = await u1('/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' });
+    expect(put.status).toBe(200);
+    expect(
+      ((await (await u1('/api/memory?service=husk')).json()) as { about: unknown }).about,
+    ).toEqual({
+      role: 'Rådgiver',
+    });
+    expect(
+      ((await (await u2('/api/memory?service=husk')).json()) as { about: unknown }).about,
+    ).toEqual({});
+    const elsewhere = await u1('/api/memory?service=glemsk');
+    expect(elsewhere.status).toBe(404);
+    const shared = await as('frontend')('/api/memory?service=husk');
+    expect(shared.status).toBe(404);
+    expect(((await shared.json()) as { code: string }).code).toBe('memory_off');
+  });
+
+  it('a key confined to the test environment never reads the memory setting prod runs', async () => {
+    const { as } = await setup();
+    const confined = await as('test-frontend', { 'x-user-id': 'u1' })('/api/memory?service=husk');
+    expect(confined.status).toBe(404);
+    expect(((await confined.json()) as { code: string }).code).toBe('memory_off');
+    expect((await as('frontend', { 'x-user-id': 'u1' })('/api/memory?service=husk')).status).toBe(
+      200,
+    );
   });
 });
 
@@ -2179,7 +3687,12 @@ describe('a service without a reranker', () => {
       (id) => platform.plugins.models.has(id),
     );
 
-    const outcomes = await seedDefinitions(admin, platform.definitions, seeded.definitions);
+    const outcomes = await seedDefinitions(
+      admin,
+      platform.definitions,
+      seeded.definitions,
+      platform.plugins,
+    );
 
     expect([...(platform.plugins.rerankers ?? [])]).toEqual([]);
     expect(
@@ -2188,6 +3701,15 @@ describe('a service without a reranker', () => {
     const published = outcomes.flatMap((o) => (o.state === 'published' ? [o.file] : []));
     for (const service of ['kunnskapsassistenten.yaml', 'public-docs-agent.yaml'])
       expect(published).toContainEqual(expect.stringContaining(`services/${service}`));
+    for (const technique of ['agent', 'ka-svar', 'fact-check', 'scope-router', 'deep-research'])
+      expect(published).toContainEqual(expect.stringContaining(`techniques/${technique}.yaml`));
+    const again = await seedDefinitions(
+      admin,
+      platform.definitions,
+      seeded.definitions,
+      platform.plugins,
+    );
+    expect(again.filter((o) => o.state === 'updated' || o.state === 'kept')).toEqual([]);
   });
 
   it('agent search says nothing about reranking when the service has no reranker', async () => {
@@ -2206,7 +3728,7 @@ describe('a service without a reranker', () => {
     expect(search?.split('<untrusted_data')[0]).not.toMatch(/rerank|ranking/i);
   });
 
-  it('rerank_results says it kept the search order when the service has no reranker', async () => {
+  it('a service with no reranker is not offered rerank_results, and its prompt does not name it', async () => {
     const { platform, app, model } = await boot();
     expect(
       (await platform.definitions.publish(withoutReranker('ka-uten-omrangering'), 'test', 'test'))
@@ -2214,15 +3736,19 @@ describe('a service without a reranker', () => {
     ).toBe(true);
     model.seen.length = 0;
 
-    const answered = await ask(
-      app,
-      'ka-uten-omrangering__default',
-      'Hva står i tildelingsbrevet? Les og sorter kildene.',
-    );
+    const answered = await ask(app, 'ka-uten-omrangering__default', 'Hva står i tildelingsbrevet?');
 
     expect(answered.result.isError).toBe(false);
-    const rerank = toolTexts(model).find((t) => /^(Reranked|No reranker)/.test(t));
-    expect(rerank).toMatch(/^No reranker: kept the search order of 2 chunks\./);
+    const turns = model.seen.filter((r) => Array.isArray(r.body.tools));
+    expect(turns.length).toBeGreaterThan(0);
+    for (const turn of turns) {
+      const offered = (turn.body.tools as { function: { name: string } }[]).map(
+        (t) => t.function.name,
+      );
+      expect(offered).toContain('search');
+      expect(offered).not.toContain('rerank_results');
+      expect(JSON.stringify(turn.body.messages)).not.toMatch(/RERANK|rerank_results/);
+    }
   });
 
   it('a service that names a reranker no catalog holds is refused at publish', async () => {

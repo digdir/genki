@@ -1,6 +1,6 @@
 # 0064 A hostname chooses the service environment
 
-Status: proposed, 2026-11-19
+Status: proposed, 2026-11-19 (partly built, 2026-12-01: a hosted hostname names an environment, and the host serves the version it runs (`apps/api/src/hosts.ts`); Kunnskapsassistenten's names below are planned, not set up)
 
 Left: a test environment of genki itself, which ADR 0033 and #464 cover; quotas per environment; and promotion gated on a test set. Each needs its own change.
 

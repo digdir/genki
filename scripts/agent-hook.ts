@@ -7,10 +7,15 @@ import {
   gitleaksMissing,
   gitleaksStep,
   hasCommand,
+  codeChangesSince,
+  hasCodeChanges,
   hasOwnChanges,
   mergeBase,
+  mergeBaseOf,
+  replayOnto,
   readStamp,
   stampFresh,
+  withoutRepoGitVars,
   workingTree,
 } from './verify.ts';
 import { npmCommand } from './setup.ts';
@@ -36,6 +41,7 @@ export interface Decision {
 
 export interface TreeState {
   ownChanges: boolean;
+  codeChanges: boolean;
   fresh: boolean;
 }
 
@@ -43,6 +49,14 @@ const allow: Decision = { code: 0 };
 const staleMessage = 'run npm run verify: the verify stamp does not match the working tree';
 
 export const agentHooksOff = (env: NodeJS.ProcessEnv) => env.GITHUB_ACTIONS === 'true';
+
+export const verifyOff = (root: string) => {
+  try {
+    return git(root, ['config', '--get', 'genki.verify']) === 'off';
+  } catch {
+    return false;
+  }
+};
 
 const backgroundTasksOf = (input: HookInput): BackgroundTask[] =>
   Array.isArray(input.background_tasks)
@@ -64,7 +78,7 @@ export const stopDecision = (
   stopHookActive: boolean,
   backgroundTasks: BackgroundTask[] = [],
 ): Decision => {
-  if (!state.ownChanges || state.fresh || waitingOnOwnWork(backgroundTasks)) return allow;
+  if (!state.codeChanges || state.fresh || waitingOnOwnWork(backgroundTasks)) return allow;
   if (stopHookActive)
     return {
       code: 0,
@@ -115,21 +129,41 @@ export const parsePushedRefs = (stdin: string): PushedRef[] =>
 
 export type PrePush = 'allow' | 'verify' | 'dirty';
 
-export const prePushDecision = (
-  pushedTrees: string[],
-  stamp: string | undefined,
-  tree: string,
-): PrePush => {
-  const distinct = new Set(pushedTrees);
-  if ([...distinct].every((pushed) => stampFresh(stamp, pushed))) return 'allow';
+export interface PushedTree {
+  tree: string;
+  fresh: boolean;
+}
+
+export const prePushDecision = (pushed: PushedTree[], tree: string): PrePush => {
+  if (pushed.every((ref) => ref.fresh)) return 'allow';
+  const distinct = new Set(pushed.map((ref) => ref.tree));
   return distinct.size === 1 && distinct.has(tree) ? 'verify' : 'dirty';
 };
 
-const treeState = (root: string): TreeState => {
+export const pushedState = (root: string, refs: PushedRef[]): PushedTree[] => {
+  const stamp = readStamp(root);
+  return refs.map((ref) => {
+    const tree = git(root, ['rev-parse', `${ref.localSha}^{tree}`]);
+    return {
+      tree,
+      fresh: stampFresh(stamp, tree, replayOnto(root, mergeBaseOf(root, ref.localSha))),
+    };
+  });
+};
+
+export const pushHook = (root: string, refs: PushedRef[]): PrePush =>
+  verifyOff(root) ? 'allow' : prePushDecision(pushedState(root, refs), workingTree(root));
+
+export const treeState = (root: string): TreeState => {
   const base = mergeBase(root);
-  if (!base) return { ownChanges: false, fresh: true };
+  if (!base) return { ownChanges: false, codeChanges: false, fresh: true };
   const tree = workingTree(root);
-  return { ownChanges: hasOwnChanges(root, base, tree), fresh: stampFresh(readStamp(root), tree) };
+  const ownChanges = hasOwnChanges(root, base, tree);
+  return {
+    ownChanges,
+    codeChanges: ownChanges && hasCodeChanges(codeChangesSince(root, base)),
+    fresh: stampFresh(readStamp(root), tree, replayOnto(root, base)),
+  };
 };
 
 const repoOf = (dir: string): string | undefined => {
@@ -140,6 +174,12 @@ const repoOf = (dir: string): string | undefined => {
     return undefined;
   }
 };
+
+export const stopHook = (root: string, input: HookInput): Decision =>
+  verifyOff(root) ? allow : stopFromInput(treeState(root), input);
+
+export const bashHook = (root: string, command: string): Decision =>
+  !isPushCommand(command) || verifyOff(root) ? allow : bashDecision(command, treeState(root));
 
 const formatFile = async (root: string, file: string) => {
   const path = isAbsolute(file) ? file : resolve(root, file);
@@ -167,10 +207,19 @@ const formatFile = async (root: string, file: string) => {
   }
 };
 
+/** How the pre-push hook runs verify: in the worktree, without the git variables git gave the hook. */
+export const verifyRun = (root: string, env: NodeJS.ProcessEnv) => {
+  const npm = npmCommand(['run', 'verify']);
+  return {
+    command: npm.command,
+    args: npm.args,
+    options: { cwd: root, stdio: 'inherit' as const, env: withoutRepoGitVars(env) },
+  };
+};
+
 const prePush = (root: string, stdin: string): number => {
   const refs = parsePushedRefs(stdin);
-  const trees = refs.map((ref) => git(root, ['rev-parse', `${ref.localSha}^{tree}`]));
-  const decision = prePushDecision(trees, readStamp(root), workingTree(root));
+  const decision = pushHook(root, refs);
   if (decision === 'dirty') {
     console.error(
       'pre-push: what you push is not the working tree, so npm run verify cannot check it. Commit or set aside the other changes and push again. git push --no-verify skips this, for emergencies only.',
@@ -178,8 +227,8 @@ const prePush = (root: string, stdin: string): number => {
     return 1;
   }
   if (decision === 'verify') {
-    const npm = npmCommand(['run', 'verify']);
-    const result = spawnSync(npm.command, npm.args, { cwd: root, stdio: 'inherit' });
+    const run = verifyRun(root, process.env);
+    const result = spawnSync(run.command, run.args, run.options);
     return result.status ?? 1;
   }
   if (!hasCommand('gitleaks')) {
@@ -219,11 +268,8 @@ const main = async () => {
       await formatFile(root, input.tool_input.file_path).catch(() => {});
     return emit(allow);
   }
-  if (mode === 'stop') return emit(stopFromInput(treeState(root), input));
-  if (mode === 'bash') {
-    const command = input.tool_input?.command ?? '';
-    return emit(isPushCommand(command) ? bashDecision(command, treeState(root)) : allow);
-  }
+  if (mode === 'stop') return emit(stopHook(root, input));
+  if (mode === 'bash') return emit(bashHook(root, input.tool_input?.command ?? ''));
   emit(allow);
 };
 

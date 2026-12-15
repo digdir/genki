@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { demoBriefMaxChars } from '@genai/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
@@ -185,7 +186,7 @@ describe('the demo writer', () => {
     ]);
   });
 
-  it('refuses output outside the step schema whole, and applies none of it', async () => {
+  it('refuses output outside the step schema whole, also after one correction, and applies none of it', async () => {
     const outside = [
       'Her er stegene: først tjenestene.',
       JSON.stringify({ ...drafted, signedIn: false }),
@@ -208,7 +209,7 @@ describe('the demo writer', () => {
         steps: [{ say: 'Se.', scene: { template: 'screen', title: 'Les på https://x.no' } }],
       }),
     ];
-    const { draft, stored } = await booted(outside);
+    const { draft, stored, seen } = await booted(outside.flatMap((reply) => [reply, reply]));
     const before = await stored();
 
     for (let i = 0; i < outside.length; i += 1) {
@@ -218,7 +219,82 @@ describe('the demo writer', () => {
       expect(body.type).toBe('urn:genai:problem:demo-draft-invalid');
       expect(body.spec).toBeUndefined();
     }
+    expect(seen).toHaveLength(outside.length * 2);
     expect(await stored()).toBe(before);
+  });
+
+  it('sends a draft that breaks the rules back once with its errors, and takes the corrected one, counting both', async () => {
+    const unspoken = JSON.parse(filmReply) as {
+      steps: { scene: { items: { text: string; cue: string }[] } }[];
+    };
+    (unspoken.steps[0] as { scene: { items: { text: string; cue: string }[] } }).scene.items[2] = {
+      text: 'Drift',
+      cue: 'avtaler',
+    };
+    const { draft, seen, admin } = await booted([JSON.stringify(unspoken), filmReply]);
+
+    const response = await draft({ description: 'En film om å lage en tjeneste fra en mal.' });
+    const body = await readJson<{ spec: { steps: unknown[] }; usage: { tokens: number } }>(
+      response,
+    );
+
+    expect(response.status).toBe(200);
+    expect(body.spec.steps).toHaveLength(5);
+    expect(body.usage).toMatchObject({ tokens: 100, budgetLeftToday: 99_900 });
+    expect(seen).toHaveLength(2);
+    const repair = seen[1]?.messages ?? [];
+    expect(repair.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
+    expect(JSON.parse(repair[2]?.content ?? '')).toEqual(unspoken);
+    expect(repair[3]?.content).toContain(
+      'steg 1, scene.items.2.cue: a cue word is a word the step says, and "avtaler" is not',
+    );
+    const [record] = (await admin.audit(digdir)).filter((a) => a.action === 'platform.demo.draft');
+    const events = await admin.events(record?.task ?? '');
+    expect(events.find((e) => e.type === 'x.platform.change')?.data).toMatchObject({
+      outcome: 'drafted',
+      tokens: 100,
+      rounds: 2,
+    });
+  });
+
+  it('refuses a draft whose correction breaks the rules too, with the errors of the correction', async () => {
+    const { draft, seen } = await booted([
+      JSON.stringify({ ...drafted, steps: [{ say: 'Hemmelig side.', page: '/#/admin/keys' }] }),
+      JSON.stringify({ ...drafted, steps: [{ say: 'Beholdt.', keep: 4 }] }),
+    ]);
+
+    const response = await draft({ description: 'Vis tjenestene.' });
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({
+      type: 'urn:genai:problem:demo-draft-invalid',
+      errors: [{ path: 'steps.0.keep', message: 'not a step of the stored demo' }],
+    });
+    expect(seen).toHaveLength(2);
+  });
+
+  it('refuses a broken draft without a correction when it used the last tokens of the day', async () => {
+    const { draft, send, seen } = await booted(
+      [JSON.stringify({ ...drafted, steps: [{ say: 'Beholdt.', keep: 4 }] })],
+      { tokens: [30, 20] },
+    );
+    await send('/operator/demo-settings', 'operator', {
+      method: 'PUT',
+      body: {
+        voice: 'nb-NO-PernilleNeural',
+        viewport: [1920, 1080],
+        tenant: null,
+        login: 'recorder',
+        retentionDays: 90,
+        writerDailyTokens: 50,
+      },
+      reason: 'en liten grense for testen',
+    });
+
+    const response = await draft({ description: 'Vis tjenestene.' });
+
+    expect(response.status).toBe(502);
+    expect(seen).toHaveLength(1);
   });
 
   it('writes the film look from a recorded reply: intro, outro, music, scenes, focus and cue words', async () => {
@@ -252,6 +328,52 @@ describe('the demo writer', () => {
     expect((await draft({ description: 'Vis tjenestene.', minutes: 9 })).status).toBe(400);
   });
 
+  it('plans about eight steps a minute, so a five minute film asks for forty', async () => {
+    const { draft, seen } = await booted([JSON.stringify(drafted)]);
+
+    expect((await draft({ description: 'Vis hele plattformen.', minutes: 5 })).status).toBe(200);
+    expect(seen[0]?.messages[1]?.content).toContain('omtrent 5 min, med rundt 40 steg');
+  });
+
+  it('lets the brief decide the length when none is picked: one step per scene it numbers', async () => {
+    const { draft, seen } = await booted([JSON.stringify(drafted), JSON.stringify(drafted)]);
+    const scenes = Array.from({ length: 16 }, (_, i) => `${i + 1}. Vis skjerm ${i + 1}.`);
+
+    expect((await draft({ description: `En gjennomgang.\n${scenes.join('\n')}` })).status).toBe(
+      200,
+    );
+    expect(seen[0]?.messages[1]?.content).toContain('Beskrivelsen har 16 scener');
+    expect(seen[0]?.messages[1]?.content).not.toContain('Filmen bør vare');
+    expect(seen[0]?.messages[0]?.content).not.toMatch(/Høyst 12 steg/);
+
+    expect((await draft({ description: 'Vis tjenestene.' })).status).toBe(200);
+    expect(seen[1]?.messages[1]?.content).toContain(
+      'Skriv så mange steg som beskrivelsen trenger, høyst 50',
+    );
+  });
+
+  it('takes a brief of up to the shared limit whole, and refuses a longer one before the model', async () => {
+    const steps = Array.from({ length: 16 }, (_, i) => ({ say: `Dette er scene ${i + 1}.` }));
+    const { draft, seen } = await booted([JSON.stringify({ ...drafted, steps })]);
+    const scene = (n: number) =>
+      `Scene ${n}: vis skjermen for tjenester og si hva operatøren ser der, rolig og tydelig. `;
+    const brief = Array.from({ length: 400 }, (_, i) => scene(i + 1))
+      .join('')
+      .slice(0, demoBriefMaxChars);
+
+    const response = await draft({ description: brief, minutes: 4 });
+    const body = await readJson<{ spec: { steps: unknown[] } }>(response);
+    expect(response.status).toBe(200);
+    expect(body.spec.steps).toHaveLength(16);
+    expect(seen[0]?.messages[1]?.content).toContain(brief.trim());
+
+    const over = await draft({ description: `${brief}x` });
+    const problem = await readJson<{ errors: { path: string }[] }>(over);
+    expect(over.status).toBe(400);
+    expect(problem.errors).toMatchObject([{ path: 'description' }]);
+    expect(seen).toHaveLength(1);
+  });
+
   it('refuses a cue word the step does not say, naming the item', () => {
     const reply = JSON.parse(filmReply) as {
       steps: { scene: { items: { text: string; cue: string }[] } }[];
@@ -264,9 +386,42 @@ describe('the demo writer', () => {
     expect(checked).toEqual({
       ok: false,
       errors: [
-        { path: 'steps.0.scene.items.2.cue', message: 'a cue word is a word the step says' },
+        {
+          path: 'steps.0.scene.items.2.cue',
+          message: 'a cue word is a word the step says, and "avtaler" is not',
+        },
       ],
     });
+  });
+
+  it("refuses a model draft of a service's app that the studio did not start with a service", () => {
+    const reply = { ...(JSON.parse(filmReply) as object), app: 'service-app', path: '/' };
+
+    const checked = specFromReply(reply, defaultDemoSettings, undefined);
+
+    expect(checked.ok ? [] : checked.errors.map((e) => e.path)).toEqual(['app']);
+  });
+
+  it("keeps a draft of a service's app on the app's screens, with the service the studio chose", () => {
+    const reply = { ...(JSON.parse(filmReply) as { steps: { page?: string }[] }), path: '/' };
+    reply.steps = reply.steps.map(({ page: _page, ...step }) => step);
+
+    const checked = specFromReply(reply, defaultDemoSettings, undefined, {
+      app: 'service-app',
+      service: 'kunnskap',
+    });
+    const portal = specFromReply(
+      { ...reply, path: '/#/playground' },
+      defaultDemoSettings,
+      undefined,
+      { app: 'service-app', service: 'kunnskap' },
+    );
+
+    expect(checked).toMatchObject({
+      ok: true,
+      spec: { app: 'service-app', service: 'kunnskap', path: '/' },
+    });
+    expect(portal.ok ? [] : portal.errors.map((e) => e.path)).toContain('path');
   });
 
   it('keeps the writer to the scenes the console draws, without the recorder-only diagram', () => {

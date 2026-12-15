@@ -107,12 +107,16 @@ const service = (id: string, instructions: string) => ({
   },
 });
 
-const boot = async (corpus?: Parameters<typeof seededKnowledge>[0]) => {
+const boot = async (
+  corpus?: Parameters<typeof seededKnowledge>[0],
+  options: { worker?: boolean } = {},
+) => {
   const model = await fakeHttp(modelReply);
   const search = await seededKnowledge(corpus);
   servers.push(model);
   const env = { FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1` };
   const platform = await createPlatform({
+    ...(options.worker ? { uploadConvert: async () => {} } : {}),
     catalogs: {
       models: resolveCatalog(yaml('models.yaml'), 'models', env).catalog,
       knowledge: resolveCatalog(seedOnMemory(yaml('knowledge.yaml')), 'datasets', env).catalog,
@@ -215,7 +219,8 @@ describe('a draft with options drawn from dataset facets', () => {
       const res = await post(app, '/definitions/input-fields', { definition });
       expect((await res.json()).files).toEqual({
         documents: {
-          accepts: ['text/plain', 'text/markdown'],
+          // Every text type genki reads; PDF and Word need a worker (#1312).
+          accepts: ['text/plain', 'text/markdown', 'text/csv', 'application/json'],
           maxBytes: documentLimits.maxBytes,
           maxCount: documentLimits.maxCount,
         },
@@ -227,6 +232,32 @@ describe('a draft with options drawn from dataset facets', () => {
         maxRequestBytes: bodyLimits.chat,
       });
     }
+  });
+
+  it('offers PDF, Word and HTML in the file types only where a worker reads them', async () => {
+    const withPdf = {
+      ...withForm,
+      spec: {
+        ...withForm.spec,
+        knowledge: { ...withForm.spec.knowledge, runtimeDocuments: true },
+      },
+    };
+    const accepts = async (worker: boolean) => {
+      const { app } = await boot(undefined, { worker });
+      const res = await post(app, '/definitions/input-fields', { definition: withPdf });
+      return ((await res.json()) as { files: { documents: { accepts: string[] } } }).files.documents
+        .accepts;
+    };
+
+    const text = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+    expect(await accepts(false)).toEqual(text);
+    expect(await accepts(true)).toEqual([
+      ...text,
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'text/html',
+      'application/xhtml+xml',
+    ]);
   });
 
   it('gives no file limits for a definition that takes only text', async () => {

@@ -1,8 +1,9 @@
+import { genkiDomains } from '@genai/composition';
 import type {
   DefinitionStore,
   ServiceDefinition,
   ServiceInterface,
-  ThemeLayer,
+  ServiceThemeLayer,
 } from '@genai/definitions';
 import type { HostnameClaimStore } from '@genai/kernel';
 import {
@@ -33,11 +34,22 @@ export const hostedHostnamesFrom = (env: NodeJS.ProcessEnv): Map<string, string>
       ),
   );
 
-export const defaultReservedDomains = [
-  'genki.digdir.cloud',
-  'genki-test.digdir.cloud',
-  'azurecontainerapps.io',
-];
+export type HostnameStage = 'none' | 'hostnames' | 'certificates';
+
+/** How far the deploy has bound each opened hostname: `host=stage,host=stage`. */
+export const hostedStagesFrom = (env: NodeJS.ProcessEnv): Map<string, HostnameStage> =>
+  new Map(
+    (env.GENAI_HOSTED_HOSTNAME_STAGES ?? '')
+      .split(',')
+      .map((pair) => pair.trim().split('='))
+      .flatMap(([host, stage]) =>
+        host && (stage === 'none' || stage === 'hostnames' || stage === 'certificates')
+          ? [[host.trim().toLowerCase(), stage] as const]
+          : [],
+      ),
+  );
+
+export const defaultReservedDomains = [...genkiDomains, 'azurecontainerapps.io'];
 
 export const reservedDomainsFrom = (env: NodeJS.ProcessEnv): string[] => [
   ...defaultReservedDomains,
@@ -67,6 +79,7 @@ export const isAssignedName = (hostname: string) =>
 export interface HostingRules {
   /** Hostname to the tenant it is opened for. */
   hostnames: ReadonlyMap<string, string>;
+  stages?: ReadonlyMap<string, HostnameStage>;
   reservedDomains: readonly string[];
   /** genki's own assistant hostname, the one name in its zones a hosted Client may claim. */
   assistantHostname?: string | undefined;
@@ -175,7 +188,7 @@ export interface HostDeps {
   theme?:
     | ((
         tenant: string,
-        own: ThemeLayer | undefined,
+        own: ServiceThemeLayer | undefined,
         environment: string,
       ) => Promise<HostTheme | null>)
     | undefined;

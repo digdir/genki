@@ -12,6 +12,7 @@ import {
 } from '@genai/port-knowledge';
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import {
+  addChunkColumns,
   attachGeneration,
   migrateKnowledgeServer,
   openKnowledgePools,
@@ -340,6 +341,75 @@ describe('document records on the knowledge server', () => {
     expect(rows.map((r) => r.text)).toEqual(['Gammel 0', 'Gammel 1']);
   });
 
+  it('a full run and a push that change the same record wait for each other, not deadlock', async () => {
+    const name = 'digdir/no-deadlock';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a', 'b') },
+      noSend,
+    );
+    const read = async (id: string) => (await recordOf(name, id)).change;
+    const changed = async (id: string) => ({
+      kind: 'changed' as const,
+      listed: listed(id, `${id}-2`),
+      metadataHash: `m-${id}`,
+      read: await read(id),
+    });
+    const fullRun = plan([await changed('a'), await changed('b')]);
+    const push = plan([await changed('b')]);
+    // The change sequence is held, so the full run, then the push, queue for it in that order.
+    const holder = await admin.connect();
+    await holder.query('begin');
+    await holder.query(`select 1 from src_changes where dataset = $1 for update`, [name]);
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 300));
+    const first = records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: fullRun },
+      noSend,
+    );
+    await pause();
+    const second = records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: push },
+      noSend,
+    );
+    await pause();
+    await holder.query('commit');
+    holder.release();
+    const settled = await Promise.allSettled([first, second]);
+    expect(settled.map((r) => (r.status === 'rejected' ? String(r.reason) : 'ok'))).toEqual([
+      'ok',
+      'ok',
+    ]);
+  });
+
+  it('a run leaves out a record it did not read that its pipeline has written since', async () => {
+    const name = 'digdir/written-since';
+    const generation = await freshGeneration(name);
+    // The run read no record b, then a push wrote b, then the run listed b with an older file.
+    await records.apply(
+      {
+        dataset: name,
+        pipeline: 'docs',
+        generation,
+        plan: plan([{ kind: 'new', listed: listed('b', 'b-pushed'), metadataHash: 'm-b' }]),
+      },
+      noSend,
+    );
+    await records.apply(
+      {
+        dataset: name,
+        pipeline: 'docs',
+        generation,
+        plan: plan([{ kind: 'new', listed: listed('b', 'b-old'), metadataHash: 'm-b', read: 0 }]),
+      },
+      noSend,
+    );
+    const { rows } = await admin.query(
+      `select sha256 from src_files where dataset = $1 and document = 'b'`,
+      [name],
+    );
+    expect(rows).toEqual([{ sha256: 'b-pushed' }]);
+  });
+
   it('the data version is the highest change below which every change is applied', async () => {
     const name = 'digdir/version';
     const generation = await freshGeneration(name);
@@ -480,6 +550,36 @@ describe('document records on the knowledge server', () => {
     ] as const)
       held.get(text)?.forEach((n, i) => expect(n).toBeCloseTo(expected[i] as number, 3));
     expect(await records.heldVectors(record, other)).toEqual(new Map());
+  });
+
+  it("a section chunk's held vector is read back by its context line and text", async () => {
+    expect(await addChunkColumns(owner)).toBe(true);
+    const name = 'digdir/held-sections';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'kudos', generation, plan: newDocs('s') },
+      noSend,
+    );
+    const record = await recordOf(name, 's');
+    const section = doc('s');
+    await records.replace(record, generation, {
+      document: {
+        ...section,
+        chunks: section.chunks.map((chunk, i) => ({
+          ...chunk,
+          conversion: '1',
+          seqFrom: i,
+          seqTo: i,
+          textStart: 0,
+          textEnd: 10,
+          ...(i === 0 ? { contextLine: 'Tittel s > Drift' } : {}),
+        })),
+      },
+    });
+
+    const held = await records.heldVectors(record, generation);
+
+    expect([...held.keys()].sort()).toEqual(['Tekst om s 1', 'Tittel s > Drift\n\nTekst om s 0']);
   });
 
   it('a held record is checked without being written again', async () => {

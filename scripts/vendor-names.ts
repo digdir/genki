@@ -26,6 +26,7 @@ export const allowedPaths: { path: RegExp; why: string }[] = [
     path: /^(apps\/(api\/src\/(composition|main|knowledge-engines)|worker\/src\/main)|packages\/composition\/src\/runtime)\.ts$/,
     why: 'composition roots wire the providers in',
   },
+  { path: /^apps\/api\/src\/composition\//, why: "the API's composition root, one file per area" },
   { path: /^apps\/parity\/src\//, why: 'the parity CLI composes providers to compare engines' },
   { path: /^packages\/[^/]+\/src\/scripts\//, why: 'live scripts compose providers' },
   {

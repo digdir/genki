@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fromTemplate, turnOff, withSetting } from '@genai/ui-blocks';
 import { LocaleProvider } from '@genai/i18n/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { App, withoutGuestBlocks } from './App';
 import { hostnameOf, inLanguage, isPageLink, showTheme } from './host';
 import { browserLogin, type HostLogin } from './login';
 
@@ -79,7 +80,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
   delete document.documentElement.dataset.colorScheme;
-  document.head.querySelector('link[data-genki-theme]')?.remove();
+  document.head.querySelectorAll('[data-genki-theme]').forEach((e) => e.remove());
 });
 
 describe('the assistant host', () => {
@@ -165,6 +166,24 @@ describe('the assistant host', () => {
     showTheme({ css: 'https://evil.example/x.css', colorScheme: 'auto' }, document, null);
     showTheme({ css: '/v1/themes/../../x.css', colorScheme: 'auto' }, document, null);
     expect(document.head.querySelector('link[data-genki-theme]')).toBeNull();
+  });
+
+  it('writes a theme it is given as text, and leaves it for a theme stylesheet from genki', () => {
+    const sha = 'a'.repeat(64);
+    showTheme({ css: null, colorScheme: 'auto' }, document, null, ':root { --x: 1; }');
+    expect(document.head.querySelector('style[data-genki-theme]')?.textContent).toBe(
+      ':root { --x: 1; }',
+    );
+    showTheme(
+      { css: `/v1/themes/${sha}.css`, colorScheme: 'auto' },
+      document,
+      null,
+      ':root { --x: 1; }',
+    );
+    expect(document.head.querySelector('style[data-genki-theme]')).toBeNull();
+    expect(document.head.querySelector('link[data-genki-theme]')?.getAttribute('href')).toBe(
+      `/api/v1/themes/${sha}.css`,
+    );
   });
 
   it('asks the person to log in to Genki in one card that names the service, the button last', async () => {
@@ -584,8 +603,305 @@ describe('the assistant host', () => {
     vi.stubGlobal('fetch', fetcher);
     return fetcher;
   };
+  const inLanguages = (
+    preference: 'nb' | 'en' | null,
+    detected: string[],
+    languages = ['nb', 'en'],
+  ) => {
+    const asked: string[] = [];
+    const fetcher = signedIn(nextLayout, {
+      '/api/v1/hosts/ka.example.no': () => json({ ...view, languages }),
+    });
+    const watched: typeof fetch = async (input, init) => {
+      const language = new Headers(init?.headers).get('accept-language');
+      if (language) asked.push(language);
+      return fetcher(input, init);
+    };
+    vi.stubGlobal('fetch', watched);
+    render(
+      <LocaleProvider initialPreference={preference} detected={detected}>
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={watched} />
+      </LocaleProvider>,
+    );
+    return asked;
+  };
+
+  it('shows the app in bokmål when the person chose Norwegian, whatever the browser asks for', async () => {
+    const asked = inLanguages('nb', ['en-US', 'en']);
+
+    expect(await screen.findByRole('heading', { name: 'Tråder' })).toBeTruthy();
+    expect(screen.queryByText('Threads')).toBeNull();
+    expect(document.documentElement.lang).toBe('nb');
+    await waitFor(() => expect(asked).toContain('nb'));
+    expect(asked).not.toContain('en');
+  });
+
+  it('starts in the service’s first language until the person chooses, whatever the browser asks for', async () => {
+    inLanguages(null, ['en-US', 'en']);
+
+    expect(await screen.findByRole('heading', { name: 'Tråder' })).toBeTruthy();
+  });
+
+  it('starts in English for a service that lists English first', async () => {
+    inLanguages(null, ['nb-NO'], ['en', 'nb']);
+
+    expect(await screen.findByRole('heading', { name: 'Threads' })).toBeTruthy();
+  });
+
+  it('shows the app in English when the person chose English, and asks genki in English', async () => {
+    const asked = inLanguages('en', ['nb-NO']);
+
+    expect(await screen.findByRole('heading', { name: 'Threads' })).toBeTruthy();
+    await waitFor(() => expect(asked).toContain('en'));
+    expect(asked).not.toContain('nb');
+  });
+
   const menuEntries = () =>
     [...document.querySelectorAll('.uib-shell-profile-menu li')].map((li) => li.textContent);
+
+  describe('when the sign-in ends while the assistant is open', () => {
+    const draftKey = 'assistant.klarsprak.signedOutDraft';
+    const kept = () =>
+      JSON.parse(sessionStorage.getItem(draftKey) ?? 'null') as {
+        owner: string;
+        savedAt: number;
+        text: string;
+      } | null;
+    const keep = (owner: string, text: string, savedAt = Date.now()) =>
+      sessionStorage.setItem(draftKey, JSON.stringify({ owner, savedAt, text }));
+    const kariSignedIn = { ...kari, person: 'person-kari' };
+    const olaSignedIn = { ...kari, name: 'Ola Nordmann', person: 'person-ola' };
+    const signedOutProblem = () =>
+      new Response(
+        JSON.stringify({ type: 'urn:genai:problem:signed-out', code: 'signed-out', status: 401 }),
+        { status: 401, headers: { 'content-type': 'application/problem+json' } },
+      );
+    const stored = {
+      conversation: { id: 't-old', topic: 'En gammel tråd', tags: [], created: 1 },
+      messages: [
+        { id: 'q', role: 'user', text: 'Hva er fast?', created: 1, chunks: [] },
+        {
+          id: 'a',
+          role: 'assistant',
+          text: 'Rapporteringen er fast [1].',
+          created: 2,
+          chunks: [],
+          sources: [
+            {
+              index: 1,
+              title: 'Tildelingsbrev 2022',
+              document_id: 'kudos::d1',
+              excerpts: [{ chunk_id: 'c1', text: 'Rapporteringen skjer hvert år.' }],
+            },
+          ],
+        },
+      ],
+    };
+    const model = {
+      id: 'klarsprak__default',
+      _service: 'klarsprak',
+      _service_title: 'Klarspråk',
+      _pickable: true,
+      _chat: true,
+      _datasets: [{ tenant: '991825827', 'dataset-config-key': 'kudos', filters: [] }],
+    };
+    const session = (
+      layout: unknown,
+      refused: (url: string) => boolean = () => true,
+      who: Record<string, unknown> = kariSignedIn,
+      refusal: () => Response = signedOutProblem,
+    ) => {
+      let ended = false;
+      const genkiAnswers = signedIn(layout, {}, who);
+      const fetcher: typeof fetch = async (input) => {
+        const url = String(input);
+        if (ended && url.startsWith('/api/') && !url.startsWith('/api/v1/hosts/') && refused(url))
+          return refusal();
+        if (url === '/api/v1/models') return json({ data: [model] });
+        if (url === '/api/api/datasets') return json({ datasets: [] });
+        if (url === '/api/api/conversations/t-old') return json(stored);
+        if (url === '/api/api/conversations') return json({ conversation: { id: 't-new' } });
+        if (url.startsWith('/api/api/conversations?'))
+          return json({
+            conversations: [{ id: 't-old', topic: 'En gammel tråd', tags: [], created: 1 }],
+          });
+        return genkiAnswers(input);
+      };
+      vi.stubGlobal('fetch', fetcher);
+      return {
+        fetcher,
+        end: () => {
+          ended = true;
+        },
+      };
+    };
+    const open = (fetcher: typeof fetch, went: string[] = []) =>
+      render(
+        <LocaleProvider preference="nb">
+          <App
+            hostname="ka.example.no"
+            path={`${location.pathname}${location.search}`}
+            signIn={browser().signIn}
+            navigate={(to) => went.push(to)}
+            fetcher={fetcher}
+          />
+        </LocaleProvider>,
+      );
+    const questionField = /^(Still et spørsmål|Spør videre|Spørsmål til .*)$/;
+    const askingLayout = fromTemplate('knowledge-assistant-next').layout;
+    const signedOutShown = async () => {
+      expect(await screen.findByRole('heading', { name: 'Du er logget ut' })).toBeTruthy();
+      expect(screen.queryByRole('textbox', { name: questionField })).toBeNull();
+      expect(screen.getAllByRole('main')).toHaveLength(1);
+    };
+
+    afterEach(() => {
+      sessionStorage.clear();
+      history.replaceState(null, '', '/');
+    });
+
+    it('says so on a question, keeps the question unsent and gives it back after the next login', async () => {
+      history.replaceState(null, '', '/?t=t-old');
+      const went: string[] = [];
+      const { fetcher, end } = session(askingLayout);
+      open(fetcher, went);
+      await screen.findByText('Hva er fast?');
+      const field = await screen.findByRole('textbox', { name: questionField });
+      await screen.findByRole('button', { name: 'Send spørsmålet' });
+      fireEvent.change(field, { target: { value: 'Når er fristen?' } });
+      end();
+      fireEvent.click(screen.getByRole('button', { name: 'Send spørsmålet' }));
+
+      await signedOutShown();
+      expect(screen.queryByText(/Ingen tilgang/)).toBeNull();
+      await waitFor(() =>
+        expect(kept()).toMatchObject({ owner: 'person-kari', text: 'Når er fristen?' }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Logg inn igjen' }));
+      expect(went).toEqual(['/auth/login?next=%2F%3Ft%3Dt-old&lang=nb']);
+
+      cleanup();
+      open(session(askingLayout).fetcher);
+      const back = await screen.findByRole('textbox', { name: questionField });
+      expect((back as HTMLTextAreaElement).value).toBe('Når er fristen?');
+      expect(sessionStorage.getItem(draftKey)).toBeNull();
+    });
+
+    const fieldAfterLogin = async (who: Record<string, unknown>) => {
+      open(session(askingLayout, () => true, who).fetcher);
+      await screen.findByRole('button', { name: who.name as string });
+      return (await screen.findByRole('textbox', { name: questionField })) as HTMLTextAreaElement;
+    };
+
+    it('gives a kept question back only to the same person, and deletes it for anyone else', async () => {
+      keep('person-kari', 'Et spørsmål om lønn');
+      const ola = await fieldAfterLogin(olaSignedIn);
+      expect(ola.value).toBe('');
+      expect(sessionStorage.getItem(draftKey)).toBeNull();
+
+      cleanup();
+      sessionStorage.setItem(draftKey, JSON.stringify({ savedAt: Date.now(), text: 'Uten eier' }));
+      const unnamed = await fieldAfterLogin({ ...kari });
+      expect(unnamed.value).toBe('');
+      expect(sessionStorage.getItem(draftKey)).toBeNull();
+
+      cleanup();
+      keep('person-kari', 'Et spørsmål om lønn');
+      expect((await fieldAfterLogin(kariSignedIn)).value).toBe('Et spørsmål om lønn');
+    });
+
+    it('drops a kept question older than 30 minutes', async () => {
+      keep('person-kari', 'Et nyere spørsmål', Date.now() - 29 * 60_000);
+      expect((await fieldAfterLogin(kariSignedIn)).value).toBe('Et nyere spørsmål');
+      cleanup();
+      keep('person-kari', 'Et gammelt spørsmål', Date.now() - 31 * 60_000);
+      expect((await fieldAfterLogin(kariSignedIn)).value).toBe('');
+      expect(sessionStorage.getItem(draftKey)).toBeNull();
+    });
+
+    it('says so when the session has run out and genki answers 401 with no reason', async () => {
+      const { fetcher, end } = session(
+        askingLayout,
+        (url) => url.startsWith('/api/api/conversations?'),
+        kariSignedIn,
+        () =>
+          new Response(
+            JSON.stringify({ type: 'about:blank', title: 'Unauthorized', status: 401 }),
+            {
+              status: 401,
+              headers: { 'content-type': 'application/problem+json' },
+            },
+          ),
+      );
+      end();
+      open(fetcher);
+
+      await signedOutShown();
+    });
+
+    it('keeps a question whose answer is refused after its new thread was made', async () => {
+      const { fetcher, end } = session(
+        askingLayout,
+        (url) => !url.startsWith('/api/api/conversations'),
+      );
+      open(fetcher);
+      const field = await screen.findByRole('textbox', { name: questionField });
+      await screen.findByRole('button', { name: 'Send spørsmålet' });
+      fireEvent.change(field, { target: { value: 'Hva gjelder i år?' } });
+      end();
+      fireEvent.click(screen.getByRole('button', { name: 'Send spørsmålet' }));
+
+      await signedOutShown();
+      await waitFor(() => expect(kept()?.text).toBe('Hva gjelder i år?'));
+    });
+
+    it('says so when the thread list is refused, and keeps the question being written', async () => {
+      keep('person-kari', 'Et utkast');
+      const { fetcher, end } = session(askingLayout, (url) =>
+        url.startsWith('/api/api/conversations?'),
+      );
+      end();
+      open(fetcher);
+
+      await signedOutShown();
+      await waitFor(() => expect(kept()?.text).toBe('Et utkast'));
+    });
+
+    it('says so when the assistant’s layout is refused as it loads', async () => {
+      const { fetcher, end } = session(askingLayout, (url) => url === '/api/v1/models');
+      end();
+      open(fetcher);
+
+      await signedOutShown();
+    });
+
+    it('says so in place of the document view when the document’s file is refused', async () => {
+      history.replaceState(null, '', '/?t=t-old');
+      const layout = withSetting(
+        turnOff(fromTemplate('knowledge-assistant-next'), 'sources'),
+        'document-view',
+        'file',
+        true,
+      ).layout;
+      const { fetcher, end } = session(
+        { ...layout, profile: { ...layout.profile, corpora: { kudos: {} } } },
+        (url) => url.includes('/file'),
+      );
+      end();
+      open(fetcher);
+      const footnote = await waitFor(() => {
+        const mark = document.querySelector<HTMLElement>('.uib-answer-mark');
+        expect(mark).toBeTruthy();
+        return mark as HTMLElement;
+      });
+      const field = screen.getByRole('textbox', { name: questionField });
+      fireEvent.change(field, { target: { value: 'Og neste år?' } });
+      fireEvent.click(footnote);
+
+      await signedOutShown();
+      await waitFor(() => expect(kept()?.text).toBe('Og neste år?'));
+    });
+  });
 
   it('draws a next-look assistant with no host header and one main landmark, the reader at the panel’s foot', async () => {
     const fetcher = signedIn(nextLayout);
@@ -599,6 +915,49 @@ describe('the assistant host', () => {
     expect(screen.queryByRole('banner')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Språk / Language' })).toBeNull();
     expect(screen.getAllByRole('main')).toHaveLength(1);
+  });
+
+  /** Draws the hosted app with an interface answer, and records every URL it asks for. */
+  const interfaceDrawer = () => {
+    const asked: string[] = [];
+    const drawWith = async (shown: Record<string, unknown>) => {
+      const fetcher = signedIn(nextLayout, {
+        '/api/v1/models/klarsprak__default/interface': () => json({ layout: nextLayout, ...shown }),
+      });
+      const recording: typeof fetch = (input, init) => {
+        asked.push(String(input));
+        return fetcher(input, init);
+      };
+      vi.stubGlobal('fetch', recording);
+      render(
+        <LocaleProvider preference="nb">
+          <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={recording} />
+        </LocaleProvider>,
+      );
+      await screen.findByRole('button', { name: 'Kari Nordmann' });
+    };
+    return { asked, drawWith };
+  };
+
+  it('draws «Dine dokumenter» only when the interface says the service keeps documents', async () => {
+    const { asked, drawWith } = interfaceDrawer();
+
+    await drawWith({});
+    expect(screen.queryByRole('heading', { name: 'Dine dokumenter' })).toBeNull();
+    expect(asked.some((url) => url.includes('/kept-documents'))).toBe(false);
+    cleanup();
+
+    await drawWith({ ownDocuments: { maxBytes: 10_485_760 } });
+    expect(await screen.findByRole('heading', { name: 'Dine dokumenter' })).toBeTruthy();
+    await waitFor(() => expect(asked.some((url) => url.endsWith('/kept-documents'))).toBe(true));
+  });
+
+  it('documents in projects alone draw no «Dine dokumenter» (#1374)', async () => {
+    const { asked, drawWith } = interfaceDrawer();
+
+    await drawWith({ projectDocuments: { maxBytes: 10_485_760 } });
+    expect(screen.queryByRole('heading', { name: 'Dine dokumenter' })).toBeNull();
+    expect(asked.some((url) => url.includes('/kept-documents'))).toBe(false);
   });
 
   it('loads the look stylesheet the interface names from genki, and nothing from anywhere else', async () => {
@@ -679,6 +1038,106 @@ describe('the assistant host', () => {
     ).toBe('320px');
   });
 
+  describe('Christmas decorations', () => {
+    const drawIn = async (theme: unknown, layout: unknown = nextLayout) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 10, 12));
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+      const fetcher = signedIn(layout, {
+        '/api/v1/hosts/ka.example.no': () => json({ ...view, theme }),
+        ...(layout === nextLayout
+          ? {}
+          : {
+              '/api/v1/models': () =>
+                json({ data: [{ id: 'klarsprak__default', _alias_of: 'klarsprak__default' }] }),
+            }),
+      });
+      render(
+        <LocaleProvider preference="nb">
+          <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+        </LocaleProvider>,
+      );
+      await screen.findByRole('button', { name: 'Kari Nordmann' });
+      return {
+        dressed: document.querySelector('.uib-shell')?.classList.contains('uib-christmas'),
+        lights: document.querySelector('.christmas-lights'),
+        snow: document.querySelector('.christmas-snow'),
+      };
+    };
+    const plain = { css: null, colorScheme: 'auto', shell: {} };
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('dresses the assistant only when the service turned them on, and not after their end date', async () => {
+      expect(await drawIn(null)).toEqual({ dressed: false, lights: null, snow: null });
+      cleanup();
+      expect(await drawIn(plain)).toEqual({ dressed: false, lights: null, snow: null });
+      cleanup();
+      const on = await drawIn({ ...plain, decorations: { christmas: true } });
+      expect(on.dressed).toBe(true);
+      expect(on.lights?.getAttribute('aria-hidden')).toBe('true');
+      expect(on.snow).not.toBeNull();
+      cleanup();
+      expect(
+        await drawIn({ ...plain, decorations: { christmas: true, until: '2026-12-09' } }),
+      ).toEqual({ dressed: false, lights: null, snow: null });
+    });
+
+    const fullApp = fromTemplate('knowledge-assistant-next').layout;
+    const lightsAndTrees = () => ({
+      main: document.querySelectorAll('.uib-shell-main > .christmas-lights').length,
+      panels: [...document.querySelectorAll('.uib-shell-side')].map((side) => [
+        side.getAttribute('aria-label'),
+        side.querySelectorAll(':scope > .uib-shell-box > .christmas-lights').length,
+      ]),
+      trees: document.querySelectorAll('.uib-welcome .christmas-tree').length,
+      hidden: [...document.querySelectorAll('.christmas-lights, .christmas-tree')].every(
+        (element) => element.getAttribute('aria-hidden') === 'true',
+      ),
+    });
+
+    it('draws the lights on every open panel and a tree in the welcome only while julepynt is shown', async () => {
+      await drawIn({ ...plain, decorations: { christmas: true } }, fullApp);
+      expect(lightsAndTrees()).toEqual({
+        main: 1,
+        panels: [
+          ['Tråder og filter', 1],
+          ['Verktøypanelet', 0],
+        ],
+        trees: 1,
+        hidden: true,
+      });
+      cleanup();
+      await drawIn(plain, fullApp);
+      expect(document.querySelectorAll('.christmas-lights, .christmas-tree')).toHaveLength(0);
+    });
+
+    it('draws no julepynt after the until date', async () => {
+      await drawIn({ ...plain, decorations: { christmas: true, until: '2026-12-09' } }, fullApp);
+      expect(document.querySelectorAll('.christmas-lights, .christmas-tree')).toHaveLength(0);
+      expect(document.querySelector('.uib-christmas')).toBeNull();
+    });
+
+    it('lets no snow fall when the reader prefers reduced motion', async () => {
+      vi.stubGlobal(
+        'matchMedia',
+        (query: string) =>
+          ({
+            matches: query.includes('prefers-reduced-motion'),
+            media: query,
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+          }) as unknown as MediaQueryList,
+      );
+      const on = await drawIn({ ...plain, decorations: { christmas: true } });
+      expect(on.dressed).toBe(true);
+      expect(on.snow).toBeNull();
+    });
+  });
+
   it('draws the reader for a login without a name, named by the organisation the login gave', async () => {
     const fetcher = signedIn(
       nextLayout,
@@ -722,6 +1181,57 @@ describe('the assistant host', () => {
 
     expect(await screen.findByRole('button', { name: 'Innlogget' })).toBeTruthy();
     expect(screen.queryByRole('banner')).toBeNull();
+  });
+
+  it('tells a guest in one line whose service it is', async () => {
+    const fetcher = signedIn(
+      nextLayout,
+      {},
+      {
+        ...kari,
+        organisation: null,
+        organisations: [],
+        guest: { owner: 'Digitaliseringsdirektoratet' },
+      },
+    );
+    render(
+      <LocaleProvider initialPreference="nb">
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+      </LocaleProvider>,
+    );
+
+    expect(
+      await screen.findByText('Du er gjest. Tjenesten tilhører Digitaliseringsdirektoratet.'),
+    ).toBeTruthy();
+  });
+
+  it('gives a guest neither Filter nor the document view, so it asks only the service’s own collection', () => {
+    const layout = {
+      version: 1,
+      zones: {
+        primary: [{ block: 'threads' }, { block: 'filter' }],
+        main: [{ block: 'chat' }],
+        secondary: [{ block: 'sources' }, { block: 'document-view' }],
+      },
+    } as unknown as Parameters<typeof withoutGuestBlocks>[0];
+
+    expect(withoutGuestBlocks(layout).zones).toEqual({
+      primary: [{ block: 'threads' }],
+      main: [{ block: 'chat' }],
+      secondary: [{ block: 'sources' }],
+    });
+  });
+
+  it('shows no guest line to someone of the organisation', async () => {
+    const fetcher = signedIn(nextLayout);
+    render(
+      <LocaleProvider initialPreference="nb">
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+      </LocaleProvider>,
+    );
+
+    await screen.findByRole('button', { name: 'Kari Nordmann' });
+    expect(screen.queryByText(/Du er gjest/)).toBeNull();
   });
 
   it('names the organisation in the profile menu by the name the login gave', async () => {
@@ -788,6 +1298,7 @@ describe('the assistant host', () => {
     const language = screen.getByRole('group', { name: 'Språk' });
     fireEvent.click(within(language).getByRole('radio', { name: 'Engelsk' }));
     expect(chosen).toEqual(['en']);
+    expect(await screen.findByRole('heading', { level: 1, name: 'General' })).toBeTruthy();
     history.replaceState(null, '', '/');
   });
 

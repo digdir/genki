@@ -31,3 +31,10 @@ export interface ComposerAttachments {
   /** @deprecated `maxBytes`, as `OwnDocuments`; kept until hosts have moved. */
   maxMegabytes?: number | undefined;
 }
+
+export interface ComposerMode {
+  id: string;
+  label: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}

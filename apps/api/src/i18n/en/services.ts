@@ -89,6 +89,7 @@ export const services = {
   environmentNotPublished: 'The service is not published.',
   environmentOnlyProd:
     'The service has only the edition in use. Publish an earlier edition again instead of publishing from the test edition or undoing publishing.',
+  notForGuests: 'Guests cannot use this service.',
   environmentPinNotAllowed:
     'Version {version} does not run in any environment this key or frontend may use.',
   environmentBlockUnknown:
@@ -99,6 +100,7 @@ export const services = {
   environmentBlockNoEarlier:
     'The environment {environment} has no earlier edition of {block} to roll back to.',
   environmentBlockEdition: 'Give the edition of the design element as a positive whole number.',
+  publishNeedsReason: 'Write what changed, and why, before you publish.',
   environmentBlockKeepsLatest:
     'Same as version {version}, since {block} changed only in the environment {environment}: {reason}',
   environmentBlockRollbackLive:

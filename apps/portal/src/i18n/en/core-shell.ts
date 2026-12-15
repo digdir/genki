@@ -49,6 +49,7 @@ export const shell = {
   showSidebar: 'Show the sidebar',
   menuOnboarding: 'Getting started',
   menuProfile: 'Profile',
+  menuDevTools: 'For developers',
   menuDeveloper: 'Integrations',
   menuDataHandling: 'How data is handled',
 } satisfies Translation<typeof shellSource>;
@@ -64,7 +65,7 @@ export const app = {
     'The platform is owned and developed by the Norwegian Digitalisation Agency (Digdir). The source code is in the genki repository.',
   contactText:
     'The platform is being piloted and has no support contact point of its own yet. Get in touch with your contact person at Digdir.',
-  loadingStrategies: 'Loading the ways of working from the platform',
+  loadingStrategies: 'Loading the techniques from the platform',
   signedOutTitle: 'You are signed out',
   sessionExpired: 'Your session has expired. Sign in again to continue.',
   sessionEnding:
@@ -98,6 +99,7 @@ export const devTools = {
   guardrailsDesc:
     'Rules the organisation shares. Rules marked as mandatory apply to every service; each service chooses the others itself.',
   guardrailsNotAvailable: 'Shared rules are shown when the portal is connected to the platform.',
+  settings: 'Setting keys',
   api: 'API reference and documentation',
   apiDesc: 'The API reference and documentation for developers.',
   openLog: 'Open Log',
@@ -140,14 +142,19 @@ export const profile = {
   themeLight: 'Light',
   themeDark: 'Dark',
   themeAuto: 'Follow the system',
+  christmas: 'Christmas decorations',
+  christmasText: 'Snow, lights and Santa hats until 6 January. Only in this browser.',
   savedHere: 'Saved in this browser',
   notStored: 'The choice lasts until you close the page. The browser does not let us store it.',
   newFeatures: 'New features',
   newFeaturesLead:
-    'Try features before they are finished. Your choice applies only to you and can be changed at any time.',
+    'Try features before they are finished. You can turn them off again at any time.',
   flagBlockStudio: 'New design tools',
-  flagBlockStudioText:
-    "Build and edit the design elements of a service's look, with or without code.",
+  flagBlockStudioText: "Make your own design elements for a service's app, with or without code.",
+  flagServiceV3: 'New service page',
+  flagServiceV4: 'New Katalog and playground',
+  flagTechniques: 'Techniques',
+  flagTechniquesText: 'Choose how a service works, for example agent, deep research or sparring.',
   flagForYou: 'Turn on for me',
   flagForOrganisation: 'On for all of {name}',
   flagFollowOrganisation: "Follow the organisation's choice",

@@ -294,6 +294,10 @@ export const withSettings = <C>(registry: SettingsRegistry, inner: Strategy<C>):
     : {}),
 });
 
+export const agentStepSettings =
+  (registry: SettingsRegistry) => (ctx: InvocationContext, config: Record<string, unknown>) =>
+    applySettings(config, settingsFor(registry, ctx, config), 'agent-loop');
+
 export const tenantSampleRate =
   (registry: Pick<SettingsRegistry, 'effective'>) =>
   (tenant: string): number | undefined => {

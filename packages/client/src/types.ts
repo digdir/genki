@@ -56,6 +56,18 @@ export interface Source {
   excerpt?: string;
   version?: string;
   publishedAt?: string;
+  publisher?: string;
+  documentType?: string;
+  concernedYear?: number;
+  kind?: 'lookup';
+  credit?: SourceCredit;
+  own?: 'conversation' | 'kept';
+}
+
+export interface SourceCredit {
+  text: string;
+  licence?: string;
+  url?: string;
 }
 
 /** The words a marker rests on, found word for word in its excerpt's text (W3C TextQuoteSelector). */
@@ -94,6 +106,74 @@ export interface Answer {
   usage?: Usage;
   table?: unknown;
   csv?: string;
+  figures?: AnswerFigure[];
+  /** A plan to edit and start instead of an answer (`plan`). */
+  plan?: AnswerPlan;
+  /** The files sent in the conversation that were searched for this answer, or are still being read (#1170). */
+  searchedDocuments?: SearchedDocument[];
+  followUps?: string[];
+}
+
+export interface FigureText {
+  nb: string;
+  en: string;
+}
+
+/** A figure under an answer, made from a tool's own data (ADR 0085). */
+export interface AnswerFigure {
+  title: FigureText;
+  table: {
+    columns: { key: string; label: FigureText; numeric?: boolean }[];
+    rows: Record<string, string | number | null>[];
+  };
+  tree?: { root: string; items: string[] };
+  chart?: { bars: { label: string; value: number }[]; note?: FigureText };
+  source: { cite: FigureText; credit?: FigureText; url?: string };
+}
+
+/** A research plan, as `plan` gives it and `genai_plan` takes it back. */
+export interface AnswerPlan {
+  questions: string[];
+  scope: { types?: string[]; bodies?: string[]; years?: number[] };
+  columns?: string[];
+  format: 'answer' | 'bullets' | 'table';
+  depth: 'fast' | 'thorough';
+  estimateSeconds?: number;
+  research?: AnswerScope;
+}
+
+export interface AnswerScope {
+  question?: string;
+  brief: string;
+  term?: string;
+  include: string[];
+  exclude: string[];
+  subQuestions: string[];
+  filters: { types?: string[]; years?: { from?: number; to?: number }; orgs?: string[] };
+  format: 'answer-table' | 'report' | 'answer';
+  estimate: { kr: number; seconds: number };
+  ambiguity?: { question: string; options: string[] };
+}
+
+/** A rewrite of an earlier answer from the excerpts it read (`genai_refine`). */
+export interface RefineRequest {
+  /** The task id of the answer to rewrite. */
+  of: string;
+  ask: 'shorter' | 'longer' | 'bullets' | 'table' | 'scope';
+  scope?: string;
+}
+
+/** A file sent in the conversation, too long to read whole: searched, or still being read. */
+export interface SearchedDocument {
+  name: string;
+  state: 'searched' | 'reading';
+}
+
+/** A file sent with a question, as `genai_documents` takes it: its bytes in base64. */
+export interface QuestionDocument {
+  name: string;
+  mediaType: string;
+  data: string;
 }
 
 export interface Message {
@@ -108,15 +188,41 @@ export interface AskRequest {
   conversationId?: string;
   newConversation?: boolean;
   filters?: FilterSet;
+  /** Documents of the filter's selection the person took out (`genai_left_out`), from `dataset` when given. */
+  leftOut?: string[];
   dataset?: { tenant: string; key: string };
   input?: Record<string, unknown>;
   overrides?: Record<string, unknown>;
+  /** Files sent with the question (`genai_documents`). */
+  documents?: QuestionDocument[];
+  /** The edited plan this turn starts (`genai_plan`). */
+  plan?: AnswerPlan;
+  /** The earlier answer this turn rewrites (`genai_refine`); needs `conversationId`. */
+  refine?: RefineRequest;
+  followUps?: boolean;
+  research?: boolean;
+  mode?: string;
+  keep?: string[];
 }
 
-export type Step = { event?: string; stage?: string; tool?: string; iteration?: number } & Record<
-  string,
-  unknown
->;
+export type Step = {
+  event?: string;
+  stage?: string;
+  label?: string;
+  tool?: string;
+  iteration?: number;
+  item?: number;
+  items?: number;
+  count?: number;
+  dropped?: DroppedDocument[];
+} & Record<string, unknown>;
+
+export interface DroppedDocument {
+  id: string;
+  title: string;
+  url?: string;
+  reason: string;
+}
 
 export type StreamEvent =
   | { type: 'task'; taskId: string }
@@ -126,12 +232,17 @@ export type StreamEvent =
   | { type: 'step'; step: Step }
   | { type: 'reasoning'; text: string }
   | { type: 'sources'; sources: Source[]; citations: string[]; markers?: AnswerMarker[] }
+  /** The files sent with the question that are being read before it is answered. */
+  | { type: 'reading'; documents: string[] }
+  | { type: 'searched'; documents: SearchedDocument[] }
+  | { type: 'follow-ups'; questions: string[] }
   | { type: 'done'; answer: Answer };
 
 export interface StreamOptions {
   live?: boolean;
   steps?: boolean;
   signal?: AbortSignal;
+  resumeDelaysMs?: readonly number[];
 }
 
 export interface AskHandlers {
@@ -172,6 +283,7 @@ export interface ConversationMessage {
   task?: string;
   runState?: 'running' | 'failed' | 'cancelled';
   stopped?: true;
+  failure?: { code: string };
 }
 
 export interface ConversationPage {
@@ -210,6 +322,34 @@ export interface FacetRequest {
   datasetConfigKey: string;
   fields: string[];
   filter?: FilterSet;
+}
+
+export interface DocumentListRequest {
+  tenant: string;
+  datasetConfigKey: string;
+  filter?: FilterSet;
+  /** Keeps the documents whose title, or a value of a declared filter field other than `doc_num`, holds it. */
+  query?: string;
+  /** 1 to 100. */
+  limit?: number;
+  /** A multiple of `limit`, at most 100000. */
+  offset?: number;
+}
+
+export interface ListedDocument {
+  id: string;
+  title?: string;
+  url?: string;
+  /** The dataset's declared filter fields, such as the organisation and the year. */
+  fields: Record<string, unknown>;
+}
+
+export interface DocumentList {
+  documents: ListedDocument[];
+  /** How many documents the filter and query keep, when the index counts them. */
+  total?: number;
+  limit: number;
+  offset: number;
 }
 
 export interface FeedbackRequest {

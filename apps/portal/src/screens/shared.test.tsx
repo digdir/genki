@@ -388,14 +388,14 @@ describe('Delte tjenester: detalj', () => {
       mockFetch(undefined, undefined, undefined, undefined, { shared: [tolk] }),
     );
     const fact = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
-    expect(fact('Modell')?.textContent).toBe('gpt-4o-2m-tps');
+    expect(fact('Modell')?.textContent).toBe('GPT-4o');
     expect(fact('Hvor data behandles')?.textContent).toBe('EU/EØS Slik behandles data');
   });
 
   it('klar: shows facts from the API and opens the builder without a hand-off it does not read', async () => {
     await openDetail('klar', 'Klarspråk');
     const fact = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
-    expect(fact('Modell')?.textContent).toBe('borealis-27b');
+    expect(fact('Modell')?.textContent).toBe('Borealis 27B');
     expect(fact('Hvor data behandles')?.textContent).toBe('Norge Slik behandles data');
     expect(screen.getByRole('link', { name: 'Slik behandles data' }).getAttribute('href')).toBe(
       '#/data-handling',
@@ -429,7 +429,7 @@ describe('Delte tjenester: detalj', () => {
       { model: 'klarsprak__default', messages: [{ role: 'user', content: sample }] },
     ]);
     expect(within(resultBox()).queryByText(/Du får ikke tilskudd/)).toBeNull();
-    expect(within(resultBox()).getByText('Ferdig · borealis-27b, Norge')).toBeTruthy();
+    expect(within(resultBox()).getByText('Ferdig · Borealis 27B, Norge')).toBeTruthy();
     fireEvent.click(within(resultBox()).getByRole('button', { name: 'Kopier resultatet' }));
     expect(await within(resultBox()).findByText('Kopiert')).toBeTruthy();
     expect(writeText).toHaveBeenCalledWith('Svar fra tjenesten.');
@@ -456,7 +456,7 @@ describe('Delte tjenester: detalj', () => {
       model: 'klarsprak__default',
       messages: [{ role: 'user', content: 'Egen tekst.' }],
     });
-    expect(within(resultBox()).getByText('Ferdig · borealis-27b, Norge')).toBeTruthy();
+    expect(within(resultBox()).getByText('Ferdig · Borealis 27B, Norge')).toBeTruthy();
   });
 
   it('klar: explains a failed live run without saving anything', async () => {

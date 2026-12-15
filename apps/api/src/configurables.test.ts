@@ -94,6 +94,7 @@ export const boot = async (
     jobRuns?: JobRuns;
     answer?: string;
     tenants?: { orgNumber: string; name: string }[];
+    datasets?: Record<string, unknown>[];
   } = {},
 ) => {
   const model = await fakeHttp((body) =>
@@ -128,7 +129,7 @@ export const boot = async (
             auth: { kind: 'api-key', secret: 'secret://env/search-key' },
           },
         },
-        datasets: [
+        datasets: options.datasets ?? [
           { id: 'digdir/kudos', endpoint: 'search', residency: 'norway', options: kudosOptions },
         ],
       },
@@ -361,6 +362,102 @@ describe('model, price and endpoint catalog over the API', () => {
   });
 });
 
+describe('a dataset defined in git', () => {
+  const kudos = (patch: Record<string, unknown> = {}) => ({
+    id: 'digdir/kudos',
+    name: 'Kudos',
+    description: 'Rapporter fra staten',
+    endpoint: 'search',
+    residency: 'norway',
+    filters: { type: 'multiselect' },
+    options: kudosOptions,
+    ...patch,
+  });
+  const kudosPath = `/operator/datasets/${encodeURIComponent('digdir/kudos')}`;
+  const describeKudos = async (call: Awaited<ReturnType<typeof boot>>['call']) =>
+    call(kudosPath, 'drift', {
+      method: 'PUT',
+      body: { description: 'Årsrapporter og evalueringer fra staten' },
+      reason: 'Klarere beskrivelse',
+    });
+  const live = (platform: Awaited<ReturnType<typeof boot>>['platform']) =>
+    platform.catalog.get('dataset', 'digdir/kudos')?.spec;
+
+  it("an operator's description survives a restart with an unchanged knowledge.yaml", async () => {
+    const store = new InMemoryConfigEntryStore();
+    const first = await boot({ store, datasets: [kudos()] });
+    expect((await describeKudos(first.call)).status).toBe(200);
+
+    const second = await boot({ store, datasets: [kudos()] });
+
+    expect(live(second.platform)?.description).toBe('Årsrapporter og evalueringer fra staten');
+    expect(live(second.platform)?.name).toBe('Kudos');
+    expect((await first.admin.audit(digdir)).at(-1)).toMatchObject({
+      action: 'platform.catalog.publish',
+      outcome: 'applied',
+      reason: 'Klarere beskrivelse',
+      actor: expect.stringContaining('drift'),
+    });
+  });
+
+  it('a git change to a field nobody edited reaches the dataset at the next start', async () => {
+    const store = new InMemoryConfigEntryStore();
+    await describeKudos((await boot({ store, datasets: [kudos()] })).call);
+
+    const next = await boot({
+      store,
+      datasets: [kudos({ name: 'Kudos-arkivet', valueTypes: { year: 'integer' } })],
+    });
+
+    expect(live(next.platform)).toMatchObject({
+      name: 'Kudos-arkivet',
+      description: 'Årsrapporter og evalueringer fra staten',
+      valueTypes: { year: 'integer' },
+    });
+    expect(next.platform.knowledge.datasets().get('digdir/kudos')?.name).toBe('Kudos-arkivet');
+  });
+
+  it("a person's edit is kept when git changes the same field, and shows as drift", async () => {
+    const store = new InMemoryConfigEntryStore();
+    await describeKudos((await boot({ store, datasets: [kudos()] })).call);
+
+    const next = await boot({ store, datasets: [kudos({ description: 'Ny tekst fra git' })] });
+
+    expect(live(next.platform)?.description).toBe('Årsrapporter og evalueringer fra staten');
+    expect(await next.platform.catalog.datasetDrift()).toEqual([
+      {
+        id: 'digdir/kudos',
+        state: 'drifted',
+        published: expect.objectContaining({ version: 1, reason: 'Klarere beskrivelse' }),
+        differences: [
+          {
+            field: 'description',
+            git: 'Ny tekst fra git',
+            live: 'Årsrapporter og evalueringer fra staten',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("saving git's value hands the field back to git", async () => {
+    const store = new InMemoryConfigEntryStore();
+    const first = await boot({ store, datasets: [kudos()] });
+    await describeKudos(first.call);
+    await first.call(kudosPath, 'drift', {
+      method: 'PUT',
+      body: { description: 'Rapporter fra staten' },
+    });
+
+    const next = await boot({ store, datasets: [kudos({ description: 'Ny tekst fra git' })] });
+
+    expect(live(next.platform)?.description).toBe('Ny tekst fra git');
+    expect(await next.platform.catalog.datasetDrift()).toEqual([
+      expect.objectContaining({ id: 'digdir/kudos', state: 'in-sync' }),
+    ]);
+  });
+});
+
 describe('who may search an organisation dataset', () => {
   const ownDataset = async (
     call: Awaited<ReturnType<typeof boot>>['call'],
@@ -392,6 +489,26 @@ describe('who may search an organisation dataset', () => {
       await call(`/tenants/${other}/datasets`, 'ola'),
     );
     expect(theirs.data.map((d) => d.fullId)).not.toContain(`${digdir}/interne-sider`);
+  });
+
+  it('a dataset change keeps the value types and source link rule it does not name', async () => {
+    const { call } = await boot();
+    await ownDataset(call);
+    await call(`/tenants/${digdir}/datasets/interne-sider`, 'kari', {
+      method: 'PUT',
+      body: { valueTypes: { year: 'integer' }, links: 'kudos-legacy' },
+    });
+
+    const renamed = await call(`/tenants/${digdir}/datasets/interne-sider`, 'kari', {
+      method: 'PUT',
+      body: { name: 'Intranettet' },
+    });
+
+    expect(await json(renamed)).toMatchObject({
+      name: 'Intranettet',
+      valueTypes: { year: 'integer' },
+      links: 'kudos-legacy',
+    });
   });
 
   it('lets every organisation search a dataset opened to all, read only, without its files or skipped documents', async () => {
@@ -554,6 +671,29 @@ describe('who may search an organisation dataset', () => {
     });
   });
 
+  it('an operator dataset change keeps the organisations a platform dataset is limited to', async () => {
+    const { call, platform } = await boot();
+    await call('/operator/catalog/dataset/smal', 'drift', {
+      method: 'PUT',
+      body: {
+        name: 'Smal',
+        residency: 'norway',
+        endpoint: 'search',
+        filters: {},
+        options: {},
+        tenants: [digdir],
+      },
+    });
+
+    const renamed = await call('/operator/datasets/smal', 'drift', {
+      method: 'PUT',
+      body: { name: 'Smalere' },
+    });
+
+    expect(renamed.status).toBe(200);
+    expect(platform.knowledge.datasets().get('smal')?.tenants).toEqual([digdir]);
+  });
+
   it('refuses a search scope on a platform dataset or one it does not know', async () => {
     const { call } = await boot();
 
@@ -570,6 +710,99 @@ describe('who may search an organisation dataset', () => {
 
     expect(unknown.status).toBe(400);
     expect(JSON.stringify(await json(platformOne))).toContain('spec.searchScope');
+  });
+});
+
+describe('a dataset field a later version stored', () => {
+  const licence = { status: 'unknown', note: 'Spurt 10. des.' };
+  // A later version wrote the field; this one appends it as that version would.
+  const storedByLaterVersion = async (
+    store: InMemoryConfigEntryStore,
+    scope: string,
+    id: string,
+  ) => {
+    const last = (await store.history('dataset', scope, id)).at(-1);
+    if (!last) throw new Error(`no entry for ${id}`);
+    await store.append({
+      ...last,
+      version: last.version + 1,
+      spec: { ...(last.spec as Record<string, unknown>), licence },
+      at: '2026-12-14T09:00:00Z',
+    });
+  };
+
+  it("a dataset save that does not name a field keeps a stored field this version doesn't know, on the tenant route", async () => {
+    const store = new InMemoryConfigEntryStore();
+    const first = await boot({ store });
+    await first.call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    await first.call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: {
+        id: 'interne-sider',
+        name: 'Interne sider',
+        residency: 'norway',
+        collection: { endpoint: 'sok', options: { index: 'intranett' } },
+      },
+    });
+    await storedByLaterVersion(store, digdir, `${digdir}/interne-sider`);
+    const { call, platform } = await boot({ store });
+
+    const renamed = await call(`/tenants/${digdir}/datasets/interne-sider`, 'kari', {
+      method: 'PUT',
+      body: { name: 'Intranettet' },
+    });
+
+    expect(renamed.status).toBe(200);
+    expect(platform.catalog.get('dataset', `${digdir}/interne-sider`)?.spec).toMatchObject({
+      name: 'Intranettet',
+      licence,
+    });
+    expect(platform.knowledge.datasets().get(`${digdir}/interne-sider`)?.name).toBe('Intranettet');
+  });
+
+  it("a dataset save that does not name a field keeps a stored field this version doesn't know, on the operator route", async () => {
+    const store = new InMemoryConfigEntryStore();
+    const first = await boot({ store });
+    await first.call('/operator/catalog/dataset/smal', 'drift', {
+      method: 'PUT',
+      body: { name: 'Smal', residency: 'norway', endpoint: 'search', filters: {}, options: {} },
+    });
+    await storedByLaterVersion(store, 'platform', 'smal');
+    const { call, platform } = await boot({ store });
+
+    const renamed = await call('/operator/datasets/smal', 'drift', {
+      method: 'PUT',
+      body: { name: 'Smalere' },
+    });
+
+    expect(renamed.status).toBe(200);
+    expect(platform.catalog.get('dataset', 'smal')?.spec).toMatchObject({
+      name: 'Smalere',
+      licence,
+    });
+  });
+});
+
+describe('a dataset field this version does not know, sent as new', () => {
+  it("a catalog save that adds a dataset field this version doesn't know is refused with its path", async () => {
+    const { call } = await boot();
+
+    const saved = await call('/operator/catalog/dataset/smal', 'drift', {
+      method: 'PUT',
+      body: {
+        name: 'Smal',
+        residency: 'norway',
+        endpoint: 'search',
+        filters: {},
+        options: {},
+        licnce: { status: 'unknown' },
+      },
+    });
+
+    expect(saved.status).toBe(400);
+    expect(JSON.stringify(await json(saved))).toContain('spec.licnce');
   });
 });
 
@@ -867,6 +1100,90 @@ describe('ingestion pipelines', () => {
     );
     expect(kudos?.lastExecution).not.toHaveProperty('startedBy');
     expect(kudos?.lastExecution).not.toHaveProperty('startedByName');
+  });
+
+  it('returns status, documents and the last run for platform datasets on the operator dataset list', async () => {
+    const { call } = await boot({ ingestion: new InMemoryIngestionBackend() });
+    const base = `/operator/datasets/${encodeURIComponent('digdir/kudos')}/pipelines`;
+    await call(base, 'drift', { body: pipeline });
+    await call(`${base}/nettsider/execute`, 'drift', { body: {} });
+
+    const listed = await json<{ data: Record<string, unknown>[] }>(
+      await call('/operator/datasets', 'drift'),
+    );
+    const kudos = listed.data.find((d) => d.id === 'digdir/kudos');
+
+    expect(kudos).toMatchObject({
+      fullId: 'digdir/kudos',
+      state: expect.any(String),
+      source: 'website',
+      documents: null,
+      owner: expect.objectContaining({ tenant: expect.any(String) }),
+      lastExecution: expect.objectContaining({
+        startedAt: expect.any(String),
+        failed: expect.any(Number),
+      }),
+    });
+  });
+
+  it('marks platform datasets editable and names who started the last run on the operator dataset list', async () => {
+    const { call } = await boot({ ingestion: new InMemoryIngestionBackend() });
+    const base = `/operator/datasets/${encodeURIComponent('digdir/kudos')}/pipelines`;
+    await call(base, 'drift', { body: pipeline });
+    await call(`${base}/nettsider/execute`, 'drift', { body: {} });
+
+    const listed = await json<{ data: Record<string, unknown>[] }>(
+      await call('/operator/datasets', 'drift'),
+    );
+    const kudos = listed.data.find((d) => d.id === 'digdir/kudos');
+
+    expect(kudos?.editable).toBe(true);
+    expect(kudos?.lastExecution).toEqual(
+      expect.objectContaining({ startedBy: expect.any(String) }),
+    );
+  });
+
+  it("gives other organisations' datasets their engine but no status on the operator dataset list", async () => {
+    const { call } = await boot();
+    await call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    await call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: { id: 'veiledere', name: 'Veiledere', endpoint: 'sok', residency: 'eu' },
+    });
+
+    const listed = await json<{ data: Record<string, unknown>[] }>(
+      await call('/operator/datasets', 'drift'),
+    );
+    const theirs = listed.data.find((d) => d.fullId === `${digdir}/veiledere`);
+
+    expect(theirs).toMatchObject({ engine: 'http-search', engineTitle: expect.any(String) });
+    expect(theirs).not.toHaveProperty('lastExecution');
+    expect(theirs).not.toHaveProperty('documents');
+  });
+
+  it('refuses the operator dataset list to a non-operator', async () => {
+    const { call } = await boot();
+
+    expect((await call('/operator/datasets', 'kari')).status).toBe(403);
+  });
+
+  it("returns each dataset's engine on both dataset lists", async () => {
+    const { call } = await boot();
+
+    const operators = await json<{ data: Record<string, unknown>[] }>(
+      await call('/operator/datasets', 'drift'),
+    );
+    const tenants = await json<{ data: Record<string, unknown>[] }>(
+      await call(`/tenants/${digdir}/datasets`, 'kari'),
+    );
+
+    for (const listed of [operators, tenants])
+      expect(listed.data.find((d) => d.fullId === 'digdir/kudos')).toMatchObject({
+        engine: 'http-search',
+        engineTitle: expect.any(String),
+      });
   });
 
   it('pipeline versions mark the version that removed the pipeline as deleted', async () => {
@@ -1541,6 +1858,29 @@ describe('test set write API', () => {
 
 describe('gates', () => {
   const gate = { metric: 'judge.helpfulness', kind: 'threshold', threshold: 0.7 };
+
+  it('saves a tenant gate that fails on any decrease and only reports', async () => {
+    const { call } = await boot();
+    const reporting = {
+      metric: 'judge.claim-support',
+      kind: 'no-decrease',
+      maxRegression: 0,
+      mode: 'report',
+    };
+
+    expect(
+      (
+        await call(`/tenants/${digdir}/gates/belegg`, 'kari', {
+          method: 'PUT',
+          body: reporting,
+        })
+      ).status,
+    ).toBe(200);
+    const listed = await json<{ data: { id: string; spec: unknown }[] }>(
+      await call(`/tenants/${digdir}/gates`, 'kari'),
+    );
+    expect(listed.data.find((g) => g.id === 'belegg')?.spec).toMatchObject(reporting);
+  });
 
   it('lets a tenant define its own gate, keeps built-ins fixed and refuses unknown gates at publish', async () => {
     const { call, platform } = await boot();

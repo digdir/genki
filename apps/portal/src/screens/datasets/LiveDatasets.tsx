@@ -10,7 +10,7 @@ import { failureText, listItemOf } from './live-model';
 import { ApiError } from '../../api/error';
 import { LiveDatasetDetail } from './LiveDatasetDetail';
 import { LiveNewDataset } from './LiveNewDataset';
-import { datasetHref, detailTabOf } from './model';
+import { datasetHref, detailTabOf, newSourceOf, serviceSourcesPath } from './model';
 
 const List = ({ api, tenant, tenantName }: ScreenProps) => {
   const t = useT();
@@ -105,16 +105,21 @@ export const LiveDatasets = (props: ScreenProps) => {
   const { api, tenant, tenantName, route } = props;
   const id = route.segments[1];
   const canCreate = useRights().has('manage-datasets');
+  const service = route.query.get('service') ?? undefined;
   if (id === 'new')
     return canCreate ? (
       <LiveNewDataset
         api={api}
         tenant={tenant}
         tenantName={tenantName}
+        source={newSourceOf(route.query.get('kind'))}
+        back={service ? `#${serviceSourcesPath(service)}` : undefined}
         onCreated={(fullId) => {
-          window.location.hash = datasetHref(fullId);
+          window.location.hash = service
+            ? `#${serviceSourcesPath(service, fullId)}`
+            : datasetHref(fullId);
         }}
-        onCancel={() => navigate('/datasets')}
+        onCancel={() => navigate(service ? serviceSourcesPath(service) : '/datasets')}
       />
     ) : (
       <div className="stack">

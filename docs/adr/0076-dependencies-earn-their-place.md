@@ -1,6 +1,6 @@
 # 0076 Dependencies earn their place
 
-Status: proposed, 2026-11-30 (partly built)
+Status: accepted, 2026-12-06 (partly built; theme CSS without the Designsystemet CLI at run time, #1179, 2026-11-30). Proposed 2026-11-30
 
 ## Context
 
@@ -26,4 +26,9 @@ The fewer packages we carry, the fewer updates wait, the fewer advisories reach 
 - AGENTS.md tells coding agents the rule before they add a package, and [development.md](../development.md#dependencies) points here.
 - Built with this record: `prettier` left `@genai/block-export`, which now writes indented code itself (`needs no third-party package at run time` in `packages/block-export/src/react-export.test.ts`); `motion` left `@genai/docs-site` for CSS transitions and `useExitThenEnter`; `globals` left the ESLint config for a four-name map. `framer-motion`, `motion`, `motion-dom`, `motion-utils` and `globals` are gone from the lock file.
 - Built alongside it: our own model HTTP client replaced the OpenAI and Anthropic SDKs (#1177).
-- Not built yet, tracked in issue #1174: a light colour and theme export from Designsystemet in place of `@digdir/designsystemet` in the API (117 of the 376 run-time packages, and every current `npm audit` finding), a look at `dependency-cruiser` and `hyparquet-compressors`, and a dependency review check in CI. Until Designsystemet's change lands, `prettier` stays in the run-time tree through `@digdir/designsystemet` and `style-dictionary`.
+- Built in #1179: the API builds theme CSS from genki's own template without the Designsystemet CLI at run time, so `@digdir/designsystemet` is a dev dependency of the API only (ADR 0063).
+- Not built yet, tracked in issue #1174: a look at `dependency-cruiser` and `hyparquet-compressors`, and a dependency review check in CI.
+
+## Verified by
+
+- The block export needs no third-party package at run time: `packages/block-export/src/react-export.test.ts` "needs no third-party package at run time"

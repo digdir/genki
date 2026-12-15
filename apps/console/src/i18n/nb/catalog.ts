@@ -3,9 +3,9 @@ import { defineNamespace } from '@genai/i18n';
 export const catalog = defineNamespace({
   title: 'Endepunkter og priser',
   introTenant:
-    'Virksomhetens egne endepunkter, modeller og dokumentsamlinger, ved siden av det plattformen deler med den. Hver endring blir en ny utgave.',
+    'Virksomhetens egne endepunkter og modeller, ved siden av det plattformen deler med den. Hver endring blir en ny utgave.',
   introPlatform:
-    'Endepunkter, modeller, dokumentsamlinger og priser plattformen bruker. Hver endring blir en ny utgave og logges.',
+    'Endepunkter, modeller og priser plattformen bruker. Dokumentsamlingene har en egen side. Hver endring blir en ny utgave og logges.',
   secretsNote: 'Hemmeligheter oppgis som referanse (for eksempel env:NAVN), aldri som verdi.',
   chooseTenant: 'Velg en virksomhet',
   loadingKinds: 'Henter hva virksomheten kan registrere',
@@ -14,6 +14,5 @@ export const catalog = defineNamespace({
   tabModelEndpoint: 'Modellendepunkter',
   tabModel: 'Modeller',
   tabKnowledgeEndpoint: 'Kunnskapsendepunkter',
-  tabDataset: 'Dokumentsamlinger',
   tabPrice: 'Priser',
 });

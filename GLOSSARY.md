@@ -137,3 +137,42 @@ _Avoid_: batch job, maintenance
 **Job**:
 A piece of background work the platform keeps until it is done, and retries when it fails. A task is something else: the kernel's record of one call.
 _Avoid_: task, message
+
+## Services and how they work
+
+**Technique**:
+The steps a service follows to make its answer, which an organisation can copy, change one step at a time and bind a service to, shown as «Teknikk» ([ADR 0084](docs/adr/0084-techniques-are-step-flows-with-slots-and-presets.md)). The built-in strategies, such as `agent-loop`, are shown as techniques too, and step flows with `spec.listing` (old name `spec.recipe`) are techniques. Not the ingestion recipe above.
+_Avoid_: way of working, arbeidsmåte, recipe, oppskrift, in text people read
+
+**Step**:
+One building block of a service's technique, such as search, the agent or the source check, stored in the service definition, shown as «Steg».
+_Avoid_: byggekloss and building block in text people read, node; `kind: Block` is a design element
+
+**Agent**:
+The `agent@2` step in a technique, a model that picks its own tools in a loop (ADR 0084), or the built-in `agent-loop` technique, shown as «Agent (søker selv)» (ADR 0031). A service or a variant is never called an agent.
+_Avoid_: calling a service or a variant an agent
+
+**Source check**:
+The step that checks each claim in an answer against what the run read, shown as «Kildesjekk».
+_Avoid_: verifier, grounding gate, in text for owners
+
+**Effort**:
+The agent's preset for how much work it does per answer, `fast`, `deep` or `custom`, shown as «Innsats».
+_Avoid_: mode
+
+**Own engine**:
+A team's own code that answers a whole turn behind its endpoint, the `engine@1` block or the `remote-agent` technique, shown as «Egen motor».
+_Avoid_: remote agent, in text for owners
+
+**Grant**:
+What a service lets its blocks use: datasets, tools, skills and the models it names. A block can only narrow it.
+
+**Run toolbox**:
+The per-run MCP endpoint (`/mcp/run`) through which an own engine or an external block reaches the model gate, the caller's knowledge, granted tools and pinned skills ([ADR 0080](docs/adr/0080-run-toolbox-for-own-engines.md)).
+
+**Run token**:
+The opaque, short-lived token that opens the run toolbox for one run, stored only as a hash and revoked when the run ends.
+_Avoid_: API key, access token
+
+**Offer**:
+One call the run toolbox allows in a run, such as `model.chat` or `tool.<name>`, computed from what the block uses and what the service grants.

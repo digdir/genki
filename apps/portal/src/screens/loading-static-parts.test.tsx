@@ -40,39 +40,31 @@ describe('the title, back link, tabs and buttons show while the data loads', () 
     expect(screen.getByRole('searchbox', { name: 'Søk i tjenester' })).toBeTruthy();
   });
 
-  it('a service shows the back link, its tabs and a grey Publiser while it loads', async () => {
+  it('a service shows its tabs and one main heading while it loads', async () => {
     await whileDataLoads('#/services/rapportassistenten/setup');
 
-    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Tjenester' })).toBeTruthy();
     const tabs = screen.getByRole('tablist');
     expect(within(tabs).getByRole('tab', { name: 'Oppsett' }).getAttribute('aria-selected')).toBe(
       'true',
     );
     expect(within(tabs).getByRole('tab', { name: 'Oversikt' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Publiser' }).getAttribute('aria-disabled')).toBe(
-      'true',
-    );
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
-  it('a catalogue part shows the back link and its tabs while it loads', async () => {
-    await whileDataLoads('#/building-blocks/model/aivar%2Fqwen3-8');
-
-    expect(loading('Henter delen')).toBeTruthy();
-    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Katalog' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Om' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tab', { name: 'Tjenester' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Historikk' })).toBeTruthy();
-  });
-
-  it('Innstillinger shows its title and tabs while the settings load', async () => {
-    await whileDataLoads('#/settings/all');
+  it('Innstillinger shows its title while the settings load', async () => {
+    await whileDataLoads('#/settings');
 
     expect(screen.getByRole('heading', { level: 1, name: 'Innstillinger' })).toBeTruthy();
+    expect(screen.queryByRole('tab')).toBeNull();
+  });
+
+  it('Innstillingsnøkler shows its title and the menu while the settings load', async () => {
+    await whileDataLoads('#/developer/settings');
+
     expect(
-      screen.getByRole('tab', { name: 'Alle innstillinger' }).getAttribute('aria-selected'),
-    ).toBe('true');
-    expect(screen.getByRole('tab', { name: 'Vanlige' })).toBeTruthy();
+      await screen.findByRole('heading', { level: 2, name: 'Innstillingsnøkler' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Innstillingsnøkler' })).toBeTruthy();
   });
 
   it('Arbeidsflyter shows its title and Ny arbeidsflyt while the flows load', async () => {

@@ -3,6 +3,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { textPart } from '@genai/contracts';
+import { contentPolicy } from '@genai/crypto-policy';
 import {
   createPostgresStores,
   LocalKeyWrapper,
@@ -33,19 +34,20 @@ const wrappedRows = () =>
   asPlatform(
     async (client) =>
       (
-        await client.query<{ scope: string; wrapped: Buffer }>(
-          'select scope, wrapped from content_keys order by tenant, scope',
+        await client.query<{ tenant: string; scope: string; wrapped: Buffer }>(
+          'select tenant, scope, wrapped from content_keys order by tenant, scope',
         )
       ).rows,
   );
 
 const seedKeys = async (wrapper: LocalKeyWrapper, count: number, prefix: string) => {
   for (let i = 0; i < count; i += 1) {
-    const wrapped = await wrapper.wrap(randomBytes(32));
+    const context = { tenant: i % 2 ? tenant : other, scope: `${prefix}-${i}` };
+    const wrapped = await wrapper.wrap(randomBytes(32), context);
     await asPlatform((client) =>
       client.query('insert into content_keys (tenant, scope, wrapped) values ($1, $2, $3)', [
-        i % 2 ? tenant : other,
-        `${prefix}-${i}`,
+        context.tenant,
+        context.scope,
         wrapped,
       ]),
     );
@@ -105,6 +107,27 @@ describe('re-wrapping content keys', () => {
     for (const row of await wrappedRows()) expect(rotated.versionOf(row.wrapped)).toBe(2);
   });
 
+  it('moves every key onto the form bound to its tenant and scope, so a copied key no longer opens', async () => {
+    await seedKeys(oldOnly, 2, 'old');
+    await seedKeys(
+      new LocalKeyWrapper([{ version: 2, key: second }], 2, { ...contentPolicy, write: 1 }),
+      2,
+      'unbound',
+    );
+    expect(await rewrapContentKeys(pool, rotated)).toMatchObject({
+      pending: 4,
+      rewrapped: 4,
+      failed: 0,
+    });
+    for (const row of await wrappedRows()) {
+      expect(row.wrapped[2]).toBe(2);
+      expect(await newOnly.unwrap(row.wrapped, row)).toHaveLength(32);
+      await expect(newOnly.unwrap(row.wrapped, { ...row, tenant: 'another' })).rejects.toThrow(
+        'unable to authenticate',
+      );
+    }
+  });
+
   it('changes nothing in a dry run, but checks that every pending key opens', async () => {
     await seedKeys(oldOnly, 3, 'old');
     const before = await wrappedRows();
@@ -162,7 +185,7 @@ describe('re-wrapping content keys', () => {
     expect(await rewrapContentKeys(pool, back)).toMatchObject({ pending: 2, rewrapped: 2 });
     for (const row of await wrappedRows()) {
       expect(row.wrapped).toHaveLength(60);
-      expect(await oldOnly.unwrap(row.wrapped)).toHaveLength(32);
+      expect(await oldOnly.unwrap(row.wrapped, row)).toHaveLength(32);
     }
   });
 

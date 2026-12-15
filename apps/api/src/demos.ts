@@ -1,4 +1,5 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -7,7 +8,9 @@ import {
   cardEffects,
   colorSchemes,
   definitionIdPattern,
+  demoBriefMaxChars,
   demoDensities,
+  demoMaxMinutes,
   demoPagePattern,
   demoVoiceOf,
   demoVoiceProviders,
@@ -39,7 +42,8 @@ export const recordingKind = 'demo-recording';
 export const demoSeedActor = 'platform:seed';
 export const recorderActor = 'recorder';
 
-export const demoApps = ['portal', 'console'] as const;
+export const demoApps = ['portal', 'console', 'service-app'] as const;
+export const platformDemoApps = ['portal', 'console'] as const;
 export const demoAudiences = ['municipality', 'state-agency', 'internal'] as const;
 export const recordingStatuses = ['queued', 'running', 'recorded', 'failed', 'cancelled'] as const;
 export const settingsKind = 'demo-settings';
@@ -254,6 +258,7 @@ export const demoFields = z.strictObject({
     .tuple([z.number().int().min(320).max(3840), z.number().int().min(320).max(3840)])
     .optional(),
   app: z.enum(demoApps),
+  service: z.string().regex(definitionIdPattern, 'service is the id of a service').optional(),
   path: z
     .string()
     .regex(/^\/\S*$/, 'path starts with / and has no spaces')
@@ -282,6 +287,25 @@ export const demoFields = z.strictObject({
 });
 
 export const demoSpec = demoFields.superRefine((spec, ctx) => {
+  if (spec.app === 'service-app' && spec.service === undefined)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['service'],
+      message: "a demo of a service's app names the service",
+    });
+  if (spec.app !== 'service-app' && spec.service !== undefined)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['service'],
+      message: "only a demo of a service's app names a service",
+    });
+  if (spec.app === 'service-app' && spec.exampleData)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['exampleData'],
+      message:
+        "a service's app has no example data mode; it is recorded against the service itself",
+    });
   const ids = spec.steps.flatMap((s) => (s.id ? [s.id] : []));
   if (new Set(ids).size !== ids.length)
     ctx.addIssue({ code: 'custom', path: ['steps'], message: 'each scene id is used once' });
@@ -357,7 +381,7 @@ export const demoSettings = z.strictObject({
   viewport: z.tuple([z.number().int().min(320).max(3840), z.number().int().min(320).max(3840)]),
   tenant: z
     .string()
-    .regex(/^\d{9}$/, 'the test organisation is a nine-digit org number')
+    .regex(/^\d{9}$/, 'the test organisation is an org number of 9 digits')
     .nullable(),
   login: z.string().trim().min(1).max(200),
   retentionDays: z.number().int().min(7).max(365),
@@ -495,20 +519,26 @@ export const latestVoiceSample = async (store: ConfigEntryStore, voice: string) 
   (await store.history(voiceSampleKind, platformScope, voice)).at(-1) as
     ConfigEntry<VoiceSampleSpec> | undefined;
 
-export const demoDraftRequest = z.strictObject({
-  description: z
-    .string()
-    .trim()
-    .min(1)
-    .max(2000)
-    .refine(
-      (text) => !secretPathIn(text),
-      'this looks like a key or token; keys belong in Key Vault, never in a demo',
-    ),
-  app: z.enum(demoApps).optional(),
-  demo: z.string().regex(demoIdPattern, 'a demo id is a lowercase slug').optional(),
-  minutes: z.number().int().min(1).max(5).optional(),
-});
+export const demoDraftRequest = z
+  .strictObject({
+    description: z
+      .string()
+      .trim()
+      .min(1)
+      .max(demoBriefMaxChars)
+      .refine(
+        (text) => !secretPathIn(text),
+        'this looks like a key or token; keys belong in Key Vault, never in a demo',
+      ),
+    app: z.enum(demoApps).optional(),
+    service: z.string().regex(definitionIdPattern, 'service is the id of a service').optional(),
+    demo: z.string().regex(demoIdPattern, 'a demo id is a lowercase slug').optional(),
+    minutes: z.number().int().min(1).max(demoMaxMinutes).optional(),
+  })
+  .refine((r) => (r.app === 'service-app') === (r.service !== undefined), {
+    message: "a draft of a service's app names the service, and only it does",
+    path: ['service'],
+  });
 
 const listMark = /^\s*(?:[-*\u2022]|\d{1,3}[.)])\s+/;
 
@@ -540,6 +570,7 @@ export const draftDemo = (
   const lines = draftLinesOf(request.description);
   const app = request.app ?? (consoleWords.test(request.description) ? 'console' : 'portal');
   return {
+    ...(app === 'service-app' && request.service ? { service: request.service } : {}),
     title: titleOf(lines[0] ?? request.description),
     description: request.description.slice(0, 1000),
     audience: [],
@@ -581,7 +612,7 @@ export const problemsOf = (error: z.ZodError): DemoProblem[] =>
   error.issues.map((i) => ({ path: i.path.map(String).join('.'), message: i.message }));
 
 const appOfHost = (host: string): DemoApp | undefined =>
-  demoApps.find((app) => host.split('.')[0] === app);
+  platformDemoApps.find((app) => host.split('.')[0] === app);
 
 const fromStart = (raw: Record<string, unknown>) => {
   const { start, ...rest } = raw;
@@ -692,7 +723,7 @@ export const mayViewDemos = (principal: Principal) => isOperator(principal);
 
 export const mayEditDemos = (principal: Principal) => isOperator(principal);
 
-export const recorderKeyDigest = (key: string) => createHash('sha256').update(key).digest('hex');
+export const recorderKeyDigest = (key: string) => hasher('secretDigest').update(key).digest('hex');
 
 export const isRecorderKey = (presented: string | undefined, digest: string | undefined) => {
   if (!presented || !digest || !/^[0-9a-f]{64}$/.test(digest)) return false;
@@ -721,10 +752,12 @@ export const latestDemo = async (store: ConfigEntryStore, id: string) => {
 };
 
 export const latestRecordings = async (store: ConfigEntryStore) =>
-  (await store.latest({
-    kind: recordingKind,
-    scope: platformScope,
-  })) as ConfigEntry<RecordingSpec>[];
+  (
+    (await store.latest({
+      kind: recordingKind,
+      scope: platformScope,
+    })) as ConfigEntry<RecordingSpec>[]
+  ).filter((e) => !e.deleted);
 
 export const latestSettings = async (store: ConfigEntryStore) => {
   const found = (await store.history(settingsKind, platformScope, settingsId)).at(-1) as
@@ -737,6 +770,8 @@ export const settingsOf = async (store: ConfigEntryStore): Promise<DemoSettings>
   ...(await latestSettings(store))?.spec,
 });
 
-export const latestRecording = async (store: ConfigEntryStore, id: string) =>
-  (await store.history(recordingKind, platformScope, id)).at(-1) as
+export const latestRecording = async (store: ConfigEntryStore, id: string) => {
+  const found = (await store.history(recordingKind, platformScope, id)).at(-1) as
     ConfigEntry<RecordingSpec> | undefined;
+  return found && !found.deleted ? found : undefined;
+};

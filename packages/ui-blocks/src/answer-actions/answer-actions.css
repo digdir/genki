@@ -47,6 +47,32 @@
     align-items: center;
     gap: var(--genai-answer-actions-thumbs-gap, var(--ds-size-1));
   }
+  /* With the dialog, the thanks beside the thumbs; empty, it takes back the gap before it. */
+  .uib-answer-actions-thanks {
+    margin-inline-start: var(--genai-answer-actions-thanks-gap, var(--ds-size-1));
+    color: var(--genai-answer-actions-status-color, var(--ds-color-neutral-text-subtle));
+    font-size: var(--genai-answer-actions-thanks-font-size, var(--ds-font-size-1));
+  }
+  /* ds-ok: a failure there is a ValidationMessage, at the thanks' size and in its own danger colour. */
+  .uib-answer-actions-thanks .ds-validation-message {
+    font-size: var(--genai-answer-actions-thanks-font-size, var(--ds-font-size-1));
+  }
+  .uib-answer-actions-thanks:empty {
+    margin-inline-start: calc(-1 * var(--genai-answer-actions-thumbs-gap, var(--ds-size-0)));
+  }
+  /* The dialog's row as the dev board draws it: the thumbs together, a size-1 to «Kopier». */
+  .uib-answer-actions[data-feedback-form='dialog'] .uib-answer-actions-row {
+    gap: var(--genai-answer-actions-row-gap, var(--ds-size-1));
+  }
+  .uib-answer-actions[data-feedback-form='dialog'] .uib-answer-actions-thumbs {
+    gap: var(--genai-answer-actions-thumbs-gap, var(--ds-size-0));
+  }
+  /* «Tilbakemelding»: a no's reasons, the comment, then «Send» and «Avbryt». */
+  .uib-answer-actions-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-answer-actions-dialog-gap, var(--ds-size-4));
+  }
   /* The reasons and comment under the row, pinned to neutral as in genki's hosted assistant. */
   .uib-answer-actions-form {
     display: flex;
@@ -70,6 +96,10 @@
       --genai-answer-actions-comment-background,
       var(--ds-color-neutral-background-default)
     );
+    --dsc-input-border-radius: var(
+      --genai-answer-actions-comment-radius,
+      var(--ds-border-radius-xl)
+    );
   }
   .uib-answer-actions-counter {
     color: var(--genai-answer-actions-counter-color, var(--ds-color-neutral-text-subtle));
@@ -85,9 +115,12 @@
   .uib-answer-actions-status:empty {
     margin-block-start: calc(-1 * var(--genai-answer-actions-gap, var(--ds-size-2)));
   }
+  /* Designsystemet's ValidationMessage draws the words in its success or danger colour, with its icon. */
   .uib-answer-actions-status {
     margin: 0;
-    color: var(--genai-answer-actions-status-color, var(--ds-color-neutral-text-subtle));
+  }
+  /* ds-ok: keeps the look's existing status font-size knob; data-size="sm" is its default. */
+  .uib-answer-actions-status .ds-validation-message {
     font-size: var(--genai-answer-actions-status-font-size, var(--ds-font-size-2));
   }
 
@@ -97,5 +130,31 @@
       --genai-answer-actions-button-radius,
       var(--ds-border-radius-xl)
     );
+  }
+  /* «Kopier»'s menu and the reasons in the same corner, as the comment. */
+  .uib-answer-actions .ds-dropdown {
+    border-radius: var(--genai-answer-actions-menu-radius, var(--ds-border-radius-xl));
+  }
+  .uib-answer-actions-reasons .ds-chip {
+    --dsc-chip-border-radius--checkbox: var(
+      --genai-answer-actions-reason-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+  /* The one-tap rewrites under an answer, in a wrapping row. */
+  .uib-refine-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--genai-answer-actions-refine-gap, var(--ds-size-2));
+    font-family: var(--genai-answer-actions-font-family, var(--ds-font-family)), sans-serif;
+  }
+  .uib-follow-up-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--genai-answer-actions-follow-ups-gap, var(--ds-size-2));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-family: var(--genai-answer-actions-font-family, var(--ds-font-family)), sans-serif;
   }
 }

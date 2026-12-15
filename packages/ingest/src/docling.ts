@@ -21,6 +21,13 @@ export const doclingIdentity: ConverterIdentity = {
   settings: { pipeline: 'standard', ocr: 'tesseract', languages: ['nor'], tableformer: 'fast' },
 };
 
+/** Docling as this release converts with it, as a stored conversion's key: a file it has converted is not short. */
+export const doclingKey = {
+  converter: doclingIdentity.name,
+  version: doclingIdentity.version,
+  settings: doclingIdentity.settings,
+};
+
 /**
  * How long Docling may work on one file before it stops on its own: 5 h 50 min. The server does
  * not stop a conversion when the client leaves, and has no route to cancel one, so without this an
@@ -29,13 +36,13 @@ export const doclingIdentity: ConverterIdentity = {
 export const doclingDocumentTimeoutSeconds = 21_000;
 
 /**
- * How long one request may take: a submit waits for a replica to start (74 s in genki-test) and
+ * How long one request may take: a submit waits for a replica to start (74 s in Azure) and
  * uploads the file, and a result can be large. A poll is answered at once.
  */
 export const doclingHeadersTimeoutMs = 15 * 60_000;
 
 /**
- * How often the client asks for its task's status. genki-test closes a TCP connection that sends
+ * How often the client asks for its task's status. Azure closes a TCP connection that sends
  * nothing for 300 s (issue 906), and docling-serve closes an idle keep-alive connection after
  * 60 s; `local`, the server's engine, ignores the poll route's `wait`, so the client waits here.
  */
@@ -148,6 +155,11 @@ export interface DoclingOptions {
   countPages?: (bytes: Uint8Array) => Promise<number | undefined>;
   /** Told once for each task when it ends. */
   onTask?: (event: DoclingTaskEvent) => void;
+  /**
+   * Told each time the try waits for a replica, as it waits: a try given up before a replica takes
+   * the file tells no task, so its busy waits are known only here (#1316).
+   */
+  onBusyWait?: () => void;
   /** How the client opens a connection; undici's own by default. Tests time connects out with it. */
   connect?: buildConnector.connector;
 }
@@ -285,7 +297,7 @@ const endedEarly = (error: unknown) => earlyEnds.has(causeCode(error) ?? '');
 
 /**
  * A connection the ingress did not open in time: it holds one while every replica is taken and
- * the next starts (about 75 s in genki-test), longer than undici's 10 s to connect (issue 922).
+ * the next starts (about 75 s in Azure), longer than undici's 10 s to connect (issue 922).
  */
 const notConnected = (error: unknown) => causeCode(error) === 'UND_ERR_CONNECT_TIMEOUT';
 
@@ -483,6 +495,7 @@ export const doclingConverter = (options: DoclingOptions): DocumentConverter => 
         if (notConnected(error)) {
           await client.destroy();
           waits += 1;
+          options.onBusyWait?.();
           await sleep(busyWait);
           continue;
         }
@@ -491,6 +504,7 @@ export const doclingConverter = (options: DoclingOptions): DocumentConverter => 
         if (!endedEarly(error) || unansweredInARow >= doclingUnansweredSubmitsInARow) throw error;
         await client.destroy();
         waits += 1;
+        options.onBusyWait?.();
         await sleep(busyWait);
         continue;
       }
@@ -500,6 +514,7 @@ export const doclingConverter = (options: DoclingOptions): DocumentConverter => 
       if (submitted.status === 503 && submitted.replica) {
         held = client;
         waits += 1;
+        options.onBusyWait?.();
         await sleep(busyWait);
         continue;
       }

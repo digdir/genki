@@ -116,6 +116,13 @@ describe('feature flags on the console', () => {
     expect(within(person).getByText('Ingen')).toBeTruthy();
   });
 
+  it('names the techniques flag by its portal name, never the raw key', async () => {
+    await signedIn(mockFetch());
+
+    expect(await screen.findByRole('region', { name: 'Teknikker' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'techniques' })).toBeNull();
+  });
+
   it('switches a flag for a person in an organisation picked by name, with an expiry and a reason', async () => {
     const { calls, fetch } = recorded();
     await signedIn(fetch);

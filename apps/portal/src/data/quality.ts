@@ -33,7 +33,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v8-utkast',
     commit: 'c41e7a9',
     data: 'Kudos 6. okt',
-    model: 'Borealis-27B v2.1',
+    model: 'Borealis 27B v2.1',
     all: 0.81,
     locked: 0.82,
     by: 'Forslag F-12',
@@ -45,7 +45,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v7',
     commit: 'a3f91c2',
     data: 'Kudos 5. okt',
-    model: 'Borealis-27B v2.1',
+    model: 'Borealis 27B v2.1',
     all: 0.77,
     locked: 0.79,
     by: 'Nattlig',
@@ -57,7 +57,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v7',
     commit: 'a3f91c2',
     data: 'Kudos 2. okt',
-    model: 'Borealis-27B v2.1',
+    model: 'Borealis 27B v2.1',
     all: 0.77,
     locked: 0.78,
     by: 'Nattlig',
@@ -69,7 +69,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v7',
     commit: 'a3f91c2',
     data: 'Kudos 29. sep',
-    model: 'Borealis-27B v2.1',
+    model: 'Borealis 27B v2.1',
     all: 0.76,
     locked: 0.78,
     by: 'Modellbytte',
@@ -81,7 +81,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v7',
     commit: 'a3f91c2',
     data: 'Kudos 22. sep',
-    model: 'Borealis-27B v2.0',
+    model: 'Borealis 27B v2.0',
     all: 0.8,
     locked: 0.81,
     by: 'Nattlig',
@@ -93,7 +93,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v6',
     commit: '77bd0e4',
     data: 'Kudos 15. sep',
-    model: 'Borealis-27B v2.0',
+    model: 'Borealis 27B v2.0',
     all: 0.74,
     locked: 0.75,
     by: 'Publisering',
@@ -205,7 +205,6 @@ export interface FeedbackDetail {
   before?: string;
   after?: string;
   c: string;
-  run?: string;
 }
 
 export const qualityFeedback: FeedbackDetail[] = [
@@ -217,7 +216,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hvor mange tilsyn hadde vi i fjor?',
     a: 'Testetaten gjennomførte 212 tilsyn (Årsrapport 2023).',
     c: 'Dette er tall fra 2023, ikke fjoråret. Jeg måtte sjekke selv.',
-    run: 'opg_5b2c',
   },
   {
     id: 'f2',
@@ -227,7 +225,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hvor stor andel av henvendelsene kom digitalt i 2024?',
     a: 'Omtrent 61 prosent kom digitalt (Kanalanalyse 2022).',
     c: 'Oppgir 2022-tall som om de gjelder 2024.',
-    run: 'opg_5a91',
   },
   {
     id: 'f3',
@@ -237,7 +234,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hva var ventetiden på telefon i 2025?',
     a: 'Gjennomsnittlig ventetid var 6 minutter (Evaluering 2021).',
     c: '',
-    run: 'opg_59f0',
   },
   {
     id: 'f8',
@@ -247,7 +243,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hvor mange klager kom inn i 2025?',
     a: 'Det kom 41 klager (Årsrapport 2023).',
     c: 'Feil år igjen.',
-    run: 'opg_58d1',
   },
   {
     id: 'f9',
@@ -257,7 +252,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hva var budsjettet for veiledning i 2025?',
     a: 'Budsjettet var 14 millioner kroner (Tildelingsbrev 2022).',
     c: '',
-    run: 'opg_57a3',
   },
   {
     id: 'f4',
@@ -270,7 +264,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     after:
       'Søknaden innvilges med 85 000 kroner, jf. forskrift om tilskudd til frivillige organisasjoner § 4 første ledd. Tilskuddet skal brukes innen 31. desember 2027.',
     c: 'La til presis hjemmel og frist for bruk.',
-    run: 'opg_9a1r',
   },
   {
     id: 'f5',
@@ -280,7 +273,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Vedtaksutkast, sak 2026/1398',
     a: 'Utkast som innvilger 400 000 kroner.',
     c: 'Søkeren har ikke levert vedtekter. Utkastet skulle vært avslag eller anmodning om vedlegg.',
-    run: 'opg_97c2',
   },
   {
     id: 'f6',
@@ -290,7 +282,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hva sier evalueringer om digital veiledning siden 2020?',
     a: 'Evalueringene peker på tre ting: …',
     c: 'Akkurat det jeg trengte, med sidetall.',
-    run: 'opg_7f2k',
   },
   {
     id: 'f7',
@@ -300,7 +291,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hvilke funn gikk igjen i tilsynene i 2025?',
     a: 'Tre funn gikk igjen: …',
     c: '',
-    run: 'opg_5a12',
   },
 ];
 
@@ -426,7 +416,7 @@ export const proposals: Proposal[] = [
   },
   {
     id: 'F-10',
-    title: 'Bytt til Qwen3.8-27B for raskere svar',
+    title: 'Bytt til Qwen3 8B for raskere svar',
     cluster: 'Treg svartid',
     failures: 14,
     status: 'Ikke anbefalt',
@@ -436,8 +426,8 @@ export const proposals: Proposal[] = [
       {
         what: 'Modell',
         lines: [
-          ['-', 'Hovedmodell: Borealis-27B (AIVAR, Norge)'],
-          ['+', 'Hovedmodell: Qwen3.8-27B (AIVAR, Norge)'],
+          ['-', 'Hovedmodell: Borealis 27B (AIVAR, Norge)'],
+          ['+', 'Hovedmodell: Qwen3 8B (AIVAR, Norge)'],
         ],
       },
     ],
@@ -478,7 +468,7 @@ export const qualityGates: [string, string, 'pass' | 'fail', string?][] = [
 export const qualityUpdates = [
   {
     id: 'borealis',
-    name: 'Borealis-27B 2.1 → 2.2',
+    name: 'Borealis 27B 2.1 → 2.2',
     kind: 'Modell, AIVAR, Norge',
     score: '0,81 → 0,83',
   },
@@ -558,8 +548,79 @@ const feedbackDates: Record<string, string> = {
 };
 
 export const exampleQualityFeedback: FeedbackItem[] = qualityFeedback.map((f) => ({
-  ...(f.run ? { task: f.run } : {}),
+  service: 'rapportassistenten',
+  ...(f.q ? { question: f.q } : {}),
   rating: f.type === 'Tommel opp' ? 'up' : 'down',
   at: feedbackDates[f.id] ?? '2026-10-01T00:00:00Z',
   ...(f.c ? { comment: f.c } : {}),
 }));
+
+const now = Date.now();
+const daysAgo = (days: number) => new Date(now - days * 86_400_000).toISOString().slice(0, 10);
+
+const recentRapport: FeedbackItem[] = [
+  {
+    question: 'Hvor ofte nevnes brukermedvirkning i rapportene?',
+    rating: 'down',
+    comment: 'Oppgir tall fra 2023 som om de gjelder i år.',
+    reasons: ['Utdatert'],
+    at: daysAgo(0),
+  },
+  {
+    question: 'Hvilke tiltak for klarspråk ble vurdert som vellykkede?',
+    rating: 'up',
+    comment: 'Akkurat det jeg trengte, med sidetall.',
+    at: daysAgo(0),
+  },
+  {
+    question: 'Hva anbefalte evalueringen av fellesløsningene i 2023?',
+    rating: 'down',
+    reasons: ['Mangler kilde'],
+    at: daysAgo(1),
+  },
+  { question: 'Hvilke funn gjentar seg om IT-anskaffelser?', rating: 'up', at: daysAgo(2) },
+  {
+    question: 'Hva er hovedfunnene om tilsyn med barnehager?',
+    rating: 'down',
+    comment: 'Svaret blandet sammen to rapporter.',
+    reasons: ['Feil', 'Uklart'],
+    at: daysAgo(2),
+  },
+  {
+    question: 'Hva sier evalueringene om digital veiledning siden 2020?',
+    rating: 'up',
+    comment: 'Fin oppsummering av funnene.',
+    at: daysAgo(3),
+  },
+];
+
+const recentOtherServices: FeedbackItem[] = [
+  {
+    service: 'postsortering',
+    question: 'Klage på vedtak om barnehageplass',
+    rating: 'down',
+    comment: 'Havnet i feil kø.',
+    reasons: ['Feil'],
+    at: daysAgo(4),
+  },
+  { service: 'postsortering', question: 'Innsynskrav fra avisa', rating: 'up', at: daysAgo(6) },
+  {
+    service: 'motereferat',
+    rating: 'up',
+    comment: 'Beslutningene var med, og oppgavene hadde riktig ansvarlig.',
+    at: daysAgo(9),
+  },
+  {
+    service: 'vedtaksutkast',
+    question: 'Søknad om dagpenger med vedlegg',
+    rating: 'down',
+    reasons: ['Mangler kilde'],
+    at: daysAgo(12),
+  },
+  { service: 'nettsider-nynorsk', rating: 'up', at: daysAgo(15) },
+];
+
+export const recentFeedback: FeedbackItem[] = [
+  ...recentRapport.map((f) => ({ ...f, service: 'rapportassistenten' })),
+  ...recentOtherServices,
+];

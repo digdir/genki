@@ -139,6 +139,7 @@ export const replaceDocument = async (
           seq_to: c.seqTo ?? null,
           text_start: c.textStart ?? null,
           text_end: c.textEnd ?? null,
+          context_line: c.contextLine ?? null,
         }
       : {}),
   }));
@@ -167,9 +168,9 @@ export const replaceDocument = async (
   );
   await client.query(
     parts
-      ? `insert into ${tableOf(target, 'kn_chunks')} (dataset, generation, id, doc_id, position, text, metadata, page_from, page_to, file, file_sha256, heading_path, config, vec, conversion, seq_from, seq_to, text_start, text_end)
-         select $1, $2, x.id, $3, x.position, x.text, x.metadata, x.page_from, x.page_to, x.file, x.file_sha256, x.heading_path, $4::regconfig, x.vec::halfvec, x.conversion, x.seq_from, x.seq_to, x.text_start, x.text_end
-         from jsonb_to_recordset($5::jsonb) as x(id text, position integer, text text, metadata jsonb, page_from integer, page_to integer, file text, file_sha256 text, heading_path text[], vec text, conversion bigint, seq_from integer, seq_to integer, text_start integer, text_end integer)`
+      ? `insert into ${tableOf(target, 'kn_chunks')} (dataset, generation, id, doc_id, position, text, metadata, page_from, page_to, file, file_sha256, heading_path, config, vec, conversion, seq_from, seq_to, text_start, text_end, context_line)
+         select $1, $2, x.id, $3, x.position, x.text, x.metadata, x.page_from, x.page_to, x.file, x.file_sha256, x.heading_path, $4::regconfig, x.vec::halfvec, x.conversion, x.seq_from, x.seq_to, x.text_start, x.text_end, x.context_line
+         from jsonb_to_recordset($5::jsonb) as x(id text, position integer, text text, metadata jsonb, page_from integer, page_to integer, file text, file_sha256 text, heading_path text[], vec text, conversion bigint, seq_from integer, seq_to integer, text_start integer, text_end integer, context_line text)`
       : `insert into ${tableOf(target, 'kn_chunks')} (dataset, generation, id, doc_id, position, text, metadata, page_from, page_to, file, file_sha256, heading_path, config, vec)
          select $1, $2, x.id, $3, x.position, x.text, x.metadata, x.page_from, x.page_to, x.file, x.file_sha256, x.heading_path, $4::regconfig, x.vec::halfvec
          from jsonb_to_recordset($5::jsonb) as x(id text, position integer, text text, metadata jsonb, page_from integer, page_to integer, file text, file_sha256 text, heading_path text[], vec text)`,

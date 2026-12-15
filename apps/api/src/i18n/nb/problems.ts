@@ -12,11 +12,15 @@ export const problems = defineNamespace({
   toolNotFound: 'Tilkoblingen har ikke et slikt verktøy å ta stilling til',
   invalidRequest: 'Ugyldig forespørsel',
   notFound: 'Fant ikke',
+  notRecipe: 'Ikke en teknikk',
   unauthorized: 'Ikke logget inn',
   notAuthenticated: 'Ikke autentisert',
   notAllowedForTenant: 'Ikke tillatt for denne virksomheten',
   forbiddenEn: 'Ingen tilgang',
   conflict: 'Konflikt',
+  conversionsTooSlow: 'Tellingen av konverteringer tok for lang tid',
+  conversionsNotYet: 'Kunnskapsserveren kan ikke telle konverteringer ennå',
+  knowledgeNotAnswering: 'Kunnskapsserveren svarte ikke',
   badGateway: 'Feil fra tjenesten bak',
   changedElsewhere: 'Endret et annet sted',
   notAccessDataset: 'Du har ikke tilgang til dokumentsamlingen',
@@ -40,24 +44,31 @@ export const problems = defineNamespace({
   modelsLocked:
     'Miljøet er låst: bare registrerte klienter og Entra ID-innlogging kan bruke modeller her',
   modelsLockedDetail:
-    'I dette testmiljøet når bare klienter fra konfigurasjonen, Digdir-ansatte som logger inn med Entra ID, og nøkler og klienter disse har laget, en modell. Andre kan lese, men ikke kjøre.',
+    'Når miljøet er låst, når bare klienter fra konfigurasjonen, Digdir-ansatte som logger inn med Entra ID, og nøkler og klienter disse har laget, en modell. Andre kan lese, men ikke kjøre.',
   ingestionLocked:
     'Miljøet er låst: bare registrerte klienter og Entra ID-innlogging kan kjøre innlesing her',
   ingestionLockedDetail:
-    'I dette testmiljøet er det bare klienter fra konfigurasjonen, Digdir-ansatte som logger inn med Entra ID, og nøkler og klienter disse har laget, som henter dokumenter og lager nye vektorer. Andre kan lese og søke, men ikke lese inn.',
+    'Når miljøet er låst, er det bare klienter fra konfigurasjonen, Digdir-ansatte som logger inn med Entra ID, og nøkler og klienter disse har laget, som henter dokumenter og lager nye vektorer. Andre kan lese og søke, men ikke lese inn.',
   changesLocked: 'Miljøet er låst: endringer krever innlogging med Entra ID',
   changesLockedDetail:
-    'I dette testmiljøet kan alle som logger inn med TestID, lese, men bare Digdir-ansatte som logger inn med Entra ID, kan endre.',
+    'Når miljøet er låst, kan alle som logger inn, lese, men bare Digdir-ansatte som logger inn med Entra ID, kan endre.',
   secretChecksLocked:
     'Miljøet er låst: tester som bruker lagrede hemmeligheter, krever innlogging med Entra ID',
   secretChecksLockedDetail:
-    'I dette testmiljøet kan bare Digdir-ansatte som logger inn med Entra ID, kjøre tester som sender en lagret hemmelighet til en adresse.',
+    'Når miljøet er låst, kan bare Digdir-ansatte som logger inn med Entra ID, kjøre tester som sender en lagret hemmelighet til en adresse.',
   entraNotTrusted: 'Innloggingen din gir ikke tilgang til genki',
   entraNotTrustedDetail:
     'genki slipper bare inn Digdir-kontoer (Entra ID) i gruppene som er gitt tilgang. Be dem som forvalter genki om tilgang.',
+  useEntraLogin:
+    'Logg inn med Microsoft-kontoen din i stedet. Logg inn på nytt og velg Microsoft Entra ID blant innloggingsvalgene i Ansattporten, ikke BankID eller MinID.',
   serviceLocked: 'Denne assistenten er bare åpen for ansatte i Digdir',
   serviceLockedDetail:
     'Logg inn med Digdir-kontoen din (Entra ID). Har du gjort det og kommer likevel ikke inn, kan du be teamet bak tjenesten om tilgang.',
+  inviteRefusedTitle: 'Invitasjonen kan ikke brukes',
+  inviteRefusedDetail: 'Lenken er brukt eller har gått ut. Be den som inviterte deg om en ny.',
+  notGuestTitle: 'Du har ikke tilgang',
+  notGuestDetail:
+    'Tjenesten er bare åpen for dem som er invitert. Be den som eier den om en invitasjon.',
   unreadableDefinition: 'Definisjonen kan ikke leses',
   invalidDefinition: 'Ugyldig definisjon',
   skillsPublishedThrough:
@@ -91,6 +102,11 @@ export const problems = defineNamespace({
   noSuchService: 'tjenesten finnes ikke',
   noFile: 'ingen fil {file}',
   noFileAtAll: 'ingen fil',
+  fileTypeNotTaken: '{name}: tjenesten tar ikke filer av typen {type}',
+  fileLargerThan: '{name} er større enn {maxBytes} byte',
+  filesTooLong: 'Filene har {total} tegn tekst, og et spørsmål kan ta høyst {budget}.',
+  filesTooLongNoConversation:
+    'Filene har {total} tegn tekst, og et spørsmål kan ta høyst {budget}. Send genai_conversation: true for å ha filene i en samtale, der en fil som er for lang til å leses hel, blir søkt i.',
   exists: '{id} finnes',
   noKindId: 'ingen {kind} {id}',
   reasonTooShortTitle: 'Begrunnelsen er for kort',
@@ -114,6 +130,23 @@ export const problems = defineNamespace({
   endpointNotAllowed: 'genki kaller ikke denne adressen',
   originalNotKept: 'Originalfilen er ikke tatt vare på',
   uploadPeopleOnly: 'Bare personer kan laste ned originalfiler',
+  keptLoginsOnly: 'Bare personer som er logget inn selv, har egne dokumenter',
+  keptUnavailable: 'Egne dokumenter er ikke slått på i dette miljøet',
+  keptTooLarge: 'Et dokument kan være på høyst {size} MB.',
+  keptOneFile: 'Send ett dokument i feltet file som multipart/form-data',
+  keptUnsupportedType: 'genki leser PDF, Word, HTML, tekst og Markdown',
+  keptEmpty: 'Dokumentet er tomt',
+  keptEncrypted: 'Dokumentet er beskyttet med passord. Fjern passordet og last det opp igjen.',
+  keptLockdown: 'Du kan ikke laste opp egne dokumenter mens genki er låst',
+  keptErasePerson: 'Oppgi personens innlogging som issuer og subject',
+  keptProjectNotFound: 'Fant ikke prosjektet',
+  answerNotFound: 'Fant ikke svaret i tråden din',
+  answerRequest: 'Oppgi tråden som conversation og svarets kjøring som task',
+  answerDocumentFailed: 'Klarte ikke å lage dokumentet',
+  answerTitleTooLong: 'Tittelen kan være på høyst {max} tegn',
+  answerRequestTooLarge: 'Forespørselen kan være på høyst {size} kB',
+  answerTooLong: 'Svaret er for langt for Word og PDF. Last det ned som Markdown.',
+  answerFormat: 'Velg format docx, pdf eller md',
   datasetDocumentNotFound: 'Dokumentsamlingen har ikke dette dokumentet',
   datasetDocumentsFiltersNotObject: 'filters må være et JSON-objekt',
   datasetDocumentsPeopleOnly: 'Bare personer kan liste dokumentene i en dokumentsamling',
@@ -127,6 +160,10 @@ export const problems = defineNamespace({
   draftNotFound: 'Tjenesten har ikke noe utkast',
   draftOtherService:
     'Utkastet gjelder en annen virksomhet eller tjeneste enn den det er lagret for',
+  evalSwitchNotFound: 'Fant ikke søkemotorbyttet {named}',
+  evalSwitchNotReady: 'Søkemotorbyttet er {state}, ikke klart til å sammenlignes',
+  evalRepeatsInvalid: 'repeats er et heltall fra 1 til 20',
+  evalSwitchInvalid: 'engineSwitch navngir et bytte som dokumentsamling:nummer',
   datasetDocumentsQueryUnsupported:
     'Søkemotoren bak dokumentsamlingen kan ikke søke i dokumenttitler',
   datasetDocumentsSortUnsupported:
@@ -232,12 +269,13 @@ export const problems = defineNamespace({
   status504: 'En tjeneste bak plattformen svarte ikke i tide',
   altinnNotConnected: 'Altinn er ikke koblet til',
   altinnUnavailable: 'Altinn svarte ikke',
+  noPlatformRight: 'Du trenger en rettighet i organisasjonen for å se hvem som har tilgang',
   definitionOutdated:
     'Versjon {version} av {service} passer ikke lenger med plattformen: {problem}. Bruk den nyeste versjonen, {latest}.',
   definitionOutdatedNewest:
     'Versjon {version} av {service} passer ikke lenger med plattformen: {problem}. Det er den nyeste versjonen, så rett definisjonen og publiser en ny versjon.',
   playgroundInstructionsNotSingle:
-    'Arbeidsmåten {strategy} har ikke ett felt for instruksjoner, så prøveområdet kan ikke bytte dem ut. Endre stegene i et utkast i stedet.',
+    'Teknikken {strategy} har ikke ett felt for instruksjoner, så prøveområdet kan ikke bytte dem ut. Endre stegene i et utkast i stedet.',
   playgroundDatasetNotAvailable:
     'Dokumentsamlingen {dataset} finnes ikke, eller virksomheten har ikke tilgang til den.',
   stepFlowNotFound: 'Fant ikke arbeidsflyten {id}',
@@ -291,4 +329,24 @@ export const problems = defineNamespace({
   themeConfigInvalid: 'Konfigurasjonen er ikke et tema fra Designsystemet.',
   themeConfigUnknown: 'Ukjent farge: {names}. Bruk accent, neutral, brand1, brand2 og brand3.',
   themeConfigFont: 'Skriften {font} kan ikke brukes. Bruk Inter.',
+  appLoginOwnTenant: 'bare virksomheten selv eller en operatør kan endre den',
+  appLoginUnknownMode: 'ukjent innloggingsmåte',
+  appLoginPlatformOnly: 'gjester logger bare inn i en driftet app med genkis plattforminnlogging',
+  appInviteNotFound: 'fant ingen ubrukt invitasjon med denne id-en',
+  appGuestNotFound: 'fant ingen gjest med denne id-en',
+  appInviteDays: 'et helt antall dager fra 1 til {maxInviteDays}',
+  appInviteName: 'høyst {maxInviteName} tegn',
+  appInviteNotPending: 'ingen invitasjon er under arbeid',
+  appGuestUnfitHighRisk: 'gjester kan ikke bruke en tjeneste med høy risiko',
+  appGuestUnfitDecides: 'gjester kan ikke bruke en tjeneste som avgjør noe om personer',
+  appGuestUnfitInternal: 'gjester kan ikke bruke en intern tjeneste',
+  appLoginNotForGuests: 'Ikke for gjester',
+  appGuestEndDate: 'en dato etter i dag, som ÅÅÅÅ-MM-DD',
+  appInviteHostname: 'appen har ikke dette domenet',
+  appGuestEndDateOrNull: 'en dato etter i dag, som ÅÅÅÅ-MM-DD, eller null',
+  appLoginOperatorNeeded: 'Trenger en plattformoperatør',
+  appLoginNotOffered: 'Tilbys ikke',
+  costCapOwnTenant: 'bare virksomheten som eier tjenesten, setter et tak',
+  costCapAmount:
+    'krPerMonth er et kronebeløp over 0 og høyst {maxCostCapKr}, eller null for ikke noe tak',
 });

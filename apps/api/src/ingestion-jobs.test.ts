@@ -6,6 +6,8 @@ import {
   ingestSender,
   LocalKeyWrapper,
   PostgresJobRuns,
+  pushSender,
+  type PushSender,
   runtimeRole,
   workerRole,
   type IngestSender,
@@ -80,7 +82,7 @@ let datasets = 0;
 const boot = (
   options: {
     clock?: { now: Date };
-    sender?: IngestSender;
+    sender?: IngestSender & Partial<PushSender>;
     admits?: () => boolean;
   } = {},
 ) => {
@@ -93,7 +95,10 @@ const boot = (
     ...(options.admits ? { admits: options.admits } : {}),
     jobs: {
       runsAsJobs: (id) => id === dataset,
-      runs: new PostgresJobRuns(db.runtimePool, options.sender ?? ingestSender(api)),
+      runs: new PostgresJobRuns(
+        db.runtimePool,
+        options.sender ?? { ...ingestSender(api), ...pushSender(api) },
+      ),
     },
   });
   const save = async (schedule = 'none'): Promise<Pipeline> => {
@@ -115,7 +120,48 @@ const boot = (
   };
   const start = async (pipeline: Pipeline) =>
     service.execute({ pipeline, target: target(dataset), by: 'employee:test:kari' });
-  return { service, dataset, save, start };
+  const saveUploads = async (): Promise<Pipeline> => {
+    const saved = await service.save({
+      scope: tenant,
+      dataset,
+      id: 'filer',
+      spec: { name: 'Filer', source: { kind: 'upload' }, chunking: { minimumLength: 1 } },
+      by: 'kari',
+      reason: 'Test',
+    });
+    if (!saved.ok) throw new Error(JSON.stringify(saved.errors));
+    return saved.value;
+  };
+  /** A full run of the pipeline that has ended as succeeded, its ingest job done. */
+  const succeeded = async (pipeline: Pipeline) => {
+    const started = await start(pipeline);
+    if (!started.ok) throw new Error(JSON.stringify(started.errors));
+    await db.pool.query(
+      `update ingestion_executions set status = 'succeeded', ended_at = started_at where id = $1`,
+      [started.value.id],
+    );
+    await db.pool.query(`delete from pgboss.job where data ->> 'run' = $1`, [started.value.id]);
+    return started.value;
+  };
+  const push = async (records: string[]) => {
+    const prepared = await service.preparePush({
+      scope: tenant,
+      dataset,
+      by: 'employee:test:kari',
+    });
+    if (!prepared.ok || !prepared.push) throw new Error('the dataset takes no push');
+    return prepared.push(records);
+  };
+  return { service, dataset, save, start, saveUploads, succeeded, push };
+};
+
+const pushJobs = async (run: string) => {
+  const { rows } = await db.pool.query<{ singleton_key: string; data: Record<string, string> }>(
+    `select singleton_key, data from pgboss.job where name = 'knowledge.push-2'
+      and data ->> 'run' = $1 order by singleton_key`,
+    [run],
+  );
+  return rows;
 };
 
 describe('ingestion runs as jobs', () => {
@@ -284,5 +330,114 @@ describe('ingestion runs as jobs', () => {
     clock.now = new Date('2026-11-03T10:00:00Z');
     await service.failStaleRuns();
     expect(await recordOf(started.value.id)).toEqual({ status: 'running', runs_as_jobs: true });
+  });
+});
+
+describe('pushes into a dataset on the knowledge database', () => {
+  it('an upload into a dataset on the knowledge database is one push run whose jobs commit with it, beside an open run of its pipeline', async () => {
+    const { dataset, saveUploads, succeeded, start, push } = boot();
+    const pipeline = await saveUploads();
+    await succeeded(pipeline);
+    const open = await start(pipeline);
+    if (!open.ok) throw new Error(JSON.stringify(open.errors));
+
+    const { run } = await push(['rec-a', 'rec-b']);
+    const { rows } = await db.pool.query<{ status: string; push: boolean; runs_as_jobs: boolean }>(
+      `select status, push, runs_as_jobs from ingestion_executions where id = $1`,
+      [run],
+    );
+    expect(rows).toEqual([{ status: 'running', push: true, runs_as_jobs: true }]);
+    expect(await pushJobs(run ?? '')).toEqual([
+      {
+        singleton_key: `${dataset}#rec-a`,
+        data: { run, tenant, dataset, record: 'rec-a' },
+      },
+      {
+        singleton_key: `${dataset}#rec-b`,
+        data: { run, tenant, dataset, record: 'rec-b' },
+      },
+    ]);
+    expect(await recordOf(open.value.id)).toEqual({ status: 'running', runs_as_jobs: true });
+
+    let lost = '';
+    const failing = boot({
+      sender: {
+        ...ingestSender(api),
+        push: async (pushed, record, transaction) => {
+          lost = pushed.id;
+          await pushSender(api).push(pushed, record, transaction);
+          throw new Error('the connection dropped before commit');
+        },
+      },
+    });
+    await failing.succeeded(await failing.saveUploads());
+    await expect(failing.push(['rec-a'])).rejects.toThrow(/connection dropped/);
+    expect(lost).not.toBe('');
+    expect(await recordOf(lost)).toBeUndefined();
+    expect(await pushJobs(lost)).toEqual([]);
+  });
+
+  it("a push run is not its pipeline's latest run, and a delete waits for it", async () => {
+    const { service, dataset, saveUploads, succeeded, push } = boot();
+    await succeeded(await saveUploads());
+    const { run } = await push(['rec-a']);
+    expect(await publicDatasetState(service, tenant, dataset)).toBe('ready');
+    expect(await service.openRuns(tenant, dataset)).toEqual([run]);
+  });
+
+  it('an upload is refused like a run start in lockdown, during a dataset delete or an engine switch', async () => {
+    let admitted = true;
+    const { service, dataset, saveUploads, succeeded, start } = boot({ admits: () => admitted });
+    const pipeline = await saveUploads();
+    await succeeded(pipeline);
+    const refusals = async () => ({
+      push: await service.preparePush({ scope: tenant, dataset, by: 'employee:test:kari' }),
+      start: await start(pipeline),
+    });
+    const same = async (message: RegExp) => {
+      const { push, start: started } = await refusals();
+      expect(push).toMatchObject({
+        ok: false,
+        errors: [{ message: expect.stringMatching(message) }],
+      });
+      expect(push).toEqual(started);
+    };
+
+    admitted = false;
+    await same(/locked/);
+    admitted = true;
+
+    const release = await service.hold(dataset, 'employee:test:kari', 'Sletter datasettet');
+    await same(/being deleted/);
+    await release?.();
+
+    service.holdWith(async (id) => (id === dataset ? 'filer-switch' : undefined));
+    await same(/switched to another search engine/);
+
+    const { rows } = await db.pool.query(
+      `select id from ingestion_executions where dataset = $1 and push`,
+      [dataset],
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('no push run starts while the push queue does not exist yet', async () => {
+    // The worker of the release before installs no knowledge.push-2 queue.
+    const { dataset, saveUploads, succeeded, push } = boot({
+      sender: {
+        ...ingestSender(api),
+        ...pushSender({
+          send: (queue, data, options) =>
+            api.send({ ...queue, name: 'knowledge.push-missing' }, data, options),
+        }),
+      },
+    });
+    await succeeded(await saveUploads());
+    expect(await push(['rec-a'])).toEqual({});
+    const { rows } = await db.pool.query(
+      `select id from ingestion_executions where dataset = $1 and push`,
+      [dataset],
+    );
+    expect(rows).toEqual([]);
   });
 });

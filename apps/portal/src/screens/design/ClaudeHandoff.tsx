@@ -2,6 +2,7 @@ import { Button, Paragraph } from '@digdir/designsystemet-react';
 import { useEffect } from 'react';
 import type { ApiClient } from '../../api';
 import { useT, type T } from '../../i18n';
+import { ConnectionLine, type Connection } from './ConnectorStatus';
 import { nodeLabel, partLabel } from './labels';
 import { isToken } from './look';
 import type { Claude, StudioContext } from './studio-context';
@@ -54,6 +55,7 @@ export const sendToClaude = async (ctx: StudioContext, text: string, t: T): Prom
   });
   return {
     phase: 'waiting',
+    id: sent.id,
     text,
     prompt: sent.prompt,
     element: target.element,
@@ -111,6 +113,7 @@ export const useClaudeAnswer = (
   claude: Claude | null,
   onAnswer: (claude: Claude) => void,
   onError: (error: unknown) => void,
+  onPicked?: (claude: Claude) => void,
 ) => {
   const waiting = claude?.phase === 'waiting' ? claude : undefined;
   useEffect(() => {
@@ -118,7 +121,10 @@ export const useClaudeAnswer = (
     let alive = true;
     const poll = async () => {
       const open = await api.design.openHandoff(tenant).catch(() => undefined);
-      const edition = open?.answered?.edition;
+      const mine = open?.id === waiting.id ? open : undefined;
+      const edition = mine?.answered?.edition;
+      if (alive && !edition && mine?.readAt && !waiting.picked)
+        onPicked?.({ ...waiting, picked: true });
       if (!alive || !edition) return;
       try {
         const after = await api.design.detail(tenant, tenant, waiting.element, edition);
@@ -145,14 +151,16 @@ export const useClaudeAnswer = (
       alive = false;
       clearInterval(timer);
     };
-  }, [api, tenant, waiting, onAnswer, onError]);
+  }, [api, tenant, waiting, onAnswer, onError, onPicked]);
 };
 
 export const ClaudeMenu = ({
+  connection,
   onAsk,
   onWeb,
   onConnect,
 }: {
+  connection: Connection | undefined;
   onAsk: () => void;
   onWeb: () => void;
   onConnect: () => void;
@@ -160,6 +168,9 @@ export const ClaudeMenu = ({
   const t = useT();
   return (
     <div className="studio-pop studio-pop-end" role="dialog" aria-label="Claude">
+      <div className="studio-pop-row">
+        <ConnectionLine connection={connection} onConnect={onConnect} />
+      </div>
       <div className="studio-pop-row studio-pop-col">
         <strong>{t('studio.claudeOwn')}</strong>
         <Paragraph data-size="sm" className="studio-sub">

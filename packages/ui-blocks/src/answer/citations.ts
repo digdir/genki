@@ -105,8 +105,11 @@ export const readFootnotes = (
   const citations: SourceCitation[] = [];
   let at = -1;
   let before: { target: string | undefined } | undefined;
+  const highest =
+    sources === undefined ? 0 : Math.max(0, ...(markers ?? []).map((m) => Number(m.marker) || 0));
   for (const r of resolved) {
     if (!r.citation) {
+      if (r.n <= highest) marks.set(r.key, { kind: 'dropped' });
       before = undefined;
       continue;
     }

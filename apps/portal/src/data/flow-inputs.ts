@@ -1,4 +1,6 @@
-const always = new Set(['query', 'text', 'history', 'parts']);
+import { alwaysProvidedInputs } from '@genai/definitions/flow-inputs';
+
+const always: ReadonlySet<string> = new Set(alwaysProvidedInputs);
 const inputRef = /(?<![\w.])input\.([A-Za-z_][A-Za-z0-9_]*)/g;
 
 const record = (v: unknown): Record<string, unknown> =>

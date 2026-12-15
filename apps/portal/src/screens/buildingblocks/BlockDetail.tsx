@@ -190,6 +190,40 @@ export const BlockDetailLoading = ({
   );
 };
 
+export const blockCall = (
+  t: T,
+  api: ApiClient,
+  tenant: string,
+  item: CatalogItem,
+  reason = '',
+): ApiCallPreview => {
+  const base = { right: rightLabelFor(t, item.kind) };
+  const previewReason = reason.trim() || reasonPlaceholder;
+  if (item.status === 'available')
+    return {
+      ...base,
+      action: t('blocks.adoptHere'),
+      method: 'POST',
+      path: api.buildingBlocks.path(tenant, blockPath(item, '/adopt')),
+      body: { reason: previewReason },
+    };
+  if (item.status === 'requires_approval')
+    return {
+      ...base,
+      action: t('blocks.requestApproval'),
+      method: 'POST',
+      path: api.buildingBlocks.path(tenant, blockPath(item, '/approval-requests')),
+      body: { reason: previewReason },
+    };
+  return {
+    ...base,
+    action: item.name,
+    method: 'GET',
+    path: api.buildingBlocks.path(tenant, blockPath(item)),
+    right: rightLabel(t, 'use-services'),
+  };
+};
+
 export const BlockDetail = ({
   api,
   tenant,
@@ -306,33 +340,7 @@ export const BlockDetail = ({
     }
   };
 
-  const call = (): ApiCallPreview => {
-    const base = { right };
-    const previewReason = reason.trim() || reasonPlaceholder;
-    if (item.status === 'available')
-      return {
-        ...base,
-        action: t('blocks.adoptHere'),
-        method: 'POST',
-        path: api.buildingBlocks.path(tenant, blockPath(item, '/adopt')),
-        body: { reason: previewReason },
-      };
-    if (item.status === 'requires_approval')
-      return {
-        ...base,
-        action: t('blocks.requestApproval'),
-        method: 'POST',
-        path: api.buildingBlocks.path(tenant, blockPath(item, '/approval-requests')),
-        body: { reason: previewReason },
-      };
-    return {
-      ...base,
-      action: item.name,
-      method: 'GET',
-      path: api.buildingBlocks.path(tenant, blockPath(item)),
-      right: rightLabel(t, 'use-services'),
-    };
-  };
+  const call = () => blockCall(t, api, tenant, item, reason);
 
   const processor = facts2.processor;
   const facts = [

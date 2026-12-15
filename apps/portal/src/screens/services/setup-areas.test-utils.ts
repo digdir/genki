@@ -3,7 +3,7 @@ import { act } from '@testing-library/react';
 /** Where an area of Oppsett lives: the form itself, a part of Avansert, or the publish page. */
 const homes: [RegExp, string | undefined][] = [
   [/^(Formål og målgruppe|Kunnskap|Inndata|Resultat|Modell)$/, undefined],
-  [/^Arbeidsmåte$/, '/advanced/how'],
+  [/^Teknikk$/, '/advanced/how'],
   [/^Verktøy$/, '/advanced/tools'],
   [/^Varianter$/, '/advanced/variants'],
   [/^Begrensninger og loggføring$/, '/advanced/limits'],
@@ -17,7 +17,7 @@ const areaNames = [
   'Inndata',
   'Resultat',
   'Modell',
-  'Arbeidsmåte',
+  'Teknikk',
   'Verktøy',
   'Varianter',
   'Begrensninger og loggføring',

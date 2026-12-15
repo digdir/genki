@@ -113,7 +113,9 @@
                 <code>fields</code>: the dataset's filter fields (<code>/api/datasets/{id}</code>,
                 <code>filters[]</code>) with their facet values (<code>/api/facets</code>), in the
                 order to draw them. Undefined while they load; an empty list says filtering is not
-                available.
+                available. The owner declares them in the portal under the collection's
+                Innstillinger, «Filtre», from the fields in its first documents. A collection
+                searched at the organisation's own endpoint has no such section.
               </li>
               <li>
                 <code>selection</code> and <code>onChange</code>: what is chosen, per field id. Ask
@@ -188,16 +190,21 @@
                 each field as a row of its label and what the answer was asked with: the chosen
                 values as Tags (accent, sm), a year field's periods as text, «Alle» or «Alle år»
                 when the field narrowed nothing. Given the <code>previous</code> answer's selection,
-                a row «Endret siden forrige svar» says what was added and taken out. Not a control.
+                a row «Endret siden forrige svar» says what was added and taken out. A research run
+                adds the filters it searched by, from the <code>documents</code> step frame, and its
+                count is the documents it read. Not a control.
               </li>
               <li>
                 <code>DocumentsInScope</code>: «Dokumentene som blir med», a box under the panel's
                 rows. Its summary, «Assistenten leser fra 8 781 av 45 778 dokumenter i Kudos», takes
                 <code>count</code>, <code>total</code> and <code>corpus</code>. The list under it,
-                each document with its type, organisation, year, pages and a tick to leave it out,
-                is drawn only when the host passes <code>documents</code> and
-                <code>onIncludedChange</code>; the platform sends neither yet. In a box too narrow
-                for both, «Skjul» goes under the title.
+                each document with a tick to leave it out, is drawn when the host passes
+                <code>documents</code> and <code>onIncludedChange</code>. A host that pages and
+                searches the list passes <code>query</code>, <code>onQueryChange</code>,
+                <code>matching</code> and <code>onShowMore</code>, and the box draws «Vis 25 til»
+                and «Viser 25 av 8 781. Snevre inn for å se alt.» (props on
+                <a href="documents.html">Documents</a>). In a box too narrow for both, «Skjul» goes
+                under the title.
               </li>
             </ul>
             <h2>Related</h2>
@@ -325,6 +332,30 @@
                 snart». Files go up one at a time; a rejected upload does not stop the next, and the
                 same file can be picked again.
               </li>
+              <li>
+                <strong>«Dokumentene som blir med» in the panel</strong> (issue 1593): the UI
+                assembly lists what the filter keeps from <code>GET /api/documents</code>, also with
+                no filter chosen, in id order: 25 at first, «Vis 25 til», and a search by title or a
+                value of the dataset's filter fields that asks genki again once the reader pauses.
+                Each document is a tick with its title and «virksomhet, år» under it, from the
+                profile's <code>about</code> fields, and all are ticked at first. An unticked
+                document goes with the next question as <code>genai_left_out</code>, beside the
+                filter. The count above leaves out only the unticked documents the filter is known
+                to keep, because genki said so by the profile's <code>about.idField</code> or a page
+                listed them, so it never says fewer than the question reads. When the filter
+                changes, an unticked document stays out while the new filter keeps it, and one the
+                filter no longer keeps is forgotten. At most 500 can be taken out, genki's own limit
+                from <code>@genai/contracts</code>. In the builder's preview they go to the
+                playground run as <code>leftOut</code>. What was taken out belongs to the thread, as
+                the filter does: «Ny tråd», another thread and another collection forget it, and it
+                is kept only while the page is open. A filter too large to ask with shows its error
+                in the box, and so does an address too long to send (431). A dataset whose engine
+                cannot list documents (501 on the plain list, on any page) keeps the count alone and
+                forgets what was taken out, so nothing hidden goes with a question; a 501 on a
+                search keeps the list and the ticks and says the collection cannot be searched; and
+                a 403 says the reader may not see the list, keeping any pages already listed, and on
+                the first page forgets what was taken out. None of these offers «Prøv igjen».
+              </li>
             </ul>
           </div>
           <div class="wide">
@@ -352,6 +383,31 @@
                   <td><code>--genai-filter-actions-gap</code></td>
                   <td><code>--ds-size-1</code></td>
                   <td>gap between «Velg alle» and «Tøm»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-filter-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    the corners of a field’s «Velg alle», «Tøm», clear button and list toggle, and
+                    of «Prøv igjen»
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-filter-field-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of a field’s search</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-filter-menu-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of a field’s list and its options</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-filter-notice-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    the corners of the error and of the notice that the filter changed in the thread
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-filter-changed-gap</code></td>
@@ -440,6 +496,11 @@
                   <td><code>--genai-corpus-font-family</code></td>
                   <td><code>--ds-font-family</code></td>
                   <td>font</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-corpus-field-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the choice of documents</td>
                 </tr>
                 <tr>
                   <td><code>--genai-corpus-line-color</code></td>
@@ -925,6 +986,11 @@
               <li>
                 The platform's facets carry no label for a field or a value. A host names the fields
                 for now, and a value is shown as it is stored.
+              </li>
+              <li>
+                What the reader took out of «Dokumentene som blir med» is not stored with the thread
+                or in the browser, as the filter is, so a reload or coming back to the thread
+                forgets it: should it be stored?
               </li>
             </ul>
           </div>

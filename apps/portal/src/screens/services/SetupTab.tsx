@@ -1,4 +1,10 @@
-import { ChevronDownIcon, XMarkIcon } from '@navikt/aksel-icons';
+import { takesConversationFiles } from '@genai/definitions/uploads';
+import { ChevronDownIcon } from '@navikt/aksel-icons';
+import {
+  platformToolBlock,
+  type PlatformToolBlock,
+  type PlatformToolEntry,
+} from '../../data/platform-tools';
 import type { FlowInputCheck } from '../../data/flow-inputs';
 import {
   Alert,
@@ -18,7 +24,7 @@ import {
   Textfield,
   ValidationMessage,
 } from '@digdir/designsystemet-react';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
 import {
   exampleDatasets,
@@ -32,7 +38,6 @@ import {
 import {
   applySpec,
   type OutputField,
-  type OutputFieldType,
   type ServiceDefinition,
   type ServiceSpec,
   type SpecEdit,
@@ -61,6 +66,7 @@ import {
   toolRefsOf,
   triggerOf,
   variantsOf,
+  newServiceResidency,
   withChannel,
   withDatasets,
   withExamples,
@@ -75,8 +81,9 @@ import {
   withPublicCard,
   withPublicName,
   withRefuseTopics,
+  withResidency,
   withRisk,
-  withRuntimeDocuments,
+  withConversationFiles,
   withTool,
   withTrigger,
   type InputChoice,
@@ -93,6 +100,7 @@ import { kindName } from '../../data/step-operations';
 import {
   defaultInstructionsOf,
   promptSectionEditsOf,
+  strategyEntry,
   strategyFor,
   takesOf,
   withPromptSection,
@@ -109,10 +117,13 @@ import { useRights, useUserName } from '../../Shell';
 import { ErrorState } from '../../states';
 import { InputFieldsEditor, type InputOptionLookup } from './InputFormEditor';
 import { TableColumnsEditor, type TableSpec } from './TableOutputEditor';
+import { OutputFieldsEditor } from './OutputFieldsEditor';
 import { VariantsEditor } from './VariantsEditor';
 import type { ApiClient } from '../../api';
+import { MemorySwitch } from './MemorySwitch';
 import { A2aChannel } from '../integrations/A2aChannel';
 import { VariantsList } from '../service/VariantsList';
+import { useVariantLines } from './variant-lines';
 import { ServiceWebPageSection } from '../service/ServiceAddress';
 import { StrategyRow } from '../service/StrategyPanel';
 import type { SetupArea } from './setup-diff';
@@ -138,7 +149,9 @@ export interface ToolOption {
   ref: string;
   name: string;
   description: string;
-  connection: string;
+  /** The connection the tool comes from; a platform tool has none and carries platform. */
+  connection?: string;
+  platform?: Pick<PlatformToolEntry, 'strategies' | 'needs'>;
 }
 
 export interface LiveCatalogs {
@@ -188,14 +201,6 @@ const riskKeys: Record<string, [PlainKey, PlainKey]> = {
   minimal: ['setup.riskMinimal', 'setup.riskMinimalDesc'],
   limited: ['setup.riskLimited', 'setup.riskLimitedDesc'],
   high: ['setup.riskHigh', 'setup.riskHighDesc'],
-};
-
-const fieldTypeKeys: Record<OutputFieldType, PlainKey> = {
-  string: 'setup.typeText',
-  number: 'setup.typeNumber',
-  date: 'setup.typeDate',
-  boolean: 'setup.typeYesNo',
-  list: 'setup.typeList',
 };
 
 const docTemplateKeys: Record<string, PlainKey> = {
@@ -391,6 +396,11 @@ const BuiltInInstructions = ({
 
 const inputChoiceIds = Object.keys(inputChoices) as InputChoice[];
 const textTypes = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+/** PDF and Word, which the platform's worker reads to text before the question runs (ADR 0077). */
+const documentTypes = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+];
 
 export const datasetName = (ref: string, names?: Map<string, string>) =>
   names?.get(ref) ?? exampleDatasets[ref]?.name ?? ref;
@@ -424,7 +434,7 @@ export const summaries = (
   const s = d.spec;
   const m =
     catalog?.find((x) => x.id === s.model.primary) ??
-    modelFor(s.model.primary, s.model.residency, !!catalog);
+    modelFor(s.model.primary, undefined, !!catalog);
   const fb = (catalog ?? models).find((x) => x.id === s.model.fallback);
   const high = s.riskClass === 'high';
   const instructions = sharedInstructionsOf(s);
@@ -450,7 +460,7 @@ export const summaries = (
         ? datasets.map((ref) => datasetName(ref.dataset, datasetNames)).join(', ')
         : t('setup.noDatasetsShort')
     }${datasets.length && rerankerOf(s) ? t('setup.rerankedSuffix', { name: rerankerOf(s) ?? '' }) : ''}${
-      s.knowledge?.runtimeDocuments ? t('setup.runtimeDocsSuffix') : ''
+      takesConversationFiles(s) ? t('setup.runtimeDocsSuffix') : ''
     }`,
     tools: toolRefs.length ? toolRefs.map(toolName).join(', ') : t('setup.noToolsShort'),
     how: strategyFor(s.strategy.id, t)?.name ?? t('setup.notChosen'),
@@ -532,7 +542,7 @@ export const areaSummaries = (
     input: [
       t('setupList.kindText'),
       s.input.fields?.length ? t('setupList.fieldsSummary', { count: s.input.fields.length }) : '',
-      s.knowledge?.runtimeDocuments === true ? t('setupList.filesSummary') : '',
+      takesConversationFiles(s) ? t('setupList.filesSummary') : '',
       ...(['audio', 'system'] as const)
         .filter((c) => inputChoiceOn(s, c))
         .map((c) => labelOf(t, inputKeys, c).toLowerCase()),
@@ -562,8 +572,8 @@ const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 const modelAreaSummary = (t: T, s: ServiceSpec, catalog?: ModelChoice[]) => {
   const m =
     catalog?.find((x) => x.id === s.model.primary) ??
-    modelFor(s.model.primary, s.model.residency, !!catalog);
-  const key = residencyWordKeys[m?.residency ?? m?.where ?? s.model.residency ?? ''];
+    modelFor(s.model.primary, undefined, !!catalog);
+  const key = residencyWordKeys[m?.residency ?? m?.where ?? ''];
   const name = m?.name ?? s.model.primary;
   return key ? t('setupList.modelAreaSummary', { name, where: t(key) }) : name;
 };
@@ -593,11 +603,6 @@ const choiceModel = (m: ModelChoice): CatalogModel => ({
   price: m.price ?? null,
   available: true,
 });
-
-const residencyOfChoice = (m: ModelChoice, live: boolean) =>
-  live ? m.residency : m.where === 'Norge' ? 'norway' : m.where === 'EU' ? 'eu' : undefined;
-
-const required = ({ required: _optional, ...field }: OutputField): OutputField => field;
 
 const defined = <T extends object>(o: T): T =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
@@ -685,6 +690,7 @@ interface Props {
   strategy?: ReactNode;
   guardrails?: ReactNode;
   instructionsAssist?: ReactNode;
+  improveChip?: ReactNode;
   languageTabs?: (shared: ReactNode) => ReactNode;
   inputLockedIds?: string[];
   inputLookup?: InputOptionLookup | undefined;
@@ -699,8 +705,8 @@ interface Props {
   modelNote?: ReactNode;
   inUse?: ServiceDefinition | undefined;
   productionHasApp?: boolean;
+  showWebPage?: boolean;
   fileInput?: AsyncState<FileInput | undefined>;
-  assistantOff?: boolean;
 }
 
 const pickClass = (on: boolean) => (on ? 'pick-card picked' : 'pick-card');
@@ -727,6 +733,7 @@ export const SetupTab = ({
   strategy,
   guardrails,
   instructionsAssist,
+  improveChip,
   languageTabs,
   inputLockedIds,
   inputLookup,
@@ -741,12 +748,15 @@ export const SetupTab = ({
   modelNote,
   inUse,
   productionHasApp = false,
+  showWebPage = true,
   fileInput = { status: 'loading' },
-  assistantOff = false,
 }: Props) => {
   const t = useT();
+  const needsDatasetText = t('v3Setup.platformToolNeedsDataset');
   const userName = useUserName();
-  const canManage = useRights().has('manage-services');
+  const rights = useRights();
+  const canManage = rights.has('manage-services');
+  const canCreateDataset = rights.has('manage-datasets');
   const modelList = modelCatalog ?? models;
   const [liveModels, retryModels] = useAsync(
     (signal) =>
@@ -754,13 +764,35 @@ export const SetupTab = ({
     [api, !!modelCatalog],
   );
   const pickerModels: AsyncState<CatalogModel[]> =
-    modelCatalog && api ? liveModels : { status: 'ready', data: modelList.map(choiceModel) };
+    modelCatalog && api
+      ? liveModels.status === 'ready'
+        ? {
+            status: 'ready',
+            data: liveModels.data.map((m) =>
+              m.candidate
+                ? { ...m, name: t('playground.candidateName', { name: m.name ?? m.id }) }
+                : m,
+            ),
+          }
+        : liveModels
+      : { status: 'ready', data: modelList.map(choiceModel) };
   const [catalog, setCatalog] = useState(false);
   const [datasetPicker, setDatasetPicker] = useState(false);
-  const [modelEdit, setModelEdit] = useState<'fallback' | 'operations'>();
+  const [modelEdit, setModelEdit] = useState<'fallback' | 'operations' | 'residency'>();
   const [areaEdit, setAreaEdit] = useState<SetupArea>();
   const [refuseInput, setRefuseInput] = useState('');
   const s = d.spec;
+  const stepFlows = [s.strategy, ...variantsOf(s).map((v) => v.strategy)].some(
+    (x) => x?.id === 'step-flow',
+  );
+  const variantLines = useVariantLines(
+    s,
+    t.locale === 'en' ? 'en' : 'nb',
+    t('setupList.standardVariant'),
+    pickerModels.status === 'ready' ? pickerModels.data : modelList,
+    stepFlows ? api : undefined,
+    tenant,
+  );
   const modelText = useModelText();
   const operationLine = operationModels
     .filter(({ kind }) => kind !== 'chat')
@@ -783,8 +815,7 @@ export const SetupTab = ({
   const forbidden = Object.values(prohibited).some(Boolean);
   const primary = s.model.primary;
   const m =
-    modelCatalog?.find((x) => x.id === primary) ??
-    modelFor(primary, s.model.residency, !!modelCatalog);
+    modelCatalog?.find((x) => x.id === primary) ?? modelFor(primary, undefined, !!modelCatalog);
   const fb = modelList.find((x) => x.id === s.model.fallback);
   const fallbackWarn =
     fb && m && fb.where !== m.where
@@ -1041,109 +1072,12 @@ export const SetupTab = ({
         />
       ) : null}
       {s.output.kind === 'fields' ? (
-        <div className="stack-xs">
-          <span className="ds-label" id="felter-h">
-            {t('setup.resultFields')}
-          </span>
-          <div role="group" aria-labelledby="felter-h" className="field-editor">
-            {narrow ? null : (
-              <div aria-hidden="true" className="field-row field-row-head">
-                <span>{t('setup.fieldName')}</span>
-                <span>{t('setup.fieldType')}</span>
-                <span>{t('setup.fieldDescription')}</span>
-                <span>{t('setup.fieldRequired')}</span>
-                <span />
-              </div>
-            )}
-            {fields.map((f, i) => (
-              <div key={i} className={narrow ? 'field-row narrow' : 'field-row'}>
-                <Input
-                  data-size="sm"
-                  value={f.name}
-                  aria-label={t('setup.fieldNameLabel', { n: i + 1 })}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setFields((fs) => fs.map((x, j) => (j === i ? { ...x, name: v } : x)));
-                  }}
-                />
-                <Select
-                  data-size="sm"
-                  value={f.type}
-                  aria-label={t('setup.fieldTypeLabel', { n: i + 1, name: f.name })}
-                  onChange={(e) => {
-                    const v = e.target.value as OutputFieldType;
-                    setFields((fs) => fs.map((x, j) => (j === i ? { ...x, type: v } : x)));
-                  }}
-                >
-                  {(Object.keys(fieldTypeKeys) as OutputFieldType[]).map((ft) => (
-                    <Select.Option key={ft} value={ft}>
-                      {t(fieldTypeKeys[ft])}
-                    </Select.Option>
-                  ))}
-                </Select>
-                <Input
-                  data-size="sm"
-                  value={f.description}
-                  aria-label={t('setup.fieldDescriptionLabel', { n: i + 1, name: f.name })}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setFields((fs) => fs.map((x, j) => (j === i ? { ...x, description: v } : x)));
-                  }}
-                />
-                <label className="field-required">
-                  <input
-                    className="ds-input"
-                    type="checkbox"
-                    checked={f.required !== false}
-                    aria-label={t('setup.fieldRequiredLabel', { n: i + 1, name: f.name })}
-                    onChange={() =>
-                      setFields((fs) =>
-                        fs.map((x, j) =>
-                          j !== i
-                            ? x
-                            : x.required === false
-                              ? required(x)
-                              : { ...x, required: false },
-                        ),
-                      )
-                    }
-                  />
-                  <span aria-hidden="true">
-                    {f.required !== false ? t('setup.yes') : t('setup.no')}
-                  </span>
-                </label>
-                <Button
-                  variant="tertiary"
-                  data-size="sm"
-                  icon
-                  aria-label={t('setup.removeFieldLabel', { name: f.name })}
-                  onClick={() => setFields((fs) => fs.filter((_x, j) => j !== i))}
-                >
-                  <Icon icon={XMarkIcon} size={18} />
-                </Button>
-              </div>
-            ))}
-            {fields.length === 0 ? <p className="meta field-empty">{t('setup.noFields')}</p> : null}
-          </div>
-          <Button
-            variant="secondary"
-            data-size="sm"
-            className="align-start"
-            onClick={() =>
-              setFields((fs) => [
-                ...fs,
-                { name: t('setup.newFieldName'), type: 'string', description: '' },
-              ])
-            }
-          >
-            {t('setup.addField')}
-          </Button>
-          {conflict ? (
-            <Alert data-color="warning" data-size="sm">
-              {conflict}
-            </Alert>
-          ) : null}
-        </div>
+        <OutputFieldsEditor
+          fields={fields}
+          onChange={setFields}
+          narrow={narrow}
+          conflict={conflict}
+        />
       ) : null}
       {s.output.kind === 'answer' ? (
         <Switch
@@ -1293,6 +1227,14 @@ export const SetupTab = ({
       {examplesBlock}
     </>
   );
+  const memorySwitch = (
+    <MemorySwitch
+      spec={s}
+      patch={patch}
+      readOnly={readOnly}
+      clear={api && tenant && inUse && canManage ? { api, tenant, service: serviceId } : undefined}
+    />
+  );
   const knowledgeBody = (
     <>
       {datasets.map((ref, i) => {
@@ -1379,13 +1321,12 @@ export const SetupTab = ({
         description={t.rich('setup.runtimeDocsHelp', {
           notDecided: (chunk) => <span className="not-decided-inline">{chunk}</span>,
         })}
-        checked={s.knowledge?.runtimeDocuments === true}
+        checked={takesConversationFiles(s)}
         onChange={() =>
-          patch((cur) =>
-            withRuntimeDocuments(cur.spec, cur.spec.knowledge?.runtimeDocuments !== true),
-          )
+          patch((cur) => withConversationFiles(cur.spec, !takesConversationFiles(cur.spec)))
         }
       />
+      {memorySwitch}
     </>
   );
   const toolsBody = (
@@ -1393,6 +1334,8 @@ export const SetupTab = ({
       {live ? (
         <LiveTools
           state={live.tools}
+          spec={s}
+          needsDatasetText={needsDatasetText}
           chosen={toolRefs}
           onAdd={(ref) => patch((cur) => withTool(cur.spec, ref, true))}
           onRemove={(ref) => patch((cur) => withTool(cur.spec, ref, false))}
@@ -1502,22 +1445,40 @@ export const SetupTab = ({
         {...(s.model.residency ? { residency: s.model.residency as Residency } : {})}
         readOnly={readOnly}
         onRetry={retryModels}
-        onChange={(id) => {
-          const choice = modelList.find((x) => x.id === id);
-          const picked =
-            pickerModels.status === 'ready'
-              ? pickerModels.data.find((x) => x.id === id)
-              : undefined;
-          patch((cur) =>
-            withModel(
-              cur.spec,
-              id,
-              choice ? residencyOfChoice(choice, !!modelCatalog) : picked?.residency,
-            ),
-          );
-        }}
+        onChange={(id) => patch((cur) => withModel(cur.spec, id))}
       />
     </>
+  );
+  const residencyLabels: Record<Residency, string> = {
+    global: t('setupList.residencyAnywhere'),
+    eu: t('setupList.whereEu'),
+    norway: t('setupList.whereNorway'),
+  };
+  const requiredResidency =
+    (s.model.residency as Residency | undefined) ??
+    newServiceResidency(
+      pickerModels.status === 'ready'
+        ? pickerModels.data.find((x) => x.id === primary)?.residency
+        : undefined,
+    );
+  const residencyBlock = (
+    <Field className="narrow-field">
+      <Label htmlFor="felt-residency">{t('setupList.residencyRow')}</Label>
+      <Select
+        id="felt-residency"
+        value={requiredResidency}
+        onChange={(e) => {
+          const residency = e.target.value as Residency;
+          patch((cur) => withResidency(cur.spec, residency));
+        }}
+      >
+        {(['global', 'eu', 'norway'] as const).map((r) => (
+          <Select.Option key={r} value={r}>
+            {residencyLabels[r]}
+          </Select.Option>
+        ))}
+      </Select>
+    </Field>
   );
   const fallbackBlock = (
     <>
@@ -1613,6 +1574,7 @@ export const SetupTab = ({
           </Link>
         </p>
       ) : null}
+      {residencyBlock}
       {fallbackBlock}
       {operationsBlock}
     </>
@@ -1667,9 +1629,27 @@ export const SetupTab = ({
             </button>
           )}
         </li>
+        <li>
+          <span className="area-row-text">
+            <span className="area-row-title">{t('setupList.residencyRow')}</span>
+            <span className="meta">{residencyLabels[requiredResidency]}</span>
+          </span>
+          {readOnly ? null : (
+            <button
+              type="button"
+              className="link-button area-row-action"
+              aria-expanded={modelEdit === 'residency'}
+              aria-label={t('setupList.residencyEdit')}
+              onClick={() => setModelEdit((x) => (x === 'residency' ? undefined : 'residency'))}
+            >
+              {t('setupList.edit')}
+            </button>
+          )}
+        </li>
       </ul>
       {modelEdit === 'fallback' ? fallbackBlock : null}
       {modelEdit === 'operations' ? operationsBlock : null}
+      {modelEdit === 'residency' ? residencyBlock : null}
     </div>
   );
   const variantsBody = (
@@ -1932,17 +1912,20 @@ export const SetupTab = ({
   const publishedFieldIds = new Set((inUse?.spec.input.fields ?? []).map((x) => x.id));
   const inputFields = s.input.fields ?? [];
   const [fieldsOn, setFieldsOn] = useState(false);
-  const filesOn = s.knowledge?.runtimeDocuments === true;
-  const withFiles = (spec: ServiceSpec, on: boolean) =>
+  const filesOn = takesConversationFiles(s);
+  const fileTypes = documentTypes.some((m) => s.input.accepts.includes(m)) ? 'documents' : 'text';
+  // Files turned on take text, PDF and Word; turned off, none of them.
+  const withFiles = (spec: ServiceSpec, on: boolean, types: 'documents' | 'text' = 'documents') =>
     ({
       input: {
         ...spec.input,
         accepts: [
-          ...spec.input.accepts.filter((m) => !textTypes.includes(m)),
+          ...spec.input.accepts.filter((m) => !textTypes.includes(m) && !documentTypes.includes(m)),
           ...(on ? textTypes : []),
+          ...(on && types === 'documents' ? documentTypes : []),
         ],
       },
-      knowledge: { ...spec.knowledge, runtimeDocuments: on },
+      ...withConversationFiles(spec, on),
     }) as SpecPatch;
   const inputArea = (
     <InputArea
@@ -1995,6 +1978,8 @@ export const SetupTab = ({
           });
       }}
       onFiles={(on) => patch((cur) => withFiles(cur.spec, on))}
+      fileTypes={fileTypes}
+      onFileTypes={(types) => patch((cur) => withFiles(cur.spec, true, types))}
       ask={ask}
     />
   );
@@ -2058,16 +2043,7 @@ export const SetupTab = ({
               onChange={(e) => setInstructions(e.target.value)}
             />
             <div className="area-instr-foot">
-              {ask ? (
-                <div className="area-instr-improve">
-                  <AskChip
-                    label={t('setupList.askImprove')}
-                    onAsk={ask}
-                    off={assistantOff}
-                    variant="tertiary"
-                  />
-                </div>
-              ) : null}
+              {improveChip ? <div className="area-instr-improve">{improveChip}</div> : null}
             </div>
           </Field>
         )}
@@ -2106,6 +2082,22 @@ export const SetupTab = ({
   const liveToolName = (ref: string) => liveTool(ref)?.name ?? toolName(ref);
   const liveToolText = (ref: string) =>
     liveTool(ref)?.description ?? tools.find((x) => x.ref === ref)?.reach;
+  // A platform tool already chosen that the service cannot use keeps its row, with why (#669).
+  const toolBlockReason = (ref: string) => {
+    const platform = liveTool(ref)?.platform;
+    return platform
+      ? platformToolReason(platformToolBlock(platform, s), s, t, needsDatasetText)
+      : undefined;
+  };
+  const toolRowText = (ref: string) => {
+    if (ref === 'rag@1') return { title: t('v3Setup.toolSearch') };
+    // A platform tool has a name of its own; an integration's tool is titled by what it does.
+    const platformTool = liveTool(ref)?.platform !== undefined;
+    const described = !platformTool ? liveTool(ref)?.description : undefined;
+    return described
+      ? { title: described, text: liveToolName(ref) }
+      : { title: liveToolName(ref), text: liveToolText(ref) };
+  };
 
   if (area) {
     const askButton = (question: PlainKey) => <AskChip label={t(question)} onAsk={ask} />;
@@ -2117,13 +2109,14 @@ export const SetupTab = ({
           return live ? (
             <div className="stack area-stack">
               {sourcesArea}
-              <MoreSources service={keptKey} readOnly={readOnly} />
+              <MoreSources service={serviceId} canCreate={!readOnly && canCreateDataset} />
+              {memorySwitch}
             </div>
           ) : (
             <>
               {askButton('setupList.askSources')}
               {knowledgeBody}
-              <MoreSources service={keptKey} readOnly={readOnly} />
+              <MoreSources service={serviceId} canCreate={false} />
             </>
           );
         case 'input':
@@ -2149,16 +2142,17 @@ export const SetupTab = ({
               rows={[
                 ...toolRefs.map((ref) => ({
                   key: ref,
-                  title: liveToolName(ref),
-                  text: liveToolText(ref),
-                  tag: !inUse
-                    ? undefined
-                    : inUseTools.includes(ref)
-                      ? t('setupList.tagInUse')
-                      : t('setupList.tagNew'),
+                  ...toolRowText(ref),
+                  tag: toolBlockReason(ref)
+                    ? toolBlockReason(ref)
+                    : !inUse
+                      ? undefined
+                      : inUseTools.includes(ref)
+                        ? t('setupList.tagInUse')
+                        : t('setupList.tagNew'),
                   action: {
                     label: t('setup.remove'),
-                    aria: t('setupList.removeNamed', { name: liveToolName(ref) }),
+                    aria: t('setupList.removeNamed', { name: toolRowText(ref).title }),
                     onClick: () => patch((cur) => withTool(cur.spec, ref, false)),
                   },
                 })),
@@ -2196,7 +2190,7 @@ export const SetupTab = ({
         case 'channels':
           return (
             <>
-              {api && tenant ? (
+              {api && tenant && showWebPage ? (
                 <ServiceWebPageSection
                   api={api}
                   tenant={tenant}
@@ -2217,19 +2211,13 @@ export const SetupTab = ({
         case 'variants':
           return (
             <RowsArea
-              rows={variantsOf(s)
-                .slice(1)
-                .map((v) => ({
-                  key: v.id,
-                  title:
-                    (t.locale === 'en' ? v.title?.en || v.title?.nb : v.title?.nb || v.title?.en) ||
-                    v.id,
-                  text: v.model ?? '',
-                  action: {
-                    label: t('setupList.edit'),
-                    onClick: () => setAreaEdit('variants'),
-                  },
-                }))}
+              rows={variantLines.map((line) => ({
+                ...line,
+                action: {
+                  label: t('setupList.edit'),
+                  onClick: () => setAreaEdit('variants'),
+                },
+              }))}
               emptyText={t('setupList.noVariants')}
               addLabel={t('setupList.addVariant')}
               editor={variantsBody}
@@ -2434,24 +2422,81 @@ const DatasetPicker = ({
   );
 };
 
+/** Why a service cannot use a platform tool, in words, or undefined when it can (#669). */
+export const platformToolReason = (
+  block: PlatformToolBlock | undefined,
+  spec: ServiceSpec,
+  t: T,
+  needsDatasetText: string,
+) =>
+  block === 'strategy'
+    ? t('setup.platformToolUnusable', {
+        strategy: strategyEntry(spec.strategy.id)?.title[t.locale] ?? spec.strategy.id,
+      })
+    : block === 'dataset'
+      ? needsDatasetText
+      : undefined;
+
 const LiveTools = ({
   state,
+  spec,
+  needsDatasetText,
   chosen,
   onAdd,
   onRemove,
 }: {
   state: AsyncState<ToolOption[]>;
+  spec: ServiceSpec;
+  needsDatasetText: string;
   chosen: string[];
   onAdd: (ref: string) => void;
   onRemove: (ref: string) => void;
 }) => {
   const t = useT();
+  const reasonId = useId();
   const [open, setOpen] = useState(false);
   const options = state.status === 'ready' ? state.data : [];
+  const blockOf = (tool: ToolOption) =>
+    tool.platform ? platformToolBlock(tool.platform, spec) : undefined;
+  // A platform tool the strategy cannot call is not offered; one that lacks a dataset is shown disabled.
+  const platform = options.filter((o) => o.platform && blockOf(o) !== 'strategy');
+  const connected = options.filter((o) => !o.platform);
+  const item = (tool: ToolOption, reason?: string) => {
+    const added = chosen.includes(tool.ref);
+    const describedBy = reason ? `${reasonId}-${tool.ref}` : undefined;
+    return (
+      <div key={tool.ref} className="catalog-item">
+        <span className="item-text">
+          <span className="item-name">{tool.name}</span>
+          <span className="meta">
+            {[tool.connection, tool.description].filter(Boolean).join(' · ')}
+          </span>
+          {reason ? (
+            <span className="small" id={describedBy}>
+              {reason}
+            </span>
+          ) : null}
+        </span>
+        <Button
+          variant="secondary"
+          data-size="sm"
+          aria-disabled={added || reason !== undefined || undefined}
+          aria-describedby={describedBy}
+          aria-label={t('setup.addLabel', { name: tool.name })}
+          onClick={() => !added && !reason && onAdd(tool.ref)}
+        >
+          {added ? t('setup.added') : t('setup.add')}
+        </Button>
+      </div>
+    );
+  };
   return (
     <>
       {chosen.map((ref) => {
         const tool = options.find((o) => o.ref === ref);
+        const unusable = tool
+          ? platformToolReason(blockOf(tool), spec, t, needsDatasetText)
+          : undefined;
         return (
           <div key={ref} className="item-row">
             <span className="item-text">
@@ -2459,11 +2504,16 @@ const LiveTools = ({
                 <span className="item-name">{tool?.name ?? ref}</span>
                 {tool ? (
                   <Tag data-size="sm" data-color="neutral">
-                    {tool.connection}
+                    {tool.connection ?? t('setup.platformTools')}
                   </Tag>
                 ) : state.status === 'ready' ? (
                   <Tag data-size="sm" data-color="warning">
                     {t('setup.notInCatalogue')}
+                  </Tag>
+                ) : null}
+                {unusable ? (
+                  <Tag data-size="sm" data-color="warning">
+                    {unusable}
                   </Tag>
                 ) : null}
                 <code className="meta">{ref}</code>
@@ -2497,37 +2547,31 @@ const LiveTools = ({
       {open && state.status === 'error' ? (
         <ErrorState error={state.error} headingLevel={3} />
       ) : null}
-      {open && state.status === 'ready' && options.length === 0 ? (
+      {open && platform.length > 0 ? (
+        <div className="catalog">
+          <div className="stack-xs">
+            <h3 className="catalog-group">{t('setup.platformTools')}</h3>
+            {platform.map((tool) =>
+              item(tool, blockOf(tool) === 'dataset' ? needsDatasetText : undefined),
+            )}
+          </div>
+        </div>
+      ) : null}
+      {open && state.status === 'ready' && connected.length === 0 ? (
         <p className="meta">
           {t.rich('setup.noToolsConnected', {
             link: (chunk) => <a href="#/building-blocks">{chunk}</a>,
           })}
         </p>
       ) : null}
-      {open && options.length > 0 ? (
+      {open && connected.length > 0 ? (
         <div className="catalog">
-          {options.map((tool) => {
-            const added = chosen.includes(tool.ref);
-            return (
-              <div key={tool.ref} className="catalog-item">
-                <span className="item-text">
-                  <span className="item-name">{tool.name}</span>
-                  <span className="meta">
-                    {[tool.connection, tool.description].filter(Boolean).join(' · ')}
-                  </span>
-                </span>
-                <Button
-                  variant="secondary"
-                  data-size="sm"
-                  aria-disabled={added || undefined}
-                  aria-label={t('setup.addLabel', { name: tool.name })}
-                  onClick={() => !added && onAdd(tool.ref)}
-                >
-                  {added ? t('setup.added') : t('setup.add')}
-                </Button>
-              </div>
-            );
-          })}
+          <div className="stack-xs">
+            {platform.length > 0 ? (
+              <h3 className="catalog-group">{t('setup.integrationTools')}</h3>
+            ) : null}
+            {connected.map((tool) => item(tool))}
+          </div>
         </div>
       ) : null}
     </>

@@ -4,33 +4,33 @@ What to do when genki alerts, and how to prove each alert works. Infrastructure 
 
 ## Alerts
 
-`infra/modules/alerts.bicep` creates them when `alertsEnabled` is on, which both `test.bicepparam` and `prod.bicepparam` set. The rules are named `genai-<env>-<key>` and send to the action group `genai-<env>-alerts`.
+`infra/modules/alerts.bicep` creates them when `alertsEnabled` is on, which `test.bicepparam` sets. The rules are named `genai-test-<key>` and send to the action group `genai-test-alerts`.
 
 ### Receivers
 
-The action group emails the addresses in the GitHub environment variable `ALERT_EMAILS` (Settings → Environments → test or prod → Variables), comma separated. They are never written in the repository. The next infra or deploy run applies a change. Without the variable the alerts still fire and show under Monitor → Alerts in the portal, but nobody is told.
+The action group emails the addresses in the GitHub environment variable `ALERT_EMAILS` (Settings → Environments → test → Variables), comma separated. They are never written in the repository. The next infra or deploy run applies a change. Without the variable the alerts still fire and show under Monitor → Alerts in the portal, but nobody is told.
 
 ### What each alert means
 
 All log alerts read the Container Apps tables in the environment's Log Analytics workspace (`genai-<env>-logs`). The apps log one JSON object per line, so `parse_json(Log).msg` is the message.
 
-| Rule                     | Severity | Signal                                                                                                                                                                                                                                                                                                                                                                                                                                              | Fires when                                                                             |
-| ------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `api-down`               | 1        | Application Insights standard availability test `genai-<env>-api-health`: `GET /health` from West Europe, North Europe and UK West, expecting 200 and a certificate valid for at least 7 days                                                                                                                                                                                                                                                       | Two of the three locations fail. The test runs every 5 minutes                         |
-| `db-down`                | 1        | Azure Monitor metric `is_db_alive` (Maximum) on the platform Postgres server. `/health` never touches the database, so `api-down` does not see this                                                                                                                                                                                                                                                                                                 | Below 1 for 5 minutes                                                                  |
-| `api-errors`             | 2        | `ContainerAppHTTPLogs` for the API: share of responses with status 500 or above. Status 0 (the client went away) does not count                                                                                                                                                                                                                                                                                                                     | At least 5 % over 30 minutes, with at least 100 requests and 10 failures               |
-| `api-latency`            | 3        | `ContainerAppHTTPLogs` for the API: 95th percentile of `RequestDuration`, leaving out `/health` and paths that wait for a model or carry files (the `slowByDesignPaths` list in `infra/modules/alerts.bicep`: chat completions, uploads, playground runs, definition test runs and completion, assistant turns, skill test runs, diagnostics plan and retrieve, tool calls, A2A, MCP; the conversation list, eval runs and batch runs stay counted) | Over 5 s in 2 of the last 3 half hours, each with at least 100 requests                |
-| `model-provider`         | 2        | `model call failed` (a chat or embedding call) with `code` `unavailable` or `rate_limited`, from the API and the worker                                                                                                                                                                                                                                                                                                                             | At least 5 in 15 minutes                                                               |
-| `worker-jobs`            | 3        | `ingestion run failed`, `knowledge job refused`, `knowledge server unreachable` or `knowledge reconciler failed`, from the API and the worker; `state register stale` (ADR 0058); or a queue in a `queue stats` line whose `oldestQueuedSeconds` is over 30 minutes, except `knowledge.convert`, whose bulk backlogs drain for hours by design (`bulkQueues` in `infra/modules/alerts.bicep`)                                                       | At least 3 failures in an hour, or one stale or waiting line, checked every 15 minutes |
-| `catalog-skipped`        | 3        | `catalog entry skipped`, from the API and the worker: a catalog rebuild left a stored entry out. `/health` reports `degraded` with `catalog.skipped` meanwhile, and the deploy waits on it unless it is a model or reranker nothing uses (infra/README.md, "Deploys users do not notice")                                                                                                                                                           | At least 1 in 15 minutes, checked every 5 minutes                                      |
-| `altinn`                 | 2        | `altinn actions failed` (a decision point lookup, including its Maskinporten and Altinn token exchange) and `altinn token not fetched at boot`, from the API                                                                                                                                                                                                                                                                                        | At least 3 in 15 minutes                                                               |
-| `login-keys`             | 1        | `login keys not fetched`: the API could not fetch the signing keys (JWKS) of Ansattporten or Maskinporten                                                                                                                                                                                                                                                                                                                                           | At least 1 in 15 minutes                                                               |
-| `docling-out-of-memory`  | 3        | `ContainerAppSystemLogs` for `genai-<env>-docling`: `ContainerTerminated` with exit code `137`, a replica killed, usually for its memory (issue 922)                                                                                                                                                                                                                                                                                                | At least 3 in 15 minutes, since the worker submits a lost conversion again             |
-| `postgres-connections`   | 2        | Azure Monitor metric `active_connections` (Maximum) on the platform Postgres server; the threshold is 80 % of the user connections of the server's SKU in `infra/postgres-connections.json`                                                                                                                                                                                                                                                         | Above it in a 5 minute window: 331 on the B2s server in test                           |
-| `platform-backup`        | 3        | `platform backup uploaded` from the job `genai-<env>-pg-backup` (see Backups)                                                                                                                                                                                                                                                                                                                                                                       | None in the last day, checked every hour                                               |
-| `hostname-binder-writes` | 2        | Activity Log: an administrative write in the resource group by the hostname binder's identity (see Hostname binder)                                                                                                                                                                                                                                                                                                                                 | Every write; while the binder is on                                                    |
-| `hostname-fence`         | -        | Activity Log: Azure Policy refused a write in the resource group, such as one outside the assistant host's fence                                                                                                                                                                                                                                                                                                                                    | Every refusal; mails whatever `alertMailMaxSeverity` says                              |
-| `service-health`         | -        | Azure Service Health for Postgres flexible servers, Container Apps, Key Vault, Storage, Foundry Models and Azure OpenAI in West Europe, Sweden Central or Global: incidents, planned maintenance, advisories and security notices. Only with `serviceHealthAlertEnabled` (infra/README.md, "Backups")                                                                                                                                               | Azure posts an event                                                                   |
+| Rule                     | Severity | Signal                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Fires when                                                                             |
+| ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `api-down`               | 1        | Application Insights standard availability test `genai-<env>-api-health`: `GET /health` from West Europe, North Europe and UK West, expecting 200 and a certificate valid for at least 7 days                                                                                                                                                                                                                                                          | Two of the three locations fail. The test runs every 5 minutes                         |
+| `db-down`                | 1        | Azure Monitor metric `is_db_alive` (Maximum) on the platform Postgres server. `/health` never touches the database, so `api-down` does not see this                                                                                                                                                                                                                                                                                                    | Below 1 for 5 minutes                                                                  |
+| `api-errors`             | 2        | `ContainerAppHTTPLogs` for the API: share of responses with status 500 or above. Status 0 (the client went away) does not count                                                                                                                                                                                                                                                                                                                        | At least 5 % over 30 minutes, with at least 100 requests and 10 failures               |
+| `api-latency`            | 3        | `ContainerAppHTTPLogs` for the API: 95th percentile of `RequestDuration`, leaving out `/health` and paths that wait for a model or carry files (the `slowByDesignPaths` list in `infra/modules/alerts.bicep`: chat completions, uploads, playground runs, definition test runs and completion, assistant turns, skill test runs, diagnostics plan and retrieve, tool calls, A2A, MCP; the conversation list, eval runs and batch runs stay counted)    | Over 5 s in 2 of the last 3 half hours, each with at least 100 requests                |
+| `model-provider`         | 2        | `model call failed` (a chat or embedding call) with `code` `unavailable` or `rate_limited`, from the API and the worker                                                                                                                                                                                                                                                                                                                                | At least 5 in 15 minutes                                                               |
+| `worker-jobs`            | 3        | `ingestion run failed`, `knowledge job refused`, `knowledge server unreachable` or `knowledge reconciler failed`, from the API and the worker; `state register stale` (ADR 0058), `state accounts stale` or `stortinget stale` (ADR 0082); or a queue in a `queue stats` line whose `oldestQueuedSeconds` is over 30 minutes, except `knowledge.convert`, whose bulk backlogs drain for hours by design (`bulkQueues` in `infra/modules/alerts.bicep`) | At least 3 failures in an hour, or one stale or waiting line, checked every 15 minutes |
+| `catalog-skipped`        | 3        | `catalog entry skipped`, from the API and the worker: a catalog rebuild left a stored entry out. `/health` reports `degraded` with `catalog.skipped` meanwhile, and the deploy waits on it unless it is a model or reranker nothing uses (infra/README.md, "Deploys users do not notice")                                                                                                                                                              | At least 1 in 15 minutes, checked every 5 minutes                                      |
+| `altinn`                 | 2        | `altinn actions failed` (a decision point lookup, including its Maskinporten and Altinn token exchange) and `altinn token not fetched at boot`, from the API                                                                                                                                                                                                                                                                                           | At least 3 in 15 minutes                                                               |
+| `login-keys`             | 1        | `login keys not fetched`: the API could not fetch the signing keys (JWKS) of Ansattporten or Maskinporten                                                                                                                                                                                                                                                                                                                                              | At least 1 in 15 minutes                                                               |
+| `docling-out-of-memory`  | 3        | `ContainerAppSystemLogs` for `genai-<env>-docling`: `ContainerTerminated` with exit code `137`, a replica killed, usually for its memory (issue 922)                                                                                                                                                                                                                                                                                                   | At least 3 in 15 minutes, since the worker submits a lost conversion again             |
+| `postgres-connections`   | 2        | Azure Monitor metric `active_connections` (Maximum) on the platform Postgres server; the threshold is 80 % of the user connections of the server's SKU in `infra/postgres-connections.json`                                                                                                                                                                                                                                                            | Above it in a 5 minute window: 331 on the B2s server in test                           |
+| `platform-backup`        | 3        | `platform backup uploaded` from the job `genai-<env>-pg-backup` (see Backups)                                                                                                                                                                                                                                                                                                                                                                          | None in the last day, checked every hour                                               |
+| `hostname-binder-writes` | 2        | Activity Log: an administrative write in the resource group by the hostname binder's identity (see Hostname binder)                                                                                                                                                                                                                                                                                                                                    | Every write; while the binder is on                                                    |
+| `hostname-fence`         | -        | Activity Log: Azure Policy refused a write in the resource group, such as one outside the assistant host's fence                                                                                                                                                                                                                                                                                                                                       | Every refusal; mails whatever `alertMailMaxSeverity` says                              |
+| `service-health`         | -        | Azure Service Health for Postgres flexible servers, Container Apps, Key Vault, Storage, Foundry Models and Azure OpenAI in West Europe, Sweden Central or Global: incidents, planned maintenance, advisories and security notices. Only with `serviceHealthAlertEnabled` (infra/README.md, "Backups")                                                                                                                                                  | Azure posts an event                                                                   |
 
 Every rule up to `alertMailMaxSeverity` (all of them unless the environment sets it) sends to the one email group; there is no SMS or paging. Test sets it to 1, so there only `api-down`, `db-down`, `login-keys`, `hostname-fence` and the budgets mail, and the other rules fire under Monitor → Alerts in the portal without telling anyone. The rules are stateful: an incident sends one mail when it fires and one when it resolves, however long it lasts, so no rule fires on a single line that a passing problem writes (`login-keys` aside, since every login fails meanwhile). The thresholds are the parameter `alertThresholds` in `main.bicep`. The log alerts resolve themselves when the condition clears. Application Insights' own Failure Anomalies rule is declared in the template with state Disabled: `api-errors` covers it, and the rule Azure makes on its own mails everyone with Monitoring Contributor or Monitoring Reader on the subscription.
 
@@ -67,7 +67,7 @@ union
 
 The memory of each replica is the metric `WorkingSetBytes` split by `podName` (`az monitor metrics list --resource <docling app id> --metric WorkingSetBytes --interval PT1M --aggregation Maximum --filter "podName eq '*'"`). A file that alone takes more than the replica has fails the same way every time it is submitted: three `lost` lines a try with the same `sha256`, and a dead letter after the job's last try.
 
-**Smoke test failed.** After each deploy to genki-test the `smoke` workflow tests the API, the playground, timelines and the portal and console screens, runs in full the check groups the merged pull requests touch, and lets a model review the results. It opens or updates one issue labelled `smoke` with the failing checks, the model's findings and the pull requests since the last green run, marked as suspected. The genki run ids are in the run's job summary, and its `smoke-bundle` artifact holds the answers, timelines and screenshots. What each check means and how to rerun it is in [Smoke tests](smoke-tests.md).
+**Smoke test failed.** After each deploy to genki the `smoke` workflow tests the API, the playground, timelines and the portal and console screens, runs in full the check groups the merged pull requests touch, and lets a model review the results. It opens or updates one issue labelled `smoke` with the failing checks, the model's findings and the pull requests since the last green run, marked as suspected. The genki run ids are in the run's job summary, and its `smoke-bundle` artifact holds the answers, timelines and screenshots. What each check means and how to rerun it is in [Smoke tests](smoke-tests.md).
 
 **API error rate.** Group the failures to find the route and the cause:
 
@@ -100,10 +100,10 @@ ContainerAppConsoleLogs
 - `ingestion run failed`: the run's `dataset`, `pipeline` and `execution` id are in the line; the run's error is on the run in the console, under the dataset's pipeline.
 - `knowledge job refused`: a job whose run was not admitted, or in lockdown was admitted more than 24 hours ago. Start the run again.
 - `knowledge server unreachable`, `knowledge reconciler failed`: the knowledge server or its network. See [Knowledge server](../infra/README.md#knowledge-server).
-- `state register stale`: see below.
+- `state register stale`, `state accounts stale`, `stortinget stale`: see below.
 - `queue stats` with a queue other than `knowledge.convert` whose `oldestQueuedSeconds` is over 1800: jobs wait and nothing takes them. The `queues` list names the server and queue. Check that the worker runs one healthy revision (`az containerapp revision list -n genai-<env>-worker -g <resource group> -o table`), and for the queue's handler in the worker's log.
 
-**A slow knowledge run.** Each worker logs `knowledge run progress` once a minute for each run it writes: `stored` documents and their `chunks` in that minute, and `active`, the run's index and fill jobs on that worker as the line is written. A job is active while it embeds and while it waits for its turn to write, since a generation takes one write at a time. `worker started` names the `version`, `knowledgeIndexConcurrency` (how many index jobs, and as many fill jobs, the worker works at once) and `knowledgePoolSize`. Few documents with many jobs active can be throttling or jobs waiting to write: `model call throttled` lines in the same minutes tell them apart.
+**A slow knowledge run.** Each worker logs `knowledge run progress` once a minute for each run it writes: `stored` documents and their `chunks` in that minute, and `active`, the run's index and fill jobs on that worker as the line is written. A job is active while it embeds and while it waits for its turn to write, since a generation takes one write at a time. `worker started` names the `version`, `knowledgeIndexConcurrency` (how many index jobs, and as many fill jobs, the worker works at once) and `knowledgePoolSize`. Few documents with many jobs active can be throttling or jobs waiting to write: `model call throttled` lines in the same minutes tell them apart. The line also counts, for the minute (issue 1376), the `jobs` that ended in it, `waiting` (those that ended waiting on their file's parts or conversion) and `kept` (the jobs that read, in it, the page their first fetch kept instead of fetching it again), and sums the time spent in each step that ended in it: `fetchMs` (the source's load: its fetch, its waits for the site's turn, and the converter's lookups and Blob reads and writes done inside it), `embedMs` and `storeMs` (each write of a document into the generation, the vectors it already holds and its wait for the write included; removing a deleted document is not timed). A job whose steps end in two minutes adds its time to both lines. A minute whose `fetchMs` is most of the jobs' time is waiting on the source: look at the `host pacer` line, which the worker logs once a minute for each site it asked, with `requests` given a turn, `waitedMs` (their waits for their turns, summed) and `refused` (429 and 503 answers). One host with `requests` near 60 a minute and a `waitedMs` that grows is held at one request a second.
 
 ```kusto
 ContainerAppConsoleLogs
@@ -111,15 +111,19 @@ ContainerAppConsoleLogs
 | where TimeGenerated > ago(2h)
 | extend line = parse_json(Log)
 | where line.msg == 'knowledge run progress'
-| project TimeGenerated, run = tostring(line.run), dataset = tostring(line.dataset), stored = toint(line.stored), chunks = toint(line.chunks), active = toint(line.active)
+| project TimeGenerated, run = tostring(line.run), dataset = tostring(line.dataset), stored = toint(line.stored), chunks = toint(line.chunks), active = toint(line.active), jobs = toint(line.jobs), waiting = toint(line.waiting), kept = toint(line.kept), fetchMs = toint(line.fetchMs), embedMs = toint(line.embedMs), storeMs = toint(line.storeMs)
 | order by TimeGenerated asc
 ```
 
 **State register stale.** The worker could not read Enhetsregisteret for two nights or more. The line has `lastGood`, `failedNights` and `error`. Answers about which ministry an agency is under keep the register from `lastGood`, and the console's Statens organisering shows the same dates. Check that the register answers from outside (`curl -s 'https://data.brreg.no/enhetsregisteret/api/enheter?organisasjonsform=STAT&size=1'`). The next good night clears it.
 
+**State accounts stale.** The worker could not read DFØ's yearly accounts or the appropriations file for two nights or more, so the rows `state-accounts@1` sums stay as they were (ADR 0082). The line has `lastGood`, `failedNights` and `error`; a short read or a changed layout names the year and the column. Check that the files answer from outside (`curl -sI https://statsregnskapet.dfo.no/nedlasting/bevilgninger_full_historikk.zip`). A changed layout needs a code change: compare the header with DFØ's `statsregnskapet_beskrivelse_av_kolonner.csv`. The next good night clears it.
+
+**Stortinget stale.** The worker could not read the session list, the current or the previous session from data.stortinget.no for two nights or more, so the cases and written questions `stortinget@1` reads stay as they were (ADR 0082). The line has `lastGood`, `failedNights` and `error`; the error names the session, and a short list or a changed layout says so. Check that the API answers from outside (`curl -s 'https://data.stortinget.no/eksport/sesjoner?format=json' | head -c 200`). HTTP 429 means more than 100 calls a minute reached Stortinget from genki's address: the sync paces itself, so look for a second worker holding the lease `genai-worker-stortinget`. A changed layout needs a code change. The next good night clears it. An older session that fails its first fill does not make it stale: it shows as a `stortinget session` line with `ok: false` and in the night's `stortinget` line under `failed`, and is tried again each night.
+
 **Catalog entry skipped.** A dataset, model or endpoint runs on its seed instead of what was saved last, or is missing when it has no seed. An older stored version is never used, and searches and answers come from the seed. The line names the `kind`, the `id` and the `reason`. `GET /operator/catalog/entries` lists the same under `skipped`, and `GET /operator/catalog/<kind>/<id>/versions` shows what was saved. Fix or delete the entry the reason points at (`DELETE /operator/catalog/<kind>/<id>` also deletes a skipped entry, such as a model whose APIs were removed); every replica rebuilds the catalog on the next change and the entry comes back. Do not save a dataset onto the knowledge database by hand to make it come back: only its engine switch may move it there.
 
-**Altinn unavailable.** The `error` field says which step failed. Logins still work, but people get no rights from Altinn while it lasts, so they see less than they should. Check the Altinn status (tt02 in test), the Maskinporten client and its key (`altinn-pdp-maskinporten-key` in Key Vault) and the subscription key (`altinn-subscription-key`).
+**Altinn unavailable.** The `error` field says which step failed. Logins still work, but people get no rights from Altinn while it lasts, so they see less than they should. Check the Altinn status, the Maskinporten client and its key (`altinn-pdp-maskinporten-key` in Key Vault) and the subscription key (`altinn-subscription-key`).
 
 **Ansattporten or Maskinporten keys unavailable.** Every login with that issuer fails with 401 until the keys can be fetched. The line has the `issuer`, the `uri` and the `status` or `error`. Check that the URI answers from outside (`curl -i <uri>`) and that `ANSATTPORTEN_ISSUER` or `MASKINPORTEN_JWKS_URI` is right. The API fetches the keys again on the next login, so it recovers by itself once the issuer answers.
 
@@ -129,9 +133,9 @@ ContainerAppConsoleLogs
 2. Raise the server's tier (`postgresSkuName` in the environment's `.bicepparam`, and its row in `infra/postgres-connections.json`). Azure keeps the first tier's `max_connections` through a resize, so the template sets it from that row; it takes effect after a restart (`az postgres flexible-server restart`), in a quiet window, since the resize has restarted the server once already ([Limits](https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-limits)). General Purpose tiers also allow the built-in PgBouncer on port 6432; Burstable tiers do not ([PgBouncer](https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-pgbouncer)).
 3. Then raise `apiDatabasePoolMax` or `workerDatabasePoolMax`. `scripts/postgres-connections.test.ts` fails when the pools no longer fit the tier.
 
-### Prove each alert in test
+### Prove each alert
 
-Do this once after the first deploy with alerts, with `ALERT_EMAILS` set, and note the time each email arrives; in test only the Sev1 rules mail, so for the others note when the alert shows under Monitor → Alerts. The resource group is `rg-genki-test-weu`. An infra run, or a deploy that applies the whole template, puts every rule and the availability test back as the template says; a deploy that skips the infrastructure leaves them as they are.
+Do this once after the first deploy with alerts, with `ALERT_EMAILS` set, and note the time each email arrives; in genki only the Sev1 rules mail, so for the others note when the alert shows under Monitor → Alerts. The resource group is `rg-genki-test-weu`. An infra run, or a deploy that applies the whole template, puts every rule and the availability test back as the template says; a deploy that skips the infrastructure leaves them as they are.
 
 The log alerts are proved by writing the line they look for to the container's own log, which reaches Log Analytics as any other line does. Open a shell in the API container:
 
@@ -156,7 +160,7 @@ echo '{"msg":"login keys not fetched","issuer":"drill","uri":"drill","status":50
 
 If the shell cannot write to `/proc/1/fd/1`, lower the rule's threshold instead, as for `api-errors` below. The lines take a few minutes to reach the workspace, and the rule fires on its next evaluation: within about 10 minutes, 25 for `worker-jobs`. The alert resolves by itself once the window has passed.
 
-`api-errors`: there is no safe way to make the API answer 5xx on purpose. In the portal, open the rule `genai-test-api-errors`, set its threshold to 0, take `and failed >= 10` out of its query and save. Make at least 100 requests (`for i in $(seq 110); do curl -s -o /dev/null https://api.genki-test.digdir.cloud/health; done`) and wait for the alert. Then set the threshold back to 5 and put the condition back, or run the infra workflow.
+`api-errors`: there is no safe way to make the API answer 5xx on purpose. In the portal, open the rule `genai-test-api-errors`, set its threshold to 0, take `and failed >= 10` out of its query and save. Make at least 100 requests (`for i in $(seq 110); do curl -s -o /dev/null https://api.genki.digdir.cloud/health; done`) and wait for the alert. Then set the threshold back to 5 and put the condition back, or run the infra workflow.
 
 `api-down`: in the portal, open Application Insights `genai-test-insights` → Availability → `genai-test-api-health` → Edit, and change the URL to `https://api.genki.digdir.cloud/health-drill`, which answers 404. The alert fires after the next test run, within about 10 minutes. Then change the URL back, or run the infra workflow.
 
@@ -183,7 +187,7 @@ The metric alert `tokens-genki-test-ai` (more than 3 million tokens in an hour o
 
 ### Cost
 
-About 250 kr a month in each environment, at list price: the availability test runs from three locations every 5 minutes, and each log alert rule costs a little per month by how often it runs. Service Health alerts and budgets are free. The backups add about 130 to 150 kr a month in test: about 46 kr for the share backup, about 80 kr for the copies' private endpoint and its DNS zone, a few kroner for the nightly copies and their job, and up to 15 kr for 35 days of point-in-time restore beyond the free backup storage. The B2s platform server is about 540 kr a month, 400 kr more than B1ms.
+About 250 kr a month, at list price: the availability test runs from three locations every 5 minutes, and each log alert rule costs a little per month by how often it runs. Service Health alerts and budgets are free. The backups add about 130 to 150 kr a month in test: about 46 kr for the share backup, about 80 kr for the copies' private endpoint and its DNS zone, a few kroner for the nightly copies and their job, and up to 15 kr for 35 days of point-in-time restore beyond the free backup storage. The B2s platform server is about 540 kr a month, 400 kr more than B1ms.
 
 ## Backups
 
@@ -230,97 +234,58 @@ From a nightly copy, when the server and its backups are gone: download the newe
 
 `.github/workflows/platform-restore-drill.yml` runs on the first day of each quarter and on demand (`gh workflow run platform-restore-drill.yml`), in test only, in a concurrency group of its own. It restores the platform server as of 10 minutes earlier to `genai-<env>-pg-restore-drill`, writes how long it took to the run's summary, runs the job `genai-<env>-pg-restore-check`, which counts the rows of every table on both servers and fails when a table is missing or the restored server is empty, and deletes the restored server even when a step failed. A drill costs about 5 kr. By hand in the same quarter: restore one uploaded file from the share backup and compare its checksum, and recover a throwaway Key Vault secret. Write the times into issue #44; the target is met while restore plus repointing stays under 4 hours.
 
-## Moving genki-test's tenant
+## Moving genki's tenant
 
-genki-test runs as the synthetic `312521172` until its data moves to Digdir's `991825827` (#464). The `kunnskap` hostname follows `PLATFORM_TENANT` and the smoke test follows `SMOKE_TENANT`, so the cutover is:
+genki ran as the synthetic `312521172` until its data moved to Digdir's `991825827` (#464, 2026-11-26). The `kunnskap` hostname follows `PLATFORM_TENANT` and the smoke test follows `SMOKE_TENANT`, so the cutover is:
 
 1. Close the API and move the data: the platform database, the uploaded files and the knowledge datasets. An operator does this by hand with their own move scripts; they are not in this repository.
 2. Set `PLATFORM_TENANT=991825827` in the GitHub environment `test` and `SMOKE_TENANT=991825827` in `genki-test`, then deploy test.
 3. Check every hosted Client in the new tenant: `curl -fsS https://api.genki.digdir.cloud/v1/hosts/<hostname>` answers its service for each name it should draw. A 404, or «Her er det ingen assistent» on the page, means the Client's `spec.hostnames` lacks the name, typically one opened by a zone move at the same time. An operator sets the list with `PUT /tenants/{tenant}/clients/{id}/hosted`, body `{"hosted": true, "hostnames": [{"hostname": "<name>", "environment": "prod"}, ...]}` and a `change-reason` header; the list replaces the whole one, so send every name the Client keeps, the main one first, which the portal shows. Its `spec.url` is set apart from that, with the whole definition, as in [Moving to a new zone](../infra/README.md#moving-to-a-new-zone).
 
-Set `PLATFORM_TENANT`, never clear it: an empty value means `991825827`, which hides which tenant test runs as, and a rollback needs it set back to `312521172`.
+Set `PLATFORM_TENANT`, never clear it: an empty value means `991825827`, which hides which tenant genki runs as.
+
+## Giving a BankID or MinID tester access
+
+A tester who logs in with BankID or MinID and is in no Entra group gets member rights in genki-test, never operator rights, once an operator puts their full name on the name list ([ADR 0033](adr/0033-locked-test-environment.md#member-rights-by-a-name-list)). No deploy and no restart: it counts from their next login.
+
+1. Ask for the name exactly as BankID gives it, with every given name and the surname. `Kari Elise Nordmann` does not match `Kari Nordmann`.
+2. Add it as an operator, with a reason: in the genki-admin MCP server, `add_member_name` with `name` and `reason`; or `POST /operator/member-names` with body `{"name": "Kari Elise Nordmann"}` and a `change-reason` header.
+3. Ask the tester to log in through the portal and choose BankID or MinID. `list_member_names` (or `GET /operator/member-names`) then shows the entry as bound.
+
+The first login with the name binds the entry to that person; anyone else with the same name is refused, and both show in the console's audit log as `platform.login.member-name`. If the wrong person bound it, or a tester's login changed, remove the name (`remove_member_name`, or `DELETE /operator/member-names/{id}` with a reason) and add it again. Remove the name when the test ends: the next login gets no rights by name.
 
 ## Production Ansattporten
 
-genki-test signs in through production Ansattporten with genki's production client `c0e4a5af-b2e1-4bba-9324-4caf55be8db5`, rights from the Entra groups, no Altinn and no lockdown ([ADR 0033](adr/0033-locked-test-environment.md#rights-from-entra-groups)). One GitHub variable switches it, with `ALTINN_PDP_URL` deleted or set to production Altinn: with `ANSATTPORTEN_ISSUER=https://ansattporten.no`, `infra/env/test.bicepparam` takes the production client, its secret `platform-login-client-secret-prod` and `lockdown = false`. It refuses the production issuer before `HOSTNAMES_STAGE=certificates`, since the production client knows only `login.apps.genki.digdir.cloud`, and with any `ALTINN_PDP_URL` but `https://platform.altinn.no` ([Production Altinn](#production-altinn)). Local development keeps test Ansattporten through `.env.local`.
+genki signs in through production Ansattporten with genki's production client `c0e4a5af-b2e1-4bba-9324-4caf55be8db5`, no lockdown, since the switch on 2026-11-26. Rights came from the Entra groups only until 2026-11-30; since then ID-porten logins also get rights from Altinn, and Entra ID logins in the groups keep theirs ([Production Altinn](#production-altinn)). `infra/env/test.bicepparam` takes the production client and its secret `platform-login-client-secret-prod`, and accepts only `ANSATTPORTEN_ISSUER=https://ansattporten.no`: test Ansattporten is no longer an option there. It refuses the issuer before `HOSTNAMES_STAGE=certificates`, since the production client knows only `login.apps.genki.digdir.cloud`, and with any `ALTINN_PDP_URL` but `https://platform.altinn.no` ([Production Altinn](#production-altinn)). An unset issuer locks the environment, and the deploy keeps the API's current image. Local development keeps test Ansattporten through `.env.local`.
 
-### Before you start
+The API's first start on production Ansattporten revoked what the TestID era left (`apps/api/src/testid-era.ts`), each step in the audit log with the reason "TestID-era credential revoked at the production login switch". Give a new key to anyone who still needs one.
 
-- The pull request that gives rights from Entra groups without Altinn (#1038) and this one are merged and deployed.
-- `HOSTNAMES_STAGE` is `certificates` and deployed: `curl -fsS https://login.apps.genki.digdir.cloud/auth/logged-out` answers a signed-out page.
-- The secret is in the vault: `az keyvault secret show --vault-name genai-test-kv-q63pldec6l -n platform-login-client-secret-prod --query id -o tsv`.
-- `OPERATOR_ENTRA_GROUPS`, `MEMBER_ENTRA_GROUPS`, `SERVICE_ENTRA_GROUPS` and `ENTRA_EMAIL_DOMAIN` are set in `test` (`gh variable list --env test`).
-- Production Ansattporten describes itself as the API expects: `curl -fsS https://ansattporten.no/.well-known/openid-configuration | jq '{issuer, jwks_uri, token_endpoint}'` shows `https://ansattporten.no`, `https://ansattporten.no/jwks.json` and a token endpoint on `https://ansattporten.no`. The API reads its keys from `<issuer>/jwks.json`, and the BFF sends genki's secret only to the issuer's origin.
-- Know that the API's first start on production Ansattporten revokes what the TestID era left: every API key and Maskinporten client without the admitted mark, in every organisation, and the schedule of every ingestion pipeline and every schedule trigger outside `PLATFORM_TENANT` (`apps/api/src/testid-era.ts`). Keys and clients made by an Entra login in the groups carry the mark and stay. It runs once (a crash midway is finished by the next start), and each step is in the audit log with the reason "TestID-era credential revoked at the production login switch". No Maskinporten login works on test anyway: `test.bicepparam` sets no `MASKINPORTEN_JWKS_URI`, so the API trusts no Maskinporten issuer. The worker gets `lockdown = false` from the same deploy, so on test with production Ansattporten it runs no triggers until the API has finished, and starts them within a leader tick (15 seconds) after that without a restart (`triggerLock` in `apps/worker/src/worker.ts`).
-- Everyone who uses them knows that clients registered in test Ansattporten stop working at the switch: the genki-admin MCP server and scripts in `OPERATOR_CLIENT_IDS`, and Kunnskapsassistenten's backend (`797debdd-1a80-4cee-9b31-272d94a19e2c`) in `SERVICE_ENTRA_CLIENT_IDS`. Kunnskapsassistenten's backend path and the admin MCP server are down until production clients exist (below).
-- No hosted Client, in any organisation, keeps its own `oidc`: its client is a test Ansattporten client, which production does not know. Remove it as in [infra/README.md](../infra/README.md#platform-login), "A service moves to the platform login".
-
-### Steps
-
-1. **Fences to Audit** (an owner), since the host app's `ANSATTPORTEN_ISSUER` changes. This lowers both the host fence and the `apps.` zone fence:
-
-   ```sh
-   az deployment sub create -l westeurope -n genki-hostname-binder-access -f infra/hostname-binder-access.bicep \
-     -p environmentName=test resourceGroupName=rg-genki-test-weu dnsZoneName=genki.digdir.cloud policyEffect=Audit
-   ```
-
-2. **Variables**:
-
-   ```sh
-   gh variable set ANSATTPORTEN_ISSUER --env test --body https://ansattporten.no
-   gh variable delete ALTINN_PDP_URL --env test
-   gh variable delete ALTINN_PDP_MASKINPORTEN_CLIENT_ID --env test
-   gh variable delete ALTINN_RESOURCE --env test
-   ```
-
-3. **Deploy**: `gh workflow run deploy.yml --ref main`, then `gh run watch`. The deploy stops before any change if the stage or `ALTINN_PDP_URL` is wrong. Once past that, the candidate deploy already points the API's login secret at the production one, so a failed gate leaves the switch half applied: run the undo below. `rollback.yml` only moves traffic and does not undo the switch.
-4. **Fences back to Deny**, also when the deploy failed: the command in step 1 without `policyEffect=Audit`.
-
-### Watch at the switch
-
-- Keys without the admitted mark in `PLATFORM_TENANT` are revoked too, for good: the undo does not bring them back. That includes a smoke test-runner key given by an operator outside the groups. Give a new key to anyone who needs one, and a new test-runner key for the smoke test.
-- Paused triggers and pipelines without a schedule stay so after an undo; turn on again by hand any that someone still needs.
-
-### Checks after
+### Checks
 
 - `curl -fsS https://api.genki.digdir.cloud/health | jq .lockdown` is `false`.
-- The API log has `TestID-era credentials revoked at the production login switch` with the counts of keys, clients, schedules and triggers, and the audit log has one entry for each with that reason. Give anyone who needs one of them a new key.
 - Sign in on `https://portal.genki.digdir.cloud` and `https://console.genki.digdir.cloud` as a member of the operator group: the login page is `login.ansattporten.no`, goes straight to Entra ID, and comes back signed in. The console shows the operator.
 - Open a hosted assistant, such as `https://kunnskap.apps.genki.digdir.cloud`, as a member of the service group, and ask one question.
 - Sign in as a person in none of the groups: the BFF shows the page that says the person has no access (403), and no session starts.
 - A member, not an operator, is refused in the console.
 - Stay signed in for more than two minutes and use the portal: the session refreshes the 120 s access token without a new login.
-- In the logs, no `bff login failed` or `bff platform login refused` with `provider-error`. A `provider-error` right after the switch means production Ansattporten refused the `resource` `digdir:genai`: undo, and ask for the audience on the client.
+- In the logs, no `bff login failed` or `bff platform login refused` with `provider-error`. A `provider-error` on every login means production Ansattporten refused the `resource` `digdir:genai`: ask for the audience on the client.
 
-Clients registered in test Ansattporten stop working at the switch, since the API trusts one issuer: the clients in `OPERATOR_CLIENT_IDS` (the genki-admin MCP server and scripts) and `SERVICE_ENTRA_CLIENT_IDS` (Kunnskapsassistenten's backend). Replace them with production clients and update the variables; a new id in `SERVICE_ENTRA_CLIENT_IDS` is also registered in `PLATFORM_TENANT` as a frontend of its service. The genki-admin MCP server, `scripts/service-pull.ts` and `scripts/engine-benchmark.ts` ask for an Entra ID login on production Ansattporten by default; their client is described in [apps/admin-mcp/README.md](../apps/admin-mcp/README.md#against-genki-test). `OPERATOR_SUBJECTS` pairs with `https://test.ansattporten.no` stop matching too; operators come from `OPERATOR_ENTRA_GROUPS`, so delete the variable, or the API refuses to start once `OPERATOR_CLIENT_IDS` is emptied.
+The API trusts one issuer, so every client that calls it is a production Ansattporten client: those in `OPERATOR_CLIENT_IDS` (the genki-admin MCP server and scripts) and `SERVICE_ENTRA_CLIENT_IDS` (Kunnskapsassistenten's backend). A new id in `SERVICE_ENTRA_CLIENT_IDS` is also registered in `PLATFORM_TENANT` as a frontend of its service. The genki-admin MCP server, `scripts/service-pull.ts` and `scripts/engine-benchmark.ts` ask for an Entra ID login on production Ansattporten by default; their client is described in [apps/admin-mcp/README.md](../apps/admin-mcp/README.md#against-genki). Operators come from `OPERATOR_ENTRA_GROUPS`, not `OPERATOR_SUBJECTS`.
 
-A person's threads, preferences and tasks belong to the issuer and their subject, so everyone starts with none after the switch; the undo brings them back. The production client has no back-channel logout yet, so signing out of Ansattporten elsewhere leaves a genki session until it ends.
-
-### Undo
-
-```sh
-az deployment sub create -l westeurope -n genki-hostname-binder-access -f infra/hostname-binder-access.bicep \
-  -p environmentName=test resourceGroupName=rg-genki-test-weu dnsZoneName=genki.digdir.cloud policyEffect=Audit
-gh variable set ANSATTPORTEN_ISSUER --env test --body https://test.ansattporten.no
-gh variable set ALTINN_PDP_URL --env test --body https://platform.tt02.altinn.no
-gh variable set ALTINN_PDP_MASKINPORTEN_CLIENT_ID --env test --body c3cd8108-89cb-4479-b3fa-6314fc74bf0a
-gh workflow run deploy.yml --ref main
-```
-
-Then apply the fences again without `policyEffect=Audit`, also when the deploy failed. Test Ansattporten, its client, Altinn and lockdown come back; everyone signs in once more. The first start on test Ansattporten logs `platform.production-login.reset` to the platform organisation's audit log, so the next switch revokes keys and clients made during the undo.
+A person's threads, preferences and tasks belong to the issuer and their subject. The production client has no back-channel logout yet, so signing out of Ansattporten elsewhere leaves a genki session until it ends.
 
 ## Production Altinn
 
-genki-test signs in through production Ansattporten with rights from the Entra groups only. Setting `ALTINN_PDP_URL` to production Altinn adds rights from Altinn for people who sign in with ID-porten (BankID, MinID) and keeps the Entra groups for Entra ID logins: the BFF then sends, for every login it makes (the platform apps and hosted Clients alike), `acr_values=substantial entraid` with `authorization_details` for `urn:altinn:resource:digdir-genai-platform`, and Ansattporten offers both ([ADR 0033](adr/0033-locked-test-environment.md#rights-from-entra-groups), [ADR 0027](adr/0027-platform-rights.md)). An Entra login never carries Altinn rights: Ansattporten gives `ansattporten:altinn:resource` only to ID-porten logins, so a person outside the groups who picks Entra ID is still refused.
+Until 2026-11-30 genki signed in through production Ansattporten with rights from the Entra groups only. Since then the deployed environment has `ALTINN_PDP_URL` set to production Altinn, with the Maskinporten client and the Altinn resource, and rights come from Altinn for people who sign in with ID-porten (BankID, MinID). An Entra ID login in the groups of `OPERATOR_ENTRA_GROUPS`, `MEMBER_ENTRA_GROUPS` or `SERVICE_ENTRA_GROUPS` still gets its rights from the groups, whatever `ALTINN_PDP_URL` says, because the groups are read when the login is verified (`packages/identity/src/verify.ts`, `apps/api/src/main.ts`). What `ALTINN_PDP_URL` switches off is the Entra-groups-only mode: the Tilgang people list reads Altinn (`apps/api/src/access-people.ts`) and the profile no longer says `rightsFrom: entra-groups` (`apps/api/src/main.ts`). The BFF sends, for every login it makes (the platform apps and hosted Clients alike), `acr_values=substantial entraid` with `authorization_details` for `urn:altinn:resource:digdir-genai-platform`, and Ansattporten offers both ([ADR 0033](adr/0033-locked-test-environment.md#rights-from-entra-groups), [ADR 0027](adr/0027-platform-rights.md)). An Entra login never carries Altinn rights: Ansattporten gives `ansattporten:altinn:resource` only to ID-porten logins, so a person outside the groups who picks Entra ID is still refused.
 
-### Before you start
+### Before you set it up
 
 - Know that `infra/env/test.bicepparam` accepts only `https://platform.altinn.no` as `ALTINN_PDP_URL` with production Ansattporten, and takes `urn:altinn:resource:digdir-genai-platform` as the resource there (`scripts/production-login-infra.test.ts`).
 - The resource is published in production Altinn, delegable, with the five actions: `curl -fsS https://platform.altinn.no/resourceregistry/api/v1/resource/digdir-genai-platform | jq '{identifier, delegable, resourceType}'`.
 - Digdir has a production Maskinporten client with `altinn:authorization/authorize`, its private JWK in a local file, and a production Altinn subscription key in another.
 - Someone with a delegated right is ready to test with BankID, and someone else is ready to delegate and revoke in Altinn.
 
-### Steps
+### Setting it up
 
 1. **Secrets**. Note the current versions first, for the undo, then add the production values as new versions from the files, never on the command line:
 
@@ -359,14 +324,14 @@ genki-test signs in through production Ansattporten with rights from the Entra g
 
 A person's threads belong to the issuer and their subject, and an ID-porten login has another subject than the same person's Entra login, so the two start apart. Tilgang still says Altinn is not connected until the people list is set up ([infra/README.md](../infra/README.md#tilgang-people-list)).
 
-### Undo
+### Switching it off
 
 ```sh
 gh variable delete ALTINN_PDP_URL --env test
 gh workflow run deploy.yml --ref main
 ```
 
-Rights come only from the Entra groups again and logins go straight to Entra ID. The Maskinporten variables and the new secret versions do nothing without `ALTINN_PDP_URL` and can stay, unless you later go back to test Ansattporten with tt02 as in [Production Ansattporten](#undo): then set `MASKINPORTEN_ISSUER` and `MASKINPORTEN_TOKEN_URL` back to `https://test.maskinporten.no/` and `https://test.maskinporten.no/token`, the client id back to the test client, and both secrets back, or the API refuses to start; to put an old secret back, copy it through a file from the version id noted in step 1, so the value never is a command argument:
+Rights come only from the Entra groups again and logins go straight to Entra ID. The Maskinporten variables and the new secret versions do nothing without `ALTINN_PDP_URL` and can stay. To put an old secret back, copy it through a file from the version id noted in step 1, so the value never is a command argument:
 
 ```sh
 (umask 077; f=$(mktemp); az keyvault secret show --id <old version id> --query value -o tsv > "$f"; az keyvault secret set --vault-name $KV -n <name> --file "$f" --query id -o tsv; rm -f "$f")
@@ -408,7 +373,7 @@ ContainerAppConsoleLogs
 | order by TimeGenerated desc
 ```
 
-The alert `hostname-binder-writes` fires on every write the binder makes, and mails only where `alertMailMaxSeverity` is 2 or more, so not in test; check each against a claim; for a name under `apps.` it writes the records only when they differ. `hostname-fence` mails every write Azure Policy refused in the resource group: a refused binder write means the binder tried to change more than its hostnames, so stop the job (below) and look before anything else. While the policies are in `Audit`, `hostname-fence` stays silent; look at their compliance in the portal instead.
+The alert `hostname-binder-writes` fires on every write the binder makes, and mails only where `alertMailMaxSeverity` is 2 or more, so not in genki; check each against a claim; for a name under `apps.` it writes the records only when they differ. `hostname-fence` mails every write Azure Policy refused in the resource group: a refused binder write means the binder tried to change more than its hostnames, so stop the job (below) and look before anything else. While the policies are in `Audit`, `hostname-fence` stays silent; look at their compliance in the portal instead.
 
 ### Retrying
 
@@ -470,6 +435,8 @@ A recording the job could not start is failed by the API ("the recording could n
 
 ## Hostname claims
 
+Where the binder is on (`hostnameBinderEnabled`), a new app gets its address by being published with an interface; the binder does the rest, with no entry in `hostedHostnames`.
+
 A service owner's address is a claim (ADR 0062). Read it with `GET /tenants/{tenant}/services/{service}/hostnames`; every change is in the audit log under `platform.client.hostnames.*` and `platform.service.address`.
 
 - **Stuck in `pending-dns`:** the `dns_check` column of the claim's row in `hostname_claims` shows which of the challenge, `asuid` and target records the worker saw at `checkedAt`. The worker asks the zone's own name servers, so a record the owner has just made counts at the next run (every 5 minutes). After 7 days the claim fails with `expired`, and the owner claims again.
@@ -477,22 +444,24 @@ A service owner's address is a claim (ADR 0062). Read it with `GET /tenants/{ten
 - **Stuck in `removing`:** the name stays held until the unbind succeeds, however long that takes; the `message` column holds the status and code of the last failure.
 - **`failed` with `not_verified`:** another claim holds the name. An operator finds the holder in the `hostname_claims` table.
 - **`lapsed`:** the owner's records have been gone 7 days in a row, so the name is no longer served. Putting the records back does not reopen it; the owner claims it again, with new records. 30 days after it lapsed it is unbound.
-- **No address at first publish:** `GENAI_DNS_ZONE` is unset, the production version has no `interface.layout`, the service had an assigned name before, a hosted Client of the service has a hostname from the parameter file already, or, in lockdown, the publisher was not an operator (a platform operator holding every right in the platform's own organisation counts). `POST /tenants/{tenant}/services/{service}/address` gives one on request, under the same conditions except the first.
+- **No address after a publish, promote or rollback:** the answer's `address` says why (`reason`). `GENAI_DNS_ZONE` is unset, the production version has no `interface.layout`, the service had an assigned name before, a hosted Client of the service has a hostname from the parameter file already, or, in lockdown, the publisher was not an operator (a platform operator holding every right in the platform's own organisation counts). `POST /tenants/{tenant}/services/{service}/address` gives one on request, under the same conditions except the first. In lockdown the portal asks instead (`POST .../address-requests`), and the request waits for an operator under «Tjenester» in the console's «Til behandling».
 
 ## Moving a team's domain to genki
 
-How a service that runs its own frontend today moves its existing hostname to genki's assistant host (ADR 0061), with Kunnskapsassistenten's `qa.kunnskap.digdir.cloud` as the worked example. How hosted hostnames work in the template is in [infra/README.md](../infra/README.md#hosted-hostnames).
+Only for a team that already runs its own frontend on its own domain. A new service needs none of this: it gets its address when it is first published with an interface (ADR 0062).
 
-The example as it stood on 2026-11-19: the container app `ka-app` in `ka-app-env` (resource group `rg-ka-test-weu`, subscription `Altinn-AI-Assistant`) has `qa.kunnskap.digdir.cloud` bound with a managed certificate. The zone `kunnskap.digdir.cloud` is an Azure DNS zone in the same resource group, delegated from `digdir.cloud`, with `CNAME qa` (TTL 300) to `ka-app`'s generated host name and `TXT asuid.qa` (TTL 3600).
+Not done yet for Kunnskapsassistenten: its move is planned, and `qa.kunnskap.digdir.cloud` is still served by `ka-app`. The procedure below uses it as the worked example. How hosted hostnames work in the template is in [infra/README.md](../infra/README.md#hosted-hostnames).
+
+The example, as found on 2026-11-19: the container app `ka-app` in `ka-app-env` (resource group `rg-ka-test-weu`, subscription `Altinn-AI-Assistant`) has `qa.kunnskap.digdir.cloud` bound with a managed certificate. The zone `kunnskap.digdir.cloud` is an Azure DNS zone in the same resource group, delegated from `digdir.cloud`, with `CNAME qa` (TTL 300) to `ka-app`'s generated host name and `TXT asuid.qa` (TTL 3600).
 
 ### First, a name in genki's zone
 
-A service can be drawn on a name genki assigns before its own domain moves, and keep it after. For the example, `kunnskap.apps.genki-test.digdir.cloud`:
+A service can be drawn on a name genki assigns before its own domain moves, and keep it after. Where the binder is on, publishing the service with an interface gives it that name, and steps 1 to 3 are not needed. The manual route, as used for `kunnskap.apps.genki.digdir.cloud`:
 
 1. A pull request adds `{ subdomain: 'kunnskap', tenant: '<organisation number>', stage: 'none' }` to `hostedHostnames` in `infra/env/test.bicepparam`. The deploy that follows applies the whole template (the parameter file changed), which writes `CNAME kunnskap.apps` and `TXT asuid.kunnskap.apps` in genki's zone (in the zone `apps.<zone>`, as `kunnskap` and `asuid.kunnskap`, while the binder is on).
-2. Add `kunnskap.apps.genki-test.digdir.cloud` to the service's hosted Client (`spec.hostnames`).
+2. Add `kunnskap.apps.genki.digdir.cloud` to the service's hosted Client (`spec.hostnames`).
 3. Pull requests set the entry's `stage` to `hostnames`, then `certificates`, each merged and deployed.
-4. Check that `https://kunnskap.apps.genki-test.digdir.cloud/` draws the service and that sign-in works. On genki's platform login nothing is registered per hostname; a Client with its own `oidc` needs `https://kunnskap.apps.genki-test.digdir.cloud/auth/callback` as a redirect URI and the hostname's root as post-logout URI in its Ansattporten client.
+4. Check that `https://kunnskap.apps.genki.digdir.cloud/` draws the service and that sign-in works. On genki's platform login nothing is registered per hostname; a Client with its own `oidc` needs `https://kunnskap.apps.genki.digdir.cloud/auth/callback` as a redirect URI and the hostname's root as post-logout URI in its Ansattporten client.
 
 Then move the team's own domain with the steps below.
 
@@ -501,7 +470,7 @@ Then move the team's own domain with the steps below.
 - The assistant host runs in the environment (`assistantHostEnabled`), and the service draws 1:1 on a genki hostname.
 - The service's Client in genki is hosted and has the **same Ansattporten client id** as the old frontend. A thread's owner is the tenant and `issuer|sub` (`userKey` in `packages/conversations/src/routes.ts`), and Ansattporten's `sub` is pairwise per client, so threads stay only if all three match:
   - the client id: the old app's `ANSATTPORTEN_CLIENT_ID` is the Client's `spec.oidc.clientId`;
-  - the issuer: the old app's `ANSATTPORTEN_ISSUER` is genki's `ANSATTPORTEN_ISSUER` (`https://test.ansattporten.no` on genki-test until the switch in "Production Ansattporten", then `https://ansattporten.no`), character for character, trailing slash included;
+  - the issuer: the old app's `ANSATTPORTEN_ISSUER` is genki's `ANSATTPORTEN_ISSUER` (`https://ansattporten.no`), character for character, trailing slash included;
   - the tenant: the organisation the threads are stored under is the one the person lands in on genki. In lockdown that is `PLATFORM_TENANT`, as it was for the old app.
 
   Compare the values by reading them in the portal or with `az containerapp show ... --query "properties.template.containers[0].env[?name=='ANSATTPORTEN_ISSUER']"` one name at a time; never list all of the app's settings, which include secrets.
@@ -526,7 +495,7 @@ Then move the team's own domain with the steps below.
    ]
    ```
 
-   Merge and deploy. Then add the hostname to the service's hosted Client in the portal (or `spec.hostnames` through the API). `GET https://api.genki-test.digdir.cloud/v1/hosts/qa.kunnskap.digdir.cloud` now answers the service. The old app still serves the domain.
+   Merge and deploy. Then add the hostname to the service's hosted Client in the portal (or `spec.hostnames` through the API). `GET https://api.genki.digdir.cloud/v1/hosts/qa.kunnskap.digdir.cloud` now answers the service. The old app still serves the domain.
 
 3. **Add genki's validation record** beside the old one. Read the values from the deploy's output `assistantHost.dnsRecords`. `asuid.qa` gets genki's verification id as a second value, so both apps validate:
 
@@ -585,7 +554,7 @@ Found read-only on 2026-11-19, subscription `Altinn-AI-Assistant`:
 | AcrPull for `ka-app-id`                   | Role assignment            | registry `sharedregistryswc`                   | Yes, before the identity                                               |
 | `ka-app` (16 tags)                        | Image repository           | `sharedregistryswc` (`rg-shared-registry-swc`) | Yes                                                                    |
 | `ka-app` (5 tags, last pushed 2026-10-16) | Image repository           | `altinnaicontainers` (`altinn-ai-assistant`)   | Yes, older deploys; the registry's other repositories are not KA's     |
-| `kunnskap.digdir.cloud`                   | DNS zone                   | `rg-ka-test-weu`                               | **No**: keep until moved                                               |
+| `kunnskap.digdir.cloud`                   | DNS zone                   | `rg-ka-test-weu`                               | **No**: keep, KA's domain has not moved                                |
 | The Ansattporten client                   | Samarbeidsportalen         | not Azure                                      | **No**: genki's BFF uses it                                            |
 
 `rg-ka-test-weu` has no other resources and no role assignments of its own. Because the zone stays, the resource group stays too, until the zone has moved.
@@ -629,60 +598,3 @@ Then:
 ### Moving the DNS zone
 
 The zone stays in `rg-ka-test-weu` until its owner decides where it lives. Azure DNS zones can move to another resource group or subscription with `az resource move`; check that `az network dns zone show ... --query nameServers` is the same before and after, since `digdir.cloud` delegates to those name servers. Once the zone has moved, the empty resource group can be deleted with `az group delete --subscription Altinn-AI-Assistant -n rg-ka-test-weu`.
-
-## Retiring the Workspace in an environment
-
-The Workspace (`apps/workspace`) is gone: each service has its own hosted assistant instead (ADR 0061, issue 1071). Deploys are incremental, so the first deploy without it stops managing the Workspace but deletes nothing in Azure. A person with rights on the resource group removes the rest once, in this order.
-
-What the deploy does by itself:
-
-- Builds the `apps` image without the Workspace, and no longer updates `<name>-workspace`, which keeps running its last image until it is deleted.
-- Leaves `workspace=` out of `PLATFORM_APP_ORIGINS`, so the API's BFF no longer signs anyone in on the Workspace's hostnames. A Workspace page that is still open gets `401`.
-- Writes no DNS records and no certificate for the Workspace.
-- No longer gives the API the Key Vault secret `typesense-key`, since genki has no Typesense engine any more.
-
-Before that deploy, check that no active API revision still reads `typesense-key`; Azure refuses to update an app whose active revision names a secret it no longer has. Every revision listed should be from after #957:
-
-```sh
-az containerapp revision list -g rg-genki-test-weu -n genai-test-api \
-  --query "[?properties.active].{name:name, created:properties.createdTime}" -o table
-```
-
-After it, `curl -fsS https://api.genki.digdir.cloud/health | jq .catalog.skipped` lists no entry with `no adapter for typesense`. One there is a stored endpoint on the removed engine: delete it, and the datasets on it, in the console.
-
-What a person does once the deploy has run, for genki-test (for prod, `NAME=genai-prod RG=rg-genki-prod-weu`, if the Workspace was ever deployed there):
-
-```sh
-NAME=genai-test RG=rg-genki-test-weu
-
-# 1. The deploy ran: no workspace= in the API's PLATFORM_APP_ORIGINS.
-az containerapp show -g $RG -n $NAME-api \
-  --query "properties.template.containers[0].env[?name=='PLATFORM_APP_ORIGINS'].value" -o tsv
-
-# 2. Delete the container app, which also unbinds its hostnames.
-az containerapp delete -g $RG -n $NAME-workspace --yes
-
-# 3. Delete the managed certificates of workspace.genki.digdir.cloud and workspace.genki-test.digdir.cloud.
-az containerapp env certificate list -g $RG -n $NAME-env \
-  --query "[?starts_with(properties.subjectName, 'workspace.')].name" -o tsv \
-  | while read -r CERT; do az containerapp env certificate delete -g $RG -n $NAME-env --certificate "$CERT" --yes; done
-
-# 4. Delete the DNS records in each zone that has them.
-for ZONE in genki.digdir.cloud genki-test.digdir.cloud; do
-  az network dns record-set cname delete -g $RG -z $ZONE -n workspace --yes
-  az network dns record-set txt delete -g $RG -z $ZONE -n asuid.workspace --yes
-done
-
-# 5. Nothing answers on the old names any more.
-for HOST in workspace.genki.digdir.cloud workspace.genki-test.digdir.cloud; do curl -sI "https://$HOST/healthz"; done
-
-# 6. The vault no longer needs the Typesense key.
-az keyvault secret delete --vault-name genai-test-kv-q63pldec6l -n typesense-key
-```
-
-A zone that is not in `$RG` (`az network dns zone list -o table` shows where each one is) is changed in its own resource group, or by whoever hosts it.
-
-Then, outside Azure:
-
-- **Ansattporten.** The Workspace has signed in through the platform login since 2026-11-25, whose only redirect URI is on `login.apps.<zone>`, so no redirect URI names the Workspace. If the Workspace's former client (`WORKSPACE_CLIENT_ID`) still exists in Samarbeidsportalen, delete it there.
-- **GitHub variables.** `gh variable list --env genki-test | grep -i -e workspace -e typesense` should list nothing. Delete what it lists with `gh variable delete <name> --env genki-test`.

@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { importJWK, jwtVerify, SignJWT, type JWK } from 'jose';
 import { toOrgNo, type SystemUserDetail } from './claims.js';
 import type { SigningKey } from './keys.js';
+import { ML_DSA_ALGORITHMS } from './signing-algorithms.js';
 import { identityTestData, type IdentityTestDataInput } from './testdata.js';
 
 export interface MockMaskinportenOptions {
@@ -14,6 +15,8 @@ export interface MockMaskinportenOptions {
 }
 
 const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+
+const assertionAlgorithms: string[] = ['RS256', ...ML_DSA_ALGORITHMS];
 
 type AssertionClaims = { scope?: unknown; authorization_details?: unknown };
 
@@ -28,7 +31,7 @@ export const createMockMaskinporten = (options: MockMaskinportenOptions) => {
       token_endpoint: `${options.issuer}/token`,
       jwks_uri: `${options.issuer}/jwks`,
       grant_types_supported: [JWT_BEARER],
-      token_endpoint_auth_signing_alg_values_supported: ['RS256'],
+      token_endpoint_auth_signing_alg_values_supported: assertionAlgorithms,
     }),
   );
 
@@ -48,8 +51,12 @@ export const createMockMaskinporten = (options: MockMaskinportenOptions) => {
 
     let claims: AssertionClaims;
     try {
-      const key = await importJWK(client.publicKey as JWK, 'RS256');
+      const alg = client.publicKey.alg ?? 'RS256';
+      if (typeof alg !== 'string' || !assertionAlgorithms.includes(alg))
+        throw new Error('algorithm not accepted');
+      const key = await importJWK(client.publicKey as JWK, alg);
       ({ payload: claims } = await jwtVerify<AssertionClaims>(form.assertion, key, {
+        algorithms: [alg],
         issuer: client.clientId,
         audience: options.issuer,
         maxTokenAge: 120,
@@ -92,7 +99,7 @@ export const createMockMaskinporten = (options: MockMaskinportenOptions) => {
       ...(client.supplier ? { supplier: toOrgNo(client.supplier) } : {}),
       ...(systemUser.length ? { authorization_details: systemUser } : {}),
     })
-      .setProtectedHeader({ alg: 'RS256', kid: options.key.kid, typ: 'at+jwt' })
+      .setProtectedHeader({ alg: options.key.alg, kid: options.key.kid, typ: 'at+jwt' })
       .setIssuer(options.issuer)
       .setAudience(options.audience)
       .setIssuedAt(nowSeconds)

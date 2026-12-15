@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { textPart, type Event, type Input, type Part, type Principal } from '@genai/contracts';
+import {
+  followUpsOf,
+  followUpsPart,
+  textPart,
+  type Event,
+  type Input,
+  type Part,
+  type Principal,
+} from '@genai/contracts';
 import {
   createKernel,
   InMemoryEventLog,
@@ -64,6 +72,7 @@ const fakeModel = (reply: Reply) => {
 interface Answer {
   text: string;
   cite?: boolean;
+  followUps?: string[];
 }
 
 const answering = (answer: (question: string) => Answer, calls: { runs: number }) => {
@@ -96,7 +105,10 @@ const answering = (answer: (question: string) => Answer, calls: { runs: number }
         ...textPart(planned.text),
         ...(planned.cite ? { meta: { citations: [{ index: 1, chunkId: 'c1' }] } } : {}),
       };
-      yield { type: 'kernel.result', data: [text, sources] };
+      yield {
+        type: 'kernel.result',
+        data: [text, sources, ...(planned.followUps ? [followUpsPart(planned.followUps)] : [])],
+      };
     },
   };
   return strategy;
@@ -611,6 +623,58 @@ describe('custom-rules', () => {
     const { parts } = await ask('Hva er nevnt?');
 
     expect(textOf(parts)?.text).toBe('[fjernet] og Prosjekt Ørnulf er nevnt [1].');
+  });
+
+  it('drops a follow-up question that an output rule would refuse or mask, and keeps the answer', async () => {
+    const { ask } = setup(
+      {
+        'custom-rules': [
+          {
+            id: 'internal-names',
+            kind: 'denylist',
+            terms: ['Prosjekt Ørn'],
+            stage: 'output',
+            action: 'mask',
+          },
+          {
+            id: 'no-case-numbers',
+            kind: 'regex',
+            pattern: 'sak \\d{4}/\\d+',
+            stage: 'output',
+          },
+        ],
+      },
+      () => 'svar',
+      () => ({
+        ...cited('Tildelingsbrevet nevner samordning [1].'),
+        followUps: [
+          'Hva vet vi om Prosjekt Ørn?',
+          'Hva skjedde i sak 2024/113?',
+          'Når kom tildelingsbrevet?',
+        ],
+      }),
+    );
+
+    const { parts } = await ask('Hva sier tildelingsbrevet?');
+
+    expect(textOf(parts)?.text).toBe('Tildelingsbrevet nevner samordning [1].');
+    expect(followUpsOf(parts ?? [])).toEqual(['Når kom tildelingsbrevet?']);
+  });
+
+  it('drops the follow-up questions when the answer is rewritten into another language', async () => {
+    const { ask } = setup(
+      { language: { mode: 'same' } },
+      (request) =>
+        request.messages[0]?.content.startsWith('Skriv om')
+          ? 'Digdir skal ikkje gjere dette åleine, men saman med kommunane [1].'
+          : 'Digdir skal ikke gjøre dette alene, men sammen med kommunene [1].',
+      (reply) => ({ ...cited(reply), followUps: ['Hvilke kommuner er med?'] }),
+    );
+
+    const { parts } = await ask('Kva skal Digdir gjere, og korleis skal det skje?');
+
+    expect(textOf(parts)?.text).toContain('åleine');
+    expect(followUpsOf(parts ?? [])).toEqual([]);
   });
 
   it('asks the model as a judge with the tenant prompt and refuses the answer it blocks', async () => {

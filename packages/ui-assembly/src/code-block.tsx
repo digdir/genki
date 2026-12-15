@@ -1,7 +1,12 @@
 import { Alert, Paragraph } from '@digdir/designsystemet-react';
 import { bridgeLimits, type RenderMessage } from '@genai/contracts/block-bridge';
 import type { BlockData } from '@genai/contracts/block-fields';
-import { withPropDefaults, type BlockState, type RefBlockPayload } from '@genai/contracts/blocks';
+import {
+  withPropDefaults,
+  withTextSettings,
+  type BlockState,
+  type RefBlockPayload,
+} from '@genai/contracts/blocks';
 import { useEffect, useRef, useState } from 'react';
 import { BlockPlaceholder } from './block-placeholder.js';
 import {
@@ -116,6 +121,7 @@ const CodeFrame = ({
     pending.current = setTimeout(() => {
       pending.current = undefined;
       const now = latest.current;
+      const texts = withTextSettings(now.texts, now.settings);
       const message: RenderMessage = {
         genki: 1,
         type: 'render',
@@ -124,7 +130,7 @@ const CodeFrame = ({
         colorScheme: schemeOf(frame.current),
         theme: themeOf(frame.current),
         props: withPropDefaults(now.props, now.settings),
-        texts: now.texts?.[now.locale] ?? now.texts?.nb ?? {},
+        texts: texts?.[now.locale] ?? texts?.nb ?? {},
         data: now.data,
       };
       port.current?.postMessage(fitRender(message));

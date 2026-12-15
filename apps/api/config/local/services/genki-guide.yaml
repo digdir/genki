@@ -6,8 +6,8 @@ spec:
   exampleQuestions:
     - nb: Hvordan kjører jeg genki lokalt?
       en: How do I run genki locally?
-    - nb: Hva betyr det at genki-test er låst?
-      en: What does it mean that genki-test is locked?
+    - nb: Hva betyr det at et miljø er låst?
+      en: What does it mean that an environment is locked?
     - nb: Hvilke ADR-er handler om rettigheter?
       en: Which ADRs are about rights?
   audience: [employees]

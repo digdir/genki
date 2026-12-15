@@ -1,4 +1,5 @@
 import type { Event, Part, Principal, Usage } from '@genai/contracts';
+import { platformTools } from '@genai/composition';
 import {
   builderResultMime,
   builderStrategyId,
@@ -209,10 +210,15 @@ export const createAssistantModule =
 
         const usedToday = async (tenant: string) => {
           const since = osloMidnight(now()).toISOString();
+          const today = deps.tasks.envelopes
+            ? await deps.tasks.envelopes(tenant, { since, limit: 100_000 })
+            : await Promise.all(
+                (await deps.tasks.all(tenant))
+                  .filter((tracked) => tracked.at >= since)
+                  .map((tracked) => deps.task(tracked.task)),
+              );
           let used = 0;
-          for (const tracked of await deps.tasks.all(tenant)) {
-            if (tracked.at < since) continue;
-            const task = await deps.task(tracked.task);
+          for (const task of today) {
             if (!task || task.createdAt < since) continue;
             if (originOf(task.service.capability.id) !== 'assistant') continue;
             used += (task.usage.inputTokens ?? 0) + (task.usage.outputTokens ?? 0);
@@ -279,9 +285,22 @@ export const createAssistantModule =
                 },
                 state.connection.id,
               );
-          for (const entry of await deps.definitions.list(tenant)) {
-            if (entry.kind !== 'Skill') continue;
-            const found = await deps.definitions.get('Skill', tenant, entry.id);
+          // Platform tools belong to no connection and to no organisation's block rules (#669).
+          for (const tool of platformTools)
+            available.push({
+              kind: 'tool',
+              id: tool.ref,
+              name: tool.name.nb,
+              description: tool.description.nb,
+              strategies: tool.strategies,
+              needs: tool.needs,
+            });
+          const skills = (await deps.definitions.list(tenant)).filter((e) => e.kind === 'Skill');
+          const skillDefinitions = await Promise.all(
+            skills.map((entry) => deps.definitions.get('Skill', tenant, entry.id)),
+          );
+          for (const [i, entry] of skills.entries()) {
+            const found = skillDefinitions[i];
             if (!found) continue;
             const spec = record(record(found.definition).spec);
             classify(
@@ -349,11 +368,12 @@ export const createAssistantModule =
           return (usable.find((b) => b.id === preferred) ?? usable[0])?.id;
         };
 
-        const usageFor = async (tenant: string, tokens: number) => {
+        const usageFor = async (tenant: string, tokens: number, usedBefore?: number) => {
           const daily = dailyBudget(tenant);
+          const used = usedBefore === undefined ? await usedToday(tenant) : usedBefore + tokens;
           return {
             tokens,
-            budgetLeftToday: Math.max(0, daily - (await usedToday(tenant))),
+            budgetLeftToday: Math.max(0, daily - used),
             dailyBudget: daily,
           };
         };
@@ -461,6 +481,7 @@ export const createAssistantModule =
           forService: { id: string; name: string },
           model: string,
           budget: Usage,
+          usedBefore: number,
         ): AsyncGenerator<AssistantSseEvent, AssistantTurn> {
           const queue: Event[] = [];
           let wake: (() => void) | undefined;
@@ -572,7 +593,7 @@ export const createAssistantModule =
             ...shown,
             turnId: outcome.task,
             proposals: proposals.map((p) => ({ ...p, appliedToDraft: false as const })),
-            usage: await usageFor(tenant, tokens),
+            usage: await usageFor(tenant, tokens, usedBefore),
           };
         }
 
@@ -670,6 +691,17 @@ export const createAssistantModule =
           if (setting(tenant, enabledKey) === false)
             return respondWith(c, stream, await bare(tenant, 'refused', texts.refused()));
           const daily = dailyBudget(tenant);
+          const early = <T>(work: Promise<T>) => {
+            work.catch(() => undefined);
+            return work;
+          };
+          const servicePending = early(platformService(deps, builderServiceId));
+          const contextPending = early(
+            readBlockPolicy(deps.configEntries, tenant).then((policy) =>
+              contextFor(tenant, policy, acting),
+            ),
+          );
+          const previousPending = early(previousOf(acting, tenant, body));
           const used = await usedToday(tenant);
           if (used >= daily)
             return respondWith(
@@ -677,18 +709,14 @@ export const createAssistantModule =
               stream,
               await bare(tenant, 'budget_exhausted', texts.budget(daily)),
             );
-          const service = await platformService(deps, builderServiceId);
+          const service = await servicePending;
           if (!service)
             return respondWith(c, stream, await unavailable(tenant, target, 'not_published'));
-          const context = await contextFor(
-            tenant,
-            await readBlockPolicy(deps.configEntries, tenant),
-            acting,
-          );
+          const context = await contextPending;
           const model = chooseModel(tenant, context, defaultModelOf(service));
           if (!model) return respondWith(c, stream, await unavailable(tenant, target, 'no_model'));
 
-          const previous = await previousOf(acting, tenant, body);
+          const previous = await previousPending;
           const history: ConversationEntry[] = previous?.transcript ?? [];
           const input: BuilderTurnRequest = {
             target,
@@ -708,10 +736,15 @@ export const createAssistantModule =
           return respond(
             c,
             stream,
-            execute(acting, tenant, input, forService, model, {
-              inputTokens: left,
-              outputTokens: left,
-            }),
+            execute(
+              acting,
+              tenant,
+              input,
+              forService,
+              model,
+              { inputTokens: left, outputTokens: left },
+              used,
+            ),
           );
         };
 

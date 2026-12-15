@@ -1,48 +1,92 @@
 import { Alert, Button, Heading, Paragraph, Tag, Textfield } from '@digdir/designsystemet-react';
-import { useState } from 'react';
+import { useLocale } from '@genai/i18n/react';
+import { useSchema } from '@genai/schema-forms';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
-import type { ValidationProblem } from '../../types';
+import type {
+  IngestionBackend,
+  PipelineChunking,
+  PipelineRun,
+  ValidationProblem,
+} from '../../types';
+import { ChunkingPicker, strategyIncomplete } from './ChunkingPicker';
 import { ErrorState, Loading } from '../../states';
+import { PipelineRuns } from './PipelineRuns';
 import { Registry } from './Registry';
 
 export const pipelineTemplate = {
   name: '',
   source: { kind: 'website', sitemap: 'https://', include: [], exclude: [] },
-  chunking: { strategy: { kind: 'header-based' } },
   parallelism: 2,
   enabled: true,
 };
 
-const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) => {
+type RunState =
+  | { kind: 'idle' }
+  | { kind: 'busy' }
+  | { kind: 'unavailable'; reason: string }
+  | { kind: 'conflict'; reason: string }
+  | { kind: 'started' }
+  | { kind: 'queued' }
+  | { kind: 'failed' };
+
+/** The run in execute's 202 answer: its id and status, when the answer holds them. */
+const runOf = (body: unknown): Pick<PipelineRun, 'id' | 'status'> | undefined => {
+  const run = body as Partial<PipelineRun> | null | undefined;
+  return typeof run?.id === 'string' && typeof run.status === 'string'
+    ? { id: run.id, status: run.status }
+    : undefined;
+};
+
+const messagesOf = (problem: ValidationProblem | undefined) =>
+  problem?.errors?.map((e) => e.message).join(' ') ?? '';
+
+/** Kjør: busy and silent while its request runs; a 409 is the write-key notice or a run conflict. */
+const Run = ({
+  api,
+  base,
+  id,
+  onStarted,
+}: {
+  api: ApiClient;
+  base: string;
+  id: string;
+  onStarted: (run: Pick<PipelineRun, 'id' | 'status'> | undefined) => void;
+}) => {
   const t = useT();
   const [reason, setReason] = useState('');
-  const [state, setState] = useState<
-    | { kind: 'idle' }
-    | { kind: 'blocked'; reason: string }
-    | { kind: 'started' }
-    | { kind: 'failed' }
-  >({ kind: 'idle' });
+  const [state, setState] = useState<RunState>({ kind: 'idle' });
+  // A ref, not the state: two clicks in one frame both see the state from before the first.
+  const sending = useRef(false);
   const run = async () => {
+    if (sending.current) return;
+    sending.current = true;
+    setState({ kind: 'busy' });
     try {
-      await api.configPost(
-        `${base}/${encodeURIComponent(id)}/execute`,
-        reason || t('config.ingestionDefaultReason'),
+      const started = runOf(
+        await api.configPost(
+          `${base}/${encodeURIComponent(id)}/execute`,
+          reason || t('config.ingestionDefaultReason'),
+        ),
       );
-      setState({ kind: 'started' });
+      setState({ kind: started?.status === 'queued' ? 'queued' : 'started' });
+      onStarted(started);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409)
+      if (error instanceof ApiError && error.status === 409) {
+        const problem = error.problem as ValidationProblem | undefined;
+        const unavailable = problem?.errors?.some((e) => e.path === 'backend') ?? false;
         setState({
-          kind: 'blocked',
-          reason:
-            (error.problem as ValidationProblem | undefined)?.errors
-              ?.map((e) => e.message)
-              .join(' ') ?? '',
+          kind: unavailable ? 'unavailable' : 'conflict',
+          reason: messagesOf(problem),
         });
-      else setState({ kind: 'failed' });
+      } else setState({ kind: 'failed' });
+    } finally {
+      sending.current = false;
     }
   };
+  const busy = state.kind === 'busy';
   return (
     <div className="stack-sm">
       <Textfield
@@ -50,10 +94,17 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
         value={reason}
         onChange={(e) => setReason(e.target.value)}
       />
-      <Button variant="secondary" data-size="sm" className="align-start" onClick={() => void run()}>
+      <Button
+        variant="secondary"
+        data-size="sm"
+        className="align-start"
+        loading={busy}
+        aria-disabled={busy || undefined}
+        onClick={() => void run()}
+      >
         {t('config.run')}
       </Button>
-      {state.kind === 'blocked' ? (
+      {state.kind === 'unavailable' ? (
         <Alert data-color="info" data-size="sm" role="status">
           <Heading level={5} data-size="2xs">
             {t('config.writeKeyNotice')}
@@ -64,9 +115,20 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
           </Paragraph>
         </Alert>
       ) : null}
+      {state.kind === 'conflict' ? (
+        <Alert data-color="warning" data-size="sm" role="status">
+          {t('config.ingestionConflict')}
+          {state.reason ? ` (${state.reason})` : ''}
+        </Alert>
+      ) : null}
       {state.kind === 'started' ? (
         <Alert data-color="success" data-size="sm" role="status">
           {t('config.ingestionStarted')}
+        </Alert>
+      ) : null}
+      {state.kind === 'queued' ? (
+        <Alert data-color="info" data-size="sm" role="status">
+          {t('config.ingestionQueued')}
         </Alert>
       ) : null}
       {state.kind === 'failed' ? (
@@ -78,13 +140,56 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
   );
 };
 
+/** Kjør and the pipeline's runs; a run started here shows in the list at once, opened. */
+const PipelineDetail = ({ api, base, id }: { api: ApiClient; base: string; id: string }) => {
+  const [started, setStarted] = useState(0);
+  const [startedRun, setStartedRun] = useState<string>();
+  return (
+    <>
+      <Run
+        api={api}
+        base={base}
+        id={id}
+        onStarted={(run) => {
+          setStartedRun(run?.id);
+          setStarted((n) => n + 1);
+        }}
+      />
+      <PipelineRuns
+        api={api}
+        base={base}
+        id={id}
+        started={started}
+        {...(startedRun ? { startedRun } : {})}
+      />
+    </>
+  );
+};
+
 export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
   const t = useT();
-  const [state, retry] = useAsync((signal) => api.configList(base, signal), [api, base]);
+  const { locale } = useLocale();
+  // In the person's language, so the reasons in chunking read as the rest of the screen.
+  const [state, retry] = useAsync(
+    async (signal) =>
+      (await api.getJson(base, signal, locale)) as {
+        backend?: IngestionBackend;
+        chunking?: PipelineChunking;
+      },
+    [api, base],
+  );
+  // A new language reads the reasons again, keeping the list and an open form on screen.
+  const shownIn = useRef(locale);
+  useEffect(() => {
+    if (shownIn.current === locale) return;
+    shownIn.current = locale;
+    retry();
+  }, [locale, retry]);
+  const strategies = useSchema(api.getJson, 'ChunkStrategy');
   if (state.status === 'loading')
     return <Loading label={t('config.loadingPipelines')} shape="list" onRetry={retry} />;
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
-  const backend = state.data.backend;
+  const { backend, chunking } = state.data;
   return (
     <section className="stack-sm" aria-label={t('config.ingestion')}>
       <Heading level={4} data-size="2xs">
@@ -108,7 +213,23 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
         }}
         template={pipelineTemplate}
         describe={(p) => String((p.spec as { name?: string }).name ?? '')}
-        detail={(p) => <Run api={api} base={base} id={p.id} />}
+        detail={(p) => <PipelineDetail api={api} base={base} id={p.id} />}
+        onChanged={retry}
+        fieldsIncomplete={(spec) =>
+          strategies.status === 'ready' && strategyIncomplete(strategies.data, spec)
+        }
+        fields={({ entry, newId, spec, readOnly, attempt, onChange }) => (
+          <ChunkingPicker
+            api={api}
+            facts={chunking}
+            spec={spec}
+            pipeline={entry?.id}
+            newId={newId}
+            readOnly={readOnly}
+            attempt={attempt}
+            onChange={onChange}
+          />
+        )}
       />
     </section>
   );

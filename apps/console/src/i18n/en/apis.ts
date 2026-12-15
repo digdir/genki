@@ -3,11 +3,11 @@ import type { apis as source } from '../nb/apis';
 
 export const apis = {
   intro:
-    'Each API is one way of calling the provider. Genki has its own code for built-in APIs. A new API arrives as a recipe, is tried, approved and bound to models.',
+    'Each API is one way of calling the provider. Genki has its own code for built-in APIs. A new API arrives as an API description, is tried, approved and bound to models.',
   add: 'New API',
   loadFailed: 'Could not load the APIs. Reload the page in a moment.',
   noneTitle: 'No APIs',
-  noneText: 'Upload a recipe to add a new API.',
+  noneText: 'Upload an API description to add a new API.',
   tableLabel: 'List of APIs',
   colApi: 'API',
   colFamily: 'Family',
@@ -17,9 +17,9 @@ export const apis = {
   colMaturity: 'Kind is',
   colModels: 'Models',
   originBuiltIn: 'Built-in',
-  originBuiltInDescribed: 'Built-in, with a recipe',
-  originBundled: 'Recipe, bundled',
-  originUploaded: 'Recipe, uploaded',
+  originBuiltInDescribed: 'Built-in, with a description',
+  originBundled: 'Description, bundled',
+  originUploaded: 'Description, uploaded',
   testCases: { one: '{count} test case', other: '{count} test cases' },
   testCasesBuiltIn: "Genki's own tests",
   kindBuiltIn: 'Built-in, always in production',
@@ -41,7 +41,8 @@ export const apis = {
   stepProduction: 'Move to production',
   next: 'Next: {step}',
   builtInNote: 'The API is built into Genki and changes through Genki, not here.',
-  tryBuiltIn: "Built-in APIs without a recipe are not tried here. Genki's own tests cover them.",
+  tryBuiltIn:
+    "Built-in APIs without a description are not tried here. Genki's own tests cover them.",
   tryNoModel: 'No model is on a connection with the {family} family.',
   tryNotBound: '{model} uses no API for {kind} yet. Bind the API to the model to try it.',
   tryBindsOther:

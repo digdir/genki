@@ -102,8 +102,11 @@ describe('screens in English', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'You do not have access yet' }),
     ).toBeTruthy();
-    expect(screen.getByRole('textbox').textContent).toContain('give me the right "Use services"');
+    expect(screen.getByRole('textbox').textContent).toContain(
+      'give me the right «Bruke tjenester» on the resource «Generativ KI-plattform» in Altinn',
+    );
     expect(screen.getByText('Manage document collections')).toBeTruthy();
+    expect(screen.getByText('Add to the catalogue')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(screen.getByRole('button', { name: 'Checking your access' })).toBeTruthy();
   });

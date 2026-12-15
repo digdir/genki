@@ -215,6 +215,23 @@ describe('the organisation theme', () => {
     expect(problem.title).toMatch(/ugyldig|invalid/);
   });
 
+  it('takes Christmas decorations only on a service’s own layer, never the organisation’s', async () => {
+    const { send } = await boot();
+    const decorations = { christmas: true, until: '2027-01-06' };
+    const organisation = await send(`/tenants/${digdir}/themes/organisation`, 'kari', {
+      method: 'PUT',
+      body: { theme: { decorations } },
+      reason,
+    });
+    expect(organisation.status).toBe(422);
+    const check = await send(`/tenants/${digdir}/themes/check`, 'kari', {
+      body: { theme: { decorations }, layer: 'service' },
+    });
+    expect(
+      ((await check.json()) as { theme: { decorations?: unknown } }).theme.decorations,
+    ).toEqual(decorations);
+  });
+
   it('saves to the Testutgave, which «Ta i bruk» puts I bruk for hosts in prod', async () => {
     const { send, configEntries } = await boot();
     const saved = await send(`/tenants/${digdir}/themes/organisation`, 'kari', {
@@ -443,7 +460,7 @@ describe('the theme picker', () => {
     expect((await platform.definitions.publish(themed(undefined), 'test', 'test', files)).ok).toBe(
       true,
     );
-    const own = { colors: { brand3: '#2B5B84' } };
+    const own = { colors: { brand3: '#2B5B84' }, decorations: { christmas: true } };
     const saved = await send(`/tenants/${digdir}/services/klarsprak/draft`, 'kari', {
       method: 'PUT',
       body: { definition: themed(own), files, revision: 0 },

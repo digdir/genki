@@ -89,6 +89,9 @@
                 whole text: the document's retrieved excerpts in its own order, by position, with
                 «[…]» where the positions say text is left out, a sentence saying so, and «Les
                 dokumentet på Kudos». Without positions, the service's order, and no gap is claimed.
+                An excerpt whose address opens its page gets «Les side 12», and one of a web page
+                whose address opens the element it starts in, such as <code>#art_26</code>, gets
+                «Les avsnittet», as in <a href="sources.html">Sources</a>.
               </li>
               <li>
                 <strong>The whole document, beta</strong>: a PDF the host fetches, in the browser's
@@ -130,6 +133,23 @@
                 top while the document scrolls. What nothing cites has no chip and is reached by
                 scrolling. With footnotes that name only documents there is no row, and no stepper
                 or count takes its place.
+              </li>
+              <li>
+                <strong>A source from a tool</strong> is no document, and the view says what it is.
+                A data tool's lookup, such as one from <code>stortinget@1</code>, says «Her er det
+                som ble slått opp i dataene.» and «All tekst er hentet uendret fra dataene. Ikke
+                generert av kunstig intelligens.», is numbered «Oppslag N» on its title and its
+                chip, and its Markdown is drawn as the tool wrote it: labelled fields as a list,
+                tables as tables. What another tool returned says «Her er det verktøyet svarte.» and
+                «All tekst er det verktøyet svarte. KI-assistenten har ikke skrevet den om.»; when
+                it is JSON it is drawn as labelled fields, a nested object indented under its label,
+                a list of flat objects that share up to eight keys as a table and any other list as
+                a list, all of it as text, never as markup. A result in several parts, joined by
+                blank lines, is drawn part by part: a part that is JSON as fields, any other, such
+                as one cut short, as plain text. A run of chips back into it is led by «i dette
+                oppslaget:» or «i dette verktøysvaret:», and the question field says «Spør om denne
+                kilden». A tool's source with an address links to it, «Åpne dataene hos kilden», in
+                a new tab; one without says «Dette er det verktøyet svarte, ikke et dokument.»
               </li>
             </ul>
             <p>
@@ -295,6 +315,14 @@
                   <td>the document's corners</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-document-view-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    the corners of the back button («Tilbake til svaret» or «Tilbake til kildene»)
+                    and «Spør»
+                  </td>
+                </tr>
+                <tr>
                   <td><code>--genai-document-view-empty-color</code></td>
                   <td><code>--ds-color-text-subtle</code></td>
                   <td>«Ingen dokument er åpnet»</td>
@@ -303,6 +331,11 @@
                   <td><code>--genai-document-view-empty-gap</code></td>
                   <td><code>--ds-size-2</code></td>
                   <td>gap in the empty state</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-field-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the question's field</td>
                 </tr>
                 <tr>
                   <td><code>--genai-document-view-file-background</code></td>
@@ -550,6 +583,26 @@
                   <td>gap between excerpts</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-document-view-tool-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>between the fields of a tool's result</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-tool-indent</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>how far a field's value is indented under its label</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-tool-label-color</code></td>
+                  <td><code>--ds-color-text-subtle</code></td>
+                  <td>a field's label in a tool's result</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-tool-label-font-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>a field's label in a tool's result</td>
+                </tr>
+                <tr>
                   <td><code>--genai-document-view-quote-font-size</code></td>
                   <td><code>--ds-body-sm-font-size</code></td>
                   <td>the excerpt's text</td>
@@ -624,6 +677,11 @@
               <li>
                 Documents are never numbered (no «Kilde 2 av 4»): footnotes are numbered by excerpt.
               </li>
+              <li>
+                A tool's source drawn as a document read wrong: «Her er utdraget som ble hentet fra
+                dokumentet» over a line of raw JSON, with no link to the case it was about. A source
+                is shown as what it is, structured where its data allows it.
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
@@ -635,6 +693,10 @@
                 field.
               </li>
               <li>The PDF page itself, with the passage marked on it, needs pages from genki.</li>
+              <li>
+                A source from an MCP, OpenAPI or A2A connection carries no address of its own, so it
+                gets no link. Should a connection be able to give one?
+              </li>
               <li>
                 Where a document's file comes from once genki offers a route for it: then the host's
                 <code>documentFile</code> may change, and the block's <code>file</code> stays.

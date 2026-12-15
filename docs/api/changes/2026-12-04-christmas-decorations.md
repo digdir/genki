@@ -1,0 +1,4 @@
+### 2026-12-04: Christmas decorations a service turns on
+
+- A service definition takes `spec.interface.theme.decorations: { christmas, until }`, where `until` is an optional last day as `YYYY-MM-DD`. Off unless set; only a service's own layer takes it, so `PUT /tenants/{tenant}/themes/organisation` refuses it with `422` `urn:genai:problem:theme-invalid`, and `POST /tenants/{tenant}/themes/check` takes it with `layer: service`.
+- `GET /v1/hosts/{hostname}` and `GET /v1/models/{id}/interface` answer `theme.decorations` only when the service turns them on. genki's assistant host then draws quiet Christmas decorations on its built-in blocks from 1 December to 6 January, and not after `until`; snow does not fall for a reader who prefers reduced motion. A frontend of its own, the assembly bundle included, is unaffected unless it reads the field.

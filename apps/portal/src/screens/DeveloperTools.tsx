@@ -1,6 +1,7 @@
 import {
   BranchingIcon,
   CodeIcon,
+  CogIcon,
   KeyHorizontalIcon,
   LightningIcon,
   LinkIcon,
@@ -15,6 +16,7 @@ import { useEffect, type ReactNode } from 'react';
 import type { ApiClient } from '../api';
 import { Icon, type IconComponent } from '../components/Icon';
 import { navigate, useAsync } from '../hooks';
+import { useTechniquesPrototype } from '../flags';
 import { useT, type PlainKey } from '../i18n';
 import type { ScreenProps } from '../screen';
 import { ApiReference } from './ApiReference';
@@ -80,11 +82,20 @@ const tools: readonly Tool[] = [
     icon: ShieldIcon,
   },
   {
+    id: 'settings',
+    label: 'devTools.settings',
+    icon: CogIcon,
+  },
+  {
     id: 'api',
     label: 'devTools.api',
     icon: CodeIcon,
   },
 ];
+
+export const developerToolIds = tools.map((tool) => tool.id);
+
+const movedToCatalogue = new Set(['systems', 'triggers', 'step-flows', 'hooks', 'guardrails']);
 
 export type Attention = Partial<Record<'systems' | 'triggers', number>>;
 
@@ -123,16 +134,17 @@ export const DeveloperToolsFrame = ({
   children: ReactNode;
 }) => {
   const t = useT();
+  const proto = useTechniquesPrototype();
+  const shown = proto ? tools.filter((tool) => !movedToCatalogue.has(tool.id)) : tools;
   return (
     <>
       <Heading level={1} data-size="lg">
-        {t('devTools.title')}
+        {t('shell.menuDevTools')}
       </Heading>
-      <Paragraph className="dev-tools-intro">{t('devTools.intro')}</Paragraph>
       <div className="dev-tools">
         <nav aria-label={t('devTools.menu')} className="dev-tools-nav sticky-rail">
           <ul className="nav-list">
-            {tools.map((tool) => {
+            {shown.map((tool) => {
               const active = tool.id === currentId;
               const count = attention[tool.id as keyof Attention] ?? 0;
               return (
@@ -206,8 +218,12 @@ const movedPages: Readonly<Record<string, string>> = { runs: 'tracing' };
 
 export const DeveloperTools = ({
   integrations,
+  settings,
   ...props
-}: ScreenProps & { integrations: (props: ScreenProps) => ReactNode }) => {
+}: ScreenProps & {
+  integrations: (props: ScreenProps) => ReactNode;
+  settings: (props: ScreenProps) => ReactNode;
+}) => {
   const { api, route, tenant } = props;
   const t = useT();
   const attention = useAttention(api, tenant);
@@ -238,6 +254,8 @@ export const DeveloperTools = ({
             <DevStatus api={api} tenant={tenant} />
           ) : current.id === 'guardrails' ? (
             <Guardrails api={api} tenant={tenant} tenantName={props.tenantName} />
+          ) : current.id === 'settings' ? (
+            settings(props)
           ) : current.id === 'tracing' ? (
             <TracingPage api={api} tenant={tenant} />
           ) : developerTabs[current.id] ? (

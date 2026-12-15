@@ -29,6 +29,13 @@ replaces:
   - module: playground
     how: Service testing before publish
 edges:
+  - to: crypto-policy
+    label: Algorithms by purpose
+    kind: call
+    target: call
+    witness:
+      file: apps/portal/src/screens/design/definitions.ts
+      imports: '@genai/crypto-policy'
   - to: block-ops
     label: The draft session behind the element studio
     kind: call
@@ -64,6 +71,13 @@ edges:
     witness:
       file: apps/portal/src/screens/service/StrategyPanel.tsx
       imports: '@genai/schema-forms'
+  - to: definitions
+    label: Whether a draft takes files in the conversation, and whether its strategy searches them
+    kind: call
+    target: call
+    witness:
+      file: apps/portal/src/screens/services/blocks/BlocksPanel.tsx
+      imports: '@genai/definitions'
   - to: ui-blocks
     label: The interface tab's block catalogue, layout rules, templates and a draft's facts
     kind: call
@@ -72,12 +86,19 @@ edges:
       file: apps/portal/src/screens/services/blocks/BlocksPanel.tsx
       imports: '@genai/ui-blocks'
   - to: ui-assembly
-    label: The assistant a layout describes, in the interface tab's try view
+    label: The bridge that hands the service's app the draft, in the interface tab's try view
     kind: call
     target: call
     witness:
       file: apps/portal/src/screens/services/blocks/TryView.tsx
       imports: '@genai/ui-assembly'
+  - to: assistant-host
+    label: Frames the service's own app at /preview/ as the try view (ADR 0092)
+    kind: http
+    target: http
+    witness:
+      file: apps/portal/src/screens/services/blocks/TryView.tsx
+      contains: /preview/
   - to: docs-content
     label: Links on the public pages
     kind: call

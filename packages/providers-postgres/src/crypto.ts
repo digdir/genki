@@ -1,8 +1,20 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import {
+  aeadOpen,
+  aeadOverhead,
+  aeadSeal,
+  contentPolicy,
+  type ContentFormat,
+  type ContentPolicy,
+} from '@genai/crypto-policy/node';
+
+export interface KeyContext {
+  tenant: string;
+  scope: string;
+}
 
 export interface KeyWrapper {
-  wrap(key: Buffer): Promise<Buffer>;
-  unwrap(wrapped: Buffer): Promise<Buffer>;
+  wrap(key: Buffer, context: KeyContext): Promise<Buffer>;
+  unwrap(wrapped: Buffer, context: KeyContext): Promise<Buffer>;
 }
 
 export interface MasterKey {
@@ -10,73 +22,84 @@ export interface MasterKey {
   key: Buffer;
 }
 
-const IV = 12;
-const TAG = 16;
 const KEY = 32;
 const MAGIC = [0x47, 0x4b];
-const AES_256_GCM = 1;
 const HEADER = 5;
 const MAX_VERSION = 0xffff;
-const LEGACY_WRAPPED = IV + TAG + KEY;
-const TAGGED_WRAPPED = HEADER + LEGACY_WRAPPED;
 const WRAP_AAD = 'content-key';
 const ENV = 'CONTENT_MASTER_KEY';
 const ACTIVE_ENV = `${ENV}_ACTIVE`;
 
-const gcmSeal = (key: Buffer, plaintext: Buffer, aad: Buffer): Buffer => {
-  const iv = randomBytes(IV);
-  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG });
-  cipher.setAAD(aad);
-  const body = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), body]);
+const suiteOf = (policy: ContentPolicy, format: number): ContentFormat => {
+  const suite = policy.formats[format];
+  if (!suite) throw new Error('the value is not a wrapped content key');
+  return suite;
 };
 
-const gcmOpen = (key: Buffer, sealed: Buffer, aad: Buffer): Buffer => {
-  if (sealed.length < IV + TAG) throw new Error('the sealed value is too short');
-  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, IV), {
-    authTagLength: TAG,
-  });
-  decipher.setAAD(aad);
-  decipher.setAuthTag(sealed.subarray(IV, IV + TAG));
-  return Buffer.concat([decipher.update(sealed.subarray(IV + TAG)), decipher.final()]);
-};
+const untaggedLength = (policy: ContentPolicy) =>
+  aeadOverhead(suiteOf(policy, policy.untagged)) + KEY;
 
-const header = (version: number) =>
-  Buffer.from([...MAGIC, AES_256_GCM, version >> 8, version & 0xff]);
+const header = (format: number, version: number) =>
+  Buffer.from([...MAGIC, format, version >> 8, version & 0xff]);
 
-const taggedVersion = (value: Buffer): number | undefined =>
+const taggedForm = (value: Buffer, policy: ContentPolicy) =>
   value.length > HEADER &&
   value[0] === MAGIC[0] &&
   value[1] === MAGIC[1] &&
-  value[2] === AES_256_GCM
-    ? value.readUInt16BE(3)
+  policy.formats[value[2] as number] !== undefined
+    ? { format: value[2] as number, version: value.readUInt16BE(3) }
     : undefined;
 
 const isVersion = (version: number) =>
   Number.isInteger(version) && version >= 1 && version <= MAX_VERSION;
 
-export const seal = (key: Buffer, plaintext: Buffer, aad: string): Buffer =>
-  gcmSeal(key, plaintext, Buffer.from(aad));
+const wrapAad = (format: ContentFormat, context: KeyContext) =>
+  format.binding === 'tenant-and-scope'
+    ? `${WRAP_AAD}\u0000${context.tenant}\u0000${context.scope}`
+    : WRAP_AAD;
 
-export const sealTagged = (key: Buffer, version: number, plaintext: Buffer, aad: string) => {
+export const seal = (key: Buffer, plaintext: Buffer, aad: string): Buffer =>
+  aeadSeal(suiteOf(contentPolicy, contentPolicy.untagged), key, plaintext, Buffer.from(aad));
+
+export const sealTagged = (
+  key: Buffer,
+  version: number,
+  plaintext: Buffer,
+  aad: string,
+  policy: ContentPolicy = contentPolicy,
+  format: number = policy.untagged,
+) => {
   if (!isVersion(version)) throw new Error('a key version is a whole number from 1 to 65535');
-  const tag = header(version);
-  return Buffer.concat([tag, gcmSeal(key, plaintext, Buffer.concat([tag, Buffer.from(aad)]))]);
+  const tag = header(format, version);
+  return Buffer.concat([
+    tag,
+    aeadSeal(suiteOf(policy, format), key, plaintext, Buffer.concat([tag, Buffer.from(aad)])),
+  ]);
 };
 
-const openTagged = (key: Buffer, sealed: Buffer, aad: string) =>
-  gcmOpen(
+const openTagged = (key: Buffer, sealed: Buffer, aad: string, policy: ContentPolicy) =>
+  aeadOpen(
+    suiteOf(policy, sealed[2] as number),
     key,
     sealed.subarray(HEADER),
     Buffer.concat([sealed.subarray(0, HEADER), Buffer.from(aad)]),
   );
-export const open = (key: Buffer, sealed: Buffer, aad: string): Buffer => {
-  if (taggedVersion(sealed) === undefined) return gcmOpen(key, sealed, Buffer.from(aad));
+
+const openUntagged = (key: Buffer, sealed: Buffer, aad: string, policy: ContentPolicy) =>
+  aeadOpen(suiteOf(policy, policy.untagged), key, sealed, Buffer.from(aad));
+
+export const open = (
+  key: Buffer,
+  sealed: Buffer,
+  aad: string,
+  policy: ContentPolicy = contentPolicy,
+): Buffer => {
+  if (taggedForm(sealed, policy) === undefined) return openUntagged(key, sealed, aad, policy);
   try {
-    return openTagged(key, sealed, aad);
+    return openTagged(key, sealed, aad, policy);
   } catch (error) {
     try {
-      return gcmOpen(key, sealed, Buffer.from(aad));
+      return openUntagged(key, sealed, aad, policy);
     } catch {
       throw error;
     }
@@ -102,9 +125,14 @@ const versionFromName = (name: string) => {
 
 export class LocalKeyWrapper implements KeyWrapper {
   readonly #keys: ReadonlyMap<number, Buffer>;
+  readonly #policy: ContentPolicy;
   readonly active: number;
 
-  constructor(keys: Buffer | readonly MasterKey[], active?: number) {
+  constructor(
+    keys: Buffer | readonly MasterKey[],
+    active?: number,
+    policy: ContentPolicy = contentPolicy,
+  ) {
     const list = Buffer.isBuffer(keys) ? [{ version: 1, key: keys }] : keys;
     if (list.length === 0) throw new Error(`${ENV} is not set`);
     const map = new Map<number, Buffer>();
@@ -119,11 +147,15 @@ export class LocalKeyWrapper implements KeyWrapper {
       map.set(version, Buffer.from(key));
     }
     this.#keys = map;
+    this.#policy = policy;
     this.active = active ?? Math.max(...map.keys());
     if (!map.has(this.active))
       throw new Error(`the active master key version ${this.active} is not set`);
   }
-  static fromEnv(env: Readonly<Record<string, string | undefined>>) {
+  static fromEnv(
+    env: Readonly<Record<string, string | undefined>>,
+    policy: ContentPolicy = contentPolicy,
+  ) {
     const keys: MasterKey[] = [];
     for (const [name, raw] of Object.entries(env)) {
       const value = raw?.trim();
@@ -133,51 +165,70 @@ export class LocalKeyWrapper implements KeyWrapper {
         keys.push({ version: versionFromName(name), key: decodedKey(name, value) });
     }
     const active = env[ACTIVE_ENV]?.trim();
-    if (!active) return new LocalKeyWrapper(keys);
+    if (!active) return new LocalKeyWrapper(keys, undefined, policy);
     const version = Number(active);
     if (String(version) !== active || !isVersion(version))
       throw new Error(`${ACTIVE_ENV} must be a master key version from 1 to ${MAX_VERSION}`);
     if (!keys.some((key) => key.version === version))
       throw new Error(`${ACTIVE_ENV} names version ${version}, whose key is not set`);
-    return new LocalKeyWrapper(keys, version);
+    return new LocalKeyWrapper(keys, version, policy);
   }
 
   get versions(): number[] {
     return [...this.#keys.keys()].sort((a, b) => a - b);
   }
   get wrappedForm(): { length: number; prefix: Buffer } {
+    const policy = this.#policy;
     return this.active === 1
-      ? { length: LEGACY_WRAPPED, prefix: Buffer.alloc(0) }
-      : { length: TAGGED_WRAPPED, prefix: header(this.active) };
+      ? { length: untaggedLength(policy), prefix: Buffer.alloc(0) }
+      : {
+          length: HEADER + aeadOverhead(suiteOf(policy, policy.write)) + KEY,
+          prefix: header(policy.write, this.active),
+        };
   }
 
   versionOf(wrapped: Buffer): number {
-    if (wrapped.length === LEGACY_WRAPPED) return 1;
-    const version = wrapped.length === TAGGED_WRAPPED ? taggedVersion(wrapped) : undefined;
-    if (version === undefined || version === 0)
+    const policy = this.#policy;
+    if (wrapped.length === untaggedLength(policy)) return 1;
+    const form = taggedForm(wrapped, policy);
+    if (
+      form === undefined ||
+      form.version === 0 ||
+      wrapped.length !== HEADER + aeadOverhead(suiteOf(policy, form.format)) + KEY
+    )
       throw new Error('the value is not a wrapped content key');
-    return version;
+    return form.version;
   }
 
-  async wrap(key: Buffer) {
+  async wrap(key: Buffer, context: KeyContext) {
     if (key.length !== KEY) throw new Error('a content key must be 32 bytes');
+    const policy = this.#policy;
     const kek = this.#keys.get(this.active) as Buffer;
-    return this.active === 1
-      ? seal(kek, key, WRAP_AAD)
-      : sealTagged(kek, this.active, key, WRAP_AAD);
+    if (this.active === 1)
+      return aeadSeal(
+        suiteOf(policy, policy.untagged),
+        kek,
+        key,
+        Buffer.from(wrapAad(suiteOf(policy, policy.untagged), context)),
+      );
+    const format = suiteOf(policy, policy.write);
+    return sealTagged(kek, this.active, key, wrapAad(format, context), policy, policy.write);
   }
 
-  async unwrap(wrapped: Buffer) {
+  async unwrap(wrapped: Buffer, context: KeyContext) {
+    const policy = this.#policy;
     const version = this.versionOf(wrapped);
     const kek = this.#keys.get(version);
     if (!kek)
       throw new Error(
         `the content key is wrapped with master key version ${version}, which is not set`,
       );
-    const key =
-      wrapped.length === LEGACY_WRAPPED
-        ? gcmOpen(kek, wrapped, Buffer.from(WRAP_AAD))
-        : openTagged(kek, wrapped, WRAP_AAD);
+    const untagged = wrapped.length === untaggedLength(policy);
+    const format = suiteOf(policy, untagged ? policy.untagged : (wrapped[2] as number));
+    const aad = wrapAad(format, context);
+    const key = untagged
+      ? openUntagged(kek, wrapped, aad, policy)
+      : openTagged(kek, wrapped, aad, policy);
     if (key.length !== KEY) throw new Error('the unwrapped content key is not 32 bytes');
     return key;
   }

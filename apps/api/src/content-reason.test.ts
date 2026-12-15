@@ -25,6 +25,8 @@ const metadataRoutes = new Set([
   'DELETE /tenants/:tenant/catalog/:kind/:id',
   'DELETE /tenants/:tenant/clients/:client/hostnames/:hostname',
   'DELETE /tenants/:tenant/clients/:id',
+  'DELETE /tenants/:tenant/clients/:id/guests/:guest',
+  'DELETE /tenants/:tenant/clients/:id/invites/:invite',
   'DELETE /tenants/:tenant/datasets/:dataset/pipelines/:id',
   'DELETE /tenants/:tenant/datasets/:id',
   'DELETE /tenants/:tenant/gates/:id',
@@ -36,11 +38,24 @@ const metadataRoutes = new Set([
   'DELETE /tenants/:tenant/secrets/:name',
   'DELETE /tenants/:tenant/services/:id',
   'DELETE /tenants/:tenant/services/:id/draft',
+  'DELETE /tenants/:tenant/services/:id/memory',
+  'GET /tenants/:tenant/services/:id/cost-cap',
+  'PUT /tenants/:tenant/services/:id/cost-cap',
   'DELETE /tenants/:tenant/services/:id/draft/blocks/:publisher/:blockId',
   'DELETE /tenants/:tenant/services/:id/environments/:environment',
   'DELETE /tenants/:tenant/settings/:key',
   'DELETE /tenants/:tenant/skills/:id/share',
   'DELETE /tenants/:tenant/step-flows/:id',
+  'GET /tenants/:tenant/techniques',
+  'GET /tenants/:tenant/techniques/slots',
+  'GET /tenants/:tenant/techniques/:id',
+  'GET /tenants/:tenant/techniques/:id/versions',
+  'POST /tenants/:tenant/techniques',
+  'PUT /tenants/:tenant/techniques/:id',
+  'POST /tenants/:tenant/techniques/:id/update-from-origin',
+  'POST /tenants/:tenant/techniques/:id/rollback',
+  'DELETE /tenants/:tenant/techniques/:id',
+  'POST /tenants/:tenant/techniques/:id/compile',
   'DELETE /tenants/:tenant/tracing/connections/:id',
   'GET /tenants/:tenant/access',
   'GET /tenants/:tenant/api-key-policies',
@@ -63,11 +78,13 @@ const metadataRoutes = new Set([
   'GET /tenants/:tenant/catalog/:kind/:id/versions',
   'GET /tenants/:tenant/clients',
   'GET /tenants/:tenant/clients/:client/hostnames',
+  'GET /tenants/:tenant/clients/:id/guests',
   'GET /tenants/:tenant/connectors',
   'GET /tenants/:tenant/connectors/:id',
   'GET /tenants/:tenant/connectors/network',
   'GET /tenants/:tenant/datasets',
   'GET /tenants/:tenant/datasets/:dataset/pipelines',
+  'GET /tenants/:tenant/datasets/:dataset/conversions',
   'GET /tenants/:tenant/datasets/:dataset/pipelines/:id',
   'GET /tenants/:tenant/datasets/:dataset/pipelines/:id/estimate',
   'GET /tenants/:tenant/datasets/:dataset/pipelines/:id/executions',
@@ -80,6 +97,7 @@ const metadataRoutes = new Set([
   'GET /tenants/:tenant/definitions',
   'GET /tenants/:tenant/definitions/strategies',
   'GET /tenants/:tenant/definitions/template',
+  'GET /tenants/:tenant/definitions/tools',
   'GET /tenants/:tenant/diagnostics/services/:service/resolution',
   'GET /tenants/:tenant/gates',
   'GET /tenants/:tenant/gates/:id/versions',
@@ -113,8 +131,11 @@ const metadataRoutes = new Set([
   'GET /tenants/:tenant/services/:id/environments',
   'GET /tenants/:tenant/services/:id/lifecycle',
   'GET /tenants/:tenant/services/:id/risk-confirmations',
+  'GET /tenants/:tenant/services/:id/recipe-source',
+  'GET /tenants/:tenant/services/:service/address-requests',
   'GET /tenants/:tenant/services/:service/api-keys',
   'GET /tenants/:tenant/services/:service/hostnames',
+  'GET /tenants/:tenant/services/:service/share-requests',
   'GET /tenants/:tenant/services/:service/shared-with',
   'GET /tenants/:tenant/settings',
   'GET /tenants/:tenant/settings/effective',
@@ -128,6 +149,8 @@ const metadataRoutes = new Set([
   'GET /tenants/:tenant/step-flows/operations',
   'GET /tenants/:tenant/step-flows/recipes',
   'GET /tenants/:tenant/step-flows/recipes/:id/versions/:version',
+  'GET /tenants/:tenant/step-flows/techniques',
+  'GET /tenants/:tenant/step-flows/techniques/:id/versions/:version',
   'GET /tenants/:tenant/themes',
   'GET /tenants/:tenant/themes/organisation',
   'POST /tenants/:tenant/themes/check',
@@ -154,6 +177,7 @@ const metadataRoutes = new Set([
   'POST /tenants/:tenant/building-blocks/contract-tests',
   'POST /tenants/:tenant/building-blocks/manifest-preview',
   'POST /tenants/:tenant/clients/:client/hostnames',
+  'POST /tenants/:tenant/clients/:id/invites',
   'POST /tenants/:tenant/clients/:id/webhook/test',
   'POST /tenants/:tenant/connectors/:id/sync',
   'POST /tenants/:tenant/datasets',
@@ -173,6 +197,8 @@ const metadataRoutes = new Set([
   'POST /tenants/:tenant/definitions/complete',
   'POST /tenants/:tenant/hooks/:id/test',
   'POST /tenants/:tenant/import',
+  // Deletes one person's kept documents without reading them (ADR 0077).
+  'POST /tenants/:tenant/kept-documents/erase',
   'POST /tenants/:tenant/projects',
   'POST /tenants/:tenant/projects/:project/runs/:run/cancel',
   'POST /tenants/:tenant/projects/:project/subscriptions/:selection/check',
@@ -193,12 +219,15 @@ const metadataRoutes = new Set([
   'POST /tenants/:tenant/services/:id/improvements/:pid/decision',
   'POST /tenants/:tenant/services/:id/risk-confirmations',
   'POST /tenants/:tenant/services/:service/address',
+  'POST /tenants/:tenant/services/:service/address-requests',
+  'POST /tenants/:tenant/services/:service/share-requests',
   'POST /tenants/:tenant/skills',
   'POST /tenants/:tenant/skills/:id/attachments',
   'POST /tenants/:tenant/skills/:id/fix',
   'POST /tenants/:tenant/skills/:id/publish',
   'POST /tenants/:tenant/skills/:id/share',
   'POST /tenants/:tenant/tasks/:task/cancel',
+  'POST /tenants/:tenant/tasks/:task/resume',
   'POST /tenants/:tenant/tool-connections/:id/revoke',
   'POST /tenants/:tenant/tool-connections/:id/sync',
   'POST /tenants/:tenant/tracing/connections/:id/check',
@@ -206,7 +235,9 @@ const metadataRoutes = new Set([
   'PUT /tenants/:tenant/api-keys/:id/policy',
   'PUT /tenants/:tenant/building-blocks/:kind/:id/settings',
   'PUT /tenants/:tenant/catalog/:kind/:id',
+  'PUT /tenants/:tenant/clients/:id/guests/:guest',
   'PUT /tenants/:tenant/clients/:id/hosted',
+  'PUT /tenants/:tenant/clients/:id/login',
   'PUT /tenants/:tenant/connectors/:id/credentials',
   'PUT /tenants/:tenant/datasets/:dataset/pipelines/:id',
   'PUT /tenants/:tenant/datasets/:id',
@@ -298,7 +329,7 @@ describe('runs read through the kernel outside the tenant routes', () => {
       tenant: '991825827',
       principal: { kind: owner.kind, id: JSON.stringify([owner.issuer, owner.subject]) },
     }) as unknown as Task;
-  const gated = (owner: Principal, reason?: string) => {
+  const gated = (owner: Principal, reason?: string, kept = false) => {
     const reads: string[] = [];
     const kernel = { task: async () => runOf(owner) } as unknown as Kernel;
     const admin = {
@@ -307,8 +338,22 @@ describe('runs read through the kernel outside the tenant routes', () => {
         reads.push(`${tenant}: ${given}`);
       },
     } as unknown as Parameters<typeof contentGatedKernel>[1];
-    return { kernel: contentGatedKernel(kernel, admin, reader), reads };
+    const keptTurns = async (_tenant: string, tasks: { id: string }[]) =>
+      new Set(kept ? tasks.map((t) => t.id) : []);
+    return { kernel: contentGatedKernel(kernel, admin, reader, keptTurns), reads };
   };
+
+  it("never lets an operator read a run that read a person's kept document, also with the day's reason", async () => {
+    const { kernel, reads } = gated(kari, 'Feil svar i sak 42', true);
+
+    await expect(kernel.task(drift, 't1')).rejects.toBeInstanceOf(KernelError);
+    await expect(kernel.events(drift, 't1')).rejects.toBeInstanceOf(KernelError);
+    expect(reads).toEqual([]);
+    // The person reads their own kept turn.
+    await expect(gated(kari, undefined, true).kernel.task(kari, 't1')).resolves.toMatchObject({
+      id: 't1',
+    });
+  });
 
   it("refuses an operator an organisation's run until a reason is given for it today", async () => {
     const { kernel, reads } = gated(kari);

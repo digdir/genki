@@ -8,6 +8,7 @@ import {
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
 import { Markdown, visibleText, type MarkdownHighlight } from '../markdown/Markdown.js';
 import { citedRange } from './citedRange.js';
+import { isOwn } from './own.js';
 import { excerptMarkdown, headingText } from './excerptMarkdown.js';
 import { useT } from './i18n.js';
 import type { Pairing } from './pairing.js';
@@ -118,7 +119,7 @@ export const ExcerptTool = ({
     card?.focus();
   }, [shown?.chunkId, footnote, request]);
 
-  // «s. 32», or «s. 32–33» when the excerpt runs on to a later page.
+  // «(side 32)», or «(side 32–33)» when the excerpt runs on to a later page (#1377).
   const pageOf = (excerpt: SourceExcerpt) =>
     excerpt.page === undefined
       ? undefined
@@ -141,7 +142,9 @@ export const ExcerptTool = ({
     };
     const meta = shown.source.meta?.length
       ? [...shown.source.meta]
-      : [shown.source.documentType, yearOf(shown.source.publishedAt), pageOf(shown.excerpt)];
+      : [shown.source.documentType, yearOf(shown.source.publishedAt)];
+    const shownPage = shown.source.meta?.length ? undefined : pageOf(shown.excerpt);
+    const metaLine = [meta.filter(Boolean).join(', '), shownPage].filter(Boolean).join(' ');
     const section = sectionOf(shown.excerpt);
     return (
       <div
@@ -203,9 +206,7 @@ export const ExcerptTool = ({
             >
               {shown.name}
             </Heading>
-            {meta.some(Boolean) ? (
-              <span className="uib-sources-ex-meta">{meta.filter(Boolean).join(', ')}</span>
-            ) : null}
+            {metaLine ? <span className="uib-sources-ex-meta">{metaLine}</span> : null}
           </div>
         </div>
         {section ? (
@@ -284,7 +285,9 @@ export const ExcerptTool = ({
                       ))}
                     </span>
                     <span className="uib-sources-ex-doc">
-                      {page ? `${c.name}, ${page}` : c.name}
+                      {/* The person's own file, sent in this chat or kept (#1377). */}
+                      {isOwn(c.source) ? <FileTextIcon aria-hidden /> : null}
+                      {page ? `${c.name} ${page}` : c.name}
                     </span>
                   </span>
                   <span className="ds-heading uib-sources-ex-title" data-size="2xs">

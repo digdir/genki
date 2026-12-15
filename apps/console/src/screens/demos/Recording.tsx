@@ -314,6 +314,7 @@ const Failed = ({
   const parsed = failure.command ? parseCommands(failure.command) : undefined;
   const command = parsed?.ok ? parsed.commands[0] : undefined;
   const shot = `failed-step-${failure.step}.png`;
+  const startPage = failure.step === 0 && failure.command !== undefined;
   return (
     <>
       <div className="page-header">
@@ -323,11 +324,13 @@ const Failed = ({
           </Tag>
         </div>
         <Heading level={1} data-size="md">
-          {failure.step === 0
-            ? t('demos.failedStartTitle')
-            : t('demos.failedTitle', { step: failure.step, steps: recording.steps })}
+          {failure.step > 0
+            ? t('demos.failedTitle', { step: failure.step, steps: recording.steps })
+            : startPage
+              ? t('demos.failedStartTitle')
+              : t('demos.failedBeforeStartTitle')}
         </Heading>
-        {failure.step === 0 && demo?.ready ? (
+        {startPage && demo?.ready ? (
           <p className="intro">{t('demos.failedStartText', { ready: demo.ready })}</p>
         ) : null}
       </div>

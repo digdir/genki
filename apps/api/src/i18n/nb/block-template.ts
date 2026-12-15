@@ -9,6 +9,8 @@ export const templateErrors = defineNamespace({
   templatePath: 'må være en feltsti som sources.title',
   templateAlias: 'må være et kort navn med liten forbokstav',
   templatePage: 'må være id-en til en side i tjenesten',
+  templatePropPath: 'må være en prop som props.page',
+  settingKey: 'må være bokstaver, sifre og bindestrek, eller text. og nøkkelen til en tekst',
   templateLiteral: 'en fast tekst har 1 til 8 tegn og ingen bokstaver; legg ord i texts',
   templateArgs: 'høyst 8 argumenter',
   templateArgName: 'må være bokstaver og sifre',
@@ -71,4 +73,15 @@ export const templateErrors = defineNamespace({
   specOnlyDeclarativeSlots: 'bare en deklarativ blokk har plasser å fylle',
   specNotSlotOfBlock: '{name} er ikke en plass i blokken',
   specFillUnread: '{path} er ikke et felt blokken leser, så innhold i en plass kan ikke vise det',
+  specFixedHrefNode:
+    '{type} {id} har en fast adresse i href; bind den til en adresseprop, som props.link, så en tjeneste kan endre den',
+  specFixedHref:
+    'en {type} har en fast adresse i href; bind den til en adresseprop, som props.link, så en tjeneste kan endre den',
+  specFixedPayloadNode:
+    '{type} {id} sender fast {field} i {event}; hent den fra en prop, som props.{prop}, så en tjeneste kan endre den',
+  specFixedPayload:
+    'en {type} sender fast {field} i {event}; hent den fra en prop, som props.{prop}, så en tjeneste kan endre den',
+  specNotTextProp: '{path} er ikke en tekstprop',
+  specAddressDefault:
+    'standardverdien til {key} er ikke en https-adresse eller en sti på nettstedet',
 });

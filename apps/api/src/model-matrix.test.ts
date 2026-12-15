@@ -28,9 +28,11 @@ import { candidateTrialScope, withCandidateTrial } from './model-access.js';
 import {
   createModelMatrixModule,
   matrixRunKind,
+  maxDropCheck,
   modelMatrixModule,
   releaseGate,
   type MatrixRun,
+  type ReleaseCheck,
 } from './model-matrix.js';
 
 const servers: FakeServer[] = [];
@@ -168,6 +170,7 @@ interface Restart {
   evalSlots?: Partial<EvalSlotLimits>;
   hold?: (body: Record<string, unknown>) => Promise<void> | undefined;
   definitions?: { store?: InMemoryDefinitionStore };
+  releaseCheck?: ReleaseCheck;
 }
 
 const boot = async (
@@ -242,6 +245,7 @@ const boot = async (
       createModelMatrixModule({
         onBackground: (w) => background.push(w),
         ...(restart.leases ? { leases: restart.leases } : {}),
+        ...(restart.releaseCheck ? { releaseCheck: restart.releaseCheck } : {}),
       }),
     ],
     ...(restart.store ? { configurables: { store: restart.store } } : {}),
@@ -476,7 +480,17 @@ describe('a new platform model before release', () => {
           { name: candidate, status: 'new' },
         ],
         baseline: [0, 0],
-        rows: [{ testSet: `Svar · ${tenant}`, kind: 'Delt testsett', scores: [100, 50] }],
+        rows: [
+          {
+            testSet: `Svar · ${tenant}`,
+            kind: 'Delt testsett',
+            scores: [100, 50],
+            cases: [
+              { passed: 2, total: 2 },
+              { passed: 1, total: 2 },
+            ],
+          },
+        ],
       },
       blocks: { columns: [], baseline: [], rows: [] },
     });
@@ -507,8 +521,50 @@ describe('the quality matrix in a locked environment', () => {
 });
 
 describe('releasing a model from the quality matrix', () => {
-  it('is refused before a matrix run and when a test set is more than 3 points worse', async () => {
+  it('an operator can make a candidate model available without running the quality matrix', async () => {
+    const { release, visible } = await boot(false);
+
+    const early = await release({ 'change-reason': 'Prøvd selv' });
+
+    expect(early.status).toBe(200);
+    expect(early.body).toMatchObject({ model: candidate, released: true, run: null });
+    expect(await visible()).toContain(candidate);
+  });
+
+  it('the reason rule is the same with or without a matrix run', async () => {
+    const withoutRun = await boot(false);
+    const withRun = await boot(false);
+    await withRun.runMatrix();
+
+    const refused = [
+      await withoutRun.release({ 'change-reason': 'For kort.' }),
+      await withRun.release({ 'change-reason': 'For kort.' }),
+    ];
+    const released = [
+      await withoutRun.release({ 'change-reason': 'Prøvd selv' }),
+      await withRun.release({ 'change-reason': 'Prøvd selv' }),
+    ];
+
+    expect(refused.map((r) => r.status)).toEqual([400, 400]);
+    expect(released.map((r) => r.status)).toEqual([200, 200]);
+    expect(released.map((r) => r.body.run === null)).toEqual([true, false]);
+  });
+
+  it('a model 50 points worse on a test set is still released when no release check is plugged in', async () => {
     const { runMatrix, release, visible } = await boot(false);
+
+    await runMatrix();
+    const released = await release();
+
+    expect(released.status).toBe(200);
+    expect(released.body).toMatchObject({ model: candidate, released: true });
+    expect(await visible()).toContain(candidate);
+  });
+
+  it('a plugged release check refuses before a matrix run and when a test set is more than 3 points worse', async () => {
+    const { runMatrix, release, visible } = await boot(false, true, false, 0, {
+      releaseCheck: maxDropCheck,
+    });
 
     const early = await release();
     await runMatrix();
@@ -730,19 +786,16 @@ describe('a candidate model that serves only reranking', () => {
 });
 
 describe('releasing a model nobody can compare against', () => {
-  it('needs a reason of at least 20 characters and records that no matrix was run', async () => {
+  it('records that no matrix was run', async () => {
     const { admin, release, send, visible } = await boot(true, false);
 
     const quality = await send('GET', '/operator/quality');
-    const short = await release({ 'change-reason': 'Ingen testsett' });
     const released = await release({
       'change-reason': 'Ingen tjenester har testsett for modellen ennå',
     });
     const events = await admin.events(String(released.task));
 
     expect(quality.body.candidates).toEqual([{ id: candidate, residency: 'global', testSets: 0 }]);
-    expect(short.status).toBe(400);
-    expect(short.body.title).toBe('Begrunnelsen er for kort');
     expect(released.status).toBe(200);
     expect(released.body).toMatchObject({ model: candidate, released: true, run: null });
     expect(events.find((e) => e.type === 'x.platform.change')?.data).toMatchObject({

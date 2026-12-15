@@ -16,6 +16,7 @@ const variants: VariantOption[] = [
     title: 'Rask (GPT-5 mini)',
     description: 'Svarer raskere, med en mindre modell.',
   },
+  { id: 'kunnskapsassistenten__dyp', title: 'Dyp gjennomgang' },
 ];
 const [answer, fast] = variants as [VariantOption, VariantOption];
 
@@ -73,7 +74,7 @@ describe('the variant picker', () => {
       within(list)
         .getAllByRole('button', { hidden: true })
         .map((button) => button.querySelector('.uib-variant-picker-name')?.textContent),
-    ).toEqual(['Svar med kilder', 'Rask (GPT-5 mini)']);
+    ).toEqual(['Svar med kilder', 'Rask (GPT-5 mini)', 'Dyp gjennomgang']);
     expect(screen.getAllByRole('list', { hidden: true })).toHaveLength(1);
   });
 
@@ -95,6 +96,38 @@ describe('the variant picker', () => {
     expect(screen.getAllByRole('list', { hidden: true })).toHaveLength(2);
     expect(names('Kunnskapsassistenten')).toEqual(['Standard', 'Rask']);
     expect(names('Annen tjeneste')).toEqual(['Standard']);
+  });
+
+  it('two variants draw a toggle, three a list', () => {
+    const onChoose = vi.fn();
+    const two = [
+      { id: 'ka__grundig', title: 'Grundig' },
+      { id: 'ka__rask', title: 'Rask' },
+    ];
+    const { rerender } = render(<VariantPicker variants={two} onChange={onChoose} />);
+    const toggle = screen.getByRole('group', { name: 'Velg variant' });
+    expect(within(toggle).getByRole<HTMLInputElement>('radio', { name: 'Grundig' }).checked).toBe(
+      true,
+    );
+    fireEvent.click(within(toggle).getByRole('radio', { name: 'Rask' }));
+    expect(onChoose).toHaveBeenCalledWith('ka__rask');
+    expect(screen.queryByRole('button', { name: /^Variant: / })).toBeNull();
+    rerender(<VariantPicker variants={variants} onChange={onChoose} />);
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(trigger()).toBeTruthy();
+  });
+
+  it('two variants of different services stay a list', () => {
+    render(
+      <VariantPicker
+        variants={[
+          { id: 'a__default', title: 'Standard', service: 'A' },
+          { id: 'b__default', title: 'Standard', service: 'B' },
+        ]}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 
   it('is not shown when there is nothing to choose between', () => {

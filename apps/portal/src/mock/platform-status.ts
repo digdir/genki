@@ -10,6 +10,7 @@ export interface PlatformStatusMockOptions {
   toolConnections?: ToolConnectionView[];
   audit?: AuditRow[];
   email?: string;
+  operator?: boolean;
 }
 
 export const exampleTenantStatus: TenantStatus & { pastIncidents: PastIncident[] } = {
@@ -82,6 +83,7 @@ export const platformStatusMock = (options: PlatformStatusMockOptions = {}): Moc
           ['999666555', 'Eksempeldirektoratet'],
         ].map(([orgNumber, name]) => ({ orgNumber, name, rights: ['use-services'] })),
         email: options.email ?? 'kari.nordmann@testetaten.no',
+        ...(options.operator ? { operator: true } : {}),
       });
     const match = /^\/tenants\/([^/]+)\/(status|quota-requests|tool-connections|audit)$/.exec(
       req.path,
@@ -94,14 +96,15 @@ export const platformStatusMock = (options: PlatformStatusMockOptions = {}): Moc
     if (area === 'tool-connections' && req.method === 'GET')
       return req.json({ data: options.toolConnections ?? exampleToolConnections });
     if (area === 'audit' && req.method === 'GET') {
+      const own = audit.filter((row) => row.tenant === tenant);
       const limit = req.url.searchParams.get('limit');
       const offset = Number(req.url.searchParams.get('offset') ?? 0);
       if (limit === null && !req.url.searchParams.has('offset'))
-        return req.json({ data: audit, total: audit.length });
-      const newest = [...audit].reverse();
+        return req.json({ data: own, total: own.length });
+      const newest = [...own].reverse();
       return req.json({
         data: newest.slice(offset, offset + Number(limit ?? newest.length)),
-        total: audit.length,
+        total: own.length,
       });
     }
     if (area !== 'quota-requests') return undefined;

@@ -49,7 +49,10 @@ const withoutPinned = (layout: AssistantLayout): AssistantLayout => ({
   ) as Record<Zone, PlacedBlock[]>,
 });
 
-const placePins = (layout: AssistantLayout, pinned: readonly PinnedRef[]): AssistantLayout => {
+export const placePins = (
+  layout: AssistantLayout,
+  pinned: readonly PinnedRef[],
+): AssistantLayout => {
   if (pinned.length === 0) return layout;
   const placed = Object.fromEntries(
     zones.map((zone) => {

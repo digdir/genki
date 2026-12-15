@@ -43,7 +43,7 @@ const propertyKeys: [string, PlainKey][] = [
 ];
 
 export const partLabel = (t: T, part: string) => {
-  const key = partKeys[part];
+  const key = partKeys[part] ?? partKeys[part.slice(part.lastIndexOf('-') + 1)];
   return key ? t(key) : t('studio.partNamed', { part });
 };
 

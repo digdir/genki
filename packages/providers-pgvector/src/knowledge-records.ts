@@ -152,6 +152,28 @@ const writeFiles = async (
   );
 };
 
+/**
+ * Whether the record has changed since the run read it (`read`, 0 when its pipeline owned none), so
+ * the run's write would undo a push that came after its read (issue 250). Locks the record's row.
+ */
+const changedSinceRead = async (
+  client: PoolClient,
+  input: { dataset: string; pipeline: string },
+  id: string,
+  read: number | undefined,
+) => {
+  if (read === undefined) return false;
+  const { rows } = await client.query<{ change: string; ours: boolean }>(
+    `select change::text, $3 = any(owners) as ours from src_documents
+      where dataset = $1 and id = $2 for update`,
+    [input.dataset, id, input.pipeline],
+  );
+  const row = rows[0];
+  // A record the run did not read is new to it, unless its own pipeline has written it since.
+  if (read === 0) return row?.ours === true;
+  return !row || Number(row.change) !== read;
+};
+
 const writeRecord = async (
   client: PoolClient,
   input: { dataset: string; pipeline: string },
@@ -159,6 +181,8 @@ const writeRecord = async (
 ) => {
   const { dataset, pipeline } = input;
   if (write.kind === 'seen' || write.kind === 'missing') return;
+  const id = write.kind === 'delete' ? write.id : write.listed.id;
+  if (await changedSinceRead(client, input, id, write.read)) return;
   if (write.kind === 'delete') {
     await client.query(
       `update src_documents set state = 'deleted', reason = null, change = $3
@@ -210,6 +234,24 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
     if ((await write()).rowCount === 0) await write();
   },
 
+  firstFetch: async (record) => {
+    const { rows } = await writer.query<{ sha256: string | null }>(
+      `select first_fetch ->> 'sha256' as sha256 from src_documents
+        where number = $1::bigint and first_fetch ->> 'change' = change::text`,
+      [record.number],
+    );
+    return rows[0]?.sha256 ?? undefined;
+  },
+
+  keepFirstFetch: async (record, sha256) => {
+    // Only at the change the job read: a record written again since keeps none.
+    await writer.query(
+      `update src_documents set first_fetch = jsonb_build_object('sha256', $2::text, 'change', change::text)
+        where number = $1::bigint and change = $3::bigint`,
+      [record.number, sha256, record.change],
+    );
+  },
+
   owned: async (dataset, pipeline, generation) => {
     const { rows } = await writer.query<{
       number: string;
@@ -255,6 +297,9 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
   apply: (input, send) =>
     transaction(writer, async (client) => {
       const { dataset, plan } = input;
+      // The change sequence first, then the records, as every writer takes them: a run and a push
+      // that change the same record then wait for each other instead of deadlocking (issue 250).
+      await client.query(`select 1 from src_changes where dataset = $1 for update`, [dataset]);
       for (const write of plan.writes) await writeRecord(client, input, write);
       const seen = plan.writes.flatMap((w) => (w.kind === 'seen' ? [w.id] : []));
       const missing = plan.writes.flatMap((w) => (w.kind === 'missing' ? [w.id] : []));
@@ -333,8 +378,19 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
     const vectors = new Map<string, number[]>();
     if (known.length === 0) return vectors;
     // The generation's own tables, which hold its rows before and after it is attached.
+    const chunks = partitionOf('kn_chunks', generation);
+    const { rows: columns } = await writer.query(
+      `select 1 from pg_attribute
+        where attrelid = to_regclass($1) and attname = 'context_line' and not attisdropped`,
+      [chunks],
+    );
+    // A chunk's vector is held by what it was embedded with: its context line, a blank line, its text.
+    const embedded =
+      columns.length > 0
+        ? `case when context_line is null or context_line = '' then text else context_line || E'\\n\\n' || text end`
+        : 'text';
     const { rows } = await writer.query<{ text: string; vec: string }>(
-      `select text, vec::text as vec from ${partitionOf('kn_chunks', generation)}
+      `select ${embedded} as text, vec::text as vec from ${chunks}
         where generation = $2 and doc_id = $1 and vec is not null
        union all
        select text, vec::text as vec from ${partitionOf('kn_phrases', generation)}

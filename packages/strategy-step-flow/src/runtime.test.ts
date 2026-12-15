@@ -1,4 +1,16 @@
-import { textPart } from '@genai/contracts';
+import {
+  FIGURES_MIME,
+  PLAN_MIME,
+  figuresOf,
+  figuresPart,
+  maxFiguresPerAnswer,
+  planFrom,
+  planPart,
+  textPart,
+  type Figure,
+  type Part,
+  type ResearchPlan,
+} from '@genai/contracts';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -16,6 +28,8 @@ import {
   tenant,
   unavailable,
 } from './harness.test-utils.js';
+import type { StepRecord } from './expressions.js';
+import { withBlockParts } from './runtime.js';
 
 const definitionsExample = (name: string) =>
   loadFlow(join(import.meta.dirname, '..', '..', 'definitions', 'examples', name));
@@ -178,6 +192,29 @@ describe('step-flow runtime', () => {
       },
     ]);
     expect(bad.task.status).toBe('failed');
+  });
+
+  it('a subflow keeps the turn’s plan and refine: a step cannot set them from other input', async () => {
+    const inner = steps('inner', [
+      { id: 'echo', block: 'template@1', input: { text: '{{input.refine.ask ?? "ingen"}}' } },
+    ]);
+    const outer = steps('outer', [
+      { id: 'call', subflow: 'inner@1', input: { refine: { ask: '{{input.query}}' } } },
+    ]);
+    const text = (out: Awaited<ReturnType<typeof run>>) =>
+      (out.result as { body: { json: { text: string } } }[])[0]?.body.json.text;
+
+    const plain = await run(
+      { flows: [inner, outer], entry: 'outer@1' },
+      { data: { query: 'longer' } },
+    );
+    const steered = await run(
+      { flows: [inner, outer], entry: 'outer@1', steering: { refine: { ask: 'shorter' } } },
+      { data: { query: 'longer' } },
+    );
+
+    expect(text(plain)).toBe('ingen');
+    expect(text(steered)).toBe('shorter');
   });
 
   it('stops on a failing step by default, skips it or uses its default when told to', async () => {
@@ -373,5 +410,110 @@ describe('step-flow runtime', () => {
     const model = builtinBlocks().get('model@1');
     if (!model) throw new Error('model@1 is missing');
     expect(() => builtinBlocks().register(model)).toThrow(/already registered/);
+  });
+
+  describe('a block that declares a part', () => {
+    const figure = {
+      title: { nb: 'Årsrapporter', en: 'Annual reports' },
+      origin: 'extracted',
+      table: {
+        columns: [{ key: 'goal', label: { nb: 'Mål', en: 'Goal' } }],
+        rows: [{ goal: 'Mer deling' }],
+        cites: { '0': { goal: ['c1'] } },
+      },
+      source: { cite: { nb: 'Kilde: årsrapportene.', en: 'Source: the annual reports.' } },
+    };
+    const plan = { questions: ['Hva sier rapportene?'], scope: {}, format: 'table', depth: 'fast' };
+    const giving = (name: string, part: 'figure' | 'plan' | undefined, output: unknown) => ({
+      name,
+      version: '1',
+      description: `gives ${name}`,
+      input: z.looseObject({}),
+      params: z.strictObject({}),
+      output: z.looseObject({}),
+      ...(part ? { part } : {}),
+      run: async function* () {
+        yield* [];
+        return output;
+      },
+    });
+    const blocks = () =>
+      builtinBlocks()
+        .register(giving('fig', 'figure', { figure }))
+        .register(giving('pln', 'plan', { plan }))
+        .register(giving('raw', undefined, { kind: 'figure', figure }));
+
+    it('passes a figure from a middle step as a figures part beside the answer', async () => {
+      const flow = steps('figs', [
+        { id: 'figure', block: 'fig@1' },
+        { id: 'answer', block: 'template@1', input: { text: 'Svar' } },
+      ]);
+
+      const out = await run({ flows: [flow], entry: 'figs@1', blocks: blocks() });
+      const parts = out.result as Part[];
+
+      expect(figuresOf(parts)).toEqual([figure]);
+      expect(parts.filter((p) => p.mime === FIGURES_MIME)).toHaveLength(1);
+      expect(parts.at(-1)?.mime).toBe(FIGURES_MIME);
+      expect(JSON.stringify(parts.slice(0, -1))).toContain('Svar');
+    });
+
+    it('ends a turn with only the plan part when the plan is the last step', async () => {
+      const flow = steps('plans', [{ id: 'plan', block: 'pln@1' }]);
+
+      const out = await run({ flows: [flow], entry: 'plans@1', blocks: blocks() });
+      const parts = out.result as Part[];
+
+      expect(parts.map((p) => p.mime)).toEqual([PLAN_MIME]);
+      expect(planFrom(parts)).toEqual(plan);
+    });
+
+    it('never turns the output of a block that declares no part into a figure', async () => {
+      const flow = steps('raws', [{ id: 'raw', block: 'raw@1' }]);
+
+      const out = await run({ flows: [flow], entry: 'raws@1', blocks: blocks() });
+
+      expect(figuresOf(out.result as Part[])).toEqual([]);
+    });
+
+    const figureStep = (n: number): StepRecord => ({
+      status: 'done',
+      part: 'figure',
+      output: { figure: { ...figure, title: { nb: `Figur ${n}`, en: `Figure ${n}` } } },
+    });
+    const planStep: StepRecord = { status: 'done', part: 'plan', output: { plan } };
+
+    it('adds no block figures when the answer already carries figures', () => {
+      const own = { ...figure, title: { nb: 'Egen', en: 'Own' } };
+      const result = [textPart('Svar'), figuresPart([own as Figure])];
+
+      const parts = withBlockParts(result, [figureStep(1)]);
+
+      expect(parts).toEqual(result);
+      expect(figuresOf(parts)).toEqual([own]);
+    });
+
+    it('adds no plan part when the answer already carries one', () => {
+      const own = { ...plan, questions: ['Egen plan'] };
+      const result = [textPart('Svar'), planPart(own as ResearchPlan)];
+
+      const parts = withBlockParts(result, [planStep]);
+
+      expect(parts).toEqual(result);
+      expect(planFrom(parts)).toEqual(own);
+    });
+
+    it('gives at most five figures from blocks', () => {
+      const records = Array.from({ length: maxFiguresPerAnswer + 2 }, (_, i) => figureStep(i));
+
+      const parts = withBlockParts([textPart('Svar')], records);
+
+      const given = parts.find((p) => p.mime === FIGURES_MIME);
+      const json = given?.body.kind === 'json' ? (given.body.json as { figures: unknown[] }) : null;
+      expect(json?.figures).toHaveLength(maxFiguresPerAnswer);
+      expect(figuresOf(parts).map((f) => f.title.en)).toEqual(
+        Array.from({ length: maxFiguresPerAnswer }, (_, i) => `Figure ${i}`),
+      );
+    });
   });
 });

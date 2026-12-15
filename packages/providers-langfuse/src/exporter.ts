@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { hmacFor } from '@genai/crypto-policy/node';
 import type { Event, Task } from '@genai/contracts';
 import type { ContentScope, EventLog, SecretResolver } from '@genai/kernel';
 import { exporterConfig, tracesUrl, type ExporterConfigInput } from './config.js';
@@ -34,6 +34,8 @@ export interface ExporterDeps {
   /** The Langfuse dataset of the run's test set: every experiment span names it (ADR 0040). */
   dataset?: string;
   sampleRateFor?: (tenant: string) => number | undefined;
+  /** True for a run whose content is never sent, also when content is on: one that read a kept document. */
+  withoutContent?: (task: Task) => Promise<boolean>;
 }
 
 interface Open {
@@ -79,7 +81,7 @@ export const createTraceExporter = (
     pseudonymKey ??= deps.secrets.resolve(config.pseudonymKey);
     const key = await pseudonymKey;
     if (!key) return undefined;
-    return createHmac('sha256', key)
+    return hmacFor('pseudonym', key)
       .update(`${task.principal.kind}:${task.principal.id}`)
       .digest('hex')
       .slice(0, 32);
@@ -136,6 +138,8 @@ export const createTraceExporter = (
       return;
     }
     const userId = await pseudonym(task);
+    const content =
+      config.content && !(task && deps.withoutContent && (await deps.withoutContent(task)));
     rootOfTrace.set(traceIdFor(rootTask), rootTask);
     enqueue(
       buildSpans({
@@ -148,7 +152,7 @@ export const createTraceExporter = (
         events: state.events,
         firstTs: state.firstTs,
         terminal,
-        content: config.content,
+        content,
         ...(config.fields ? { fields: config.fields } : {}),
         ...(config.environment ? { environment: config.environment } : {}),
         ...(userId ? { userId } : {}),

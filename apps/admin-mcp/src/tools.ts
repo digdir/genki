@@ -68,6 +68,13 @@ interface Overview {
   versions: Version[];
 }
 
+interface Testutgave {
+  revision: number;
+  definition: Definition;
+  files: Record<string, string>;
+  baseVersion: number | null;
+}
+
 interface Problem {
   path?: string;
   message: string;
@@ -130,6 +137,7 @@ interface TimelineStep {
   warning?: true;
   model?: string;
   tokens?: number;
+  iteration?: number;
   blocks: TimelineBlock[];
   reads?: { chunks: ReadChunk[]; auto?: true }[];
   raw?: unknown;
@@ -167,13 +175,40 @@ interface Strategy {
   takes: { instructions: string; examples: string };
   newConfig: Record<string, unknown>;
   defaultInstructions?: { text: { en: string }; layered?: boolean };
+  phases?: StrategyPhase[];
   schema: string;
 }
+
+interface StrategyPhase {
+  id: string;
+  title: { en: string };
+  description: { en: string };
+  repeats?: boolean;
+  settings: string[];
+  instructions?: string;
+  models?: { use: string; fallback?: string }[];
+  tools: string[];
+}
+
+const phaseLine = (p: StrategyPhase, i: number) =>
+  [
+    `${i + 1}. ${p.title.en} (${p.id}${p.repeats ? ', repeats' : ''}): ${p.description.en}`,
+    p.settings.length ? `settings ${p.settings.join(', ')}` : '',
+    p.instructions ? `instructions in ${p.instructions}` : '',
+    p.models?.length
+      ? `models ${p.models.map((m) => (m.fallback ? `${m.use} (else ${m.fallback})` : m.use)).join(', ')}`
+      : '',
+    p.tools.length ? `tools ${p.tools.join(', ')}` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
 
 interface ModelOption {
   id: string;
   dataLocation: string | null;
   status: string;
+  candidate?: boolean;
+  price?: { inputPerThousand: number; outputPerThousand: number } | null;
 }
 
 interface CatalogModel {
@@ -211,6 +246,12 @@ const published = async (client: GenkiClient, id: string) => {
   }
 };
 
+const testutgaveOf = (client: GenkiClient, id: string) =>
+  client.request<Testutgave | null>(
+    'GET',
+    `${tenantPath(client.tenant)}/services/${segment(id)}/draft`,
+  );
+
 const read = (client: GenkiClient, yaml: string) => {
   let definition: Definition;
   try {
@@ -230,24 +271,33 @@ const read = (client: GenkiClient, yaml: string) => {
   return { definition, id: definition.metadata.id };
 };
 
-export const changedPaths = (before: unknown, after: unknown, path = '', out: string[] = []) => {
-  if (out.length >= 40) return out;
+const collectChanges = (
+  before: unknown,
+  after: unknown,
+  limit: number,
+  path: string,
+  out: string[],
+): string[] => {
+  if (out.length >= limit) return out;
   const isObject = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);
   if (Array.isArray(before) && Array.isArray(after)) {
     for (let i = 0; i < Math.max(before.length, after.length); i += 1)
-      changedPaths(before[i], after[i], `${path}[${i}]`, out);
+      collectChanges(before[i], after[i], limit, `${path}[${i}]`, out);
     return out;
   }
   if (isObject(before) && isObject(after)) {
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)]))
-      changedPaths(before[key], after[key], path ? `${path}.${key}` : key, out);
+      collectChanges(before[key], after[key], limit, path ? `${path}.${key}` : key, out);
     return out;
   }
   if (JSON.stringify(before) !== JSON.stringify(after))
     out.push(`${path}: ${short(before, 80)} -> ${short(after, 80)}`);
   return out;
 };
+
+export const changedPaths = (before: unknown, after: unknown, limit = 40) =>
+  collectChanges(before, after, limit, '', []);
 
 const fileArgs = z
   .record(z.string(), z.string())
@@ -339,19 +389,32 @@ const getService = tool({
   name: 'get_service',
   title: 'Read a service definition',
   description:
-    'Read a service definition as YAML, its prompt files, version history and who called it lately. Without a version it reads the latest published one. The YAML is the stored definition, with defaults filled in.',
+    'Read a service definition as YAML, its prompt files, version history and who called it lately. Without a version it reads the latest published one; with testutgave: true, the testutgave, the unpublished draft publish_definition saves into. The YAML is the stored definition, with defaults filled in.',
   kind: 'read',
   args: z.strictObject({
     id: z.string().min(1).describe('The service id, from list_services'),
     version: z.number().int().positive().optional().describe('A published version'),
+    testutgave: z
+      .boolean()
+      .optional()
+      .describe('true reads the testutgave instead of a published version'),
   }),
-  run: async ({ client }, { id, version }) => {
+  run: async ({ client }, { id, version, testutgave }) => {
     const overview = await published(client, id);
     if (!overview) return fail(`There is no service ${id}. Use list_services to find the id.`);
-    const chosen =
-      version === undefined
+    if (testutgave && version !== undefined)
+      return fail('Give either version or testutgave: true, not both.');
+    const draft = testutgave ? await testutgaveOf(client, id) : null;
+    const chosen = draft
+      ? { ...draft, version: draft.baseVersion ?? overview.latest.version }
+      : version === undefined
         ? overview.latest
         : await client.request<Published>('GET', `${servicePath(client, id)}/versions/${version}`);
+    const heading = !testutgave
+      ? `Version ${chosen.version} of ${id}.`
+      : draft
+        ? `The testutgave of ${id}, unpublished changes on version ${chosen.version}.`
+        : `The testutgave of ${id} has nothing unpublished: it is version ${chosen.version}.`;
     const history = overview.versions
       .map(
         (v) =>
@@ -374,10 +437,11 @@ const getService = tool({
         ? callers.map((c) => `- ${c.who}: ${c.runs}`).join('\n')
         : '- nobody yet';
     return {
-      text: `Version ${chosen.version} of ${id}.\n${untrusted(`${stringify(chosen.definition)}${files ? `\nFiles:\n${files}\n` : ''}\nVersions:\n${history}\n\nCalled by, in the last ${runs?.length ?? 0} runs:\n${calledBy}`)}`,
+      text: `${heading}\n${untrusted(`${stringify(chosen.definition)}${files ? `\nFiles:\n${files}\n` : ''}\nVersions:\n${history}\n\nCalled by, in the last ${runs?.length ?? 0} runs:\n${calledBy}`)}`,
       data: {
         id,
         version: chosen.version,
+        testutgave: Boolean(testutgave),
         definition: chosen.definition,
         files: chosen.files,
         versions: overview.versions,
@@ -401,7 +465,7 @@ const newServiceTemplate = tool({
       { query: { kind: 'Service' } },
     );
     return {
-      text: `${stringify(definition)}\nFields: riskClass is minimal, limited or high, and a person confirms limited and high in the portal. model.residency must allow where the model runs (list_models). strategy is one of describe_strategy. knowledge.datasets lists the datasets to search. input.accepts lists the media types a run may send.`,
+      text: `${stringify(definition)}\nFields: riskClass is minimal, limited or high, and a person confirms limited and high in the portal. model.residency must allow where the model runs (list_models). strategy is one of describe_strategy. knowledge.datasets lists the datasets to search. input.accepts lists the media types a run may send; with uploads.conversation on, a question also takes every document type genki reads.`,
       data: { definition },
     };
   },
@@ -430,9 +494,9 @@ const trimSchema = (schema: Record<string, unknown>): Record<string, unknown> =>
 
 const describeStrategy = tool({
   name: 'describe_strategy',
-  title: 'Describe a way of working',
+  title: 'Describe a technique',
   description:
-    'Without an id, list the strategies a service can use. With an id, give the keys its config takes (also the keys a variant may override in overrides), the starting config and its built-in instructions: used when the service has none, or for a layered strategy always used, with the instructions of the service added after them.',
+    'Without an id, list the strategies a service can use. With an id, give its phases with the config keys, instructions, models and tools of each, the keys its config takes (also the keys a variant may override in overrides), the starting config and its built-in instructions: used when the service has none, or for a layered strategy always used, with the instructions of the service added after them.',
   kind: 'read',
   args: z.strictObject({
     id: z.string().min(1).optional().describe('A strategy id, e.g. rag-single-shot'),
@@ -472,8 +536,11 @@ const describeStrategy = tool({
     const builtInLead = found.defaultInstructions?.layered
       ? "Built-in sections, always used; the service's instructions are added after them, and promptSections edits one section:"
       : 'Built-in instructions, used when the service has none:';
+    const phases = found.phases?.length
+      ? `Phases, with the config keys under spec.strategy.config that tune each:\n${found.phases.map(phaseLine).join('\n')}\n`
+      : '';
     return {
-      text: `${found.id}@${found.version}: ${found.description.en}\nInstructions: ${found.takes.instructions}, examples: ${found.takes.examples}\nStarting config:\n${stringify(found.newConfig)}${builtIn ? `\n${builtInLead}\n${builtIn}\n` : ''}\nConfig keys:\n${JSON.stringify(config, null, 1)}`,
+      text: `${found.id}@${found.version}: ${found.description.en}\nInstructions: ${found.takes.instructions}, examples: ${found.takes.examples}\n${phases}Starting config:\n${stringify(found.newConfig)}${builtIn ? `\n${builtInLead}\n${builtIn}\n` : ''}\nConfig keys:\n${JSON.stringify(config, null, 1)}`,
       data: { ...found, config },
     };
   },
@@ -503,8 +570,9 @@ const listModels = tool({
       return {
         id: m.id,
         status: m.status,
+        ...(m.candidate ? { candidate: true } : {}),
         dataLocation: m.dataLocation,
-        price: known?.price ?? null,
+        price: known?.price ?? m.price ?? null,
         capabilities: known?.capabilities ?? [],
         operations: known?.operations ?? ['chat'],
         available: known?.available ?? true,
@@ -515,7 +583,7 @@ const listModels = tool({
       text: models
         .map(
           (m) =>
-            `- ${m.id}: ${m.status.replace('_', ' ')}${m.available ? '' : ` (not available: ${(m.reason ?? 'unknown').replace('_', ' ')})`}, data in ${m.dataLocation ?? 'unknown'}, serves ${m.operations.join(', ')}, ${m.price ? `${m.price.inputPerThousand} kr in / ${m.price.outputPerThousand} kr out per 1,000 tokens` : 'not priced'}`,
+            `- ${m.id}: ${m.status.replace('_', ' ')}${m.candidate ? ' (candidate, not released: only operators see it, in the playground, until it is released on the quality page)' : ''}${m.available ? '' : ` (not available: ${(m.reason ?? 'unknown').replace('_', ' ')})`}, data in ${m.dataLocation ?? 'unknown'}, serves ${m.operations.join(', ')}, ${m.price ? `${m.price.inputPerThousand} kr in / ${m.price.outputPerThousand} kr out per 1,000 tokens` : 'not priced'}`,
         )
         .join('\n'),
       data: { models },
@@ -562,39 +630,55 @@ const riskOf = (definition: Definition | undefined) =>
     riskConfirmation: definition?.spec?.riskConfirmation,
   });
 
-interface Placement {
-  name: string;
-  version: number | null;
-  followsPublishes: boolean;
-}
+const pathOf = (change: string) => change.slice(0, change.indexOf(': '));
 
-const production = 'prod';
+const baseOf = async (
+  client: GenkiClient,
+  id: string,
+  latest: Published,
+  testutgave: Testutgave,
+) =>
+  !testutgave.baseVersion || testutgave.baseVersion === latest.version
+    ? latest
+    : client.request<Published>(
+        'GET',
+        `${servicePath(client, id)}/versions/${testutgave.baseVersion}`,
+      );
 
-const placementsOf = async (client: GenkiClient, id: string) =>
-  (
-    await client.request<{ environments: Placement[] }>(
+const undoneBy = (
+  base: Pick<Published, 'definition' | 'files'>,
+  testutgave: Testutgave,
+  next: Pick<Testutgave, 'definition' | 'files'>,
+) => {
+  const pending = new Set(
+    changedPaths(
+      { definition: base.definition, files: base.files },
+      { definition: testutgave.definition, files: testutgave.files },
+      Infinity,
+    ).map(pathOf),
+  );
+  return changedPaths(
+    { definition: testutgave.definition, files: testutgave.files },
+    { definition: next.definition, files: next.files },
+    Infinity,
+  ).filter((c) => pending.has(pathOf(c)));
+};
+
+const inUseVersion = async (client: GenkiClient, id: string, latest: number) => {
+  const listed = await client
+    .request<{ environments: { name: string; version: number | null }[] }>(
       'GET',
       `${tenantPath(client.tenant)}/services/${segment(id)}/environments`,
     )
-  ).environments;
-
-const whereItWent = (version: number, environments: Placement[]) => {
-  const inUse = environments.find((e) => e.name === production);
-  if (!inUse || inUse.followsPublishes)
-    return 'It is the first version, so it is also the one in use («I bruk»).';
-  const testing = environments
-    .filter((e) => e.name !== production && e.version === version)
-    .map((e) => e.name);
-  if (testing.length === 0)
-    return `No environment follows publishes, so none runs version ${version} yet. Users still have version ${inUse.version} («I bruk»).`;
-  return `It went to the testutgave (${testing.join(', ')}). Users still have version ${inUse.version} («I bruk») until someone publishes it from the portal.`;
+    .catch(() => undefined);
+  return listed?.environments.find((e) => e.name === 'prod')?.version ?? latest;
 };
 
 const publishDefinition = tool({
   name: 'publish_definition',
-  title: 'Publish a definition',
+  title: 'Save a definition to the testutgave',
   description:
-    'Publish a definition as the next version to the testutgave (test), after validating it. Users keep the version in use («I bruk») until a person publishes it from the portal; this tool never changes what users have, and refuses a service without a testutgave. Only when the person has asked for this change. Needs a reason that says what changed and why; it is shown in the version history and Logg, marked as made through a coding agent. The usual rights and quality gates apply. A new service with a risk class above minimal, or a change to riskClass or riskConfirmation, must be confirmed by a person in the portal: this tool refuses it and gives the link.',
+    "Save a definition into the service's testutgave, after validating it. The testutgave is the service's unpublished draft, the same one a person edits and publishes in the portal; users keep the version in use («I bruk») until a person publishes it there, so this tool never changes what users have. Refused when it would undo unpublished changes already in the testutgave: read it with get_service and testutgave: true, and change that. Only when the person has asked for this change. Needs a reason that says what changed and why; it is shown in Logg, marked as made through a coding agent. A new service (newService: true) is published as version 1, since nobody uses it yet. A new service with a risk class above minimal, or a change to riskClass or riskConfirmation, must be confirmed by a person in the portal: this tool refuses it and gives the link.",
   kind: 'write',
   args: z.strictObject({
     yaml: z.string().min(1).describe('The whole definition as YAML'),
@@ -604,7 +688,7 @@ const publishDefinition = tool({
       .boolean()
       .optional()
       .describe(
-        'true for a new service, as from new_service_template: publishes only a version 1, and is refused when another service, archived ones too, has metadata.id. Leave out to publish the next version of a service',
+        'true for a new service, as from new_service_template: publishes only a version 1, and is refused when another service, archived ones too, has metadata.id. Leave out to save into the testutgave of a service',
       ),
   }),
   run: async ({ client }, { yaml, files, reason, newService }) => {
@@ -622,47 +706,80 @@ const publishDefinition = tool({
       return fail(
         `Not published: the service ${parsed.id} already exists. Give the new service another metadata.id.`,
       );
-    const risky = before
-      ? riskOf(before.latest.definition) !== riskOf(parsed.definition)
+    const toTestutgave = before !== undefined && parsed.definition.kind === 'Service';
+    const testutgave = toTestutgave ? await testutgaveOf(client, parsed.id) : null;
+    const current = testutgave ?? before?.latest;
+    const risky = current
+      ? riskOf(current.definition) !== riskOf(parsed.definition)
       : parsed.definition.spec?.riskClass !== 'minimal' ||
         parsed.definition.spec?.riskConfirmation !== undefined;
     if (risky)
       return fail(
-        `Not published: the risk class or its confirmation is new or changed, and a person must confirm it in the portal${link ? `: ${link}` : ''}. Publish the other changes without touching riskClass and riskConfirmation, or ask the person to publish there.`,
+        `Not ${toTestutgave ? 'saved' : 'published'}: the risk class or its confirmation is new or changed, and a person must confirm it in the portal${link ? `: ${link}` : ''}. Leave riskClass and riskConfirmation as they are, or ask the person to make the change there.`,
       );
     const checked = await validate(client, yaml, files);
     if (!checked.valid)
       return fail(
-        `Not published, the definition is not valid:\n${await describeInvalid(client, checked.errors)}`,
+        `Not ${toTestutgave ? 'saved' : 'published'}, the definition is not valid:\n${await describeInvalid(client, checked.errors)}`,
         { errors: checked.errors },
       );
-    const service = parsed.definition.kind === 'Service';
-    const environments = service && before ? await placementsOf(client, parsed.id) : [];
-    if (environments.find((e) => e.name === production)?.followsPublishes)
-      return fail(
-        `Not published: ${parsed.id} has no testutgave, so a publish would reach its users at once. A coding agent changes only the testutgave: ask the person to add a test edition in the portal${link ? `: ${link}` : ''}, then publish again.`,
-      );
     try {
-      const result = await client.request<{
-        id: string;
-        version: number;
-        environments?: Placement[];
-      }>('POST', '/definitions', {
+      if (before && toTestutgave) {
+        const next = { definition: parsed.definition, files: files ?? {} };
+        const undone = testutgave
+          ? undoneBy(await baseOf(client, parsed.id, before.latest, testutgave), testutgave, next)
+          : [];
+        if (undone.length)
+          return fail(
+            `Not saved: the testutgave of ${parsed.id} has unpublished changes this definition would undo:\n${untrusted(
+              undone
+                .slice(0, 40)
+                .map((c) => `- ${c}`)
+                .join('\n'),
+            )}\nRead it with get_service and testutgave: true, make your change on that, and save again.`,
+            { undone },
+          );
+        const saved = await client.request<Testutgave>(
+          'PUT',
+          `${tenantPath(client.tenant)}/services/${segment(parsed.id)}/draft`,
+          {
+            body: {
+              definition: parsed.definition,
+              files: next.files,
+              ...(testutgave
+                ? { revision: testutgave.revision }
+                : { baseVersion: before.latest.version }),
+            },
+            reason: markedReason(reason),
+          },
+        );
+        const changes = changedPaths(current?.definition, parsed.definition);
+        const inUse = await inUseVersion(client, parsed.id, before.latest.version);
+        const publishLink = portalLink(client, parsed.id, 'setup/publish');
+        return {
+          text: `Saved to the testutgave of ${parsed.id}, its unpublished draft. Users keep version ${inUse} («I bruk») until a person publishes the testutgave in the portal${publishLink ? `: ${publishLink}` : ''}.${changes.length ? `\nChanged:\n${untrusted(changes.map((c) => `- ${c}`).join('\n'))}` : '\nNothing changed in the testutgave.'}`,
+          data: {
+            id: parsed.id,
+            savedTo: 'testutgave',
+            revision: saved.revision,
+            inUse,
+            changes,
+          },
+        };
+      }
+      const result = await client.request<{ id: string; version: number }>('POST', '/definitions', {
         body: { ...definitionBody(yaml, files), ...(newService ? { newService } : {}) },
         reason: markedReason(reason),
       });
-      const placed =
-        result.environments ??
-        (service ? await placementsOf(client, result.id).catch(() => []) : []);
       const changes = before ? changedPaths(before.latest.definition, parsed.definition) : [];
       return {
-        text: `Published ${result.id} version ${result.version}.${placed.length ? ` ${whereItWent(result.version, placed)}` : ''}${changes.length ? `\nChanged:\n${untrusted(changes.map((c) => `- ${c}`).join('\n'))}` : ''}${link ? `\n${link}` : ''}`,
-        data: { id: result.id, version: result.version, changes, environments: placed },
+        text: `Published ${result.id} version ${result.version}.${changes.length ? `\nChanged:\n${untrusted(changes.map((c) => `- ${c}`).join('\n'))}` : ''}${link ? `\n${link}` : ''}`,
+        data: { id: result.id, version: result.version, changes },
       };
     } catch (error) {
       if (error instanceof GenkiError)
         return fail(
-          `Not published:\n${messageOf(error)}${link ? `\nA person can look at it in the portal: ${link}` : ''}`,
+          `Not ${toTestutgave ? 'saved' : 'published'}:\n${messageOf(error)}${link ? `\nA person can look at it in the portal: ${link}` : ''}`,
           { status: error.status },
         );
       throw error;
@@ -1051,14 +1168,42 @@ interface Attribution {
 
 export const diagnose = (timeline: Timeline, attribution?: Attribution) => {
   const findings: string[] = [];
-  const failed = timeline.steps.find((s) => s.state === 'failed');
-  if (timeline.status === 'failed' || failed) {
-    const error = failed?.blocks.find((b) => b.kind === 'error')?.text;
+  const cancelled = timeline.status === 'cancelled';
+  const waiting = timeline.status === 'interrupted';
+  if (cancelled)
+    findings.push(
+      `Cancelled after ${timeline.durationSeconds} s: the person or the client stopped it, so the steps after that did not run.`,
+    );
+  if (waiting)
+    findings.push(
+      'Waiting for a person to answer an approval or a question; it goes on when they do.',
+    );
+  const failed =
+    timeline.steps.find((s) => s.type === 'error' && s.state === 'failed') ??
+    (timeline.status === 'completed'
+      ? undefined
+      : timeline.steps.find((s) => s.state === 'failed'));
+  if (timeline.status === 'failed' || (failed && !cancelled)) {
+    const quoted = failed?.blocks.find((b) => b.kind === 'quote')?.text;
+    const error =
+      failed?.blocks.find((b) => b.kind === 'error')?.text ??
+      ([failed?.summary, quoted].filter(Boolean).join(' ') || undefined);
     findings.push(
       `Failed${failed ? ` at step "${failed.title}"` : ''}${error ? `: ${short(error, 300)}` : ''}.`,
     );
   }
-  if (attribution) {
+  const searched = timeline.steps.some(
+    (s) => s.type === 'search' || s.type === 'read' || (s.reads?.length ?? 0) > 0,
+  );
+  if (
+    timeline.status === 'completed' &&
+    !searched &&
+    timeline.steps.some((s) => s.iteration !== undefined)
+  )
+    findings.push(
+      'No search: the agent answered without searching or reading, from the conversation or the model alone.',
+    );
+  if (attribution && !cancelled && !waiting) {
     if (attribution.searches.length && attribution.pool.length === 0)
       findings.push(
         `Retrieval miss: ${attribution.searches.length} searches found nothing. Check the datasets, filters and the search queries: ${attribution.searches
@@ -1107,7 +1252,7 @@ const explainRun = tool({
   name: 'explain_run',
   title: 'Explain a run',
   description:
-    'Diagnose a run from its timeline: whether and where it failed, whether search found nothing or found sources it never read, which steps warned, and where the time went. Uses the search attribution too when the person may see it. Read get_run for the details behind each finding.',
+    'Diagnose a run from its timeline: whether, where and why it failed or was cancelled, whether it searched at all, whether search found nothing or found sources it never read, which steps warned, and where the time went. Uses the search attribution too when the person may see it. Read get_run for the details behind each finding.',
   kind: 'read',
   args: z.strictObject({
     id: z.string().min(1).describe('The run id from list_runs or run_playground'),
@@ -1389,6 +1534,98 @@ const giveContentReason = tool({
   },
 });
 
+interface MemberName {
+  id: string;
+  name: string;
+  addedBy: string;
+  addedAt: string;
+  reason: string;
+  bound: boolean;
+  boundAt?: string;
+}
+
+const memberNameLine = (n: MemberName) =>
+  `${n.name} (id ${n.id}), added by ${n.addedBy} at ${n.addedAt}: ${n.reason}; ${n.bound ? `bound to a login at ${n.boundAt ?? 'an unknown time'}` : 'not bound yet'}`;
+
+const listMemberNames = tool({
+  name: 'list_member_names',
+  title: 'List the names whose BankID or MinID login gets member rights',
+  description:
+    "Operators only: the full names on genki's name list. In the test tier, a BankID or MinID login through the portal or console whose full name is on the list gets member rights in the platform organisation, never operator rights. The first login with a name binds the entry to that person; another person with the same name is refused.",
+  kind: 'read',
+  args: z.strictObject({}),
+  run: async ({ client }) => {
+    const { data } = await client.request<{ data: MemberName[] }>('GET', '/operator/member-names');
+    return {
+      text: data.length
+        ? untrusted(data.map(memberNameLine).join('\n'))
+        : 'The name list is empty: no BankID or MinID login gets rights by name.',
+      data: { names: data },
+    };
+  },
+});
+
+const addMemberName = tool({
+  name: 'add_member_name',
+  title: 'Put a full name on the name list',
+  description:
+    'Operators only: give the BankID or MinID login with this full name member rights in the test tier from its next login, never operator rights. Use the full name as in the national population register, at least two words. The first login with the name binds the entry to that person. Give the reason the person gave, in their words.',
+  kind: 'write',
+  args: z.strictObject({
+    name: z.string().min(1).max(200).describe('The full name, such as Kari Nordmann'),
+    reason: z.string().describe('Why this person gets access, at least 10 characters'),
+  }),
+  run: async ({ client }, { name, reason }) => {
+    if (reason.trim().length < minimumReason)
+      return fail(`A reason of at least ${minimumReason} characters is required.`);
+    const added = await client.request<MemberName>('POST', '/operator/member-names', {
+      body: { name },
+      reason: markedReason(reason),
+    });
+    return {
+      text: `Added ${added.name} (id ${added.id}). It counts from the next login.`,
+      data: { ...added },
+    };
+  },
+});
+
+const removeMemberName = tool({
+  name: 'remove_member_name',
+  title: 'Take a name off the name list',
+  description:
+    "Operators only: the next login with this name gets no rights by name. Removing a name and adding it again clears the person it was bound to. Give the entry's id from list_member_names, or the name as it is listed.",
+  kind: 'write',
+  args: z.strictObject({
+    id: z.string().min(1).optional().describe('The id from list_member_names'),
+    name: z.string().min(1).optional().describe('The name as it is listed'),
+    reason: z.string().describe('Why the name comes off the list, at least 10 characters'),
+  }),
+  run: async ({ client }, { id, name, reason }) => {
+    if (reason.trim().length < minimumReason)
+      return fail(`A reason of at least ${minimumReason} characters is required.`);
+    let target = id;
+    if (!target) {
+      if (!name) return fail('Give the id or the name.');
+      const wanted = name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('nb');
+      const { data } = await client.request<{ data: MemberName[] }>(
+        'GET',
+        '/operator/member-names',
+      );
+      target = data.find((n) => n.name.toLocaleLowerCase('nb') === wanted)?.id;
+      if (!target) return fail(`No name on the list is ${name}. See list_member_names.`);
+    }
+    const removed = await client.request<MemberName>(
+      'DELETE',
+      `/operator/member-names/${segment(target)}`,
+      { reason: markedReason(reason) },
+    );
+    return {
+      text: `Removed ${removed.name}. The next login with it gets no rights by name.`,
+      data: { ...removed },
+    };
+  },
+});
+
 const searchDataset = tool({
   name: 'search_dataset',
   title: 'Search a dataset',
@@ -1443,6 +1680,9 @@ export const adminTools: Tool[] = [
   explainRun,
   evaluateChange,
   giveContentReason,
+  listMemberNames,
+  addMemberName,
+  removeMemberName,
   ...blockTools,
 ];
 

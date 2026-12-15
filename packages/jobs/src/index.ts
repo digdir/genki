@@ -18,3 +18,7 @@ export * from './usage-queues.js';
 export * from './trace-deliveries.js';
 export * from './admission.js';
 export * from './stopped-runs.js';
+export * from './upload-convert.js';
+export * from './kept-documents.js';
+export * from './kept-documents-memory.js';
+export * from './conversation-files.js';

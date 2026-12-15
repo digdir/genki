@@ -39,7 +39,7 @@
     gap: var(--genai-declarative-gap-lg, var(--ds-size-6));
   }
   .uib-declarative-subtle {
-    color: var(--genai-declarative-subtle-color, var(--ds-color-text-subtle));
+    color: var(--genai-declarative-subtle-color, var(--ds-color-neutral-text-subtle));
   }
   .uib-declarative-key-value {
     display: grid;

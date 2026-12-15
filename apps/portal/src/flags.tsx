@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { ApiClient } from './api';
+import { setting } from './runtime-config';
 
 interface Flags {
   states: readonly FlagState[];
@@ -78,4 +79,9 @@ export const FlagsOn = ({
 
 export const useFlags = () => useContext(FlagsContext);
 
-export const useFlag = (key: FlagKey) => useFlags().states.some((s) => s.key === key && s.on);
+export const flagOn = (states: readonly FlagState[], key: FlagKey) =>
+  states.some((s) => s.key === key && s.on);
+
+export const useFlag = (key: FlagKey) => flagOn(useFlags().states, key);
+
+export const useTechniquesPrototype = () => useFlag('techniques') && setting('API') === 'mock';

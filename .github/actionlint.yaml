@@ -1,4 +1,7 @@
 paths:
+  .github/workflows/images.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
   .github/workflows/scorecard.yml:
     ignore:
       - 'unexpected key "cache-mode" for "workflow" section'

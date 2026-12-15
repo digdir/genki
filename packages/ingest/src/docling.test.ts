@@ -1007,6 +1007,29 @@ describe('the Docling client', () => {
     expect(tasks.map((t) => [t.result, t.busyWaits])).toEqual([['success', 2]]);
   });
 
+  it('tells each busy wait as it happens, also when no replica takes the file before the try ends', async () => {
+    let clock = new Date('2026-11-21T10:00:00Z').getTime();
+    const cluster = await doclingCluster(['success']);
+    (cluster.replicas[0] as Replica).busy = Infinity;
+    cluster.onRefuse = () => {
+      clock += 10 * 60_000;
+    };
+    let busy = 0;
+    const tasks: DoclingTaskEvent[] = [];
+
+    await converterFor(cluster.url, {
+      now: () => new Date(clock),
+      onBusyWait: () => (busy += 1),
+      onTask: (event) => tasks.push(event),
+    })
+      .convert(report)
+      .catch(() => undefined);
+
+    expect(busy).toBe(cluster.replicas[0]?.refused);
+    expect(busy).toBeGreaterThan(0);
+    expect(tasks).toEqual([]);
+  });
+
   it('submits again on a new connection when the replica is restarting and refuses the connection', async () => {
     const cluster = await doclingCluster(['success'], { replicas: 2, convertMs: 50 });
     (cluster.replicas[0] as Replica).down = 1;

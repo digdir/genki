@@ -22,8 +22,22 @@ export interface PublishedDefinition extends VersionSummary {
   files?: Record<string, string>;
 }
 
+export interface AddressOutcome {
+  outcome: 'assigned' | 'skipped' | 'failed';
+  hostname?: string;
+  state?: HostnameState;
+  reason?:
+    | 'no_zone'
+    | 'not_published'
+    | 'no_interface'
+    | 'had_address'
+    | 'has_hostname'
+    | 'operators_only';
+}
+
 export interface PublishResult extends PublishedDefinition {
   environments?: { name: string; version: number | null; followsPublishes: boolean }[];
+  address?: AddressOutcome;
 }
 
 export interface DefinitionWithHistory {
@@ -106,6 +120,9 @@ export interface TimelineStep {
   finishReason?: string;
   refusalCategory?: string;
   iteration?: number;
+  phase?: string;
+  phaseTitle?: string;
+  role?: 'planner' | 'checker';
   warning?: true;
   raw?: unknown;
 }
@@ -151,6 +168,8 @@ export interface ModelOption {
   parameters?: {
     temperature?: { mode: 'unsupported' } | { mode: 'fixed'; value: number | string };
   };
+  available?: boolean;
+  reason?: 'not_allowed' | 'requires_approval';
 }
 
 export interface DatasetSummary {
@@ -254,9 +273,11 @@ export interface EvalRunSummary {
 }
 
 export interface FeedbackItem {
-  task?: string;
+  service?: string;
+  question?: string;
   rating: 'up' | 'down';
   comment?: string;
+  reasons?: string[];
   at: string;
 }
 
@@ -306,7 +327,7 @@ export interface UsageTotals {
 export type UsageSourceId = 'genki' | 'gateway';
 
 export interface TaskActor {
-  kind: 'person' | 'api-key' | 'system';
+  kind: 'person' | 'api-key' | 'system' | 'guest';
   id?: string;
   name?: string;
 }
@@ -330,6 +351,8 @@ export interface TaskRow {
   failure?: { code: string; reason: string; step?: string };
   channel?: RunChannel | null;
   frontend?: string;
+  cancellable?: boolean;
+  interrupt?: { id: string; reason: string; expiresAt?: string };
 }
 
 export interface ServiceLifecycleView {
@@ -529,6 +552,7 @@ export interface UsageReport {
     title?: string;
     usage: UsageTotals;
     latency?: { p50Ms: number; p95Ms: number; runs: number } | null;
+    people?: number | null;
   }[];
   byModel: { model: string; source?: UsageSourceId; usage: UsageTotals }[];
   bySubject?: {

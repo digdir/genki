@@ -76,8 +76,9 @@ describe.skipIf(process.platform === 'win32' || (!hasJq && !process.env.CI))(
   () => {
     let dir = '';
     let fingerprint = '';
+    let databaseFingerprint = '';
     const settings = built();
-    const state = (params: string, found: string, force?: string) => {
+    const state = (params: string, found: string, force?: string, databaseNewest?: string) => {
       const out = execFileSync(
         script,
         ['infra/env/test.bicepparam', 'rg-test', ...(force ? [force] : [])],
@@ -88,13 +89,19 @@ describe.skipIf(process.platform === 'win32' || (!hasJq && !process.env.CI))(
             PATH: `${dir}:${process.env.PATH ?? ''}`,
             FAKE_PARAMS: params,
             FAKE_NEWEST: found,
+            FAKE_DATABASE_NEWEST: databaseNewest ?? newest('Succeeded', databaseFingerprint),
             FAKE_ASKED: join(dir, 'asked'),
           },
           stdio: ['ignore', 'pipe', 'ignore'],
         },
       );
       const value = (name: string) => new RegExp(`^${name}=(.*)$`, 'm').exec(out)?.[1];
-      return { fingerprint: value('fingerprint') ?? '', infrastructure: value('infrastructure') };
+      return {
+        fingerprint: value('fingerprint') ?? '',
+        infrastructure: value('infrastructure'),
+        databaseFingerprint: value('databaseFingerprint') ?? '',
+        databases: value('databases'),
+      };
     };
 
     beforeAll(() => {
@@ -103,12 +110,18 @@ describe.skipIf(process.platform === 'win32' || (!hasJq && !process.env.CI))(
         join(dir, 'az'),
         `#!/usr/bin/env bash
 if [ "$1 $2" = "bicep build-params" ]; then printf '%s' "$FAKE_PARAMS"; exit 0; fi
-if [ "$1 $2 $3" = "deployment group list" ]; then printf '%s\\n' "$*" > "$FAKE_ASKED"; printf '%s\\n' "$FAKE_NEWEST"; exit 0; fi
+if [ "$1 $2 $3" = "deployment group list" ]; then
+  printf '%s\\n' "$*" > "$FAKE_ASKED"
+  case "$*" in *databaseFingerprint.value*) printf '%s\\n' "$FAKE_DATABASE_NEWEST" ;; *) printf '%s\\n' "$FAKE_NEWEST" ;; esac
+  exit 0
+fi
 exit 1
 `,
       );
       chmodSync(join(dir, 'az'), 0o755);
-      fingerprint = state(settings, 'null').fingerprint;
+      const initial = state(settings, 'null');
+      fingerprint = initial.fingerprint;
+      databaseFingerprint = initial.databaseFingerprint;
     });
 
     it('applies it when no full deploy is recorded', () => {
@@ -197,6 +210,90 @@ exit 1
       expect(asked).not.toContain('provisioningState==');
       expect(asked).toContain('sort_by(@, &properties.timestamp) | [-1]');
       expect(asked).toContain('-g rg-test');
+    });
+
+    it('skips unchanged databases when an unrelated infrastructure module changes', () => {
+      const original = state(settings, 'null');
+      const changed = built({
+        resources: [
+          {
+            type: 'Microsoft.Resources/deployments',
+            name: 'recorder',
+            properties: { template: { resources: [] } },
+          },
+        ],
+      });
+      const result = state(
+        changed,
+        newest('Succeeded', fingerprint),
+        undefined,
+        newest('Succeeded', original.databaseFingerprint),
+      );
+      expect(result.infrastructure).toBe('true');
+      expect(result.databaseFingerprint).toMatch(/^[0-9a-f]{64}$/);
+      expect(result.databaseFingerprint).toBe(original.databaseFingerprint);
+      expect(result.databases).toBe('false');
+    });
+
+    it('reads the newest attempted database apply, including failures, and excludes deployments that skipped databases', () => {
+      state(settings, 'null');
+      const asked = readFileSync(join(dir, 'asked'), 'utf8');
+      expect(asked).toContain('properties.parameters.deployInfrastructure.value != `false`');
+      expect(asked).toContain('properties.parameters.deployDatabases.value != `false`');
+      expect(asked).toContain('fingerprint: properties.parameters.databaseFingerprint.value');
+      expect(asked).toContain('sort_by(@, &properties.timestamp) | [-1]');
+      expect(asked).not.toContain('provisioningState==');
+    });
+
+    it('applies the databases when their settings change', () => {
+      const original = state(settings, 'null');
+      const changed = built({
+        settings: { postgresSkuName: { value: 'D2ds' }, cpu: { value: '0.5' } },
+      });
+      expect(
+        state(
+          changed,
+          newest('Succeeded', fingerprint),
+          undefined,
+          newest('Succeeded', original.databaseFingerprint),
+        ).databases,
+      ).toBe('true');
+    });
+
+    it('applies the databases after a failed database apply, but ignores a failed unrelated apply', () => {
+      const original = state(settings, 'null');
+      expect(
+        state(
+          settings,
+          newest('Failed', fingerprint),
+          undefined,
+          newest('Failed', original.databaseFingerprint),
+        ).databases,
+      ).toBe('true');
+      expect(
+        state(
+          settings,
+          newest('Failed', fingerprint),
+          undefined,
+          newest('Succeeded', original.databaseFingerprint),
+        ).databases,
+      ).toBe('false');
+    });
+
+    it('forces the database apply and treats a missing database fingerprint as needing an apply', () => {
+      const original = state(settings, 'null');
+      expect(
+        state(
+          settings,
+          newest('Succeeded', fingerprint),
+          'true',
+          newest('Succeeded', original.databaseFingerprint),
+        ).databases,
+      ).toBe('true');
+      expect(
+        state(settings, newest('Succeeded', fingerprint), undefined, newest('Succeeded', null))
+          .databases,
+      ).toBe('true');
     });
   },
 );

@@ -112,7 +112,7 @@ describe('the step flow editor', () => {
         .getAttribute('href'),
     ).toBe('#/developer/step-flows');
     expect(screen.getByRole('heading', { level: 1, name: 'Svar med kilder' })).toBeTruthy();
-    expect(screen.queryByRole('radiogroup', { name: 'Arbeidsmåte' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Teknikk' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Arbeidsflyt' })).toBeNull();
     expect(screen.getByText(/Brukes også av Spør veilederen, Intern spørsmålsbank/)).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Stegene i flyten' })).toBeTruthy();
@@ -296,7 +296,7 @@ describe('new step flow fields', () => {
     expect(within(dialog).getByText('table@1')).toBeTruthy();
     expectAccessible();
     fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Søk' }), {
-      target: { value: 'tabell' },
+      target: { value: 'tabell med kilder' },
     });
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
     fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Søk' }), {
@@ -604,7 +604,7 @@ describe('YAML model', () => {
 describe('Arbeidsflyter in Integrasjoner', () => {
   it('lists the step flows in a table with their version and the services that use them', async () => {
     await openHome();
-    expect(screen.getByRole('heading', { level: 1, name: 'Integrasjoner' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'For utviklere' })).toBeTruthy();
     const table = await screen.findByRole('table', { name: 'Arbeidsflyter' });
     const postruting = within(table).getByRole('link', { name: 'Postruting' });
     expect(postruting.getAttribute('href')).toBe('#/developer/step-flows/postruting');
@@ -738,14 +738,6 @@ describe('Arbeidsflyter in Integrasjoner', () => {
     expect(within(row).queryByText(/^Fra /)).toBeNull();
   });
 
-  it('marks Integrasjoner in the menu while a step flow is open', async () => {
-    await openService();
-    const nav = screen.getByRole('navigation', { name: /hovedmeny|meny/i });
-    expect(
-      within(nav).getByRole('link', { name: 'Integrasjoner' }).getAttribute('aria-current'),
-    ).toBe('page');
-  });
-
   it('sends the old step flow addresses to Integrasjoner, keeping the flow and the query', async () => {
     await renderAt('#/step-flows/postruting?flyt=sak');
     await waitFor(() =>
@@ -820,6 +812,104 @@ describe('Arbeidsflyter in Integrasjoner', () => {
     expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/definitions'))).toBe(false);
   });
 
+  it('lets an unsaved edit with errors leave the published version free to connect', async () => {
+    await openService();
+    fireEvent.click(screen.getByRole('button', { name: 'Endre steget Søk i rapportene' }));
+    const panel = screen.getByRole('dialog', { name: 'Søk i rapportene' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Slett steget' }));
+    expect(await screen.findByRole('heading', { level: 2, name: /feil i flyten/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Bruk i en tjeneste' }));
+    const dialog = await screen.findByRole('dialog', { name: /^Bruk .+ i en tjeneste$/ });
+    expect(within(dialog).queryByText(/Arbeidsflyten har \d+ feil/)).toBeNull();
+    expect(
+      within(dialog)
+        .getByRole('button', { name: 'Koble til tjenesten' })
+        .getAttribute('aria-disabled'),
+    ).toBeNull();
+  });
+
+  it('connects a published flow when the list of step types cannot be loaded', async () => {
+    const definition = {
+      ...exampleStepFlow.latest.definition,
+      metadata: { id: 'sf-hoering', name: 'Høringsoppsummering', version: 3 },
+    };
+    await renderAt(
+      '#/developer/step-flows/sf-hoering',
+      failingFetch(
+        /\/step-flows\/blocks$/,
+        503,
+        mockFetch(undefined, undefined, undefined, undefined, {
+          features: {
+            blocks: {
+              flowDefinitions: {
+                'sf-hoering': {
+                  id: 'sf-hoering',
+                  owner: 'digdir',
+                  version: 3,
+                  publishedAt: '2026-10-01T10:00:00Z',
+                  yaml: '',
+                  definition,
+                },
+              },
+            },
+          },
+        }),
+      ),
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Høringsoppsummering' });
+    fireEvent.click(screen.getByRole('button', { name: 'Bruk i en tjeneste' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Bruk Høringsoppsummering i en tjeneste',
+    });
+    const connect = within(dialog).getByRole('button', { name: 'Koble til tjenesten' });
+    await waitFor(() => expect(connect.getAttribute('aria-disabled')).toBeNull());
+    expect(within(dialog).queryByText(/Arbeidsflyten har \d+ feil/)).toBeNull();
+  });
+
+  it('refuses to connect a published flow whose steps have errors', async () => {
+    const definition = {
+      ...exampleStepFlow.latest.definition,
+      metadata: { id: 'sf-hoering', name: 'Høringsoppsummering', version: 3 },
+      spec: { steps: [{ id: 'a', name: 'A', block: '', input: {} }] },
+    };
+    await renderAt(
+      '#/developer/step-flows/sf-hoering',
+      mockFetch(undefined, undefined, undefined, undefined, {
+        features: {
+          flags: { tenant: {} },
+          blocks: {
+            flowDefinitions: {
+              'sf-hoering': {
+                id: 'sf-hoering',
+                owner: 'digdir',
+                version: 3,
+                publishedAt: '2026-10-01T10:00:00Z',
+                yaml: '',
+                definition,
+              },
+            },
+          },
+        },
+      }),
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Høringsoppsummering' });
+    fireEvent.click(screen.getByRole('button', { name: 'Bruk i en tjeneste' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Bruk Høringsoppsummering i en tjeneste',
+    });
+    expect(await within(dialog).findByText(/Arbeidsflyten har \d+ feil/)).toBeTruthy();
+    const options = () =>
+      [...dialog.querySelectorAll<HTMLOptionElement>('u-option, option')].filter((o) => o.value);
+    await waitFor(() => expect(options().length).toBeGreaterThan(0));
+    const option = options()[0] as HTMLOptionElement;
+    choose(within(dialog).getByRole('combobox', { name: 'Tjeneste' }), option.value, option.label);
+    const connect = within(dialog).getByRole('button', { name: 'Koble til tjenesten' });
+    expect(connect.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(connect);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(within(dialog).queryByText(/er koblet til/)).toBeNull();
+  });
+
   it('shows a flow from Digdir read-only, with Diagram and YAML and no editor', async () => {
     const definition = {
       ...exampleStepFlow.latest.definition,
@@ -851,7 +941,7 @@ describe('Arbeidsflyter in Integrasjoner', () => {
       (await screen.findByRole('tab', { name: 'Diagram' })).getAttribute('aria-selected'),
     ).toBe('true');
     expect((await screen.findAllByText('Klassifiser')).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('radiogroup', { name: 'Arbeidsmåte' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Teknikk' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Lagre som v/ })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Teknisk tekst' }));
     await waitFor(() =>

@@ -11,6 +11,8 @@ import type { FilterInput } from './filters.js';
 export interface FactSource {
   id: string;
   name?: string;
+  /** The dataset's description, as its owner wrote it (#1528). */
+  description?: string;
   knowledge: KnowledgePort;
   valueTypes?: Record<string, 'string' | 'integer'>;
   lastImport?: () => Promise<string | undefined>;
@@ -35,12 +37,15 @@ export type NewestOrder = 'date-within-latest-years' | 'date' | 'listing-order';
 export interface SourceFact {
   id: string;
   name?: string;
+  description?: string;
   inScope: boolean;
   documents?: number;
   lastImport?: string;
   newest: NewestDocument[];
   newestOrder?: NewestOrder;
   yearField?: string;
+  /** The lowest and highest year of the whole year facet, before its values are cut (#1603). */
+  yearSpan?: { from: string; to: string };
   filterValues: Record<string, FacetValue[]>;
 }
 
@@ -83,6 +88,19 @@ const yearFieldOf = (knowledge: KnowledgePort) => listable(knowledge).find((f) =
 const yearsDescending = (values: FacetValue[]) =>
   values.filter((v) => /^\d{4}$/.test(v.value)).sort((a, b) => Number(b.value) - Number(a.value));
 
+/** Next year in Norwegian time: the newest scan reads no later year, as one about 2100 is not new (#1603). */
+const lastScannedYear = (now: Date) =>
+  Number(
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Oslo', year: 'numeric' }).format(now),
+  ) + 1;
+
+const spanOf = (years: FacetValue[]) => {
+  const descending = yearsDescending(years);
+  const to = descending[0]?.value;
+  const from = descending.at(-1)?.value;
+  return from && to ? { from, to } : undefined;
+};
+
 const byDateDescending = (a: ListedDocument, b: ListedDocument) =>
   (b.publishedAt ? Date.parse(b.publishedAt) : -Infinity) -
   (a.publishedAt ? Date.parse(a.publishedAt) : -Infinity);
@@ -101,10 +119,14 @@ const newestOf = async (
   years: FacetValue[] | undefined,
   yearField: string | undefined,
   wanted: number,
+  now: Date,
   signal: AbortSignal,
 ): Promise<{ documents: NewestDocument[]; order: NewestOrder }> => {
   const { knowledge } = source;
-  const latest = yearsDescending(years ?? []).slice(0, yearsScanned);
+  const cutoff = lastScannedYear(now);
+  const latest = yearsDescending(years ?? [])
+    .filter((v) => Number(v.value) <= cutoff)
+    .slice(0, yearsScanned);
   if (yearField && latest.length > 0) {
     const found: NewestDocument[] = [];
     const seen = new Set<string>();
@@ -145,10 +167,15 @@ const factsOf = async (
   source: FactSource,
   scope: Record<string, FilterInput> | undefined,
   request: Required<SourceFactsRequest>,
+  now: Date,
   signal: AbortSignal,
 ): Promise<SourceFact> => {
   const { knowledge } = source;
-  const base = { id: source.id, ...optional('name', source.name) };
+  const base = {
+    id: source.id,
+    ...optional('name', source.name),
+    ...optional('description', source.description),
+  };
   if (outsideScope(knowledge, scope))
     return { ...base, inScope: false, newest: [], filterValues: {}, documents: 0 };
   signal.throwIfAborted();
@@ -175,9 +202,11 @@ const factsOf = async (
           yearField ? values[yearField] : undefined,
           yearField,
           request.newest,
+          now,
           signal,
         )
       : undefined;
+  const yearSpan = yearField && values[yearField] ? spanOf(values[yearField]) : undefined;
   const filterValues = Object.fromEntries(
     asked
       .filter((f) => values[f] !== undefined)
@@ -195,6 +224,7 @@ const factsOf = async (
     newest: newest?.documents ?? [],
     ...optional('newestOrder', newest?.order),
     ...optional('yearField', yearField),
+    ...optional('yearSpan', yearSpan),
     filterValues,
   };
 };
@@ -204,11 +234,13 @@ export const sourceFacts = async (
   scope: Record<string, FilterInput> | undefined,
   request: SourceFactsRequest,
   signal: AbortSignal,
+  now: () => Date = () => new Date(),
 ): Promise<SourceFact[]> => {
   const settled = {
     newest: Math.min(Math.max(request.newest ?? 10, 0), 25),
     fields: request.fields ?? [],
     maxValues: Math.min(Math.max(request.maxValues ?? 20, 1), 50),
   };
-  return Promise.all(sources.map((source) => factsOf(source, scope, settled, signal)));
+  const at = now();
+  return Promise.all(sources.map((source) => factsOf(source, scope, settled, at, signal)));
 };

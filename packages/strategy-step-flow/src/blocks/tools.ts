@@ -1,7 +1,10 @@
 import type { Part } from '@genai/contracts';
 import { textOf, toolRef, ToolError, type Source, type ToolPort } from '@genai/port-tools';
+import { toolGivenRecord, type SourceRecord } from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import type { Block } from '../blocks.js';
+import { languageOf } from './plan.js';
+import type { FlowChunk } from '../services.js';
 
 const toolParams = z.strictObject({
   source: z.string().min(1),
@@ -15,6 +18,8 @@ const toolOutput = z.strictObject({
   json: z.unknown(),
   parts: z.array(z.unknown()),
   sources: z.array(z.unknown()),
+  /** The tool's sources as `answer@1` takes them, a data tool's lookup as the agent loop lists it. */
+  chunks: z.array(z.unknown()).optional(),
   source: z.string(),
   tool: z.string(),
 });
@@ -28,6 +33,11 @@ const jsonOf = (parts: Part[], text: string): unknown => {
     return null;
   }
 };
+
+const chunkOf = ({ text, ...record }: SourceRecord): FlowChunk => ({
+  ...record,
+  ...(text === undefined ? {} : { content: text }),
+});
 
 const withTimeout = <T>(work: Promise<T>, ms: number, what: string) => {
   let timer: NodeJS.Timeout | undefined;
@@ -93,6 +103,7 @@ export const toolBlock: Block<Record<string, unknown>, z.infer<typeof toolParams
         json: jsonOf(result.parts, text),
         parts: result.parts,
         sources,
+        chunks: sources.map((s) => chunkOf(toolGivenRecord(s, languageOf(ctx)))),
         source: params.source,
         tool: params.tool,
       };

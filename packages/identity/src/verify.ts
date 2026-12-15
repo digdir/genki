@@ -20,6 +20,7 @@ import {
   type SystemUserDetail,
 } from './claims.js';
 import { PLATFORM_RIGHTS } from './platform-rights.js';
+import { acceptedAlgorithms, type SigningAlgorithm } from './signing-algorithms.js';
 
 export type AuthenticationErrorCode =
   | 'unknown_issuer'
@@ -30,14 +31,38 @@ export type AuthenticationErrorCode =
   | 'not_authorized_for_org'
   | 'entra_not_trusted';
 
+/** `use-entra`: the person may get in by logging in with their Microsoft (Entra ID) account instead. */
+export type AuthenticationHint = 'use-entra';
+
 export class AuthenticationError extends Error {
   constructor(
     readonly code: AuthenticationErrorCode,
     message: string,
+    readonly hint?: AuthenticationHint,
   ) {
     super(message);
     this.name = 'AuthenticationError';
   }
+}
+
+export interface GuestLogin {
+  issuer: string;
+  /** A keyed hash of the login's stable person id, never the id itself. */
+  personKey: string;
+  name?: string;
+  assurance: Assurance;
+  /** A BankID or MinID login at substantial or high, which anyone-with-id lets in. */
+  nationalId: boolean;
+}
+
+export interface GuestEntry {
+  name?: string;
+}
+
+export interface GuestAccess {
+  mode: 'invited' | 'anyone-with-id';
+  /** The guest this login is bound to, or binds now through an invite; undefined when none. */
+  find(login: GuestLogin): Promise<GuestEntry | undefined>;
 }
 
 export interface RegisteredClient {
@@ -49,6 +74,7 @@ export interface RegisteredClient {
   hosted?: boolean;
   /** Resolved for a login through genki's platform login client, not the Client's own id. */
   platformLogin?: boolean;
+  guests?: GuestAccess;
 }
 
 export interface ClientRegistry {
@@ -66,15 +92,35 @@ export interface TrustedEntra {
   resource: string;
 }
 
+export interface NamedLogin {
+  issuer: string;
+  subject: string;
+  name: string;
+  method: string;
+  issuedAt?: number;
+}
+
+/** Member rights for a login without groups whose full name operators keep on genki's list (ADR 0033). */
+export interface MemberNameList {
+  /** The name from the session's verified ID token, set only by genki's BFF and never from a request. */
+  sessionName?: () => string | undefined;
+  /** True when the name is on the list and bound to this login; throws when the list or the audit log fails. */
+  admits(login: NamedLogin): Promise<boolean>;
+  /** Told the error, never the token or the name. */
+  onFailure?(error: unknown): void;
+}
+
 export type TrustedIssuer =
   | {
       kind: 'ansattporten';
       issuer: string;
       audience: string;
       keys: JWTVerifyGetKey;
+      algorithms?: readonly SigningAlgorithm[];
       minAssurance?: 'substantial' | 'high';
       acceptEntraId?: boolean;
       trustedEntra?: TrustedEntra;
+      memberNames?: MemberNameList;
       /** Rights come only from `trustedEntra`: every other person login is refused. */
       entraOnly?: boolean;
       trustedClients?: readonly string[];
@@ -89,6 +135,7 @@ export type TrustedIssuer =
       issuer: string;
       audience: string;
       keys: JWTVerifyGetKey;
+      algorithms?: readonly SigningAlgorithm[];
       requiredScopes?: string[];
     }
   | {
@@ -97,6 +144,7 @@ export type TrustedIssuer =
       tenantId: string;
       audience: string;
       keys: JWTVerifyGetKey;
+      algorithms?: readonly SigningAlgorithm[];
       roles: Record<string, string>;
       allowApplications?: boolean;
     };
@@ -221,35 +269,88 @@ const trustedEntraLogin = (
   const email = typeof payload.email === 'string' ? payload.email.toLowerCase() : '';
   if (trusted.emailDomain && !email.endsWith(`@${trusted.emailDomain.toLowerCase()}`))
     throw new AuthenticationError('entra_not_trusted', 'the email is outside the trusted domain');
-  return {
-    principal: {
-      kind: 'employee',
-      issuer,
-      subject: payload.sub as string,
-      ...named(personNameOf(payload)),
-      ...emailOf(payload.email),
-      assurance: 'entraid',
-      tenant: trusted.tenant,
-      authorizedFor: [
-        {
-          org: trusted.tenant,
-          resource: trusted.resource,
-          actions: grant === 'service' ? ['use-services'] : [...PLATFORM_RIGHTS],
-        },
-      ],
-      scopes: [scopeOf[grant]],
-      // A service's access list may name Entra groups (ADR 0060); only this login carries them.
-      ...(claimed.size > 0 ? { entraGroups: [...claimed] } : {}),
-      ...expiresAt(payload),
-    },
-  };
+  const login = groupLogin(issuer, trusted, payload, grant, 'entraid');
+  // A service's access list may name Entra groups (ADR 0060); only this login carries them.
+  return claimed.size > 0
+    ? { ...login, principal: { ...login.principal, entraGroups: [...claimed] } }
+    : login;
 };
 
-const employee = (
+const groupLogin = (
+  issuer: string,
+  trusted: TrustedEntra,
+  payload: JWTPayload,
+  grant: keyof typeof scopeOf,
+  assurance: Assurance,
+  name = personNameOf(payload),
+): VerifiedIdentity => ({
+  principal: {
+    kind: 'employee',
+    issuer,
+    subject: payload.sub as string,
+    ...named(name),
+    ...emailOf(payload.email),
+    assurance,
+    tenant: trusted.tenant,
+    authorizedFor: [
+      {
+        org: trusted.tenant,
+        resource: trusted.resource,
+        actions: grant === 'service' ? ['use-services'] : [...PLATFORM_RIGHTS],
+      },
+    ],
+    scopes: [scopeOf[grant]],
+    ...expiresAt(payload),
+  },
+});
+
+const carriesAltinnRights = (payload: JWTPayload) =>
+  Array.isArray(payload.authorization_details) &&
+  (payload.authorization_details as AltinnResourceDetail[]).some(
+    (d) => d.type === 'ansattporten:altinn:resource' && (d.authorized_parties ?? []).length > 0,
+  );
+
+const methodOf = (payload: JWTPayload, assurance: Assurance) => {
+  const amr = Array.isArray(payload.amr)
+    ? payload.amr.filter((m): m is string => typeof m === 'string')
+    : [];
+  return [assurance, ...amr].join(' ').slice(0, 120);
+};
+
+const refusedByName = (message: string) =>
+  new AuthenticationError('entra_not_trusted', message, 'use-entra');
+
+const nameListLogin = async (
+  issuer: string,
+  trusted: TrustedEntra,
+  list: MemberNameList,
+  payload: JWTPayload,
+  assurance: Assurance,
+): Promise<VerifiedIdentity> => {
+  const name = claim(list.sessionName?.()) ?? personNameOf(payload);
+  if (!name) throw refusedByName('the login carries no name to look up on the list');
+  let admitted: boolean;
+  try {
+    admitted = await list.admits({
+      issuer,
+      subject: payload.sub as string,
+      name,
+      method: methodOf(payload, assurance),
+      ...(typeof payload.iat === 'number' ? { issuedAt: payload.iat } : {}),
+    });
+  } catch (error) {
+    list.onFailure?.(error);
+    throw refusedByName('the name list could not be read or the outcome recorded');
+  }
+  if (!admitted) throw refusedByName('the login name is not on the list for this person');
+  return groupLogin(issuer, trusted, payload, 'user', assurance, name);
+};
+
+const employee = async (
   issuer: Extract<TrustedIssuer, { kind: 'ansattporten' }>,
   payload: JWTPayload,
   registered: RegisteredClient | undefined,
-): VerifiedIdentity => {
+): Promise<VerifiedIdentity> => {
   const assurance = assuranceOf(payload.acr);
   if (!assurance) throw new AuthenticationError('insufficient_assurance', 'unknown acr');
   const clientId = typeof payload.client_id === 'string' ? payload.client_id : undefined;
@@ -263,6 +364,21 @@ const employee = (
     );
   if (assurance === 'entraid' && issuer.trustedEntra)
     return trustedEntraLogin(issuer.issuer, issuer.trustedEntra, payload, registered, appSession);
+  if (
+    assurance !== 'entraid' &&
+    issuer.trustedEntra &&
+    issuer.memberNames &&
+    !registered &&
+    appSession &&
+    !carriesAltinnRights(payload)
+  )
+    return nameListLogin(
+      issuer.issuer,
+      issuer.trustedEntra,
+      issuer.memberNames,
+      payload,
+      assurance,
+    );
   if (issuer.entraOnly)
     throw new AuthenticationError(
       'entra_not_trusted',
@@ -462,6 +578,78 @@ const confineToClient = (
   };
 };
 
+/** The person key a guest is bound by: keyed, per tenant and Client, from the national id or else the subject. */
+export const guestPersonKey = (
+  key: Uint8Array,
+  tenant: string,
+  client: string,
+  issuer: string,
+  payload: { pid?: unknown; sub?: unknown },
+) => {
+  const stable =
+    typeof payload.pid === 'string' && payload.pid
+      ? `pid\u0000${payload.pid}`
+      : `sub\u0000${issuer}\u0000${String(payload.sub)}`;
+  return createHmac('sha256', key)
+    .update(`guest\u0000${tenant}\u0000${client}\u0000${stable}`)
+    .digest('base64url');
+};
+
+/** The organisation path refuses a login with these when the person is outside it. */
+const outsideOrganisation = new Set<AuthenticationErrorCode>([
+  'not_authorized_for_org',
+  'entra_not_trusted',
+]);
+
+const guestLogin = async (
+  issuer: Extract<TrustedIssuer, { kind: 'ansattporten' }>,
+  payload: JWTPayload,
+  client: RegisteredClient,
+  guests: GuestAccess,
+): Promise<VerifiedIdentity> => {
+  const refused = (message: string) => new AuthenticationError('not_authorized_for_org', message);
+  if (!client.platformLogin || !issuer.platformLoginKey)
+    throw refused('a guest logs in only through the platform login');
+  const assurance = assuranceOf(payload.acr);
+  if (!assurance) throw new AuthenticationError('insufficient_assurance', 'unknown acr');
+  if (issuer.minAssurance === 'high' && assurance !== 'high')
+    throw new AuthenticationError('insufficient_assurance', 'this service requires high assurance');
+  const personKey = guestPersonKey(
+    issuer.platformLoginKey,
+    client.tenant,
+    client.client,
+    issuer.issuer,
+    payload,
+  );
+  const tokenName = personNameOf(payload);
+  const nationalId =
+    typeof payload.pid === 'string' &&
+    payload.pid !== '' &&
+    (assurance === 'substantial' || assurance === 'high');
+  const entry = await guests.find({
+    issuer: issuer.issuer,
+    personKey,
+    assurance,
+    nationalId,
+    ...(tokenName ? { name: tokenName } : {}),
+  });
+  if (!entry) throw refused(`the login is no guest of ${client.client}`);
+  const name = entry.name ?? tokenName;
+  return {
+    principal: {
+      kind: 'guest',
+      issuer: issuer.issuer,
+      subject: personKey,
+      ...named(name),
+      assurance,
+      tenant: client.tenant,
+      client: client.clientId,
+      confinedTo: { tenant: client.tenant, service: client.service, client: client.client },
+      ...expiresAt(payload),
+    },
+  };
+};
+
 export const createTokenVerifier = (options: TokenVerifierOptions) => ({
   verify: async (token: string): Promise<VerifiedIdentity> => {
     let unverified: JWTPayload;
@@ -482,7 +670,7 @@ export const createTokenVerifier = (options: TokenVerifierOptions) => ({
       ({ payload } = await jwtVerify(token, issuer.keys, {
         issuer: issuer.issuer,
         audience: registered ? [issuer.audience, registered.audience] : issuer.audience,
-        algorithms: ['RS256'],
+        algorithms: acceptedAlgorithms(issuer.algorithms),
         requiredClaims: ['exp', 'iat'],
         clockTolerance: options.clockToleranceSeconds ?? 30,
         ...(options.now ? { currentDate: options.now() } : {}),
@@ -496,8 +684,22 @@ export const createTokenVerifier = (options: TokenVerifierOptions) => ({
     if (issuer.kind === 'ansattporten') {
       if (typeof payload.sub !== 'string')
         throw new AuthenticationError('invalid_token', 'missing sub');
-      const verified = employee(issuer, payload, registered);
-      return registered ? confineToClient(verified, registered, issuer.platformLoginKey) : verified;
+      if (!registered) return employee(issuer, payload, undefined);
+      try {
+        return confineToClient(
+          await employee(issuer, payload, registered),
+          registered,
+          issuer.platformLoginKey,
+        );
+      } catch (error) {
+        if (
+          !registered.guests ||
+          !(error instanceof AuthenticationError) ||
+          !outsideOrganisation.has(error.code)
+        )
+          throw error;
+        return guestLogin(issuer, payload, registered, registered.guests);
+      }
     }
     if (issuer.kind === 'entra') return operator(issuer, payload);
     return system(issuer, payload);

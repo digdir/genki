@@ -6,8 +6,8 @@ icon: source
 color: '#607b88'
 status: External
 external: true
-summary: DFØ's state accounts, which book each agency to its ministry; they check the register and give its history (ADR 0058).
-description: DFØ's state accounts as zip files per year and month, read to check Enhetsregisteret and for each agency's ministry per year, under NLOD 2.0 (ADR 0058).
+summary: DFØ's state accounts and appropriations; they check the register (ADR 0058) and are kept row by row for state-accounts@1 (ADR 0082).
+description: DFØ's state accounts as zip files per year and month, and Stortinget's appropriations from 2014 in one zip, under NLOD 2.0. Read to check Enhetsregisteret and for each agency's ministry per year (ADR 0058), and kept row by row in platform tables that state-accounts@1 sums (ADR 0082).
 responsibilities: []
 files: []
 input: ''

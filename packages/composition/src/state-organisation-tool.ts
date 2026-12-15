@@ -1,5 +1,7 @@
-import { errorResult, type BuiltinTool, type ToolResult } from '@genai/port-tools';
+import type { Figure } from '@genai/contracts';
+import { errorResult, type BuiltinTool, type Source, type ToolResult } from '@genai/port-tools';
 import { z } from 'zod';
+import { both, lookupId, plainMarkdown, quoted, table } from './lookup-text.js';
 import type { ConfigEntryStore } from './config-store.js';
 import { accountsSource, latestAccounts, ministryOn } from './state-accounts.js';
 import { latestRegisterNames, type RegisterNames } from './state-register-names.js';
@@ -62,7 +64,7 @@ const input = z.strictObject({
 
 type Input = z.infer<typeof input>;
 
-interface Credit {
+export interface Credit {
   nb: string;
   en: string;
   licence: string;
@@ -70,7 +72,7 @@ interface Credit {
 }
 
 const licence = 'https://data.norge.no/nlod/no/2.0';
-const nlod = (licensorNb: string, licensorEn: string, source: string): Credit => ({
+export const nlod = (licensorNb: string, licensorEn: string, source: string): Credit => ({
   nb: `Inneholder data under norsk lisens for offentlige data (NLOD) tilgjengeliggjort av ${licensorNb}.`,
   en: `Contains data under the Norwegian licence for Open Government data (NLOD) distributed by ${licensorEn}.`,
   licence,
@@ -92,14 +94,14 @@ const osloDay = (iso: string) =>
 const norwegianDate = (day: string) => day.split('-').reverse().join('.');
 
 /** Lower case without accents, and every run of other characters than letters and digits as one space. */
-const fold = (text: string) =>
+export const foldName = (text: string) =>
   text
     .normalize('NFKD')
     .replace(/\p{M}+/gu, '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
-const words = (text: string) => fold(text).split(' ').filter(Boolean);
+export const nameWords = (text: string) => foldName(text).split(' ').filter(Boolean);
 
 interface Listed {
   orgnr: string;
@@ -134,6 +136,44 @@ const accountsCite = (year: string) => ({
   nb: `Kilde: ${accountsSource} (DFØ), ${year}.`,
   en: `Source: ${accountsSource} (DFØ), ${year}.`,
 });
+
+const shownName = (u: Pick<Listed, 'name' | 'display'>) => u.display ?? u.name;
+
+/** The units one level under a unit, as a tree and a table. */
+export const underFigure = (
+  unit: Pick<Listed, 'name' | 'display'>,
+  units: Listed[],
+  view: View,
+): Figure => {
+  const first = units.filter((u) => (u.level ?? 1) === 1);
+  const root = shownName(unit);
+  return {
+    title: { nb: `Virksomheter under ${root}`, en: `Units under ${root}` },
+    tree: {
+      root,
+      items: first.map((u) =>
+        u.abbreviation ? `${shownName(u)} (${u.abbreviation})` : shownName(u),
+      ),
+    },
+    table: {
+      columns: [
+        { key: 'name', label: { nb: 'Navn', en: 'Name' } },
+        { key: 'abbreviation', label: { nb: 'Forkortelse', en: 'Abbreviation' } },
+        { key: 'orgnr', label: { nb: 'Org.nr.', en: 'Org. no.' } },
+      ],
+      rows: first.map((u) => ({
+        name: shownName(u),
+        abbreviation: u.abbreviation ?? null,
+        orgnr: u.orgnr,
+      })),
+    },
+    source: {
+      cite: view.cite,
+      credit: { nb: view.credit.nb, en: view.credit.en },
+      url: view.credit.source,
+    },
+  };
+};
 
 class Refusal extends Error {}
 
@@ -278,19 +318,19 @@ export const stateOrganisationTool = (deps: StateOrganisationDeps): BuiltinTool<
     if (!args.name) throw new Refusal('find needs a name');
     const view = await registerOn(args.date);
     if (!view) throw new Refusal('find works from the register, which starts on its first version');
-    const query = fold(args.name);
-    const asked = [...new Set(words(args.name))];
+    const query = foldName(args.name);
+    const asked = [...new Set(nameWords(args.name))];
     const children = childrenOf(view.units);
     const namesOf = (u: RegisterUnit) =>
       [u.name, names[u.orgnr]?.display, names[u.orgnr]?.abbreviation].filter(
         (n): n is string => typeof n === 'string' && n.length > 0,
       );
-    const exact = view.units.filter((u) => namesOf(u).some((n) => fold(n) === query));
+    const exact = view.units.filter((u) => namesOf(u).some((n) => foldName(n) === query));
     const partial =
       exact.length > 0 || asked.length === 0
         ? []
         : view.units.filter((u) => {
-            const own = namesOf(u).flatMap(words);
+            const own = namesOf(u).flatMap(nameWords);
             return asked.every((w) => own.some((o) => o.startsWith(w)));
           });
     const found = exact.length > 0 ? exact : partial;
@@ -301,7 +341,7 @@ export const stateOrganisationTool = (deps: StateOrganisationDeps): BuiltinTool<
         : found.length > maxFound
           ? `${found.length} units match; the first ${maxFound} are listed. Use a longer name.`
           : undefined;
-    return { view, units, ...(note ? { note } : {}) };
+    return { view, units, matches: found.length, ...(note ? { note } : {}) };
   };
 
   return {
@@ -343,7 +383,13 @@ export const stateOrganisationTool = (deps: StateOrganisationDeps): BuiltinTool<
           ...(filterValues ? { filter_values: filterValues } : {}),
           ...(note ? { note } : {}),
         };
+        const start = 'unit' in result ? result.unit : undefined;
+        const figure =
+          args.action === 'under' && start && result.units.length > 0
+            ? underFigure(start, result.units, result.view)
+            : undefined;
         return {
+          ...(figure ? { figures: [figure] } : {}),
           parts: [
             {
               mime: 'application/json',
@@ -351,11 +397,78 @@ export const stateOrganisationTool = (deps: StateOrganisationDeps): BuiltinTool<
               meta: { untrusted: true },
             },
           ],
+          sources: [organisationSource(args, result)],
         };
       } catch (error) {
         if (error instanceof Refusal) return errorResult(`state-organisation: ${error.message}`);
         throw error;
       }
+    },
+  };
+};
+
+type Named = Pick<Listed, 'orgnr' | 'name' | 'display' | 'abbreviation' | 'level'>;
+
+const nameOf = (u: Named) =>
+  `${u.display ?? u.name}${u.abbreviation ? ` (${u.abbreviation})` : ''}`;
+
+const unitTable = (units: Named[], language: 'nb' | 'en') => {
+  const deep = units.some((u) => (u.level ?? 1) > 1);
+  const head =
+    language === 'nb'
+      ? ['Navn', 'Org.nr', ...(deep ? ['Nivå'] : [])]
+      : ['Name', 'Org. no.', ...(deep ? ['Level'] : [])];
+  return table(
+    head,
+    units.map((u) => [nameOf(u), u.orgnr, ...(deep ? [String(u.level ?? 1)] : [])]),
+  );
+};
+
+/** The answer's source in «Kilder»: what was looked up, the units, and the register's cite and credit. */
+const organisationSource = (
+  args: Input,
+  result: { view: View; unit?: Named | undefined; units: Named[]; matches?: number },
+): Source => {
+  const { view, unit, units } = result;
+  const dated = (cite: string) => cite.replace(/^(Kilde|Source): /, '').replace(/\.$/, '');
+  const subject = both((l) => {
+    if (args.action === 'find') return quoted(args.name ?? '')[l];
+    if (args.action === 'over' && unit) return `${l === 'nb' ? 'over' : 'above'} ${nameOf(unit)}`;
+    if (unit) return `under ${nameOf(unit)}`;
+    return l === 'nb' ? 'statens øverste enheter' : "the state's top units";
+  });
+  const text = both((l) => {
+    if (args.action === 'over' && unit)
+      return [unit, ...units].map((u) => `${plainMarkdown(nameOf(u))} ${u.orgnr}`).join(' › ');
+    if (args.action === 'find') {
+      const count = result.matches ?? units.length;
+      const found = l === 'nb' ? `${count} treff` : `${count} ${count === 1 ? 'match' : 'matches'}`;
+      // A find lists at most maxFound units: the line says so when more matched.
+      const hits =
+        count > units.length
+          ? l === 'nb'
+            ? `${found}, de første ${units.length} vises`
+            : `${found}, the first ${units.length} shown`
+          : found;
+      const asked = quoted(args.name ?? '', true)[l];
+      return units.length ? `${asked}: ${hits}\n\n${unitTable(units, l)}` : `${asked}: ${hits}`;
+    }
+    return units.length ? unitTable(units, l) : l === 'nb' ? 'Ingen enheter.' : 'No units.';
+  });
+  const source = view.source === accountsSource ? `${accountsSource} (DFØ)` : view.source;
+  return {
+    id: lookupId('state-organisation', { ...args, as_of: view.asOf }),
+    url: view.credit.source,
+    lookup: {
+      source,
+      title: both((l) => `${dated(view.cite[l])}: ${subject[l]}`),
+      text,
+      cite: view.cite,
+      credit: {
+        text: { nb: view.credit.nb, en: view.credit.en },
+        licence: view.credit.licence,
+        url: view.credit.source,
+      },
     },
   };
 };

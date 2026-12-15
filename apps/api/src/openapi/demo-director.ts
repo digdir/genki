@@ -1,5 +1,5 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
-import { maxCostCapUsd } from '@genai/contracts';
+import { demoBriefMaxChars, maxCostCapUsd } from '@genai/contracts';
 import { demoStep, voiceSampleFailure } from '../demos.js';
 import { changeReason, problemContent } from '../http.js';
 
@@ -142,7 +142,7 @@ const routes: RouteConfig[] = [
         content: {
           'application/json': {
             schema: z.object({
-              message: z.string().min(1).max(2000),
+              message: z.string().min(1).max(demoBriefMaxChars),
               sceneId: z.string().optional().describe('The scene the person is looking at'),
             }),
           },

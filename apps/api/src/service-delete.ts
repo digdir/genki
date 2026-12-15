@@ -2,6 +2,7 @@ import type { Principal } from '@genai/contracts';
 import {
   flowUsesOf,
   isInternalService,
+  listingOf,
   publicNamesOf,
   type FlowStep,
   type ServiceDefinition,
@@ -40,6 +41,7 @@ export interface ServiceDeleteDeps {
   apiKeys: TenantApiKeys;
   claims: HostnameClaimStore;
   removeClient(principal: Principal, tenant: string, id: string, reason: string): Promise<boolean>;
+  onDeleted?(tenant: string, id: string): Promise<void>;
   now?: () => number;
 }
 
@@ -104,7 +106,7 @@ export const flowsOnlyUsedBy = (deps: Deps, tenant: string, service: string): Pr
       if (!candidates.has(id)) roots.push(...(await subflowIds(id)));
       else if (
         (await everShared(id)) ||
-        (await versionsOf(id)).some((f) => f.spec.recipe !== undefined)
+        (await versionsOf(id)).some((f) => listingOf(f) !== undefined)
       )
         roots.push(id);
     }
@@ -366,6 +368,7 @@ export const createServiceDeleteModule =
           for (const kind of perServiceKinds) await forget(entries, kind, tenant, id, by, reason);
           for (const flow of flows)
             await forget(entries, stepFlowArchiveKind, tenant, flow, by, reason);
+          await input.onDeleted?.(tenant, id);
           return {
             ok: true,
             value: {

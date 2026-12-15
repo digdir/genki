@@ -30,17 +30,29 @@ export const withNameViewer = <T>(viewerIsOperator: () => Promise<boolean>, work
   return viewers.run(() => (asked ??= viewerIsOperator().catch(() => false)), work);
 };
 
+const otherRoleOf = (actor: string) =>
+  actor.startsWith('employee:')
+    ? `operator:${actor.slice('employee:'.length)}`
+    : actor.startsWith('operator:')
+      ? `employee:${actor.slice('operator:'.length)}`
+      : undefined;
+
 const createActorNames = (store: ConfigEntryStore, now: () => number): ActorNames => {
   const known = new Map<string, string>();
   const unknown = new Map<string, number>();
+  const storedName = async (actor: string) => {
+    const latest = (await store.history(actorNameKind, scope, actor)).at(-1);
+    const name = latest && !latest.deleted ? (latest.spec as { name?: unknown }).name : undefined;
+    return typeof name === 'string' && name && !looksLikeEmail(name) ? name : undefined;
+  };
   const nameOf = async (actor: string) => {
     const cached = known.get(actor);
     if (cached !== undefined) return cached;
     const missedAt = unknown.get(actor);
     if (missedAt !== undefined && now() - missedAt < unknownForMs) return undefined;
-    const latest = (await store.history(actorNameKind, scope, actor)).at(-1);
-    const name = latest && !latest.deleted ? (latest.spec as { name?: unknown }).name : undefined;
-    if (typeof name !== 'string' || !name || looksLikeEmail(name)) {
+    const other = otherRoleOf(actor);
+    const name = (await storedName(actor)) ?? (other ? await storedName(other) : undefined);
+    if (!name) {
       unknown.set(actor, now());
       return undefined;
     }
@@ -57,6 +69,11 @@ const createActorNames = (store: ConfigEntryStore, now: () => number): ActorName
       if ((await nameOf(actor)) === name) return;
       known.set(actor, name);
       unknown.delete(actor);
+      const other = otherRoleOf(actor);
+      if (other) {
+        known.delete(other);
+        unknown.delete(other);
+      }
       await appendVersion(store, {
         kind: actorNameKind,
         scope,

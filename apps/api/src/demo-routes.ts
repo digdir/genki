@@ -73,14 +73,18 @@ import {
 } from './demo-storyboard.js';
 import { sceneTag, sceneTags, withSceneIds } from './demo-director.js';
 import { connectorCaller } from './design-connector/acting.js';
+import { serviceAppProblems, type ServiceAppTarget } from './demo-service-apps.js';
 import { documentDemoRoutes } from './openapi/demos.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
+import { storedSystemReason } from './system-reasons.js';
 
 export const demoActions = [
   'platform.demo.save',
   'platform.demo.recording.start',
   'platform.demo.recording.finish',
   'platform.demo.draft',
+  'platform.demo.delete',
+  'platform.demo.app-session',
 ] as const;
 
 const titles = {
@@ -102,6 +106,7 @@ export const recorderNotSetUpType = 'urn:genai:problem:recorder-not-set-up';
 export const recordingOpenType = 'urn:genai:problem:recording-open';
 export const voiceSampleExistsType = 'urn:genai:problem:voice-sample-exists';
 export const voiceSampleNotRequestedType = 'urn:genai:problem:voice-sample-not-requested';
+export const serviceAppSignInOffType = 'urn:genai:problem:demo-service-app-sign-in-off';
 
 export type RecorderMode = 'job' | 'scheduled' | 'workflow';
 
@@ -256,6 +261,48 @@ export const createDemosModule =
     const storyboardFor = async (id: string, actor: string) =>
       storyboardOf(await demoVersions(id), await latestStoryboard(store, id), actor);
 
+    /** Where a demo of a service's app records, for the demo settings' test organisation; undefined for the portal and console. */
+    const appTarget = async (spec: {
+      app?: DemoSpec['app'] | undefined;
+      service?: string | undefined;
+    }): Promise<ServiceAppTarget | undefined> => {
+      if (spec.app !== 'service-app') return undefined;
+      const tenantOfDemos = (await settingsOf(store)).tenant;
+      if (!deps.demoServiceApps)
+        return {
+          ok: false,
+          problem: {
+            code: 'demo-service-not-hosted',
+            message: 'this genki hosts no service apps to record',
+          },
+        };
+      return deps.demoServiceApps.target(tenantOfDemos, spec.service ?? '');
+    };
+
+    const targetProblem = (c: Context, target: Extract<ServiceAppTarget, { ok: false }>) =>
+      problem(
+        c,
+        409,
+        [{ path: 'service', message: target.problem.message }],
+        serviceAppProblems[target.problem.code],
+      );
+
+    const serviceAppView = (target: ServiceAppTarget | undefined) =>
+      target === undefined
+        ? {}
+        : {
+            serviceApp: target.ok
+              ? {
+                  hostname: target.app.hostname,
+                  origin: target.app.origin,
+                  environment: target.app.environment,
+                }
+              : {
+                  problem: serviceAppProblems[target.problem.code],
+                  message: target.problem.message,
+                },
+          };
+
     const conflictOr = (c: Context, error: unknown) => {
       if (error instanceof VersionConflict)
         return problem(c, 409, [{ path: 'version', message: error.message }]);
@@ -340,6 +387,7 @@ export const createDemosModule =
               spec: { ...scenes, steps: scenes.steps.map((s) => ({ ...s, version: sceneTag(s) })) },
             }),
             sceneTags: sceneTags(scenes),
+            ...serviceAppView(await appTarget(demo.spec)),
             genkiVersion: deps.appVersion ?? null,
             recorder: mode,
             storyboard: storyboardOf(
@@ -355,14 +403,33 @@ export const createDemosModule =
           });
         });
 
+        app.get('/operator/demo-service-apps', async (c) => {
+          const g = await viewer(c, mounted);
+          if ('response' in g) return g.response;
+          const tenantOfDemos = (await settingsOf(store)).tenant;
+          return c.json({
+            tenant: tenantOfDemos,
+            signIn: deps.demoServiceApps?.signIn !== undefined,
+            data: (await deps.demoServiceApps?.list(tenantOfDemos)) ?? [],
+          });
+        });
+
         app.post('/operator/demos/validate', async (c) => {
           const g = await viewer(c, mounted, true);
           if ('response' in g) return g.response;
           const body = await bodyOf(c);
           if (!body.ok) return c.json({ valid: false, errors: body.errors, warnings: [] });
           const spec = body.spec;
+          const target = await appTarget(spec);
+          if (target && !target.ok && target.problem.code !== 'demo-service-not-hosted')
+            return c.json({
+              valid: false,
+              errors: [{ path: 'service', message: target.problem.message }],
+              warnings: [],
+            });
           const screens = new Set(demoScreens[spec.app]);
           const warnings: DemoProblem[] = [
+            ...(target && !target.ok ? [{ path: 'service', message: target.problem.message }] : []),
             ...(screens.has(spec.path)
               ? []
               : [{ path: 'path', message: 'not a known screen of the demo app' }]),
@@ -440,6 +507,9 @@ export const createDemosModule =
             return problem(c, 400, [{ path: 'change-reason', message: reasonTooShort }]);
           const body = await bodyOf(c);
           if (!body.ok) return problem(c, 400, body.errors);
+          const target = await appTarget(body.spec);
+          if (target && !target.ok && target.problem.code !== 'demo-service-not-hosted')
+            return targetProblem(c, target);
           const ifMatch = c.req.header('if-match')?.replace(/"/g, '');
           const expected = ifMatch === undefined ? undefined : Number(ifMatch);
           if (expected !== undefined && !Number.isInteger(expected))
@@ -468,6 +538,77 @@ export const createDemosModule =
             c.header('genai-task', done.task);
             return c.json(demoView(done.value), existed ? 200 : 201);
           } catch (error) {
+            return conflictOr(c, error);
+          }
+        });
+
+        app.delete('/operator/demos/:id', async (c) => {
+          const g = await viewer(c, mounted, true);
+          if ('response' in g) return g.response;
+          const reason = changeReasonOf(c) ?? '';
+          if (!isReasonLongEnough(reason))
+            return problem(c, 400, [{ path: 'change-reason', message: reasonTooShort }]);
+          const id = c.req.param('id') ?? '';
+          const ifMatch = c.req.header('if-match')?.replace(/"/g, '');
+          const expected = ifMatch === undefined ? undefined : Number(ifMatch);
+          if (expected !== undefined && !Number.isInteger(expected))
+            return problem(c, 400, [{ path: 'if-match', message: 'if-match is a version number' }]);
+          if (!(await latestDemo(store, id))) return problem(c, 404);
+          const by = actorOf(g.principal);
+          try {
+            const done = await audited(
+              g.principal,
+              'platform.demo.delete',
+              reason,
+              `demo:${id}`,
+              () =>
+                one(async () => {
+                  const current = await latestDemo(store, id);
+                  if (!current) throw new DemoRefused('id', 'no such demo');
+                  if (expected !== undefined && current.version !== expected)
+                    throw new VersionConflict(current.version, expected);
+                  await refuseOpen(id);
+                  await appendVersion<DemoSpec>(store, {
+                    kind: demoKind,
+                    scope: platformScope,
+                    id,
+                    spec: current.spec,
+                    deleted: true,
+                    by,
+                    reason,
+                    ifVersion: current.version,
+                  });
+                  const films = await recordingsOf(store, id);
+                  for (const film of films)
+                    await appendVersion<RecordingSpec>(store, {
+                      kind: recordingKind,
+                      scope: platformScope,
+                      id: film.id,
+                      spec: film.spec,
+                      deleted: true,
+                      by,
+                      reason,
+                      ifVersion: film.version,
+                    });
+                  return films;
+                }),
+            );
+            for (const film of done.value)
+              for (const file of film.spec.files)
+                await deps.blobs
+                  .delete({ tenant, path: recordingBlobPath(film.id, file.name) })
+                  .catch(() => undefined);
+            c.header('genai-task', done.task);
+            return c.body(null, 204);
+          } catch (error) {
+            if (error instanceof DemoRefused && error.path === 'recording')
+              return problem(
+                c,
+                409,
+                [{ path: error.path, message: error.message }],
+                recordingOpenType,
+              );
+            if (error instanceof DemoRefused) return problem(c, 404);
             return conflictOr(c, error);
           }
         });
@@ -558,6 +699,22 @@ export const createDemosModule =
                   'editOf is a recorded recording of this demo with its capture and edit list',
               },
             ]);
+          if (!editOf && demo.spec.app === 'service-app') {
+            const target = await appTarget(demo.spec);
+            if (target && !target.ok) return targetProblem(c, target);
+            if (!deps.demoServiceApps?.signIn)
+              return problem(
+                c,
+                409,
+                [
+                  {
+                    path: 'service',
+                    message: "the recorder signs in to a service's app only on the test tier",
+                  },
+                ],
+                serviceAppSignInOffType,
+              );
+          }
           const unsourced = claimsWithoutSource(demo.spec.claims);
           if (!silent && unsourced.length > 0)
             return problem(
@@ -602,6 +759,8 @@ export const createDemosModule =
               `demo-recording:${id}`,
               () =>
                 one(async () => {
+                  if (!(await latestDemo(store, demo.id)))
+                    throw new DemoRefused('id', 'no such demo');
                   await refuseOpen(mode === 'job' ? undefined : demo.id);
                   const settings = await settingsOf(store);
                   const base: RecordingSpec = {
@@ -698,6 +857,7 @@ export const createDemosModule =
             c.header('genai-task', done.task);
             return c.json(recordingView(done.value), 202);
           } catch (error) {
+            if (error instanceof DemoRefused && error.path === 'id') return problem(c, 404);
             if (error instanceof DemoRefused)
               return problem(
                 c,
@@ -816,8 +976,9 @@ export const createDemosModule =
           if (!principal) return problem(c, 401, [], recorderKeyType);
           if (c.req.query('status') !== 'queued')
             return problem(c, 400, [{ path: 'status', message: 'status must be queued' }]);
+          const live = new Set((await latestDemos(store)).map((d) => d.id));
           const data = (await recordingsOf(store))
-            .filter((r) => r.spec.status === 'queued')
+            .filter((r) => r.spec.status === 'queued' && live.has(r.spec.demo))
             .reverse()
             .map((r) => ({
               id: r.id,
@@ -844,6 +1005,7 @@ export const createDemosModule =
           const settings = await settingsOf(store);
           return c.json({
             ...recordingView(found),
+            ...serviceAppView(await appTarget(version.spec)),
             demoSpec: version.spec,
             settings: {
               voice: settings.voice,
@@ -851,6 +1013,67 @@ export const createDemosModule =
               tenant: settings.tenant,
               login: settings.login,
             },
+          });
+        });
+
+        app.post('/recorder/recordings/:id/app-session', async (c) => {
+          const principal = await recorder(c);
+          if (!principal) return problem(c, 401, [], recorderKeyType);
+          const found = await latestRecording(store, c.req.param('id') ?? '');
+          if (!found) return problem(c, 404);
+          if (found.spec.status !== 'running') return finished(c);
+          const version = (await demoVersions(found.spec.demo)).find(
+            (v) => v.version === found.spec.demoVersion,
+          );
+          if (!version || version.spec.app !== 'service-app' || !version.spec.service)
+            return problem(c, 400, [
+              { path: 'app', message: "only a recording of a service's app signs in to one" },
+            ]);
+          const target = await appTarget(version.spec);
+          if (!target) return problem(c, 404);
+          if (!target.ok) return targetProblem(c, target);
+          const signIn = deps.demoServiceApps?.signIn;
+          if (!signIn)
+            return problem(
+              c,
+              409,
+              [
+                {
+                  path: 'service',
+                  message: "the recorder signs in to a service's app only on the test tier",
+                },
+              ],
+              serviceAppSignInOffType,
+            );
+          const tenantOfDemos = (await settingsOf(store)).tenant ?? '';
+          const service = version.spec.service;
+          const done = await audited(
+            principal,
+            'platform.demo.app-session',
+            storedSystemReason('demoRecorder'),
+            `demo-recording:${found.id}`,
+            async () =>
+              signIn({
+                tenant: tenantOfDemos,
+                service,
+                hostname: target.app.hostname,
+                recording: found.id,
+                demo: found.spec.demo,
+                next: version.spec.path,
+              }),
+          );
+          if (!done.value)
+            return problem(
+              c,
+              409,
+              [{ path: 'service', message: `${target.app.hostname} refused the recorder` }],
+              serviceAppProblems['demo-service-not-hosted'],
+            );
+          c.header('cache-control', 'no-store');
+          return c.json({
+            hostname: target.app.hostname,
+            origin: target.app.origin,
+            signIn: done.value,
           });
         });
 
@@ -913,10 +1136,12 @@ export const createDemosModule =
             const done = await audited(
               principal,
               'platform.demo.recording.start',
-              'recorded by the demo recorder',
+              storedSystemReason('demoRecorder'),
               `demo-recording:${id}`,
               () =>
                 one(async () => {
+                  if (!(await latestDemo(store, demo.id)))
+                    throw new DemoRefused('id', 'no such demo');
                   if (claimed) {
                     const current = (await latestRecording(store, id)) ?? claimed;
                     if (current.spec.status !== 'queued')
@@ -946,6 +1171,7 @@ export const createDemosModule =
                 [{ path: error.path, message: error.message }],
                 recordingOpenType,
               );
+            if (error instanceof DemoRefused && error.path === 'id') return problem(c, 404);
             if (error instanceof DemoRefused) return finished(c);
             return conflictOr(c, error);
           }
@@ -1023,7 +1249,7 @@ export const createDemosModule =
             const done = await audited(
               principal,
               'platform.demo.recording.finish',
-              'recorded by the demo recorder',
+              storedSystemReason(status === 'failed' ? 'recordingFailed' : 'recordingRecorded'),
               `demo-recording:${g.found.id}`,
               () =>
                 one(() =>
@@ -1059,6 +1285,9 @@ export const createDemosModule =
           const settings = await settingsOf(store);
           const current = body.data.demo ? await latestDemo(store, body.data.demo) : undefined;
           if (body.data.demo && !current) return problem(c, 404);
+          const target = current ? undefined : await appTarget(body.data);
+          if (target && !target.ok && target.problem.code !== 'demo-service-not-hosted')
+            return targetProblem(c, target);
           const model = await demoWriterModel(mounted);
           if (model)
             return answerWithModel(
@@ -1289,7 +1518,7 @@ export const createDemosModule =
                 const done = await audited(
                   principal,
                   'platform.demo.recording.finish',
-                  'recorded by the demo recorder',
+                  storedSystemReason('demoRecorder'),
                   `demo-voice-sample:${voice.id}`,
                   () =>
                     one(async () => {
@@ -1348,7 +1577,7 @@ export const createDemosModule =
             const done = await audited(
               principal,
               'platform.demo.recording.finish',
-              'recorded by the demo recorder',
+              storedSystemReason('demoRecorder'),
               `demo-voice-sample:${voice.id}`,
               () =>
                 one(async () => {

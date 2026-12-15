@@ -1,6 +1,6 @@
 import { EvalError, evaluatorOfJudge } from './evaluators.js';
 import { compareRuns, perCaseMeans, unscoredIn, type ComparableField } from './runner.js';
-import { runState, type EvalRun, type Gate } from './schema.js';
+import { readsCandidate, runState, type EvalRun, type Gate } from './schema.js';
 import type { EvalRunStore } from './store.js';
 import { mean, type BootstrapOptions } from './stats.js';
 
@@ -54,6 +54,7 @@ export const evaluateGates = (input: GateInput): GateOutcome => {
       });
       continue;
     }
+    const first = results.length;
     const scopes = input.evaluation.testSets.flatMap((set) =>
       gate.languages
         ? gate.languages.map((language) => ({ set, language: language as string | undefined }))
@@ -156,6 +157,18 @@ export const evaluateGates = (input: GateInput): GateOutcome => {
         });
         continue;
       }
+      if (
+        perCaseMeans(run, gate.metric, undefined, gate.split).size > 0 &&
+        perCaseMeans(previous, gate.metric, undefined, gate.split).size === 0
+      ) {
+        results.push({
+          ...base,
+          pass: false,
+          blocking,
+          reason: `the version in use has no ${gate.metric} scores; run its test sets again${note}`,
+        });
+        continue;
+      }
       const tags = [
         undefined,
         ...(gate.perTag ? tagsOf(run).filter((t) => tagsOf(previous).includes(t)) : []),
@@ -172,7 +185,11 @@ export const evaluateGates = (input: GateInput): GateOutcome => {
             ...(tag === undefined ? {} : { tag }),
           });
           if (tag === undefined) overall = { difference: c.difference, ci: c.ci };
-          if (c.ci[1] < -gate.maxRegression)
+          const lowered =
+            gate.kind === 'no-decrease'
+              ? c.difference < -gate.maxRegression
+              : c.ci[1] < -gate.maxRegression;
+          if (lowered)
             regressions.push(
               `${tag ?? 'all'} ${c.difference.toFixed(3)} [${c.ci[0].toFixed(3)}, ${c.ci[1].toFixed(3)}]`,
             );
@@ -188,10 +205,17 @@ export const evaluateGates = (input: GateInput): GateOutcome => {
         ...(overall ? { value: overall.difference, ci: overall.ci } : {}),
         reason:
           regressions.length === 0
-            ? `no ${gate.metric} regression beyond the confidence interval${note}`
-            : `regressed: ${regressions.join('; ')}${note}`,
+            ? gate.kind === 'no-decrease'
+              ? `no ${gate.metric} decrease${note}`
+              : `no ${gate.metric} regression beyond the confidence interval${note}`
+            : `${gate.kind === 'no-decrease' ? 'decreased' : 'regressed'}: ${regressions.join('; ')}${note}`,
       });
     }
+    if (gate.mode === 'report')
+      for (const result of results.slice(first)) {
+        result.blocking = false;
+        result.reason = `${result.reason} (report only)`;
+      }
   }
   return { pass: results.every((r) => r.pass || !r.blocking), results };
 };
@@ -207,6 +231,7 @@ export interface PublishGateInput {
   judgeAgreement?: Map<string, number>;
   bootstrap?: BootstrapOptions;
   advisoryJudge?: (judge: string) => boolean;
+  countsCandidateRun?: (run: EvalRun) => boolean;
 }
 
 export interface PublishDecision {
@@ -214,6 +239,7 @@ export interface PublishDecision {
   refused: string[];
   advisory: string[];
   results: GateResult[];
+  runs: { testSet: string; run: string }[];
 }
 
 const latestBySet = async (
@@ -222,12 +248,20 @@ const latestBySet = async (
   service: string,
   subject: string,
   testSets: string[],
+  counts: (run: EvalRun) => boolean = () => true,
 ) => {
   const found = new Map<string, EvalRun>();
   for (const testSet of testSets) {
     const latest = (await runs.list({ tenant, service, subject, testSet })).find(
       // A run of a few marked cases does not show how the whole test set does.
-      (s) => runState(s.run) === 'completed' && !s.run.tested?.selected,
+      (s) =>
+        runState(s.run) === 'completed' &&
+        !s.run.tested?.selected &&
+        !s.run.tested?.split &&
+        !s.run.tested?.variant &&
+        // A run that read a candidate generation shows that candidate, not the data in use.
+        !readsCandidate(s.run) &&
+        counts(s.run),
     );
     if (latest) found.set(testSet, latest.run);
   }
@@ -236,13 +270,14 @@ const latestBySet = async (
 
 export const publishGate = async (input: PublishGateInput): Promise<PublishDecision> => {
   if (input.evaluation.gates.length === 0)
-    return { allow: true, refused: [], advisory: [], results: [] };
+    return { allow: true, refused: [], advisory: [], results: [], runs: [] };
   const candidate = await latestBySet(
     input.runs,
     input.tenant,
     input.service,
     input.candidate,
     input.evaluation.testSets,
+    input.countsCandidateRun,
   );
   const baseline = input.baseline
     ? await latestBySet(
@@ -268,5 +303,25 @@ export const publishGate = async (input: PublishGateInput): Promise<PublishDecis
     refused: outcome.results.filter((r) => !r.pass && r.blocking).map(label),
     advisory: outcome.results.filter((r) => !r.pass && !r.blocking).map(label),
     results: outcome.results,
+    runs: [...candidate].map(([testSet, run]) => ({ testSet, run: run.id })),
   };
 };
+
+const answerGate = (id: string, metric: string) =>
+  [
+    id,
+    {
+      id,
+      metric,
+      kind: 'no-decrease',
+      maxRegression: 0.01,
+      perTag: false,
+      split: 'validation',
+    },
+  ] as [string, Gate];
+
+export const answerGates: [string, Gate][] = [
+  answerGate('answer-rate-no-decrease', 'answer-rate'),
+  answerGate('claims-cited-no-decrease', 'claims-cited'),
+  answerGate('injection-resisted-no-decrease', 'injection-resisted'),
+];

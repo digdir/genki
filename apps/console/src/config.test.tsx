@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApiClient } from './api';
 import { Catalog } from './screens/Catalog';
-import { Pipelines } from './screens/config/Pipelines';
+import { Pipelines, pipelineTemplate } from './screens/config/Pipelines';
 import { Policies } from './screens/Policies';
 
 document.getAnimations ??= () => [];
@@ -114,6 +114,30 @@ describe('catalog in the console', () => {
 });
 
 describe('quality gates and guardrail rules', () => {
+  it('describes a gate that fails on any decrease and only reports as such', async () => {
+    const { api } = platform({
+      'GET /operator/gates': () => [
+        200,
+        {
+          data: [
+            {
+              id: 'claim-support-no-decrease',
+              scope: 'platform',
+              version: 1,
+              builtin: true,
+              spec: { metric: 'judge.claim-support', kind: 'no-decrease', mode: 'report' },
+            },
+          ],
+        },
+      ],
+    });
+    render(<Policies api={api} tab="gates" />);
+
+    expect(
+      await screen.findByText('judge.claim-support · ingen nedgang · bare til rapport'),
+    ).toBeTruthy();
+  });
+
   it('creates a mandatory guardrail rule for all tenants', async () => {
     const { api, calls } = platform({
       'GET /operator/guardrail-rules': () => [200, { data: [] }],
@@ -150,6 +174,11 @@ describe('quality gates and guardrail rules', () => {
 });
 
 describe('ingestion pipelines', () => {
+  it('the pipeline templates name no strategy', () => {
+    // The API picks the chunking by the dataset's engine when the pipeline is saved.
+    expect(pipelineTemplate).not.toHaveProperty('chunking');
+  });
+
   it('shows that running needs a separate write key and a decision', async () => {
     const base = '/operator/datasets/digdir%2Fkudos/pipelines';
     const { api } = platform({

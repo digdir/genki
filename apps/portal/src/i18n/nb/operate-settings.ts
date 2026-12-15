@@ -20,17 +20,11 @@ const settings = defineNamespace({
   savedFlash: '{label} er lagret ({what}). Endringen er logget.',
   loading: 'Henter innstillingene',
   heading: 'Innstillinger',
-  tenantTabsLabel: 'Innstillinger',
-  tabCommon: 'Vanlige',
   loadFailedNoDefaults:
     'Tjenestene bruker fortsatt det dere har lagret. Vi viser ikke standardverdiene i stedet, for de ville sett ut som deres.',
-  tabAll: 'Alle innstillinger',
   allIntro:
-    'Hver innstilling med nøkkel og hvor verdien kommer fra. De vanligste endrer eierne under Vanlige.',
+    'Hver innstilling med nøkkel og hvor verdien kommer fra. De vanligste endrer eierne under Innstillinger.',
   transferHeading: 'Eksporter og importer',
-  leaveAsk: 'Du har endringer som ikke er lagret. Vil du forlate siden uten å lagre?',
-  leaveGo: 'Forlat uten å lagre',
-  leaveStay: 'Bli her',
   commonAnswers: 'Språk og svar',
   commonLanguage: 'Språk tjenestene svarer på',
   commonLanguageHelp:
@@ -65,7 +59,7 @@ const settings = defineNamespace({
   commonSeeUsage: 'Se forbruket i Statistikk',
   commonSetByDigdir: 'Digdir setter denne for alle virksomheter.',
   commonAllLink:
-    'Alle innstillingene som tabell med nøkler og arv ligger under <all>Alle innstillinger</all>.',
+    'Alle innstillingene som tabell med nøkler og arv ligger under <all>Innstillingsnøkler</all> i Integrasjoner.',
   commonReadOnly: 'Du kan se innstillingene, men ikke endre dem.',
   commonSaved: 'Lagret kl. {time}.',
   commonSeeLog: 'Se endringen i Logg',
@@ -307,7 +301,7 @@ const settings = defineNamespace({
   fileMustBeYaml: 'Filen må være en YAML-fil eksportert fra plattformen.',
   downloaded: 'Filen er lastet ned. Eksporten er logget.',
   fileYaml: 'Konfigurasjonsfil (YAML)',
-  useExample: 'Bruk eksempelfil fra genki-test',
+  useExample: 'Bruk eksempelfil',
   include: 'Ta med',
   itemTenant: 'Virksomhetsinnstillinger',
   itemTenantDesc: '{count} innstillinger satt, hvorav {secrets} hemmeligheter (bare referanse)',
@@ -384,7 +378,6 @@ const settings = defineNamespace({
   wsChange: 'Endring:',
   wsTenantHelp: 'Gjelder alle tjenestene til {name} som ikke har eget valg.',
   wsServiceHelp: 'Går foran valget på virksomheten.',
-  wsOrder: 'Rekkefølgen: valget på tjenesten går foran valget på virksomheten.',
   wsFailedWith: 'Endringen ble ikke lagret: {title}',
   wsTenantSaved: 'Målform i svar er endret for {name}. Endringen er logget.',
   wsServiceSaved: 'Målform i svar er endret for {name}. Endringen er logget.',
@@ -540,7 +533,7 @@ const settingDefs = defineNamespace({
   retrieval_rerank_maxChunkLength_label: 'Lengste tekst til omrangering',
   retrieval_rerank_maxChunkLength_desc: 'I tegn per tekstbit.',
   rag_topK_label: 'Treff når tjenesten bare søker',
-  rag_topK_desc: 'Tomt bruker standarden til arbeidsmåten.',
+  rag_topK_desc: 'Tomt bruker standarden til teknikken.',
   synthesis_contextTopK_label: 'Kontekstvindu etter omrangering',
   synthesis_contextTopK_desc: 'Tekstbiter som tas med som grunnlag for svaret.',
   synthesis_maxDocs_label: 'Flest dokumenter i svaret',
@@ -550,7 +543,7 @@ const settingDefs = defineNamespace({
   synthesis_generationPrompt_label: 'Ledetekst for svaret',
   synthesis_instructions_label: 'Systemledetekst for svaret',
   synthesis_temperature_label: 'Temperatur for svaret',
-  synthesis_temperature_desc: 'Tomt bruker standarden til arbeidsmåten.',
+  synthesis_temperature_desc: 'Tomt bruker standarden til teknikken.',
   knowledge_nightWindow_label: 'Nattvindu for tungt arbeid',
   knowledge_heavyThreshold_label: 'Grense for tungt arbeid (tekstbiter)',
   knowledge_switchRetentionDays_label: 'Dager forrige søkemotor beholdes',
@@ -626,6 +619,8 @@ const settingDefs = defineNamespace({
     'Kall per minutt virksomheten kan gjøre, samlet for alle API-nøkler og personer.',
   batch_approvalLimitNok_desc:
     'Kroner en massekjøring kan anslås å koste før en som administrerer tjenester må godkjenne den med en begrunnelse. 0 slår av godkjenning.',
+  uploads_keptIdleDays_desc:
+    'Et dokument en person har lagt i «Dine dokumenter» slettes når det ikke er lest inn i et svar eller åpnet på så mange dager. Bare Digdir endrer det.',
   cat_Oppbevaring: 'Oppbevaring',
   retention_class_label: 'Hvor lenge innhold beholdes',
   retention_class_desc:

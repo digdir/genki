@@ -3,7 +3,7 @@ language: nb-NO
 voice: elevenlabs-film
 viewport: [1440, 674]
 colorScheme: light
-start: https://portal.genki-test.digdir.cloud/#/overview
+start: https://portal.genki.digdir.cloud/#/overview
 signedIn: true
 exampleData: true
 music: pulse

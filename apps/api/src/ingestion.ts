@@ -1,5 +1,11 @@
 import type { Principal, Usage } from '@genai/contracts';
 import {
+  defaultStrategy,
+  cellarNarrowing,
+  cellarOnKnowledgeOnly,
+  stortingetOnKnowledgeOnly,
+  chunkStrategyKinds,
+  isPartsStrategy,
   knowledgeSourceRefusal,
   kudosNarrowing,
   partsChunkingRefusal,
@@ -78,6 +84,8 @@ export interface IngestionReport {
   usage?: Record<string, Usage>;
   /** Source-specific facts, such as how many rows a Parquet lookup matched. */
   source?: Record<string, unknown>;
+  /** A push run that sent no job: the queued push of the same file, in this earlier run, reads it. */
+  joined?: string;
 }
 
 export interface IngestionBackend {
@@ -197,6 +205,11 @@ export interface Execution {
    * admission lasts until its files are converted.
    */
   replaces?: string;
+  /**
+   * A push run (issue 250): the documents of one upload request or file delete, written beside the
+   * pipeline's open run. It is not that open run, and is not the dataset's latest run.
+   */
+  push?: true;
 }
 
 export type JobRunResult =
@@ -240,14 +253,45 @@ export interface JobRunStore {
     execution: string;
     at: string;
   }): Promise<JobRunResult>;
+  /**
+   * Starts a push run with a `knowledge.push-2` job per document, in one transaction (issue 250).
+   * `joined` names the earlier push run whose queued jobs push every document of this one, which
+   * then ended at once; `missing` says the push queue does not exist yet.
+   */
+  push?(input: {
+    id: string;
+    dataset: string;
+    pipeline: string;
+    pipelineVersion: number;
+    backend: string;
+    startedBy: string;
+    startedAt: string;
+    admittedAt: string;
+    records: string[];
+  }): Promise<
+    { ok: true; value: Execution; joined?: string } | { ok: false; message: string; missing?: true }
+  >;
 }
+
+/** What starting a push gives: the run to watch, which is an earlier one when this one joined it. */
+export interface PushStarted {
+  run?: string;
+}
+
+export type PushPreparation =
+  | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean }
+  /** Without `push`, the dataset takes no pushes: its files are only stored. */
+  | { ok: true; push?: (records: string[]) => Promise<PushStarted> };
 
 export interface JobRuns {
   /** The datasets whose runs are jobs; #139 sets it to the datasets on `connection: knowledge`. */
   runsAsJobs(dataset: string): boolean;
   runs: JobRunStore;
-  /** Sends a `knowledge.drop` job for one generation on the knowledge server (ADR 0025). */
-  drop?(input: { tenant: string; dataset: string; generation: string }): Promise<void>;
+  /**
+   * Sends a `knowledge.drop` job: one generation on the knowledge server (ADR 0025), or a whole
+   * dataset whose deletion has committed (issue 250).
+   */
+  drop?(input: { tenant: string; dataset: string; generation?: string }): Promise<void>;
   /** Sends a `knowledge.fields` job: new fields on a dataset's stored documents (ADR 0042). */
   refreshFields?(input: { tenant: string; dataset: string; fill: string }): Promise<void>;
 }
@@ -319,6 +363,10 @@ export type PipelineResult =
   | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean };
 
 const kind = 'ingestion-pipeline';
+
+/** Why a saved pipeline on the knowledge database keeps its chunking (issue 139). */
+export const chunkingLockMessage =
+  "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with";
 const scheduleKind = 'ingestion-schedule';
 const deleteHoldKind = 'dataset-delete';
 const scheduleActor = 'platform:ingestion-schedule';
@@ -487,6 +535,15 @@ export class IngestionService {
   }
 
   /**
+   * Sends the `knowledge.drop` job that removes a deleted dataset from the knowledge server (issue
+   * 250), with the organisation of its catalog scope. Without the job queue nothing is sent; the
+   * dataset's id stays held.
+   */
+  async dropDataset(input: { scope: string; dataset: string }) {
+    await this.options.jobs?.drop?.({ tenant: input.scope, dataset: input.dataset });
+  }
+
+  /**
    * The dataset's queued, running or waiting runs, deleted pipelines' included. A replacement run
    * is left out: it converts in the background for weeks, and a delete or a field refresh does not
    * wait for it.
@@ -553,6 +610,27 @@ export class IngestionService {
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
+  /** A dataset's default strategy, parts kinds and locked pipelines, deleted ones too (issue 1276). */
+  async chunking(scope: string, dataset: string) {
+    const onKnowledge = this.options.jobs?.runsAsJobs(dataset) ?? false;
+    const refused = partsChunkingRefusal(
+      { chunking: pipelineSpec.shape.chunking.parse({ strategy: defaultStrategy(true) }) },
+      onKnowledge,
+    );
+    const kinds = Object.keys(chunkStrategyKinds).filter((k) => isPartsStrategy({ kind: k }));
+    return {
+      default: defaultStrategy(onKnowledge),
+      parts: refused
+        ? { available: false, reason: refused.message, kinds }
+        : { available: true, kinds },
+      locked: Object.fromEntries(
+        onKnowledge
+          ? (await this.pipelineIdsEver(scope, dataset)).map((id) => [id, chunkingLockMessage])
+          : [],
+      ) as Record<string, string>,
+    };
+  }
+
   async pipelineIdsEver(scope: string, dataset: string): Promise<string[]> {
     return (await this.options.store.latest({ kind, scope }))
       .filter((e) => e.id.startsWith(`${dataset}#`))
@@ -579,11 +657,13 @@ export class IngestionService {
     by: string;
     reason: string;
     ifVersion?: number;
+    /** An engine switch's rebuild or roll back: the chunking follows the generation (issue 1237). */
+    rechunk?: true;
   }): Promise<PipelineResult> {
     return this.#serial(async () => {
       if (!slug.safeParse(input.id).success)
         return { ok: false, errors: [{ path: 'id', message: 'not a valid id' }] };
-      const parsed = pipelineSpec.safeParse(input.spec);
+      const parsed = pipelineSpec.safeParse(await this.#withStrategy(input));
       if (!parsed.success)
         return {
           ok: false,
@@ -592,11 +672,18 @@ export class IngestionService {
             message: i.message,
           })),
         };
+      const onKnowledge = this.options.jobs?.runsAsJobs(input.dataset) ?? false;
       const refused =
-        partsChunkingRefusal(parsed.data, this.options.jobs?.runsAsJobs(input.dataset) ?? false) ??
-        (await this.#kudosNarrowing(input, parsed.data)) ??
+        partsChunkingRefusal(parsed.data, onKnowledge) ??
+        (parsed.data.source.kind === 'cellar' && !onKnowledge
+          ? { path: 'spec.source.kind', message: cellarOnKnowledgeOnly }
+          : undefined) ??
+        (parsed.data.source.kind === 'stortinget' && !onKnowledge
+          ? { path: 'spec.source.kind', message: stortingetOnKnowledgeOnly }
+          : undefined) ??
+        (await this.#narrowing(input, parsed.data)) ??
         (this.options.jobs?.runsAsJobs(input.dataset)
-          ? await this.#knowledgeRefusal(input, parsed.data)
+          ? await this.#knowledgeRefusal(input, parsed.data, input.rechunk === true)
           : undefined);
       if (refused) return { ok: false, errors: [refused] };
       try {
@@ -625,21 +712,52 @@ export class IngestionService {
   }
 
   /**
-   * A Kudos slice only grows, whatever engine its dataset is on: an engine switch fills the knowledge
-   * database while the dataset is still on its old engine, and two complete listings delete what a
-   * narrower slice leaves out. Compared with the last version saved, deleted or not.
+   * A spec that names no chunking strategy takes the one its pipeline was saved with, so a saved
+   * pipeline keeps chunking as before; a new pipeline takes the default of its dataset's engine
+   * (issue 1275). The strategy is stored with the spec, so a later default never reaches it.
    */
-  async #kudosNarrowing(
-    input: { scope: string; dataset: string; id: string },
-    spec: PipelineSpec,
-  ): Promise<{ path: string; message: string } | undefined> {
-    if (spec.source.kind !== 'kudos') return undefined;
+  async #withStrategy(input: { scope: string; dataset: string; id: string; spec: unknown }) {
+    const spec = input.spec;
+    if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return spec;
+    // Only a chunking left out takes a strategy: a null one is the schema's to refuse.
+    const given = (spec as { chunking?: unknown }).chunking;
+    const chunking = given === undefined ? {} : given;
+    if (typeof chunking !== 'object' || chunking === null || Array.isArray(chunking)) return spec;
+    if ((chunking as { strategy?: unknown }).strategy !== undefined) return spec;
     const previous = (
       await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
     ).at(-1);
     const before = previous ? pipelineSpec.safeParse(previous.spec) : undefined;
-    return before?.success && before.data.source.kind === 'kudos'
-      ? kudosNarrowing(before.data.source, spec.source)
+    const strategy = before?.success
+      ? before.data.chunking.strategy
+      : defaultStrategy(this.options.jobs?.runsAsJobs(input.dataset) ?? false);
+    return { ...spec, chunking: { ...chunking, strategy } };
+  }
+
+  /**
+   * A Kudos or CELLAR slice only grows, whatever engine its dataset is on: an engine switch fills
+   * the knowledge database while the dataset is still on its old engine, and two complete listings
+   * delete what a narrower slice leaves out. Compared with the last version of the same kind saved,
+   * deleted or not, so a change to another kind and back narrows nothing either.
+   */
+  async #narrowing(
+    input: { scope: string; dataset: string; id: string },
+    spec: PipelineSpec,
+  ): Promise<{ path: string; message: string } | undefined> {
+    if (spec.source.kind !== 'kudos' && spec.source.kind !== 'cellar') return undefined;
+    const sourceKind = spec.source.kind;
+    const before = (
+      await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
+    )
+      .map((version) => pipelineSpec.safeParse(version.spec))
+      .findLast((parsed) => parsed.success && parsed.data.source.kind === sourceKind);
+    if (!before?.success) return undefined;
+    if (spec.source.kind === 'kudos')
+      return before.data.source.kind === 'kudos'
+        ? kudosNarrowing(before.data.source, spec.source)
+        : undefined;
+    return before.data.source.kind === 'cellar'
+      ? cellarNarrowing(before.data.source, spec.source)
       : undefined;
   }
 
@@ -651,6 +769,7 @@ export class IngestionService {
   async #knowledgeRefusal(
     input: { scope: string; dataset: string; id: string },
     spec: PipelineSpec,
+    rechunk = false,
   ): Promise<{ path: string; message: string } | undefined> {
     const source = knowledgeSourceRefusal(spec.source.kind);
     if (source) return { path: 'spec.source.kind', message: source };
@@ -658,7 +777,7 @@ export class IngestionService {
       return {
         path: 'spec.phrases',
         message:
-          'search phrases cannot fill a dataset on the knowledge database until recipes hold them',
+          'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them',
       };
     const others = (await this.options.store.latest({ kind, scope: input.scope })).filter(
       (e) =>
@@ -678,11 +797,14 @@ export class IngestionService {
       await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
     ).at(-1);
     const before = previous ? pipelineSpec.safeParse(previous.spec) : undefined;
-    if (before?.success && JSON.stringify(before.data.chunking) !== JSON.stringify(spec.chunking))
+    if (
+      !rechunk &&
+      before?.success &&
+      JSON.stringify(before.data.chunking) !== JSON.stringify(spec.chunking)
+    )
       return {
         path: 'spec.chunking',
-        message:
-          "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with",
+        message: chunkingLockMessage,
       };
     return undefined;
   }
@@ -723,6 +845,87 @@ export class IngestionService {
       .map((r) => r.execution);
   }
 
+  /**
+   * Why a run may not start now, as a run start refuses: in lockdown without a configured key,
+   * while the dataset is being deleted, and while an engine switch holds it.
+   */
+  async #startRefusal(dataset: string, principal: Principal | undefined, what: string) {
+    if (this.options.admits && !this.options.admits(principal)) {
+      this.options.onRefused?.(`${ingestionLockedMessage}; ${what}`);
+      return {
+        ok: false as const,
+        errors: [{ path: 'principal', message: ingestionLockedMessage }],
+      };
+    }
+    if (await this.#deleting(dataset))
+      return {
+        ok: false as const,
+        conflict: true,
+        errors: [{ path: 'dataset', message: deleteHoldMessage(dataset) }],
+      };
+    const holder = await this.#held(dataset);
+    if (holder)
+      return {
+        ok: false as const,
+        conflict: true,
+        errors: [{ path: 'dataset', message: switchHoldMessage(dataset, holder) }],
+      };
+    return undefined;
+  }
+
+  /**
+   * Prepares a push of uploaded or deleted files (issue 250), before anything is stored: refused as
+   * a run start is; for a dataset on the knowledge database whose upload pipeline has had a full
+   * run that succeeded, a `push` that starts one push run for the documents. Any other dataset
+   * gets no `push`, and its files are only stored, for a full run to read.
+   */
+  async preparePush(input: {
+    scope: string;
+    dataset: string;
+    by: string;
+    principal?: Principal;
+  }): Promise<PushPreparation> {
+    const jobs = this.options.jobs;
+    const start = jobs?.runs.push?.bind(jobs.runs);
+    if (!jobs?.runsAsJobs(input.dataset) || !start) return { ok: true };
+    const pipeline = (await this.list(input.scope, input.dataset)).find(
+      (p) => p.spec.source.kind === 'upload' && p.spec.enabled,
+    );
+    if (!pipeline) return { ok: true };
+    // A generation is built and attached by its first full run: until one has succeeded, a full
+    // run reads the files, so they are searchable once it ends.
+    const built = (await this.executions(input.dataset, pipeline.id)).some(
+      (run) => run.status === 'succeeded' && !run.push && !run.replaces,
+    );
+    if (!built) return { ok: true };
+    const refused = await this.#startRefusal(
+      input.dataset,
+      input.principal,
+      `a push into ${input.dataset} by ${input.by} did not run`,
+    );
+    if (refused) return refused;
+    return {
+      ok: true,
+      push: async (records) => {
+        const now = this.#now();
+        const started = await start({
+          id: this.options.newId?.() ?? crypto.randomUUID(),
+          dataset: pipeline.dataset,
+          pipeline: pipeline.id,
+          pipelineVersion: pipeline.version,
+          backend: this.options.backend.name,
+          startedBy: input.by,
+          startedAt: now,
+          admittedAt: now,
+          records,
+        });
+        if (started.ok) return { run: started.joined ?? started.value.id };
+        if (started.missing) return {};
+        throw new Error(started.message);
+      },
+    };
+  }
+
   async execute(input: {
     pipeline: Pipeline;
     target: IngestionTarget;
@@ -733,25 +936,12 @@ export class IngestionService {
     | { ok: true; value: Execution; done: Promise<Execution> }
     | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean }
   > {
-    if (this.options.admits && !this.options.admits(input.principal)) {
-      this.options.onRefused?.(
-        `${ingestionLockedMessage}; ${input.pipeline.dataset}/${input.pipeline.id} by ${input.by} did not run`,
-      );
-      return { ok: false, errors: [{ path: 'principal', message: ingestionLockedMessage }] };
-    }
-    if (await this.#deleting(input.pipeline.dataset))
-      return {
-        ok: false,
-        conflict: true,
-        errors: [{ path: 'dataset', message: deleteHoldMessage(input.pipeline.dataset) }],
-      };
-    const holder = await this.#held(input.pipeline.dataset);
-    if (holder)
-      return {
-        ok: false,
-        conflict: true,
-        errors: [{ path: 'dataset', message: switchHoldMessage(input.pipeline.dataset, holder) }],
-      };
+    const refused = await this.#startRefusal(
+      input.pipeline.dataset,
+      input.principal,
+      `${input.pipeline.dataset}/${input.pipeline.id} by ${input.by} did not run`,
+    );
+    if (refused) return refused;
     const backend = this.options.backend;
     const status = this.availability(input.target, input.pipeline);
     if (!status.available)

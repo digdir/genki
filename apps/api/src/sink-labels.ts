@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { hmacFor } from '@genai/crypto-policy/node';
 import {
   evaluatorOfJudge,
   sinkAgreement,
@@ -169,7 +169,7 @@ export const sinkLabels = (deps: SinkLabelDeps) => {
     const key = await deps.store.pseudonymKey(tenant);
     // A label without an author is someone the platform cannot tell apart: one pseudonym each.
     const pseudonymOf = (author: string | undefined, annotation: string) =>
-      `pseudonym:${createHmac('sha256', key)
+      `pseudonym:${hmacFor('pseudonym', key)
         .update(author ?? `annotation:${annotation}`)
         .digest('hex')
         .slice(0, 12)}`;

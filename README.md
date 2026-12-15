@@ -1,9 +1,11 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/genki-dark.png">
-  <img src="docs/images/genki.png" alt="Genki" width="520">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/genki-logo-robot-dark.svg">
+    <img src="docs/images/genki-logo-robot-light.svg" alt="Genki" width="500px">
+  </picture>
+</p>
 
 [![Status: exploration, not in production](https://img.shields.io/badge/status-exploration%2C%20not%20in%20production-E5AA20)](#status)
 [![CI](https://img.shields.io/github/actions/workflow/status/digdir/genki/ci.yml?branch=main&label=ci)](https://github.com/digdir/genki/actions/workflows/ci.yml?query=branch%3Amain)
@@ -20,7 +22,7 @@
 </div>
 
 > [!NOTE]
-> **An exploration (proof of concept), not in production.** It is intended as a joint national solution for stat and kommune, together with KS and KS Digital, not only from Digdir. There is one test environment in Azure; locally, login and rights are mocked. See [Status](#status) before you rely on it.
+> **An exploration (proof of concept), not in production.** It is intended as a joint national solution for stat and kommune, together with KS and KS Digital, not only from Digdir. genki runs as one environment in Azure; locally, login and rights are mocked. See [Status](#status) before you rely on it.
 
 This repository explores shared building blocks for generative AI in the Norwegian public sector. An organisation describes a service in a short definition: what it is for, which documents it may search, which model answers, and where people can reach it. The platform runs it, with sources, access control, cost tracking and quality checks.
 
@@ -65,23 +67,23 @@ Open the portal at <http://localhost:5173>, log in as **Kari Testansatt**, open 
 
 ## Documentation map
 
-| Doc                                                                          | Use it for                                                                                                                                                                           |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [digdir.github.io/genki](https://digdir.github.io/genki/)                    | The documentation site, in Norwegian: building blocks, flows and the target picture, for leaders, service owners and architects. Source in [`apps/docs`](apps/docs/)                 |
-| [`docs/development.md`](docs/development.md)                                 | Running locally in detail: ports, dev mode, test persons, secrets, tests, package layout                                                                                             |
-| [`docs/api/README.md`](docs/api/README.md)                                   | The HTTP API: sign-in, rights, errors, and a guide per area                                                                                                                          |
-| [`docs/build-a-frontend.md`](docs/build-a-frontend.md)                       | The shortest path to your own frontend                                                                                                                                               |
-| [`docs/run-your-own-frontend.md`](docs/run-your-own-frontend.md)             | A frontend your team runs itself, registered in genki, with Ansattporten login                                                                                                       |
-| [`docs/frontend-contract.md`](docs/frontend-contract.md)                     | Every field and rule a frontend relies on                                                                                                                                            |
-| [`docs/bring-your-own-logic.md`](docs/bring-your-own-logic.md)               | A tool step or a whole engine you run yourself                                                                                                                                       |
-| [`apps/admin-mcp`](apps/admin-mcp/README.md)                                 | An MCP server that lets a coding agent work on services through the API, as you                                                                                                      |
-| [`docs/architecture/system-atlas.html`](docs/architecture/system-atlas.html) | Every module, what it does and what it talks to. Open it locally in a browser                                                                                                        |
-| [`docs/adr/`](docs/adr/)                                                     | Architecture decisions. Start with [0001](docs/adr/0001-foundations.md), [0023](docs/adr/0023-extension-model.md) and [0031](docs/adr/0031-services-variants-and-ways-of-working.md) |
-| [`docs/security/`](docs/security/README.md)                                  | Reporting a vulnerability, what genki protects, what operators must configure, key rotation and hardening                                                                            |
-| [`docs/security/assurance-case.md`](docs/security/assurance-case.md)         | The threat model, trust boundaries and why the security requirements hold                                                                                                            |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md)                                         | Branches, checks, coding standards and pull requests                                                                                                                                 |
-| [`ROADMAP.md`](ROADMAP.md)                                                   | What the next year intends, and what genki will not do                                                                                                                               |
-| [`ACCESSIBILITY.md`](ACCESSIBILITY.md)                                       | Our accessibility commitment, where we are, known limitations, and how to report a barrier                                                                                           |
+| Doc                                                                  | Use it for                                                                                                                                                                           |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [digdir.github.io/genki](https://digdir.github.io/genki/)            | The documentation site, in Norwegian: building blocks, flows and the target picture, for leaders, service owners and architects. Source in [`apps/docs`](apps/docs/)                 |
+| [`docs/development.md`](docs/development.md)                         | Running locally in detail: ports, dev mode, test persons, secrets, tests, package layout                                                                                             |
+| [`docs/api/README.md`](docs/api/README.md)                           | The HTTP API: sign-in, rights, errors, and a guide per area                                                                                                                          |
+| [`docs/build-a-frontend.md`](docs/build-a-frontend.md)               | The shortest path to your own frontend                                                                                                                                               |
+| [`docs/run-your-own-frontend.md`](docs/run-your-own-frontend.md)     | A frontend your team runs itself, registered in genki, with Ansattporten login                                                                                                       |
+| [`docs/frontend-contract.md`](docs/frontend-contract.md)             | Every field and rule a frontend relies on                                                                                                                                            |
+| [`docs/bring-your-own-logic.md`](docs/bring-your-own-logic.md)       | A tool step or a whole engine you run yourself                                                                                                                                       |
+| [`apps/admin-mcp`](apps/admin-mcp/README.md)                         | An MCP server that lets a coding agent work on services through the API, as you                                                                                                      |
+| [`docs/architecture/modules/`](docs/architecture/modules/)           | Every module, what it does and what it talks to. Open Systematlas in the console, or run `npm run atlas:build` and open `docs/architecture/system-atlas.html` in a browser           |
+| [`docs/adr/`](docs/adr/)                                             | Architecture decisions. Start with [0001](docs/adr/0001-foundations.md), [0023](docs/adr/0023-extension-model.md) and [0031](docs/adr/0031-services-variants-and-ways-of-working.md) |
+| [`docs/security/`](docs/security/README.md)                          | Reporting a vulnerability, what genki protects, what operators must configure, key rotation and hardening                                                                            |
+| [`docs/security/assurance-case.md`](docs/security/assurance-case.md) | The threat model, trust boundaries and why the security requirements hold                                                                                                            |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md)                                 | Branches, checks, coding standards and pull requests                                                                                                                                 |
+| [`ROADMAP.md`](ROADMAP.md)                                           | What the next year intends, and what genki will not do                                                                                                                               |
+| [`ACCESSIBILITY.md`](ACCESSIBILITY.md)                               | Our accessibility commitment, where we are, known limitations, and how to report a barrier                                                                                           |
 
 ## Repository layout
 
@@ -89,7 +91,7 @@ Open the portal at <http://localhost:5173>, log in as **Kari Testansatt**, open 
 - **`apps/api/config/local/`**: the definitions the API publishes at startup: services, flows, models, prices, datasets, test persons. Services in `dev-services/` are published only in development mode
 - **`packages/`**: the kernel, definitions, ports, providers, strategies, channel adapters and platform services, each behind a contract ([layout](docs/development.md#repository-layout))
 - **`docs/`**: the API guides, frontend contract, ADRs and the System Atlas
-- **`infra/`**: the Azure setup for the test environment
+- **`infra/`**: the Azure setup for genki's one environment
 - **`scripts/`**: setup, running everything locally, and building the atlas
 
 ---
@@ -157,7 +159,7 @@ Press Ctrl-C in the terminal running `npm start`. Postgres and the knowledge ser
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
-    <img src="docs/images/architecture.svg" alt="Architecture: sign-in and access on the left; interfaces and channels, AI services, the kernel and ways of working, and data and tools stacked in the middle on an application platform; model routing and the models on the right" width="100%">
+    <img src="docs/images/architecture.svg" alt="Architecture: sign-in and access on the left; interfaces and channels, AI services, the kernel and techniques, and data and tools stacked in the middle on an application platform; model routing and the models on the right" width="100%">
   </picture>
 </p>
 
@@ -182,20 +184,20 @@ The platform's operators choose the models. Your organisation adds its data and 
 
 ### Five words
 
-The platform uses five nouns, the same in the portal, the API and the docs ([ADR 0031](docs/adr/0031-services-variants-and-ways-of-working.md)).
+The platform uses five nouns, the same in the portal, the API and the docs ([ADR 0031](docs/adr/0031-services-variants-and-ways-of-working.md), [ADR 0084](docs/adr/0084-techniques-are-step-flows-with-slots-and-presets.md)).
 
-| Word               | Norwegian   | What it is                                                                           |
-| ------------------ | ----------- | ------------------------------------------------------------------------------------ |
-| **Service**        | Tjeneste    | What people and integrations pick, such as Kunnskapsassistenten                      |
-| **Variant**        | Variant     | Another way to use the same service: a faster model, search only, a specialised flow |
-| **Way of working** | Arbeidsmåte | How a variant answers: a ready-made strategy with settings, or a step flow           |
-| **Step**           | Steg        | One step in a step flow                                                              |
-| **Building block** | Byggekloss  | Something in the catalogue: a model, a dataset, a tool or a skill                    |
+| Word               | Norwegian  | What it is                                                                                   |
+| ------------------ | ---------- | -------------------------------------------------------------------------------------------- |
+| **Service**        | Tjeneste   | What people and integrations pick, such as Kunnskapsassistenten                              |
+| **Variant**        | Variant    | Another way to use the same service: a faster model, search only, a specialised flow         |
+| **Technique**      | Teknikk    | The steps a variant follows to make its answer: a built-in one with settings, or a step flow |
+| **Step**           | Steg       | One step in a step flow                                                                      |
+| **Building block** | Byggekloss | Something in the catalogue: a model, a dataset, a tool or a skill                            |
 
-In the portal, each variant shows its way of working as plain steps, so a service owner can see what it does without reading configuration:
+In the portal, each variant shows its technique as plain steps, so a service owner can see what it does without reading configuration:
 
 <p align="center">
-  <img src="docs/images/portal-variants.png" alt="The Varianter section of a service in the portal: the standard variant, its names, and its way of working as four steps: plan, search and read, check the sources, answer" width="560">
+  <img src="docs/images/portal-variants.png" alt="The Varianter section of a service in the portal: the standard variant, its names, and its technique as four steps: plan, search and read, check the sources, answer" width="560">
 </p>
 
 ### From draft to answer
@@ -250,7 +252,7 @@ Three variants, one service:
 | Change                                                      | How                                                                                    |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | A new service, variant, prompt, dataset choice or guardrail | Definition, in the portal or YAML, versioned with a reason                             |
-| A variant with its own flow of steps                        | Step flow, picked as the variant's way of working                                      |
+| A variant with its own flow of steps                        | Step flow, picked as the variant's technique                                           |
 | A new model, an OpenAI-compatible vendor, prices            | `models.yaml`, `prices.yaml`                                                           |
 | A dataset on another search engine                          | `knowledge.yaml` ([ADR 0025](docs/adr/0025-search-engine-switching.md))                |
 | A tool from an MCP server, an OpenAPI spec or an A2A agent  | Tool connection, then the service's tools                                              |
@@ -277,18 +279,18 @@ sequenceDiagram
   FE->>API: POST /api/feedback
 ```
 
-| Channel           | Routes                                                                |
-| ----------------- | --------------------------------------------------------------------- |
-| OpenAI-compatible | `GET /v1/models`, `POST /v1/chat/completions`                         |
-| MCP               | `POST /api/mcp`, one tool per variant                                 |
-| A2A               | `GET /a2a`, agent cards, `POST /a2a/:agent`                           |
-| REST              | `/api/datasets`, `/api/facets`, `/api/conversations`, `/api/feedback` |
-| Administration    | Everything else, documented in `/openapi.json` and at `/reference`    |
+| Channel           | Routes                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| OpenAI-compatible | `GET /v1/models`, `POST /v1/chat/completions`                                           |
+| MCP               | `POST /api/mcp`, one tool per variant                                                   |
+| A2A               | `GET /a2a`, agent cards, `POST /a2a/:agent`                                             |
+| REST              | `/api/datasets`, `/api/facets`, `/api/documents`, `/api/conversations`, `/api/feedback` |
+| Administration    | Everything else, documented in `/openapi.json` and at `/reference`                      |
 
 Authentication:
 
 - **A system** sends an API key as `X-API-Key` or `Authorization: Bearer`. Keys are made in the portal, under **Tilgang** (Access). A Maskinporten token works instead of a key when Maskinporten is configured.
-- **A person** signs in with Ansattporten. Their rights come from Altinn for each organisation, or, where Altinn is off, from the Entra groups they are in.
+- **A person** signs in with Ansattporten. Their rights come from Altinn for each organisation, or, for an Entra ID login, from the Entra groups they are in.
 
 Details are in [docs/api/README.md](docs/api/README.md).
 
@@ -320,7 +322,7 @@ Definitions live in the database once published. The files in `apps/api/config/l
 
 ### Deployment
 
-The test environment in Azure is deployed from `main` by running the `deploy` workflow by hand (`gh workflow run deploy.yml`), using [`infra/`](infra/README.md). There is no production environment.
+genki's one environment in Azure is deployed from `main` by running the `deploy` workflow by hand (`gh workflow run deploy.yml`), using [`infra/`](infra/README.md). There is no separate test or production environment.
 
 ### Troubleshooting
 
@@ -338,9 +340,9 @@ An exploration (proof of concept), not a production service.
 
 | Area                       | Where it stands                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Running**                | One test environment in Azure, on `genki.digdir.cloud` (`portal.`, `console.` and `api.`), deployed from `main` by hand. No production environment.                                                                                                                                                                                                                                                                             |
-| **Login and rights**       | The test environment signs in through Ansattporten with an Entra ID login, and rights come from Entra groups in Digdir (991825827). Altinn rights are off there for now. Locally, login and rights are mocked in development mode.                                                                                                                                                                                              |
-| **Hosted assistants**      | Kunnskapsassistenten runs as a hosted assistant on `kunnskap.apps.genki.digdir.cloud` ([ADR 0061](docs/adr/0061-genki-hosts-a-services-assistant.md), proposed).                                                                                                                                                                                                                                                                |
+| **Running**                | One environment in Azure, on `genki.digdir.cloud` (`portal.`, `console.` and `api.`), deployed from `main` by hand.                                                                                                                                                                                                                                                                                                             |
+| **Login and rights**       | genki signs in through production Ansattporten with an Entra ID login, and, with `ALTINN_PDP_URL` set to production Altinn (Maskinporten client and Altinn resource configured), rights for ID-porten logins come from Altinn, and an Entra ID login in the configured Entra groups still gets its rights from the groups. Locally, login and rights are mocked in development mode.                                            |
+| **Hosted assistants**      | A service published with an interface gets its own address, `<service>.apps.<zone>` ([ADR 0061](docs/adr/0061-genki-hosts-a-services-assistant.md), [ADR 0062](docs/adr/0062-a-service-owner-adds-a-hostname.md)). Kunnskapsassistenten's own app talks only to genki, and genki also hosts it as the `kunnskapsassistenten` service. Both are test deployments with no real users.                                             |
 | **Search**                 | Datasets such as Kudos are on genki's own knowledge server, Postgres with pgvector ([ADR 0042](docs/adr/0042-the-knowledge-database.md), proposed).                                                                                                                                                                                                                                                                             |
 | **Replacing headless-rag** | Every capability of [digdir-headless-rag](https://github.com/digdir/digdir-headless-rag) is covered or a written difference in [ADR 0017](docs/adr/0017-parity-scope-and-intentional-divergences.md). On a draft test set nobody has reviewed yet, the judge score shows no significant difference (platform minus headless-rag: -0.03, 95% CI -0.09 to 0.03; [report](apps/parity/reports/rerun-citations/quality-report.md)). |
 | **Decisions**              | Each [ADR](docs/adr/)'s status line says what is built and what is missing.                                                                                                                                                                                                                                                                                                                                                     |

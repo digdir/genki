@@ -892,6 +892,15 @@ a.dstudio-crumb:hover {
   font-size: 13px;
 }
 
+.dstudio-host {
+  color: var(--ds-color-neutral-text-subtle);
+  font-size: 13px;
+}
+
+.dstudio-host.is-bad {
+  color: var(--ds-color-danger-text-subtle);
+}
+
 .dstudio-body {
   flex: 1;
   min-height: 0;
@@ -975,6 +984,11 @@ a.dstudio-crumb:hover {
   border-color: transparent;
   background: var(--ds-color-accent-base-default);
   color: var(--ds-color-accent-base-contrast-default);
+}
+
+.dchat-list {
+  margin: var(--ds-size-1) 0 0;
+  padding-inline-start: var(--ds-size-5);
 }
 
 .dchat-note {
@@ -1186,6 +1200,15 @@ a.dstudio-crumb:hover {
   min-height: 44px;
   max-height: 140px;
   resize: none;
+}
+
+.dchat-count {
+  color: var(--ds-color-neutral-text-subtle);
+  font-size: 12.5px;
+}
+
+.dchat-count.is-over {
+  color: var(--ds-color-danger-text-default);
 }
 
 .mini-button {

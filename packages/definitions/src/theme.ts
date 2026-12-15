@@ -50,12 +50,22 @@ export const themeLayer = z.strictObject({
 
 export type ThemeLayer = z.output<typeof themeLayer>;
 
+export const themeDecorations = z.strictObject({
+  christmas: z.boolean(),
+  until: z.iso.date().optional(),
+});
+export type ThemeDecorations = z.output<typeof themeDecorations>;
+
+export const serviceThemeLayer = themeLayer.extend({ decorations: themeDecorations.optional() });
+export type ServiceThemeLayer = z.output<typeof serviceThemeLayer>;
+
 export interface EffectiveTheme {
   colors: Record<ThemeColorName, string>;
   borderRadius: number;
   typography: { fontFamily: (typeof themeFonts)[number] };
   colorScheme: ThemeColorScheme;
   shell: ThemeShell;
+  decorations?: ThemeDecorations;
 }
 
 export const digdirTheme: EffectiveTheme = {
@@ -72,30 +82,31 @@ export const digdirTheme: EffectiveTheme = {
   shell: {},
 };
 
-export const effectiveTheme = (...layers: (ThemeLayer | null | undefined)[]): EffectiveTheme =>
-  layers.reduce<EffectiveTheme>(
-    (below, layer) =>
-      layer
-        ? {
-            colors: Object.fromEntries(
-              themeColorNames.map((name) => [
-                name,
-                (layer.colors?.[name] ?? below.colors[name]).toUpperCase(),
-              ]),
-            ) as Record<ThemeColorName, string>,
-            borderRadius: layer.borderRadius ?? below.borderRadius,
-            typography: { fontFamily: layer.typography?.fontFamily ?? below.typography.fontFamily },
-            colorScheme: layer.colorScheme ?? below.colorScheme,
-            shell: Object.fromEntries(
-              themeShellNames.flatMap((name) => {
-                const value = layer.shell?.[name] ?? below.shell[name];
-                return value === undefined ? [] : [[name, value]];
-              }),
-            ),
-          }
-        : below,
-    digdirTheme,
-  );
+export const effectiveTheme = (
+  ...layers: (ServiceThemeLayer | null | undefined)[]
+): EffectiveTheme =>
+  layers.reduce<EffectiveTheme>((below, layer) => {
+    if (!layer) return below;
+    const decorations = layer.decorations ?? below.decorations;
+    return {
+      colors: Object.fromEntries(
+        themeColorNames.map((name) => [
+          name,
+          (layer.colors?.[name] ?? below.colors[name]).toUpperCase(),
+        ]),
+      ) as Record<ThemeColorName, string>,
+      borderRadius: layer.borderRadius ?? below.borderRadius,
+      typography: { fontFamily: layer.typography?.fontFamily ?? below.typography.fontFamily },
+      colorScheme: layer.colorScheme ?? below.colorScheme,
+      shell: Object.fromEntries(
+        themeShellNames.flatMap((name) => {
+          const value = layer.shell?.[name] ?? below.shell[name];
+          return value === undefined ? [] : [[name, value]];
+        }),
+      ),
+      ...(decorations?.christmas ? { decorations } : {}),
+    };
+  }, digdirTheme);
 
 export const isDefaultTheme = (theme: EffectiveTheme) =>
   themeColorNames.every((name) => theme.colors[name] === digdirTheme.colors[name]) &&

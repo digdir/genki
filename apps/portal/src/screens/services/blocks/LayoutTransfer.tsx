@@ -1,5 +1,6 @@
 import {
   Button,
+  Dropdown,
   Field,
   Heading,
   Label,
@@ -9,6 +10,8 @@ import {
 } from '@digdir/designsystemet-react';
 import type { AssistantLayout, LayoutProblem, ProfileData } from '@genai/ui-blocks/builder';
 import { useId, useState } from 'react';
+import { MenuElipsisHorizontalIcon } from '@navikt/aksel-icons';
+import { Icon } from '../../../components/Icon';
 import { useT, type PlainKey, type T } from '../../../i18n';
 import { blockLabel } from './BlocksPanel';
 import { layoutJson, readLayout } from './layoutStore';
@@ -258,5 +261,42 @@ export const LayoutTransfer = ({
         </div>
       ) : null}
     </section>
+  );
+};
+
+export const LayoutJsonAction = ({
+  layout,
+  onPaste,
+}: {
+  layout: AssistantLayout;
+  onPaste: (layout: AssistantLayout) => void;
+}) => {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="stack-sm">
+      <div className="blocks-transfer-menu">
+        <Dropdown.TriggerContext>
+          <Dropdown.Trigger
+            variant="tertiary"
+            data-size="sm"
+            icon
+            aria-label={t('builderBlocks.transferTitle')}
+          >
+            <Icon icon={MenuElipsisHorizontalIcon} />
+          </Dropdown.Trigger>
+          <Dropdown placement="bottom-end" data-size="sm">
+            <Dropdown.List>
+              <Dropdown.Item>
+                <Dropdown.Button onClick={() => setOpen((now) => !now)}>
+                  {t('builderBlocks.transferTitle')}
+                </Dropdown.Button>
+              </Dropdown.Item>
+            </Dropdown.List>
+          </Dropdown>
+        </Dropdown.TriggerContext>
+      </div>
+      {open ? <LayoutTransfer layout={layout} onPaste={onPaste} /> : null}
+    </div>
   );
 };

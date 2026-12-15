@@ -72,6 +72,25 @@ const scripted = (answers: ChatResult[]) => {
 };
 
 describe('the demo director tools', () => {
+  it("lists the focus targets of a service's app with its screens, and none for the portal", () => {
+    const targets = [{ target: 'spørsmålsfeltet', focus: ['role', 'textbox', 'Spørsmål til'] }];
+    const app = session(accepting, {
+      demo: { ...input().demo, app: 'service-app', path: '/' },
+      screens: ['/', '/innstillinger'],
+      targets,
+    });
+
+    expect(call(app, 'list_screens')).toEqual({
+      app: 'service-app',
+      screens: ['/', '/innstillinger'],
+      targets,
+    });
+    expect(call(session(), 'list_screens')).toEqual({
+      app: 'portal',
+      screens: ['/#/playground', '/#/services'],
+    });
+  });
+
   it('changes the fields of one scene and keeps its clicks', () => {
     const s = session();
     expect(call(s, 'update_scene', { sceneId: 's1', fields: { say: 'Vi velger.' } })).toMatchObject(

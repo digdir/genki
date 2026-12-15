@@ -271,7 +271,7 @@ describe('flags per organisation', () => {
       data: { key: string; on: boolean; owner: string; tenant: unknown; people: unknown[] }[];
     }>(await send(`/operator/tenants/${other}/flags`, 'drift'));
 
-    expect(body.data).toMatchObject([
+    expect(body.data.filter((f) => f.tenant !== null || f.people.length > 0)).toMatchObject([
       {
         key: 'blockStudio',
         on: true,

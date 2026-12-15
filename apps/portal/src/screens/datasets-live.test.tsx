@@ -71,24 +71,6 @@ const renderLive = async (path: string, fetch: typeof globalThis.fetch) => {
 const veiledere = `#/datasets/${encodeURIComponent('999888777/veiledere')}`;
 const nettsider = `#/datasets/${encodeURIComponent('999888777/nettsider')}`;
 
-describe('live datasets list', () => {
-  it('reads the tenant dataset API for source, documents and last ingestion', async () => {
-    const { calls, fetch } = recorded();
-    await renderLive('#/datasets', fetch);
-    const list = await screen.findByRole('table', { name: 'Dokumentsamlinger' });
-    expect(calls.some((c) => c.url.endsWith('/tenants/999888777/datasets'))).toBe(true);
-    expect(calls.some((c) => /\/api\/datasets(\/|$)/.test(c.url))).toBe(false);
-    const row = within(list).getByRole('link', { name: 'Veiledere og rundskriv' }).closest('tr');
-    expect(within(row as HTMLElement).getByText('Opplastede filer · Egne')).toBeTruthy();
-    expect(within(row as HTMLElement).getByText('6')).toBeTruthy();
-    expect(screen.queryByText('Ukjent kilde')).toBeNull();
-    expect(within(list).getByRole('link', { name: 'Kudos-rapporter' }).getAttribute('href')).toBe(
-      `#/datasets/${encodeURIComponent('digdir/kudos')}`,
-    );
-    expect(screen.getByRole('button', { name: /Ny dokumentsamling/ })).toBeTruthy();
-  });
-});
-
 describe('live new dataset', () => {
   it('a new dataset in the portal defaults to kunnskapsserveren', async () => {
     const { calls, fetch } = recorded();
@@ -153,9 +135,10 @@ describe('live new dataset', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Nettsidene våre' })).toBeTruthy();
-    expect(window.location.hash).toBe(
-      `#/datasets/${encodeURIComponent('999888777/nettsidene-vare')}`,
+    await waitFor(() =>
+      expect(window.location.hash).toBe(
+        `#/building-blocks/knowledge/${encodeURIComponent('999888777/nettsidene-vare')}`,
+      ),
     );
     const writes = calls.filter((c) => c.method !== 'GET');
     expect(writes.map((c) => `${c.method} ${c.url.replace(/^\/api/, '')}`)).toEqual([
@@ -182,16 +165,6 @@ describe('live new dataset', () => {
       },
       schedule: 'weekly',
     });
-
-    const result = await screen.findByRole('heading', { name: 'Innlesingen er ferdig' });
-    const alert = result.closest('.ds-alert') as HTMLElement;
-    expect(alert.textContent).toContain('6 dokumenter er lest inn. 1 ble hoppet over:');
-    expect(
-      within(alert).getByText(
-        'Filen har ikke tekst vi kan lese, for eksempel et skannet dokument.',
-      ),
-    ).toBeTruthy();
-    expect(screen.getByText(/ · 6 dokumenter i søkemotoren$/)).toBeTruthy();
   });
 
   it('uploads the chosen files before the first ingestion and leaves out unreadable ones', async () => {
@@ -219,7 +192,7 @@ describe('live new dataset', () => {
       target: { value: 'Høringssvarene skal kunne søkes i' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
-    await screen.findByRole('heading', { level: 1, name: 'Høring' });
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/building-blocks\/knowledge\//));
     const upload = calls.find((c) => c.url.endsWith('/datasets/horing/uploads'));
     expect(upload?.method).toBe('POST');
     expect(upload?.body).toEqual(['Svar.pdf']);
@@ -229,9 +202,6 @@ describe('live new dataset', () => {
       source: { kind: 'upload' },
       schedule: 'none',
     });
-    expect(
-      await screen.findByText(/1 dokumenter er lest inn\. Ingen ble hoppet over\./),
-    ).toBeTruthy();
   });
 
   it('explains a refused Kudos pipeline and keeps the dataset id when trying again', async () => {
@@ -265,7 +235,7 @@ describe('live new dataset', () => {
     expect(screen.queryByText(/needs document types/)).toBeNull();
     refuse = false;
     fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
-    await screen.findByRole('heading', { level: 1, name: 'Evalueringer' });
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/building-blocks\/knowledge\//));
     expect(calls.filter((c) => c.url.includes('/catalog/dataset/'))).toHaveLength(1);
     expect(
       calls.filter((c) => c.method === 'POST' && c.url.endsWith('/pipelines')).at(-1)?.body,
@@ -343,7 +313,7 @@ describe('live new dataset', () => {
     await within(storage).findByText(/norsk-embed, som kjører i Norge/);
     expect(storage.textContent).toContain('kan brukes av alle tjenester');
     fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
-    await screen.findByRole('heading', { level: 1, name: 'Sider' });
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/building-blocks\/knowledge\//));
     expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({
       residency: 'norway',
       embedding: { model: 'tenant/norsk-embed', dimensions: 768 },
@@ -361,7 +331,7 @@ describe('live new dataset', () => {
     await within(storage).findByText(/ingen vektormodell satt opp/);
     expect(storage.textContent).not.toMatch(/EU\/EØS eller|text-embedding/);
     fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
-    await screen.findByRole('heading', { level: 1, name: 'Sider' });
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/building-blocks\/knowledge\//));
     const created = calls.find((c) => c.method === 'PUT')?.body as Record<string, unknown>;
     expect(created.embedding).toBeUndefined();
     expect(created.residency).toBe('global');
@@ -405,7 +375,7 @@ describe('live dataset detail', () => {
     expect(within(runs).getByRole('heading', { name: '2 filer kunne ikke leses' })).toBeTruthy();
     expect(
       within(skipped).getByRole('row', {
-        name: 'Skannet vedtak 2019.pdf Filen har ikke tekst vi kan lese, for eksempel et skannet dokument.',
+        name: 'Skannet vedtak 2019.pdf Filen har ikke tekst vi kan lese, for eksempel et skannet dokument. Lagre den som søkbar PDF (OCR) eller som tekst, og last den opp på nytt.',
       }),
     ).toBeTruthy();
     expect(calls.some((c) => c.url.includes('/api/datasets'))).toBe(false);
@@ -442,7 +412,7 @@ describe('live dataset detail', () => {
 
   it('says "Ikke oppgitt" when the API gives no effective residency', async () => {
     const { fetch } = recorded();
-    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}`, fetch);
+    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}/content`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Kudos-rapporter' });
     fireEvent.click(screen.getByRole('tab', { name: 'Innstillinger' }));
     fireEvent.click(screen.getByText('Tekniske detaljer'));
@@ -471,6 +441,20 @@ describe('live dataset detail', () => {
     expect(screen.queryByText(/Innlesingen pågår\. Siden oppdateres/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Vis API-kall' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Prøv' })).toBeNull();
+  });
+
+  it('sends one execute request when "Les inn på nytt" is clicked twice before it answers', async () => {
+    const { calls, fetch } = recorded({ pollsUntilDone: 100 });
+    await renderLive(`${veiledere}/ingestions`, fetch);
+    await screen.findByRole('list', { name: 'Innlesinger' });
+    const kjor = screen.getByRole('button', { name: 'Les inn på nytt' });
+    // Both clicks in one act, so the second comes before React shows the run.
+    act(() => {
+      kjor.click();
+      kjor.click();
+    });
+    expect(await screen.findByText(/Innlesingen pågår\. Siden oppdateres/)).toBeTruthy();
+    expect(calls.filter((c) => c.url.endsWith('/pipelines/upload/execute'))).toHaveLength(1);
   });
 
   it('asks before it cancels a running ingestion, then cancels it with a reason', async () => {
@@ -658,7 +642,7 @@ describe('live dataset detail', () => {
         ? Response.json({ title: 'Conflict', status: 409, errors: [] }, { status: 409 })
         : undefined,
     );
-    await renderLive(`${nettsider}?tab=source`, fetch);
+    await renderLive(`${nettsider}/source`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Nettsidene til Testetaten' });
     const about = await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
     expect((within(about).getByLabelText('Utelat disse stiene') as HTMLTextAreaElement).value).toBe(
@@ -690,9 +674,111 @@ describe('live dataset detail', () => {
     expect(put?.reason).toBe('Holder med en gang i uken');
   });
 
+  it("the settings form saves a website dataset's pace and keeps it", async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    const about = await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
+    const pace = within(about).getByLabelText(/Sekunder mellom forespørsler/) as HTMLInputElement;
+    expect(pace.value).toBe('');
+    fireEvent.change(pace, { target: { value: '5' } });
+    const bar = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    fireEvent.change(within(bar).getByLabelText('Begrunnelse'), {
+      target: { value: 'Nettstedet ba om færre forespørsler' },
+    });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Lagre endringene' }));
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+    const put = calls.filter((c) => c.method === 'PUT').at(-1);
+    expect(put?.body).toMatchObject({ source: { kind: 'website', pace: 5 } });
+    const kept = () =>
+      within(screen.getByRole('region', { name: 'Om dokumentsamlingen' })).getByLabelText(
+        /Sekunder mellom forespørsler/,
+      ) as HTMLInputElement;
+    expect(kept().value).toBe('5');
+
+    fireEvent.change(kept(), { target: { value: '' } });
+    const again = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    fireEvent.change(within(again).getByLabelText('Begrunnelse'), {
+      target: { value: 'Tilbake til ett i sekundet' },
+    });
+    fireEvent.click(within(again).getByRole('button', { name: 'Lagre endringene' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    const cleared = calls.filter((c) => c.method === 'PUT').at(-1)?.body as {
+      source: Record<string, unknown>;
+    };
+    expect(cleared.source).not.toHaveProperty('pace');
+  });
+
+  it("the portal's source settings show the stored chunking with its label from the API", async () => {
+    const strategy = { kind: 'parts-section', splitMaxLength: 4000 };
+    const website = {
+      id: 'website',
+      version: 2,
+      spec: {
+        name: 'Nettsidene til Testetaten',
+        source: {
+          kind: 'website' as const,
+          sitemap: 'https://testetaten.example.no/sitemap.xml',
+          include: [],
+          exclude: ['/sok'],
+        },
+        schedule: 'daily' as const,
+        chunking: { strategy },
+      },
+    };
+    // ChunkStrategy@v1 as the API serves it without Accept-Language: both languages.
+    const schema = {
+      'x-label': { nb: 'Oppdeling', en: 'Chunking' },
+      oneOf: [
+        {
+          type: 'object',
+          'x-label': { nb: 'Etter overskrifter', en: 'By headings' },
+          properties: { kind: { type: 'string', const: 'header-based' } },
+        },
+        {
+          type: 'object',
+          'x-label': { nb: 'Avsnitt fra konverteringen', en: 'Sections from the conversion' },
+          properties: {
+            kind: { type: 'string', const: 'parts-section' },
+            splitMaxLength: { type: 'integer' },
+          },
+        },
+      ],
+    };
+    const { fetch } = recorded({}, (url, method) =>
+      url.endsWith('/schemas/ChunkStrategy@v1')
+        ? Response.json(schema)
+        : method === 'GET' && url.endsWith('/datasets/nettsider/pipelines')
+          ? Response.json({ data: [website], backend: { name: 'knowledge-jobs', available: true } })
+          : undefined,
+    );
+    await renderLive(`${nettsider}/source`, fetch);
+    const about = await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
+    const term = await within(about).findByText('Oppdeling');
+    expect(term.tagName).toBe('DT');
+    expect(term.nextElementSibling?.textContent).toBe('Avsnitt fra konverteringen');
+    expect(within(about).queryByRole('combobox', { name: 'Oppdeling' })).toBeNull();
+  });
+
+  it('the settings form refuses a pace outside 1 to 60', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    const about = await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
+    const pace = within(about).getByLabelText(/Sekunder mellom forespørsler/);
+    const bar = () => screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    for (const value of ['0', '61']) {
+      fireEvent.change(pace, { target: { value } });
+      fireEvent.change(within(bar()).getByLabelText('Begrunnelse'), {
+        target: { value: 'Prøver en annen takt' },
+      });
+      fireEvent.click(within(bar()).getByRole('button', { name: 'Lagre endringene' }));
+      expect(await within(about).findByText('Skriv et tall fra 1 til 60.')).toBeTruthy();
+    }
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
   it('keeps the unsaved changes bar until the changes are saved or discarded', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(`${nettsider}?tab=source`, fetch);
+    await renderLive(`${nettsider}/source`, fetch);
     const about = await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
     const name = within(about).getByLabelText('Navn') as HTMLInputElement;
     fireEvent.change(name, { target: { value: 'Nettsidene våre' } });
@@ -710,7 +796,7 @@ describe('live dataset detail', () => {
 
   it('asks before leaving the settings with unsaved changes', async () => {
     const { fetch } = recorded();
-    await renderLive(`${nettsider}?tab=source`, fetch);
+    await renderLive(`${nettsider}/source`, fetch);
     const about = await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
     const name = within(about).getByLabelText('Navn') as HTMLInputElement;
     fireEvent.change(name, { target: { value: 'Nettsidene våre' } });
@@ -770,10 +856,7 @@ describe('live dataset detail', () => {
         ],
       },
     });
-    await renderLive(
-      `#/datasets/${encodeURIComponent('999888777/evalueringer')}?tab=source`,
-      fetch,
-    );
+    await renderLive(`#/datasets/${encodeURIComponent('999888777/evalueringer')}/source`, fetch);
     // The form mounts again once the pipeline has loaded.
     fireEvent.click(await screen.findByRole('radio', { name: 'Hver uke' }));
     const bar = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
@@ -788,9 +871,9 @@ describe('live dataset detail', () => {
     expect((put?.body as { source: Record<string, unknown> }).source).not.toHaveProperty('since');
   });
 
-  it('uploads dropped files one by one with a result per file, and deletes a file', async () => {
+  it('uploads dropped files one by one and reads them in, and deletes a file only after asking', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(`${veiledere}?tab=source`, fetch);
+    await renderLive(`${veiledere}/source`, fetch);
     const files = await screen.findByRole('list', { name: 'Opplastede filer' });
     expect(within(files).getAllByRole('listitem')).toHaveLength(2);
     const zone = screen.getByLabelText('Last opp filer').closest('.drop-zone') as HTMLElement;
@@ -814,19 +897,30 @@ describe('live dataset detail', () => {
         within(screen.getByRole('list', { name: 'Opplastede filer' })).getAllByRole('listitem'),
       ).toHaveLength(4),
     );
-    expect(screen.getByText(/Filene er lastet opp\. Trykk «Les inn på nytt»/)).toBeTruthy();
+    expect(await screen.findByText('Filene er lastet opp og leses inn nå.')).toBeTruthy();
+    expect(
+      calls.filter((c) => c.method === 'POST' && c.url.endsWith('/pipelines/upload/execute')),
+    ).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Slett Rundskriv 3-2026.pdf' }));
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    const ask = screen.getByRole('dialog', { name: 'Fjerne 1 fil fra dokumentsamlingen?' });
+    fireEvent.click(within(ask).getByRole('button', { name: 'Fjern 1 fil' }));
     expect(await screen.findByText(/Rundskriv 3-2026\.pdf er slettet/)).toBeTruthy();
     const removed = calls.find((c) => c.method === 'DELETE');
     expect(removed?.url).toMatch(/\/uploads\/Rundskriv%203-2026\.pdf$/);
     expect(removed?.reason).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === 'POST' && c.url.endsWith('/pipelines/upload/execute')),
+      ).toHaveLength(2),
+    );
     expectAccessible();
   });
 
   it('shows a shared dataset read only and without filter switches that save nothing', async () => {
     const { fetch } = recorded();
-    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}?tab=filters`, fetch);
+    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}/content`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Kudos-rapporter' });
     expect(screen.queryByRole('button', { name: 'Les inn på nytt' })).toBeNull();
     expect(screen.getByText(/^Kudos, delt med dere · /)).toBeTruthy();
@@ -841,7 +935,7 @@ describe('live dataset detail', () => {
 describe('deleting a live dataset', () => {
   it('asks for the dataset name and a reason before deleting, and says what stays', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(`${veiledere}?tab=source`, fetch);
+    await renderLive(`${veiledere}/source`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' });
     const card = await screen.findByRole('region', { name: 'Slett dokumentsamlingen' });
     fireEvent.click(within(card).getByRole('button', { name: 'Slett dokumentsamlingen' }));
@@ -888,7 +982,7 @@ describe('deleting a live dataset', () => {
 
   it('asks for a reason before deleting', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(`${veiledere}?tab=source`, fetch);
+    await renderLive(`${veiledere}/source`, fetch);
     const card = await screen.findByRole('region', { name: 'Slett dokumentsamlingen' });
     fireEvent.click(within(card).getByRole('button', { name: 'Slett dokumentsamlingen' }));
     const dialog = screen.getByRole('dialog');
@@ -905,7 +999,7 @@ describe('deleting a live dataset', () => {
 
   it('the delete is disabled while a service reads the dataset', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(`${nettsider}?tab=source`, fetch);
+    await renderLive(`${nettsider}/source`, fetch);
     const card = await screen.findByRole('region', { name: 'Slett dokumentsamlingen' });
     expect(
       within(card).getByText(/kan ikke slettes mens tjenester bruker den: Rapportassistenten/),
@@ -930,7 +1024,7 @@ describe('live dataset tabs and polling', () => {
 
   it('puts the chosen tab in the address', async () => {
     const { fetch } = recorded();
-    await renderLive(nettsider, fetch);
+    await renderLive(`${nettsider}/content`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Nettsidene til Testetaten' });
     fireEvent.click(screen.getByRole('tab', { name: 'Brukes av' }));
     await waitFor(() =>
@@ -947,22 +1041,25 @@ describe('live dataset tabs and polling', () => {
 
   it('opens a dataset on its Innhold tab, as the design does', async () => {
     const { fetch } = recorded();
-    await renderLive(nettsider, fetch);
+    await renderLive(`${nettsider}/content`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Nettsidene til Testetaten' });
     expect(screen.getByRole('tab', { name: 'Innhold' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByRole('tab', { name: 'Filtre i søket' })).toBeNull();
   });
 
-  it('opens the old filters address on the Innhold tab', async () => {
+  it('opens the old filters address on Innstillinger, where the filters are set', async () => {
     const { fetch } = recorded();
     await renderLive(`${nettsider}/filters`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Nettsidene til Testetaten' });
-    expect(screen.getByRole('tab', { name: 'Innhold' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Innstillinger' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    expect(await screen.findByRole('region', { name: 'Filtre' })).toBeTruthy();
   });
 
   it('opens the tab named by the old tab query', async () => {
     const { fetch } = recorded();
-    await renderLive(`${nettsider}?tab=source`, fetch);
+    await renderLive(`${nettsider}/source`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Nettsidene til Testetaten' });
     expect(screen.getByRole('tab', { name: 'Innstillinger' }).getAttribute('aria-selected')).toBe(
       'true',
@@ -989,7 +1086,7 @@ describe('live dataset tabs and polling', () => {
     expect(screen.getByRole('link', { name: 'Se kjøringene i Logg' }).getAttribute('href')).toBe(
       '#/log?service=rapportassistenten',
     );
-    expect(screen.getByRole('link', { name: 'Bruk i en tjeneste til' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Bruk i en tjeneste til' })).toBeTruthy();
   });
 
   it('says no service uses a dataset that has no readers', async () => {
@@ -998,8 +1095,12 @@ describe('live dataset tabs and polling', () => {
     expect(
       await screen.findByRole('heading', { name: 'Ingen tjenester bruker dokumentsamlingen ennå' }),
     ).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Bruk i en tjeneste' }).getAttribute('href')).toBe(
-      '#/services',
+    fireEvent.click(screen.getByRole('button', { name: 'Bruk i en tjeneste' }));
+    const service = await screen.findByRole('combobox', { name: 'Tjeneste' });
+    fireEvent.change(service, { target: { value: 'rapportassistenten' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Legg til i tjenesten' }));
+    expect(window.location.hash).toBe(
+      `#/services/rapportassistenten/setup/sources?addDataset=${encodeURIComponent('999888777/veiledere')}`,
     );
   });
 
@@ -1059,120 +1160,6 @@ describe('live dataset tabs and polling', () => {
   });
 });
 
-describe('live dataset list', () => {
-  it('resets the filter when the address has none', async () => {
-    const { fetch } = recorded();
-    await renderLive('#/datasets', fetch);
-    await screen.findByRole('table', { name: 'Dokumentsamlinger' });
-    fireEvent.click(screen.getByRole('button', { name: /Trenger oppfølging/ }));
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Søk i dokumentsamlinger' }), {
-      target: { value: 'nett' },
-    });
-    expect(window.location.hash).toBe('#/datasets?filter=attention&q=nett');
-    act(() => {
-      window.location.hash = '#/datasets';
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Alle', pressed: true })).toBeTruthy(),
-    );
-    expect(screen.getByRole('searchbox', { name: 'Søk i dokumentsamlinger' })).toHaveProperty(
-      'value',
-      '',
-    );
-    expect(screen.getByText('3 dokumentsamlinger')).toBeTruthy();
-  });
-
-  it('counts the failed and partly ingested datasets as needing follow-up', async () => {
-    const { fetch } = recorded();
-    await renderLive('#/datasets', fetch);
-    await screen.findByRole('table', { name: 'Dokumentsamlinger' });
-    fireEvent.click(screen.getByRole('button', { name: 'Trenger oppfølging (2)' }));
-    const table = screen.getByRole('table', { name: 'Dokumentsamlinger' });
-    expect(within(table).getByRole('link', { name: 'Nettsidene til Testetaten' })).toBeTruthy();
-    expect(within(table).getByRole('link', { name: 'Veiledere og rundskriv' })).toBeTruthy();
-    expect(within(table).getByText('2 dokumenter ble ikke lest')).toBeTruthy();
-    expect(within(table).queryByRole('link', { name: 'Kudos-rapporter' })).toBeNull();
-  });
-
-  it('names the count and the filter when nothing matches', async () => {
-    const { fetch } = recorded();
-    await renderLive('#/datasets?filter=shared&q=nett', fetch);
-    expect(
-      await screen.findByRole('heading', { name: 'Ingen dokumentsamlinger passer' }),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Ingen av de 3 dokumentsamlingene passer søket «nett» med filteret «Delt med dere».',
-      ),
-    ).toBeTruthy();
-  });
-
-  it('tries a failed ingestion again from the list', async () => {
-    const { calls, fetch } = recorded();
-    await renderLive('#/datasets', fetch);
-    const table = await screen.findByRole('table', { name: 'Dokumentsamlinger' });
-    fireEvent.click(
-      within(table).getByRole('button', {
-        name: 'Prøv igjen å lese inn Nettsidene til Testetaten',
-      }),
-    );
-    await waitFor(() =>
-      expect(
-        calls.find((c) => c.method === 'POST' && c.url.endsWith('/pipelines/website/execute')),
-      ).toBeTruthy(),
-    );
-    const row = (await within(table).findByText('Innlesing pågår')).closest('tr') as HTMLElement;
-    expect(within(row).getByRole('link', { name: 'Nettsidene til Testetaten' })).toBeTruthy();
-  });
-
-  it('keeps the search and filter in the address', async () => {
-    const { fetch } = recorded();
-    await renderLive('#/datasets', fetch);
-    await screen.findByRole('heading', { level: 1, name: 'Dokumentsamlinger' });
-    fireEvent.click(screen.getByRole('button', { name: 'Testetatens egne' }));
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Søk i dokumentsamlinger' }), {
-      target: { value: 'nett' },
-    });
-    expect(window.location.hash).toBe('#/datasets?filter=own&q=nett');
-  });
-
-  it('restores the search and filter from the address', async () => {
-    const { fetch } = recorded();
-    await renderLive('#/datasets?filter=own&q=nett', fetch);
-    await screen.findByRole('heading', { level: 1, name: 'Dokumentsamlinger' });
-    expect(screen.getByRole('button', { name: 'Testetatens egne', pressed: true })).toBeTruthy();
-    expect(screen.getByRole('searchbox', { name: 'Søk i dokumentsamlinger' })).toHaveProperty(
-      'value',
-      'nett',
-    );
-  });
-
-  it('shows one dataset table and no raw catalogue section, as the design does', async () => {
-    const { fetch } = recorded();
-    await renderLive('#/datasets', fetch);
-    await screen.findByRole('heading', { level: 1, name: 'Dokumentsamlinger' });
-    expect(screen.getAllByRole('table', { name: 'Dokumentsamlinger' })).toHaveLength(1);
-    expect(
-      screen.queryByRole('heading', { name: 'Egne dokumentsamlinger og endepunkter' }),
-    ).toBeNull();
-    expect(
-      screen.queryByText(
-        'Teknisk: katalogoppføringer for dokumentsamlinger, søkemotorer og modeller',
-      ),
-    ).toBeNull();
-  });
-
-  it('counts the documents of a shared dataset from the list, with no call per dataset', async () => {
-    const { calls, fetch } = recorded();
-    await renderLive('#/datasets', fetch);
-    const table = await screen.findByRole('table', { name: 'Dokumentsamlinger' });
-    const kudos = within(table).getByRole('link', { name: 'Kudos-rapporter' }).closest('tr');
-    await waitFor(() => expect(kudos?.textContent).toMatch(/48\s312/));
-    expect(calls.some((c) => c.url.includes('/documents'))).toBe(false);
-  });
-});
-
 describe('live new dataset prerequisites', () => {
   const toReview = async () => {
     expect(
@@ -1216,5 +1203,221 @@ describe('live new dataset prerequisites', () => {
     const storage = screen.getByRole('region', { name: 'Hvor dataene lagres' });
     expect(await within(storage).findByText('Kunne ikke hente dataene')).toBeTruthy();
     expect(storage.textContent).not.toContain('Innebygd søk');
+  });
+});
+
+const websitePipeline = (source: Record<string, unknown>) => ({
+  '999888777/nettsider': [
+    {
+      id: 'website',
+      version: 2,
+      spec: {
+        name: 'Nettsidene til Testetaten',
+        source: {
+          kind: 'website' as const,
+          sitemap: 'https://testetaten.example.no/sitemap.xml',
+          include: [],
+          exclude: [],
+          ...source,
+        },
+        schedule: 'daily' as const,
+      },
+    },
+  ],
+});
+
+const saveWithReason = async (reason: string) => {
+  const bar = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+  fireEvent.change(within(bar).getByLabelText('Begrunnelse'), { target: { value: reason } });
+  fireEvent.click(within(bar).getByRole('button', { name: 'Lagre endringene' }));
+  expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+};
+
+describe('saving dataset settings', () => {
+  it('saving a website source keeps its base address and the source fields the form does not show', async () => {
+    const { calls, fetch } = recorded({
+      pipelines: websitePipeline({ baseUrl: 'https://testetaten.example.no/', extra: 'kept' }),
+    });
+    await renderLive(`${nettsider}/source`, fetch);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Hver uke' }));
+    await saveWithReason('Holder med en gang i uken');
+
+    const put = calls.filter((c) => c.method === 'PUT').at(-1);
+    expect(put?.body).toMatchObject({
+      schedule: 'weekly',
+      source: { kind: 'website', baseUrl: 'https://testetaten.example.no/', extra: 'kept' },
+    });
+  });
+
+  it('declares a field seen in the documents as a filter through the dataset API', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    const filters = await screen.findByRole('region', { name: 'Filtre' });
+    const year = await within(filters).findByRole('combobox', { name: 'År' });
+    expect(within(filters).getByText('year · Tekst')).toBeTruthy();
+    fireEvent.change(year, { target: { value: 'multiselect' } });
+    await saveWithReason('Filtrere på år i tjenestene');
+
+    const put = calls.filter((c) => c.method === 'PUT').at(-1);
+    expect(put?.url).toMatch(/\/datasets\/nettsider$/);
+    expect(put?.body).toMatchObject({ filters: { year: 'multiselect' }, facets: ['year'] });
+    expect(put?.reason).toBe('Filtrere på år i tjenestene');
+  });
+
+  it('leaves the filters out of a save that does not change them', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    await screen.findByRole('region', { name: 'Filtre' });
+    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Nettsidene våre' } });
+    await saveWithReason('Kortere navn på samlingen');
+
+    const put = calls.filter((c) => c.method === 'PUT').at(-1);
+    expect(put?.body).not.toHaveProperty('filters');
+    expect(put?.body).not.toHaveProperty('facets');
+  });
+});
+
+describe('sending failed documents back', () => {
+  it('sends back the dead letters of an ended run with failed documents, with a reason', async () => {
+    const { calls, fetch } = recorded({
+      executions: {
+        '999888777/veiledere/upload': [
+          {
+            id: 'ex-dead',
+            status: 'succeeded',
+            startedAt: '2026-11-18T05:00:00Z',
+            endedAt: '2026-11-18T05:10:00Z',
+            runsAsJobs: true,
+            report: { stored: 4, skipped: 0, failed: [], failedDocuments: 2 },
+          },
+        ],
+      },
+    });
+    await renderLive(`${veiledere}/ingestions`, fetch);
+    fireEvent.click(await screen.findByRole('button', { name: /Vis detaljer/ }));
+    expect(screen.getByText('2 dokumenter feilet.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Send tilbake de som feilet' }));
+
+    expect(await screen.findByText('Dokumentene som feilet, er sendt tilbake.')).toBeTruthy();
+    const sent = calls.find((c) => c.method === 'POST' && c.url.endsWith('/redrive'));
+    expect(sent?.url).toMatch(/\/pipelines\/upload\/executions\/ex-dead\/redrive$/);
+    expect(sent?.reason).toBe('Sendt tilbake fra portalen');
+  });
+
+  it('offers the send-back in the failure banner of a failed run with failed documents, and a retry otherwise', async () => {
+    const failedRun = (id: string, failedDocuments: number) => ({
+      '999888777/veiledere/upload': [
+        {
+          id,
+          status: 'failed' as const,
+          startedAt: '2026-11-18T05:00:00Z',
+          endedAt: '2026-11-18T05:10:00Z',
+          runsAsJobs: true,
+          error: 'Kunnskapsserveren svarte ikke',
+          report: { stored: 0, skipped: 0, failed: [], failedDocuments },
+        },
+      ],
+    });
+    const withDead = recorded({ executions: failedRun('ex-dead', 3) });
+    await renderLive(`${veiledere}/content`, withDead.fetch);
+    fireEvent.click(await screen.findByRole('button', { name: 'Send tilbake de som feilet' }));
+    await waitFor(() =>
+      expect(
+        withDead.calls.find((c) => c.method === 'POST' && c.url.endsWith('/redrive'))?.url,
+      ).toMatch(/\/executions\/ex-dead\/redrive$/),
+    );
+    cleanup();
+
+    await renderLive(
+      `${veiledere}/content`,
+      recorded({ executions: failedRun('ex-none', 0) }).fetch,
+    );
+    expect(await screen.findByRole('button', { name: 'Prøv igjen' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send tilbake de som feilet' })).toBeNull();
+  });
+
+  it('offers no send-back for a run that did not run as jobs', async () => {
+    const { fetch } = recorded({
+      executions: {
+        '999888777/veiledere/upload': [
+          {
+            id: 'ex-old',
+            status: 'succeeded',
+            startedAt: '2026-11-18T05:00:00Z',
+            endedAt: '2026-11-18T05:10:00Z',
+            report: { stored: 4, skipped: 0, failed: ['a.pdf'] },
+          },
+        ],
+      },
+    });
+    await renderLive(`${veiledere}/ingestions`, fetch);
+    fireEvent.click(await screen.findByRole('button', { name: /Vis detaljer/ }));
+    expect(screen.queryByRole('button', { name: 'Send tilbake de som feilet' })).toBeNull();
+  });
+});
+
+describe('an own endpoint and where it runs', () => {
+  it('sends the data location the owner chose for a new endpoint dataset', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive('#/datasets/new?kind=endpoint', fetch);
+    fireEvent.change(await screen.findByLabelText('Navn'), { target: { value: 'Saksarkivet' } });
+    fireEvent.change(screen.getByLabelText('Adressen til endepunktet'), {
+      target: { value: 'https://sok.testetaten.example.no/api' },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Hvor behandles dataene?' }), {
+      target: { value: 'norway' },
+    });
+    fireEvent.change(screen.getByLabelText('Hvordan logger vi inn?'), {
+      target: { value: 'none' },
+    });
+    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
+      target: { value: 'Søk i saksarkivet vårt' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
+
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.method === 'POST' && c.url.endsWith('/datasets'))?.body,
+      ).toMatchObject({ residency: 'norway' }),
+    );
+  });
+});
+
+describe('a new document collection from a service', () => {
+  it('opens on the kind the service asked for, leads back to it, and lands there with the collection added', async () => {
+    const { fetch } = recorded();
+    await renderLive('#/datasets/new?kind=web&service=rapportassistenten', fetch);
+    expect(
+      ((await screen.findByRole('radio', { name: /^Nettsted/ })) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(screen.getByRole('link', { name: 'Tilbake til tjenesten' }).getAttribute('href')).toBe(
+      '#/services/rapportassistenten/setup/sources',
+    );
+    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Regelverket' } });
+    fireEvent.change(screen.getByLabelText('Adresse til nettstedskartet'), {
+      target: { value: 'https://regler.example.no/sitemap.xml' },
+    });
+    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
+      target: { value: 'Kilde for rapportassistenten' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
+
+    await waitFor(() =>
+      expect(window.location.hash).toBe(
+        `#/services/rapportassistenten/setup/sources?addDataset=${encodeURIComponent('999888777/regelverket')}`,
+      ),
+    );
+  });
+
+  it('opens on uploaded files when the service asked for own documents, and Avbryt goes back to the service', async () => {
+    const { fetch } = recorded();
+    await renderLive('#/datasets/new?kind=upload&service=rapportassistenten', fetch);
+    expect(
+      ((await screen.findByRole('radio', { name: /^Last opp filer/ })) as HTMLInputElement).checked,
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Avbryt' }));
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/services/rapportassistenten/setup/sources'),
+    );
   });
 });

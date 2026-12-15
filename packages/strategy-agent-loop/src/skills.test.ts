@@ -208,7 +208,12 @@ describe('agent-loop skills', () => {
     expect(out.seen.find((s) => s.kind === 'synth')?.request.messages[0]?.content).toContain(
       skillText(skill),
     );
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: true,
+      refusal: false,
+    });
     expect(out.text).toBe('Svaret er 42 [1].');
   });
 

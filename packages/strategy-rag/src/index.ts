@@ -10,23 +10,31 @@ import {
 } from '@genai/port-model';
 import {
   attachedChunks,
+  citedExcerpts,
   defaultGenerationPrompt,
+  documentKey,
+  dropUnknownMarkers,
   generationPromptFor,
   modelRoles,
   sessionFor,
+  locateSentences,
   numberByDocument,
+  numberByExcerpt,
+  unlocated,
   runtimeSkills,
   skillsSection,
   parseCitations,
   readInput,
   readRetrievalRequest,
   retrievalHits,
+  sentenceIdFilter,
   sourceRecord,
   sourceListFilter,
   sourcesPart,
   stripSourceLists,
   systemPromptWithDate,
   withDeltas,
+  withoutSentenceIds,
   type Chunk,
   type ConversationTurn,
   type RetrievalRequest,
@@ -47,7 +55,13 @@ export interface RagRetrieval {
     options: { userIntent?: string },
     signal: AbortSignal,
   ): Promise<{ chunks: Chunk[]; attribution?: SearchAttribution }>;
-  rerank(query: string, chunks: Chunk[], signal: AbortSignal): Promise<Chunk[]>;
+  /** `onDegraded` hears the reranker's message when it failed and the search order was kept. */
+  rerank(
+    query: string,
+    chunks: Chunk[],
+    signal: AbortSignal,
+    onDegraded?: (message: string) => void,
+  ): Promise<Chunk[]>;
   /** False when the service has no reranker: the search order stays and no rerank step is shown. */
   reranks: boolean;
 }
@@ -62,6 +76,7 @@ export const ragConfig = z.strictObject({
   synthesisMaxTokens: z.number().int().positive().optional(),
   contextTopK: z.number().int().min(1).max(100).optional(),
   maxDocs: z.number().int().min(1).max(100).optional(),
+  citeBy: z.enum(['document', 'excerpt']).optional(),
   budget: z
     .strictObject({
       searches: z.number().int().positive().optional(),
@@ -169,7 +184,9 @@ export const createRagSingleShot = (options: RagOptions): Strategy<RagRuntimeCon
       const rerankStarted = Date.now();
       let fallback = false;
       try {
-        ranked = await retrieval.rerank(query, found.chunks, ctx.signal);
+        ranked = await retrieval.rerank(query, found.chunks, ctx.signal, () => {
+          fallback = true;
+        });
       } catch (error) {
         if (ctx.signal.aborted) throw error;
         fallback = true;
@@ -215,14 +232,17 @@ export const createRagSingleShot = (options: RagOptions): Strategy<RagRuntimeCon
     }
 
     const session = sessionFor(ctx, config.model, 'synthesis');
-    const numbered = numberByDocument(context);
+    const citeBy = settings.citeBy ?? 'document';
+    const numbered = citeBy === 'excerpt' ? numberByExcerpt(context) : numberByDocument(context);
     const prompt = generationPromptFor(
       settings.generationPrompt ?? defaultGenerationPrompt,
       numbered.context,
       query,
+      citeBy,
     );
     const generated = yield* withDeltas(async (push) => {
-      const filter = sourceListFilter(push);
+      const ids = citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
+      const filter = sourceListFilter(ids.push);
       const full = await session.text(
         {
           purpose: 'answer',
@@ -244,22 +264,53 @@ export const createRagSingleShot = (options: RagOptions): Strategy<RagRuntimeCon
         filter.push,
       );
       filter.end();
+      ids.end();
       return full;
     });
-    const text = stripSourceLists(
+    const written = stripSourceLists(
       normaliseCitationMarkers(generated, (n) => numbered.index.has(n)),
     );
-    const citations = parseCitations(text, numbered.index);
+    const located =
+      citeBy === 'excerpt'
+        ? locateSentences(written, numbered.index, numbered.chunks)
+        : unlocated(written, numbered.index);
+    // In excerpt mode, a [N] that names no excerpt leads nowhere, so it is dropped, as agent-loop does.
+    const text =
+      citeBy === 'excerpt' ? dropUnknownMarkers(located.text, located.index) : located.text;
+    const citations = parseCitations(text, located.index);
+    const byId = new Map(numbered.chunks.map((c) => [c.chunkId, c]));
+    // Resolving sentence ids renumbers the footnotes, and dropping a marker changes the text,
+    // so the streamed text is replaced once.
+    const streamed = withoutSentenceIds(written);
+    if (citeBy === 'excerpt' && text !== streamed) {
+      const reason = located.text !== streamed ? 'renumbered' : 'unknown-markers';
+      yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason } };
+      yield { type: 'kernel.part.delta', data: { text } };
+    }
     yield {
       type: 'kernel.result',
       data: [
         {
           ...textPart(text),
           meta: {
-            citations: citations.map((c) => ({ index: c.index, chunkId: c.chunkId })),
+            citations: citations.map((c) => {
+              const chunk = byId.get(c.chunkId);
+              const quote = located.quotes.get(c.index);
+              return {
+                index: c.index,
+                chunkId: c.chunkId,
+                ...(citeBy === 'excerpt' && chunk ? { document: documentKey(chunk) } : {}),
+                ...(citeBy === 'excerpt' && quote ? { quote } : {}),
+              };
+            }),
+            ...(citeBy === 'excerpt' ? { citeBy } : {}),
           },
         },
-        sourcesPart(numbered.chunks.map(sourceRecord)),
+        sourcesPart(
+          (citeBy === 'excerpt' ? citedExcerpts(numbered.chunks, citations) : numbered.chunks).map(
+            sourceRecord,
+          ),
+        ),
         retrievalPart,
       ],
     };

@@ -65,12 +65,42 @@ export const propDefaults = (props: BlockProps | undefined): Record<string, Prop
     ),
   );
 
+export const textSettingPrefix = 'text.';
+
+export const isTextSetting = (key: string) => key.startsWith(textSettingPrefix);
+
 export const withPropDefaults = (
   props: BlockProps | undefined,
   settings: Readonly<Record<string, boolean | string>> | undefined,
-): Record<string, PropValue> => ({ ...propDefaults(props), ...settings });
+): Record<string, PropValue> => ({
+  ...propDefaults(props),
+  ...Object.fromEntries(Object.entries(settings ?? {}).filter(([key]) => !isTextSetting(key))),
+});
 
 export type BlockTexts = Partial<Record<BlockLanguage, Record<string, string>>>;
+
+export const withTextSettings = (
+  texts: BlockTexts | undefined,
+  settings: Readonly<Record<string, boolean | string>> | undefined,
+): BlockTexts | undefined => {
+  const set = Object.entries(settings ?? {}).flatMap(([key, value]) =>
+    isTextSetting(key) && typeof value === 'string'
+      ? [[key.slice(textSettingPrefix.length), value] as const]
+      : [],
+  );
+  if (!texts || set.length === 0) return texts;
+  return Object.fromEntries(
+    Object.entries(texts).map(([language, own]) => [
+      language,
+      own
+        ? {
+            ...own,
+            ...Object.fromEntries(set.filter(([key]) => Object.hasOwn(texts.nb ?? {}, key))),
+          }
+        : own,
+    ]),
+  ) as BlockTexts;
+};
 
 /** What a host gets to draw one pinned declarative or code edition, keyed by its ref. */
 export interface RefBlockPayload<Template = unknown> {

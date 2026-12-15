@@ -59,7 +59,12 @@ const boot = async () => {
       body: { name: 'test' },
       reason: 'Legger til testutgave',
     });
-  return { ...platform, client, call, latest, copy, addTest, published };
+  const testutgave = () =>
+    client.request<Record<string, unknown> | null>(
+      'GET',
+      `/tenants/${digdir}/services/hjelper/draft`,
+    );
+  return { ...platform, client, call, latest, copy, addTest, testutgave, published };
 };
 
 describe('the admin MCP tools against the API', () => {
@@ -104,87 +109,168 @@ describe('the admin MCP tools against the API', () => {
     expect(fine.text).toContain('spec.purpose:');
   });
 
-  it('publishes a valid definition as the person who logged in, with the reason marked as made through a coding agent', async () => {
-    const { call, copy, addTest } = await boot();
-    await addTest();
+  it('saves a valid definition into the testutgave as the person who logged in, with the reason marked as made through a coding agent', async () => {
+    const { call, copy, latest, testutgave } = await boot();
     const { definition, files } = await copy();
     definition.spec.purpose = 'Svar kort og presist på spørsmål';
 
-    const published = await call('publish_definition', {
+    const saved = await call('publish_definition', {
       yaml: stringify(definition),
       files,
       reason: 'Kortere formål etter test i lekeplassen',
     });
-    const read = await call('get_service', { id: 'hjelper' });
+    const draft = await testutgave();
 
-    expect(published).toMatchObject({ data: { id: 'hjelper', version: 2 } });
-    expect(published.text).toContain('https://portal.genki.test/#/services/hjelper');
-    expect(read.text).toContain(
-      'Kortere formål etter test i lekeplassen (via kodeagent, genki-admin)',
-    );
-    expect(read.text).toContain('test:kari');
+    expect(saved.isError).toBeUndefined();
+    expect(saved.text).toContain('Saved to the testutgave of hjelper');
+    expect(saved.text).toContain('Users keep version 1 («I bruk»)');
+    expect(saved.text).toContain('https://portal.genki.test/#/services/hjelper/setup/publish');
+    expect(saved.text).toContain('spec.purpose:');
+    expect(saved.data).toMatchObject({ id: 'hjelper', savedTo: 'testutgave', inUse: 1 });
+    expect(draft).toMatchObject({
+      baseVersion: 1,
+      definition: { spec: { purpose: 'Svar kort og presist på spørsmål' } },
+      reason: 'Kortere formål etter test i lekeplassen (via kodeagent, genki-admin)',
+      by: 'employee:test:kari',
+    });
+    expect((await latest()).version).toBe(1);
   });
 
-  it('says a publish went to the testutgave and users keep the version in use', async () => {
-    const { call, copy, addTest } = await boot();
+  it('never changes what users have, also for a service with a test environment', async () => {
+    const { call, copy, latest, addTest, published } = await boot();
     await addTest();
     const { definition, files } = await copy();
     definition.spec.purpose = 'Svar kort og presist på spørsmål';
 
-    const published = await call('publish_definition', {
-      yaml: stringify(definition),
-      files,
-      reason: 'Kortere formål etter test i lekeplassen',
-    });
-
-    expect(published.isError).toBeUndefined();
-    expect(published.text).toContain('It went to the testutgave (test).');
-    expect(published.text).toContain('Users still have version 1 («I bruk»)');
-    expect(published.data).toMatchObject({
-      environments: [
-        { name: 'prod', version: 1, followsPublishes: false },
-        { name: 'test', version: 2, followsPublishes: true },
-      ],
-    });
-  });
-
-  it('says no environment runs the version when none follows publishes', async () => {
-    const { call, copy, addTest, client } = await boot();
-    await addTest();
-    await client.request('POST', `/tenants/${digdir}/services/hjelper/environments/test/rollback`, {
-      body: { version: 1 },
-      reason: 'Holder testutgaven på versjon 1',
-    });
-    const { definition, files } = await copy();
-    definition.spec.purpose = 'Svar kort og presist på spørsmål';
-
-    const published = await call('publish_definition', {
+    const saved = await call('publish_definition', {
       yaml: stringify(definition),
       files,
       reason: 'Kortere formål etter test i lekeplassen',
     });
 
-    expect(published.text).toContain(
-      'No environment follows publishes, so none runs version 2 yet.',
-    );
-    expect(published.text).not.toContain('It went to the testutgave');
+    expect(saved.data).toMatchObject({ savedTo: 'testutgave' });
+    expect(published).toEqual([]);
+    expect((await latest()).version).toBe(1);
   });
 
-  it('never publishes to a service whose users would get it at once', async () => {
-    const { call, copy, latest } = await boot();
+  it('refuses to undo unpublished changes in the testutgave, and saves on top of them once read', async () => {
+    const { call, client, copy, testutgave } = await boot();
     const { definition, files } = await copy();
-    definition.spec.purpose = 'Svar kort og presist på spørsmål';
+    const person = structuredClone(definition);
+    person.spec.purpose = 'Svar ansatte om reiseregler';
+    await client.request('PUT', `/tenants/${digdir}/services/hjelper/draft`, {
+      body: { definition: person, files, baseVersion: 1 },
+      reason: 'Nytt formål fra Kari',
+    });
+    const agent = structuredClone(definition);
+    agent.spec.languages = ['nb'];
 
     const refused = await call('publish_definition', {
-      yaml: stringify(definition),
+      yaml: stringify(agent),
       files,
-      reason: 'Kortere formål etter test i lekeplassen',
+      reason: 'Svarer bare på bokmål',
+    });
+    const read = await call('get_service', { id: 'hjelper', testutgave: true });
+    const onTop = parse(
+      stringify((read.data as { definition: Definition }).definition),
+    ) as Definition;
+    onTop.spec.languages = ['nb'];
+    const saved = await call('publish_definition', {
+      yaml: stringify(onTop),
+      files,
+      reason: 'Svarer bare på bokmål',
     });
 
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain('hjelper has no testutgave');
-    expect(refused.text).toContain('https://portal.genki.test/#/services/hjelper');
-    expect((await latest()).version).toBe(1);
+    expect(refused.text).toContain('definition.spec.purpose');
+    expect(read.text).toContain('The testutgave of hjelper, unpublished changes on version 1.');
+    expect(saved.isError).toBeUndefined();
+    expect(await testutgave()).toMatchObject({
+      definition: { spec: { purpose: 'Svar ansatte om reiseregler', languages: ['nb'] } },
+    });
+  });
+
+  it('names the version prod runs as the one in use, also when prod is pinned below the latest', async () => {
+    const { call, client, copy, addTest } = await boot();
+    await addTest();
+    const { definition, files } = await copy();
+    const second = structuredClone(definition);
+    second.spec.purpose = 'Svar ansatte om reiseregler';
+    await client.request('POST', '/definitions', {
+      body: { definition: stringify(second), files },
+      reason: 'Nytt formål fra Kari',
+    });
+    await client.request('POST', `/tenants/${digdir}/services/hjelper/environments/prod/rollback`, {
+      body: { version: 1 },
+      reason: 'Tilbake til versjon 1',
+    });
+    second.spec.languages = ['nb'];
+
+    const saved = await call('publish_definition', {
+      yaml: stringify(second),
+      files,
+      reason: 'Svarer bare på bokmål',
+    });
+
+    expect(saved.text).toContain('Users keep version 1 («I bruk»)');
+    expect(saved.data).toMatchObject({ inUse: 1 });
+  });
+
+  it('keeps the base version of a testutgave that is behind, so the next publish still sees what was published since', async () => {
+    const { call, client, copy, testutgave } = await boot();
+    const { definition, files } = await copy();
+    const person = structuredClone(definition);
+    person.spec.purpose = 'Svar ansatte om reiseregler';
+    await client.request('PUT', `/tenants/${digdir}/services/hjelper/draft`, {
+      body: { definition: person, files, baseVersion: 1 },
+      reason: 'Nytt formål fra Kari',
+    });
+    const second = structuredClone(definition);
+    second.spec.purpose = 'Svar ansatte om lønn';
+    await client.request('POST', '/definitions', {
+      body: { definition: stringify(second), files },
+      reason: 'Nytt formål fra Ola',
+    });
+    const read = await call('get_service', { id: 'hjelper', testutgave: true });
+    const onTop = parse(
+      stringify((read.data as { definition: Definition }).definition),
+    ) as Definition;
+    onTop.spec.languages = ['nb'];
+
+    const saved = await call('publish_definition', {
+      yaml: stringify(onTop),
+      files,
+      reason: 'Svarer bare på bokmål',
+    });
+
+    expect(saved.isError).toBeUndefined();
+    expect(await testutgave()).toMatchObject({
+      baseVersion: 1,
+      definition: { spec: { purpose: 'Svar ansatte om reiseregler', languages: ['nb'] } },
+    });
+  });
+
+  it('refuses to undo an unpublished change in the testutgave past the first 40', async () => {
+    const { call, client, copy } = await boot();
+    const { definition, files } = await copy();
+    const sets = Array.from({ length: 41 }, (_, i) => `sett-${String(i).padStart(2, '0')}`);
+    const person = structuredClone(definition);
+    person.spec.evaluation = { testSets: sets, gates: [] };
+    await client.request('PUT', `/tenants/${digdir}/services/hjelper/draft`, {
+      body: { definition: person, files, baseVersion: 1 },
+      reason: 'Testsett fra Kari',
+    });
+    const agent = structuredClone(definition);
+    agent.spec.evaluation = { testSets: sets.slice(0, 40), gates: [] };
+
+    const refused = await call('publish_definition', {
+      yaml: stringify(agent),
+      files,
+      reason: 'Fjerner det siste testsettet',
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('spec.evaluation.testSets[40]');
   });
 
   it('publishes nothing without a reason, or when the definition is not valid', async () => {
@@ -339,6 +425,19 @@ describe('the admin MCP tools against the API', () => {
     expect(agent.text).toContain(
       "Built-in sections, always used; the service's instructions are added after them",
     );
+  });
+
+  it('shows the phases of agent-loop with the settings, instructions, models and tools of each', async () => {
+    const { call } = await boot();
+
+    const agent = await call('describe_strategy', { id: 'agent-loop' });
+
+    expect(agent.text).toContain('Phases, with the config keys under spec.strategy.config');
+    expect(agent.text).toMatch(/2\. Search and read \(search-read, repeats\):.*budget\.searches/);
+    expect(agent.text).toMatch(
+      /Assess the basis.*instructions in promptSections\.gate; models judge \(else primary\), verifier \(else judge\)/,
+    );
+    expect(agent.text).toMatch(/Answer \(answer\).*tools generate_response/);
   });
 
   it('lists playground runs separately, and refuses a service filter on them', async () => {
@@ -524,5 +623,71 @@ describe('the modes', () => {
     expect(names({ readOnly: true, playground: true })).not.toContain('publish_definition');
     expect(names({ readOnly: false, playground: false })).not.toContain('run_playground');
     expect(names({ readOnly: false, playground: true })).toHaveLength(adminTools.length);
+  });
+});
+
+describe('the name list tools against the API', () => {
+  const operator: Principal = {
+    kind: 'operator',
+    issuer: 'test',
+    subject: 'drift',
+    tenant: digdir,
+  };
+
+  const bootAs = async (who: 'drift' | 'kari') => {
+    const platform = await bootPlatform({ people: { drift: operator, kari } });
+    const client = genkiClient({
+      apiBase: 'http://genki.test',
+      tenant: digdir,
+      token: { get: async () => who },
+      fetch: (async (url: string, init?: RequestInit) => {
+        const { pathname, search } = new URL(url);
+        return platform.app.request(`${pathname}${search}`, init);
+      }) as typeof fetch,
+    });
+    const spend: Spend = { budgetNok: 5, spentNok: 0 };
+    return (name: string, args: unknown = {}) => runTool(adminTools, name, args, { client, spend });
+  };
+
+  it('an operator adds, lists and removes a name with a reason', async () => {
+    const call = await bootAs('drift');
+
+    const added = await call('add_member_name', {
+      name: 'Kari Nordmann',
+      reason: 'Tester innlogging med BankID',
+    });
+    const listed = await call('list_member_names');
+    const removed = await call('remove_member_name', {
+      name: 'kari nordmann',
+      reason: 'Testen er ferdig nå',
+    });
+    const empty = await call('list_member_names');
+
+    expect(added.isError).toBeUndefined();
+    expect(listed.data).toEqual({
+      names: [
+        expect.objectContaining({
+          name: 'Kari Nordmann',
+          addedBy: 'operator:test:drift',
+          reason: 'Tester innlogging med BankID (via kodeagent, genki-admin)',
+          bound: false,
+        }),
+      ],
+    });
+    expect(removed.isError).toBeUndefined();
+    expect(empty.data).toEqual({ names: [] });
+  });
+
+  it('only an operator can change the list through the tools', async () => {
+    const call = await bootAs('kari');
+
+    const added = await call('add_member_name', {
+      name: 'Kari Nordmann',
+      reason: 'Tester innlogging med BankID',
+    });
+    const listed = await call('list_member_names');
+
+    expect(added.isError).toBe(true);
+    expect(listed.isError).toBe(true);
   });
 });

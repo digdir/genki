@@ -13,7 +13,9 @@ import {
   datasetStatus,
   executionStatus,
   failureText,
+  fileProblem,
   listItemOf,
+  uploadAccept,
   readableText,
   reasonText,
   recentDateTime,
@@ -260,6 +262,15 @@ describe('a file skipped for having no readable text', () => {
     expect(text).not.toMatch(/tekstgjenkjenning|slått på|text recognition|turned on/i);
     expect(text).toMatch(/skannet|scanned/);
   });
+
+  it.each(['nb', 'en'] as const)(
+    'tells the owner what to do with a scanned file in %s',
+    (locale) => {
+      expect(reasonText(translator(locale), 'no_text')).toMatch(
+        /søkbar PDF.*last den opp på nytt|searchable PDF.*upload it again/,
+      );
+    },
+  );
 });
 
 describe('a document skipped for chunking to nothing', () => {
@@ -306,5 +317,15 @@ describe('document text in the panel', () => {
     const started = performance.now();
     readableText(`${line}\n${'.'.repeat(100_000)}`);
     expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+describe('a file picked for a dataset upload', () => {
+  it('accepts every type the picker offers, an .xhtml file too', () => {
+    const t = translator('nb');
+    for (const type of uploadAccept.split(','))
+      expect(fileProblem(t, { name: `lov${type}`, size: 100 })).toBeUndefined();
+    expect(fileProblem(t, { name: 'act.XHTML', size: 100 })).toBeUndefined();
+    expect(fileProblem(t, { name: 'bilde.png', size: 100 })).toBe(t('datasets.skipUnsupported'));
   });
 });

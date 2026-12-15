@@ -6,6 +6,7 @@ import {
   type Conversation,
   type ConversationStore,
   type Message,
+  type NewMessage,
   type Owner,
 } from './store.js';
 
@@ -31,6 +32,9 @@ export interface TurnRun {
   status: TaskStatus;
   createdAt: number;
   deadlineMs?: number;
+  endedAt?: number;
+  thread?: string;
+  answer?: NewMessage;
 }
 
 export type RunState = 'running' | 'failed' | 'cancelled';
@@ -55,9 +59,11 @@ const runStateOf = (run: TurnRun, now: number): RunState => {
 
 const maxPageSize = 100;
 
+export const answerSettleMs = 30_000;
+
 const updatableKeys = new Set(['title', 'topic', 'tags']);
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(
     readonly status: 400 | 401 | 403 | 404 | 503,
     message: string,
@@ -85,7 +91,7 @@ const problemOf = (status: number, message: string, code: string) => ({
   code,
 });
 
-const fail = (c: Context, error: unknown, fallback: string) => {
+export const fail = (c: Context, error: unknown, fallback: string) => {
   if (error instanceof HttpError) {
     return c.json(
       {
@@ -101,7 +107,7 @@ const fail = (c: Context, error: unknown, fallback: string) => {
   });
 };
 
-const publicConversation = (c: Conversation) => ({
+export const publicConversation = (c: Conversation) => ({
   id: c.id,
   topic: c.topic,
   agentId: c.agentId,
@@ -109,6 +115,7 @@ const publicConversation = (c: Conversation) => ({
   userId: c.userId,
   tags: c.tags,
   created: c.created,
+  projectId: c.project ?? null,
 });
 
 const publicMessage = (m: Message, diagnostics: boolean) => ({
@@ -126,9 +133,14 @@ const publicMessage = (m: Message, diagnostics: boolean) => ({
   })),
   ...(m.sources?.length ? { sources: m.sources } : {}),
   ...(m.markers?.length ? { markers: m.markers } : {}),
+  ...(m.figures?.length ? { figures: m.figures } : {}),
+  ...(m.plan ? { plan: m.plan } : {}),
+  ...(m.followUps?.length ? { followUps: m.followUps } : {}),
   ...(diagnostics && m.diagnostics !== undefined ? { diagnostics: m.diagnostics } : {}),
   ...(m.task === undefined ? {} : { task: m.task }),
   ...(m.stopped ? { stopped: true } : {}),
+  ...(m.noAnswer ? { noAnswer: true } : {}),
+  ...(m.failure ? { failure: { code: m.failure.code } } : {}),
   ...(m.attachments?.length ? { attachments: m.attachments } : {}),
   ...(m.input ? { input: m.input } : {}),
 });
@@ -172,7 +184,7 @@ export const ownerOf = (
   return { owner: { tenant, user: `${userKey(caller.principal)}#${external}` }, userId: external };
 };
 
-const readBody = async (c: Context): Promise<Record<string, unknown>> => {
+export const readBody = async (c: Context): Promise<Record<string, unknown>> => {
   const text = await c.req.text();
   if (text.trim() === '') return {};
   try {
@@ -195,11 +207,35 @@ export const conversationRoutes = ({
 }: ConversationRoutesOptions) => {
   const app = new Hono();
 
-  const unansweredRun = async (who: ConversationCaller, messages: Message[]) => {
+  const settling = new Map<string, Promise<Message | undefined>>();
+  const settleAnswer = (owner: Owner, id: string, task: string, answer: NewMessage) => {
+    const pending =
+      settling.get(task) ??
+      store
+        .appendAnswer(owner, id, { ...answer, task })
+        .then((appended) => appended?.message)
+        .catch(() => undefined)
+        .finally(() => settling.delete(task));
+    settling.set(task, pending);
+    return pending;
+  };
+
+  const unansweredRun = async (
+    who: ConversationCaller,
+    owner: Owner,
+    id: string,
+    messages: Message[],
+  ) => {
     const last = activeLeaf(messages);
     if (!runOf || last?.role !== 'user' || last.task === undefined) return undefined;
     const run = await runOf(who, last.task).catch(() => undefined);
-    return run && { message: last.id, runState: runStateOf(run, now()) };
+    if (!run) return undefined;
+    const settled = run.endedAt === undefined || now() >= run.endedAt + answerSettleMs;
+    if (run.status === 'completed' && run.answer && run.thread === id && settled) {
+      const answer = await settleAnswer(owner, id, last.task, run.answer);
+      if (answer) return { answer };
+    }
+    return { message: last.id, runState: runStateOf(run, now()) };
   };
 
   const caller = async (c: Context) => {
@@ -214,7 +250,13 @@ export const conversationRoutes = ({
       const pageSize = intParam(c.req.query('page_size'), 50, 1, maxPageSize);
       const pageIndex = intParam(c.req.query('page_index'), 0, 0, Number.MAX_SAFE_INTEGER);
       const tags = normalizeTags((c.req.queries('tags') ?? []).flatMap((t) => t.split(/\s*,\s*/)));
-      const { conversations, total } = await store.list(owner, { pageSize, pageIndex, tags });
+      const project = c.req.query('project')?.trim();
+      const { conversations, total } = await store.list(owner, {
+        pageSize,
+        pageIndex,
+        tags,
+        ...(project ? { project: project === 'none' ? null : project } : {}),
+      });
       return c.json({
         conversations: conversations.map(publicConversation),
         total,
@@ -267,18 +309,23 @@ export const conversationRoutes = ({
       const { caller: who, owner } = await caller(c);
       const id = c.req.param('id');
       const conversation = await store.get(owner, id);
-      const messages = conversation && (await store.messages(owner, id));
-      if (!conversation || !messages)
+      const stored = conversation && (await store.messages(owner, id));
+      if (!conversation || !stored)
         throw new HttpError(404, 'Conversation not found', undefined, 'conversation_not_found');
       const diagnostics = c.req.query('include_diagnostics') === 'true';
-      const unanswered = await unansweredRun(who, messages);
+      const unanswered = await unansweredRun(who, owner, id, stored);
+      const answer = unanswered && 'answer' in unanswered ? unanswered.answer : undefined;
+      const messages =
+        answer && !stored.some((m) => m.id === answer.id) ? [...stored, answer] : stored;
       return c.json({
         conversation: publicConversation(conversation),
         messages: (c.req.query('branches') === 'all' ? messages : activeBranch(messages))
           .filter((m) => m.role !== 'system')
           .map((m) => ({
             ...publicMessage(m, diagnostics),
-            ...(m.id === unanswered?.message ? { runState: unanswered.runState } : {}),
+            ...(unanswered && 'message' in unanswered && m.id === unanswered.message
+              ? { runState: unanswered.runState }
+              : {}),
           })),
       });
     } catch (error) {

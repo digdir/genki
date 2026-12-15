@@ -5,8 +5,10 @@ import type { ApiClient } from '../../api';
 import { useAsync } from '../../hooks';
 import { useT, type PlainKey } from '../../i18n';
 import { ErrorState, Loading } from '../../states';
+import { RemoveFilesDialog } from './DocumentsTable';
 import { FilePicker } from './FilePicker';
 import { failureText, fileProblem, reasonText, sizeText } from './live-model';
+import type { PushedBy } from './model';
 
 type Progress =
   | { state: 'waiting' }
@@ -39,14 +41,14 @@ export const Uploads = ({
   dataset,
   datasetName,
   canEdit,
-  onUploaded,
+  onChanged,
 }: {
   api: ApiClient;
   tenant: string;
   dataset: string;
   datasetName: string;
   canEdit: boolean;
-  onUploaded: () => void;
+  onChanged: (text: string, push: PushedBy) => void;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -58,6 +60,7 @@ export const Uploads = ({
   );
   const [items, setItems] = useState<Item[]>([]);
   const [removing, setRemoving] = useState('');
+  const [asking, setAsking] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string }>();
 
   const patch = (key: string, progress: Progress) =>
@@ -82,6 +85,8 @@ export const Uploads = ({
     });
     setItems((all) => [...queued.map((q) => q.item), ...all]);
     let stored = 0;
+    let pushed: string | undefined;
+    let unpushed = false;
     for (const { file, item } of queued) {
       if (item.progress.state !== 'waiting') continue;
       patch(item.key, { state: 'uploading' });
@@ -97,6 +102,8 @@ export const Uploads = ({
           patch(item.key, { state: 'skipped', why: reasonText(tRef.current, skipped.reason) });
         else {
           stored += 1;
+          if (result.run === undefined) unpushed = true;
+          else pushed = result.run;
           patch(item.key, { state: 'done' });
         }
       } catch (error) {
@@ -105,7 +112,9 @@ export const Uploads = ({
     }
     if (stored > 0) {
       retry();
-      onUploaded();
+      onChanged(tRef.current('datasets.filesUploaded'), {
+        run: unpushed ? undefined : pushed,
+      });
     }
   };
 
@@ -114,11 +123,8 @@ export const Uploads = ({
     setMessage(undefined);
     try {
       await api.datasets.removeUpload(tenant, dataset, name, `Slettet ${name} fra ${datasetName}`);
-      setMessage({
-        ok: true,
-        text: tRef.current('datasets.fileDeleted', { name }),
-      });
       retry();
+      onChanged(tRef.current('datasets.fileDeleted', { name }), 'find');
     } catch (error) {
       setMessage({
         ok: false,
@@ -129,6 +135,7 @@ export const Uploads = ({
       });
     } finally {
       setRemoving('');
+      setAsking('');
     }
   };
 
@@ -201,7 +208,7 @@ export const Uploads = ({
                   data-size="sm"
                   aria-label={t('datasets.deleteFile', { name: file.name })}
                   aria-disabled={removing ? true : undefined}
-                  onClick={() => !removing && void remove(file.name)}
+                  onClick={() => !removing && setAsking(file.name)}
                 >
                   {removing === file.name ? t('datasets.deleting') : t('common.delete')}
                 </Button>
@@ -209,6 +216,14 @@ export const Uploads = ({
             </li>
           ))}
         </ul>
+      ) : null}
+      {asking ? (
+        <RemoveFilesDialog
+          count={1}
+          removing={removing !== ''}
+          onKeep={() => !removing && setAsking('')}
+          onRemove={() => void remove(asking)}
+        />
       ) : null}
     </section>
   );

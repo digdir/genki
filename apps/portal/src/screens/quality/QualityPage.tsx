@@ -14,6 +14,8 @@ import { usePortalFormat } from '../../format';
 import { useAsync } from '../../hooks';
 import type { PlainKey, T } from '../../i18n';
 import type { FeedbackItem } from '../../types';
+import { useRights } from '../../Shell';
+import { serviceDays } from '../service/overview-model';
 import { servicePath } from '../service/sections';
 import { CandidateReview } from './CandidateReview';
 import { active, versionText } from './RunHistory';
@@ -28,7 +30,7 @@ import {
   RunningCard,
   whenText,
 } from './QualityOverview';
-import { problemTitle, type SetFlash } from './shared';
+import { langOf, problemTitle, type SetFlash } from './shared';
 
 const pollMs = 2000;
 const feedbackDays = 30;
@@ -38,7 +40,7 @@ const hourMs = 3_600_000;
 export const qualityAddress = (serviceId: string, query = '') =>
   `#${servicePath(serviceId, 'quality', query ? `?${query}` : '')}`;
 
-const setMeta = (t: T, set: ServiceTestSet, last: EvalRun | undefined) => {
+export const setMeta = (t: T, set: ServiceTestSet, last: EvalRun | undefined) => {
   const metrics = Object.keys(last?.metrics ?? {});
   const cases = t('qualityTabs.setCases', { count: set.cases });
   const meta =
@@ -81,9 +83,9 @@ const TestSetCards = ({
         </Heading>
         <div className="row-wrap">
           <Link href={qualityAddress(serviceId, 'view=feedback')}>
-            {proposals === undefined
-              ? t('qualityPage.allFeedback')
-              : t('qualityTabs.fromFeedback', { count: proposals })}
+            {proposals
+              ? t('qualityTabs.fromFeedback', { count: proposals })
+              : t('qualityPage.proposalsLink')}
           </Link>
           <Link href={qualityAddress(serviceId, 'view=testsets')}>{t('qualityTabs.newSet')}</Link>
         </div>
@@ -234,10 +236,11 @@ const SectionError = ({
   </div>
 );
 
-type FeedbackFilter = 'all' | 'down' | 'comment';
+type FeedbackFilter = 'all' | 'up' | 'down' | 'comment';
 
 const filters: [FeedbackFilter, PlainKey][] = [
   ['all', 'qualityPage.filterAll'],
+  ['up', 'qualityPage.filterUp'],
   ['down', 'qualityPage.filterDown'],
   ['comment', 'qualityPage.filterComment'],
 ];
@@ -266,12 +269,14 @@ export const FeedbackSection = ({
   api,
   tenant,
   serviceId,
+  showAll = true,
 }: {
   api: ApiClient;
   tenant: string;
   serviceId: string;
+  showAll?: boolean;
 }) => {
-  const { t, dateTime, date } = usePortalFormat();
+  const { t, date } = usePortalFormat();
   const [now] = useState(() => Math.floor(Date.now() / hourMs) * hourMs);
   const since = now - feedbackDays * 24 * 60 * 60 * 1000;
   const [filter, setFilter] = useState<FeedbackFilter>('all');
@@ -280,19 +285,7 @@ export const FeedbackSection = ({
       const items = (await api.listFeedback(tenant, serviceId, signal))
         .filter((item) => Date.parse(item.at) >= since)
         .sort((a, b) => b.at.localeCompare(a.at));
-      const questions = new Map<string, string>();
-      if (items.some((item) => item.task)) {
-        const tasks = await api
-          .tasks(
-            tenant,
-            { service: serviceId, from: new Date(since).toISOString(), limit: 500 },
-            signal,
-          )
-          .catch(() => undefined);
-        for (const task of tasks?.data ?? [])
-          if (task.excerpt && !task.erasure) questions.set(task.id, task.excerpt);
-      }
-      return { items, questions };
+      return { items };
     },
     [api, tenant, serviceId, since],
   );
@@ -308,6 +301,7 @@ export const FeedbackSection = ({
 
   const shown = (item: FeedbackItem) =>
     filter === 'all' ||
+    (filter === 'up' && item.rating === 'up') ||
     (filter === 'down' && item.rating === 'down') ||
     (filter === 'comment' && Boolean(item.comment));
 
@@ -355,6 +349,9 @@ export const FeedbackSection = ({
               down: state.data.items.filter((i) => i.rating === 'down').length,
             })}
           </Paragraph>
+          <Paragraph data-size="sm" className="meta">
+            {t('qualityPage.feedbackAnonymous')}
+          </Paragraph>
           <div
             ref={(el) => {
               if (el && filter === 'all')
@@ -368,12 +365,8 @@ export const FeedbackSection = ({
                   .filter(shown)
                   .slice(0, feedbackShown)
                   .map((item, i) => {
-                    const question = item.task ? state.data.questions.get(item.task) : undefined;
                     return (
-                      <li
-                        key={`${item.task ?? 'anon'}-${item.at}-${i}`}
-                        className="quality-feedback"
-                      >
+                      <li key={`${item.at}-${i}`} className="quality-feedback">
                         <Tag
                           data-size="sm"
                           data-color={item.rating === 'up' ? 'success' : 'warning'}
@@ -383,20 +376,19 @@ export const FeedbackSection = ({
                           )}
                         </Tag>
                         <span className="quality-feedback-text">
-                          {item.task ? (
-                            <Link href={`#/log/${encodeURIComponent(item.task)}`}>
-                              {question ?? t('qualityPage.openRun')}
-                            </Link>
+                          {item.question ? (
+                            <span lang={langOf(item.question)}>{item.question}</span>
                           ) : (
-                            <span className="meta">{t('qualityPage.hiddenQuestion')}</span>
+                            <span className="meta">{t('qualityPage.noQuestion')}</span>
                           )}
                           {item.comment ? (
                             <span className="quality-feedback-comment">«{item.comment}»</span>
                           ) : null}
+                          {item.reasons?.length ? (
+                            <span className="meta">{item.reasons.join(', ')}</span>
+                          ) : null}
                         </span>
-                        <span className="meta nowrap">
-                          {/^\d{4}-\d{2}-\d{2}$/.test(item.at) ? date(item.at) : dateTime(item.at)}
-                        </span>
+                        <span className="meta nowrap">{date(item.at.slice(0, 10))}</span>
                       </li>
                     );
                   })}
@@ -407,9 +399,114 @@ export const FeedbackSection = ({
           </div>
         </>
       )}
-      <Link href={qualityAddress(serviceId, 'view=feedback-all')}>
-        {t('qualityPage.allFeedback')}
-      </Link>
+      {showAll ? (
+        <Link href={qualityAddress(serviceId, 'view=feedback-all')}>
+          {t('qualityPage.allFeedback')}
+        </Link>
+      ) : null}
+    </section>
+  );
+};
+
+const usagePeriods = [7, 30, 90] as const;
+type UsagePeriod = (typeof usagePeriods)[number];
+
+export const UsageSection = ({
+  api,
+  tenant,
+  serviceId,
+}: {
+  api: ApiClient;
+  tenant: string;
+  serviceId: string;
+}) => {
+  const { t, f, date } = usePortalFormat();
+  const radios = useId();
+  const [days, setDays] = useState<UsagePeriod>(30);
+  const [state, retry] = useAsync(
+    async (signal) => {
+      const report = await api.usage(tenant, days, signal);
+      return {
+        days: serviceDays(report, serviceId).slice(-days),
+        people: report.byService.find((s) => s.service === serviceId)?.people,
+      };
+    },
+    [api, tenant, serviceId, days],
+  );
+  const failed = useRef(false);
+  if (state.status !== 'loading') failed.current = state.status === 'error';
+  const runs = state.status === 'ready' ? state.data.days.reduce((n, d) => n + d.runs, 0) : 0;
+  const most = state.status === 'ready' ? Math.max(1, ...state.data.days.map((d) => d.runs)) : 1;
+  return (
+    <section aria-labelledby="quality-usage-h" className="quality-section">
+      <div className="row-between">
+        <Heading level={2} data-size="sm" id="quality-usage-h">
+          {t('qualityPage.usageTitle')}
+        </Heading>
+        <div role="radiogroup" aria-label={t('qualityPage.usagePeriod')} className="tag-row">
+          {usagePeriods.map((value) => (
+            <Chip.Radio
+              key={value}
+              name={radios}
+              checked={days === value}
+              onChange={() => setDays(value)}
+            >
+              {t('qualityPage.usageDays', { count: value })}
+            </Chip.Radio>
+          ))}
+        </div>
+      </div>
+      {state.status === 'error' || (state.status === 'loading' && failed.current) ? (
+        <SectionError
+          t={t}
+          retry={retry}
+          loading={state.status === 'loading'}
+          title={t('qualityPage.usageError')}
+        />
+      ) : state.status === 'loading' ? (
+        <div className="stack-sm" role="status" aria-label={t('qualityPage.usageLoading')}>
+          <Skeleton variant="text" width="40%" />
+          <Skeleton variant="rectangle" height={48} />
+        </div>
+      ) : (
+        <>
+          <dl className="quality-usage-figures">
+            <div>
+              <dt>{t('qualityPage.usageRuns')}</dt>
+              <dd>{f.number(runs)}</dd>
+            </div>
+            <div>
+              <dt>{t('qualityPage.usagePerDay')}</dt>
+              <dd>
+                {f.number(runs / Math.max(1, state.data.days.length), {
+                  maximumFractionDigits: 1,
+                })}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('qualityPage.usagePeople')}</dt>
+              <dd>
+                {typeof state.data.people === 'number'
+                  ? f.number(state.data.people)
+                  : state.data.people === null
+                    ? t('qualityPage.usageFewPeople')
+                    : '-'}
+              </dd>
+            </div>
+          </dl>
+          <ol className="quality-usage-bars" aria-label={t('qualityPage.usageBars')}>
+            {state.data.days.map((d) => (
+              <li
+                key={d.date}
+                aria-label={t('qualityPage.usageDay', { date: date(d.date), count: d.runs })}
+                title={t('qualityPage.usageDay', { date: date(d.date), count: d.runs })}
+              >
+                <span style={{ height: `${Math.round((d.runs / most) * 100)}%` }} />
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
     </section>
   );
 };
@@ -463,6 +560,7 @@ export const QualityPage = ({
   setFlash: SetFlash;
 }) => {
   const { t } = usePortalFormat();
+  const canSeeUsage = useRights().has('view-usage');
   const quality = useQualityData(api, tenant, serviceId, setFlash);
   const data = quality.data;
   const runs = data?.runs ?? [];
@@ -524,6 +622,8 @@ export const QualityPage = ({
           publishedVersion={publishedVersion}
         />
       </div>
+      <FeedbackSection api={api} tenant={tenant} serviceId={serviceId} />
+      {canSeeUsage ? <UsageSection api={api} tenant={tenant} serviceId={serviceId} /> : null}
       <LiveQualityComing />
     </>
   );

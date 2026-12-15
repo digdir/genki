@@ -29,12 +29,14 @@ export const LinkTabs = ({
   current,
   className,
   orientation = 'horizontal',
+  focusFirstWhenNone = false,
 }: {
   label: string;
   tabs: LinkTab[];
   current: string;
   className?: string;
   orientation?: 'horizontal' | 'vertical';
+  focusFirstWhenNone?: boolean;
 }) => {
   const step = orientation === 'vertical' ? { ...across, ...down } : across;
   const onKeyDown = (event: KeyboardEvent<HTMLAnchorElement>, index: number) => {
@@ -56,13 +58,15 @@ export const LinkTabs = ({
     >
       {tabs.map((tab, i) => {
         const selected = tab.key === current;
+        const focusable =
+          selected || (focusFirstWhenNone && i === 0 && !tabs.some((x) => x.key === current));
         return (
           <a
             key={tab.key}
             role="tab"
             href={tab.href}
             aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={focusable ? 0 : -1}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={tab.icon ? 'link-tab-with-icon' : undefined}
           >

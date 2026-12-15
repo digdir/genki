@@ -19,6 +19,7 @@ import { serviceNames } from '../../data/log';
 import { formatKroner, isTrialService, serviceLabel, statusOf } from '../../format';
 import { useAsync } from '../../hooks';
 import { useT, type PlainKey, type T } from '../../i18n';
+import { runLogRights, useRights } from '../../Shell';
 import { Loading } from '../../states';
 import type { TaskRow, TaskStatus } from '../../types';
 import { DateRange } from './DateRange';
@@ -42,6 +43,7 @@ const statusChips: [PlainKey, TaskStatus | ''][] = [
   ['taskStatus.completed', 'completed'],
   ['taskStatus.failed', 'failed'],
   ['taskStatus.running', 'running'],
+  ['taskStatus.interrupted', 'interrupted'],
 ];
 
 const periodKeys: Record<Period, PlainKey> = {
@@ -71,6 +73,7 @@ const trialPlaceKeys: Record<string, PlainKey> = {
   playground: 'logRuns.inPlayground',
   'skill-test': 'logRuns.inSkillTest',
   assistant: 'logRuns.inAssistant',
+  memory: 'logRuns.inMemory',
 };
 
 export const trialPlace = (row: Pick<TaskRow, 'capability'>, t: T) => {
@@ -93,6 +96,10 @@ export const useServiceNames = (api: ApiClient, tenant: string, live: boolean) =
 
 const byNewest = (a: TaskRow, b: TaskRow) => b.createdAt.localeCompare(a.createdAt);
 
+const searchDelayMs = 300;
+
+const searchWindow = 2000;
+
 type ListedRun = TaskRow & { failure?: { reason: string } };
 
 const failureOf = (row: TaskRow) =>
@@ -111,10 +118,17 @@ export const RunsTab = ({
 }) => {
   const t = useT();
   const f = useFormat();
-  const filters = parseRunFilters(query);
-  const asked = runFiltersQuery({ ...filters, q: '' });
+  const ownOnly = !useRights().hasAny(runLogRights);
+  const parsed = parseRunFilters(query);
+  const filters = ownOnly ? { ...parsed, mine: true } : parsed;
   const [typed, setTyped] = useState(filters.q);
   useEffect(() => setTyped(filters.q), [filters.q]);
+  const [searched, setSearched] = useState(filters.q.trim());
+  useEffect(() => {
+    const timer = setTimeout(() => setSearched(typed.trim()), searchDelayMs);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const asked = runFiltersQuery({ ...filters, q: searched });
   const now = useMemo(() => new Date(), [asked]);
   const today = dateKey(now);
   const names = useServiceNames(api, tenant, live);
@@ -138,7 +152,19 @@ export const RunsTab = ({
     [api, tenant, live, oneService, filters.service],
   );
   const environmentNames = environments.status === 'ready' ? environments.data : [];
-  const request = runsRequest(filters, now);
+  const [frontends] = useAsync(
+    async (signal) =>
+      (await api.listClients(tenant, undefined, signal).catch(() => undefined))?.clients.map(
+        (c) => ({
+          id: c.definition.metadata.id,
+          name: c.definition.metadata.name ?? c.definition.metadata.id,
+        }),
+      ) ?? [],
+    [api, tenant],
+  );
+  const frontendOptions = frontends.status === 'ready' ? frontends.data : [];
+  const request = runsRequest({ ...filters, q: searched }, now);
+  const mineOnly = ownOnly ? { actor: 'me' } : {};
   const [state, retry, pending] = useAsync(
     async (signal) => {
       const [runs, playground] = await Promise.all([
@@ -155,35 +181,72 @@ export const RunsTab = ({
         asked === '' && runs.total === 0 && trialTotal === 0
           ? (
               await Promise.all([
-                api.tasks(tenant, { limit: 1 }, signal),
-                api.tasks(tenant, { origin: 'playground', limit: 1 }, signal),
+                api.tasks(tenant, { limit: 1, ...mineOnly }, signal),
+                api.tasks(tenant, { origin: 'playground', limit: 1, ...mineOnly }, signal),
               ])
             ).every((r) => r.total === 0)
           : false;
+      const fetched = trialOnly ? (playground?.data.length ?? 0) : runs.data.length;
+      const serverTotal = trialOnly ? (playground?.total ?? 0) : runs.total;
+      const searchedRuns = runs.searched;
       return trialOnly
-        ? { rows: trials, total: trialTotal, trials: [], trialTotal: 0, never }
+        ? {
+            rows: trials,
+            total: trialTotal,
+            trials: [],
+            trialTotal: 0,
+            never,
+            fetched,
+            serverTotal,
+          }
         : {
             rows: served,
             total: runs.total - (runs.data.length - served.length),
             trials,
             trialTotal,
             never,
+            fetched,
+            serverTotal,
+            searchedRuns,
           };
     },
     [api, tenant, asked],
     { keepPreviousFor: tenant },
   );
+  const [more, setMore] = useState<{ asked: string; rows: TaskRow[]; fetched: number }>();
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
 
-  const q = typed.trim().toLowerCase();
-  const matches = (row: TaskRow) =>
-    !q ||
-    row.id.toLowerCase().includes(q) ||
-    nameOf(row).toLowerCase().includes(q) ||
-    (row.excerpt ?? '').toLowerCase().includes(q);
   const data = state.status === 'ready' ? state.data : undefined;
-  const rows = data?.rows.filter(matches) ?? [];
-  const trials = data?.trials.filter(matches) ?? [];
-  const total = data ? (q ? data.rows.length : data.total) : 0;
+  const extra = more?.asked === asked ? more : undefined;
+  const rows = [...(data?.rows ?? []), ...(extra?.rows ?? [])];
+  const trials = data?.trials ?? [];
+  const total = data?.total ?? 0;
+  const fetched = (data?.fetched ?? 0) + (extra?.fetched ?? 0);
+  const hasMore = data !== undefined && fetched < data.serverTotal;
+  const searching = typed.trim() !== searched || (pending && searched !== '');
+  const loadMore = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const page = await api.tasks(tenant, {
+        ...request,
+        ...(trialOnly ? { origin: 'playground' as const } : {}),
+        offset: fetched,
+      });
+      const pageRows = trialOnly ? page.data : page.data.filter((r) => !isTrialService(r.service));
+      setMore({
+        asked,
+        rows: [...(extra?.rows ?? []), ...pageRows],
+        fetched: (extra?.fetched ?? 0) + page.data.length,
+      });
+    } catch {
+      setMoreFailed(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const title = (row: TaskRow) =>
     row.excerpt && !row.erasure ? `${nameOf(row)}: ${row.excerpt}` : nameOf(row);
@@ -202,6 +265,7 @@ export const RunsTab = ({
   const href = (row: TaskRow) => logHash({ ...filters, q: typed }, row.id);
   const reset = () => {
     setTyped('');
+    setSearched('');
     window.location.replace(logHash(noFilters));
   };
   const days = periodDays(filters, now);
@@ -264,6 +328,26 @@ export const RunsTab = ({
                 </Select>
               </Field>
             ) : null}
+            {frontendOptions.length > 0 ? (
+              <Field className="log-filter-select" data-size="sm">
+                <Label htmlFor="lg-fe">{t('logRuns.frontend')}</Label>
+                <Select
+                  id="lg-fe"
+                  value={filters.frontend}
+                  onChange={(e) => go({ frontend: e.target.value })}
+                >
+                  <Select.Option value="">{t('logRuns.allFrontends')}</Select.Option>
+                  {frontendOptions.map((c) => (
+                    <Select.Option key={c.id} value={c.id}>
+                      {c.name}
+                    </Select.Option>
+                  ))}
+                  {filters.frontend && !frontendOptions.some((c) => c.id === filters.frontend) ? (
+                    <Select.Option value={filters.frontend}>{filters.frontend}</Select.Option>
+                  ) : null}
+                </Select>
+              </Field>
+            ) : null}
             <Field className="log-filter-select" data-size="sm">
               <Label htmlFor="lg-per">{t('logRuns.period')}</Label>
               <Select
@@ -307,6 +391,11 @@ export const RunsTab = ({
                   {t(label)}
                 </Chip.Radio>
               ))}
+              {ownOnly ? null : (
+                <Chip.Checkbox checked={filters.mine} onChange={() => go({ mine: !filters.mine })}>
+                  {t('logRuns.mine')}
+                </Chip.Checkbox>
+              )}
             </div>
           </Fieldset>
         </form>
@@ -327,7 +416,17 @@ export const RunsTab = ({
       {never ? null : (
         <div className="log-count">
           <p role="status">
-            {data ? t('logRuns.showing', { shown: rows.length, count: total }) : ''}
+            {searching
+              ? t('logRuns.searching')
+              : data
+                ? data.searchedRuns !== undefined && data.searchedRuns >= searchWindow
+                  ? t('logRuns.showingSearched', {
+                      shown: rows.length,
+                      count: total,
+                      searched: f.number(data.searchedRuns),
+                    })
+                  : t('logRuns.showing', { shown: rows.length, count: total })
+                : ''}
           </p>
           {filtered ? (
             <Button variant="tertiary" data-size="sm" onClick={reset}>
@@ -431,6 +530,25 @@ export const RunsTab = ({
               })}
             </Table.Body>
           </Table>
+        </div>
+      ) : null}
+
+      {hasMore && rows.length > 0 ? (
+        <div className="stack-sm">
+          <Button
+            variant="secondary"
+            data-size="sm"
+            className="log-self-start"
+            aria-disabled={loadingMore || undefined}
+            onClick={() => void loadMore()}
+          >
+            {t('logRuns.showMore')}
+          </Button>
+          {moreFailed ? (
+            <p role="alert" className="log-copy-fail">
+              {t('logRuns.showMoreFailed')}
+            </p>
+          ) : null}
         </div>
       ) : null}
 

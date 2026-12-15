@@ -82,6 +82,19 @@ describe('pairing footnotes with what is shown', () => {
   });
 });
 
+describe('a footnote list that pairs nothing', () => {
+  it('cites by document when the answer has no footnotes, so nothing is labelled uncited', () => {
+    expect(pairCitations(sources, []).mode).toBe('document');
+  });
+
+  it('cites by document when no footnote pairs with a shown excerpt', () => {
+    const pairing = pairCitations(sources, cite('gone'));
+    expect(pairing.mode).toBe('document');
+    expect(pairing.unpaired).toEqual([0]);
+    expect(pairing.numbers.size).toBe(0);
+  });
+});
+
 describe('the order Sources reads in', () => {
   // A real annual report's shape: an uncited excerpt at part 34 and «Utdrag 1» at part 92.
   const report: SourceDocument = {

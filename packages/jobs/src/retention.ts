@@ -8,7 +8,12 @@ import {
 } from '@genai/kernel';
 import type { BlobStore } from '@genai/port-blob';
 import { retentionFor, tenantAuditDays } from './retention-policy.js';
-import { purgeRunDocuments } from './run-documents.js';
+import {
+  keptIdleDaysDefault,
+  purgeKeptDocuments,
+  type KeptRetentionDeps,
+} from './kept-documents.js';
+import { purgeRunDocuments, serviceFolderRetention } from './run-documents.js';
 import type { TraceDeliveryStore } from './trace-deliveries.js';
 import { schedule, type Clock, type ScheduledJob } from './scheduler.js';
 
@@ -24,6 +29,8 @@ export interface RetentionDeps {
   tenants?: () => Promise<string[]>;
   /** Traces sent to a sink are deleted there too once their task's content is purged. */
   deliveries?: Pick<TraceDeliveryStore, 'markPending'>;
+  /** Kept documents unused past the organisation's `uploads.keptIdleDays`, and deletes stopped halfway (ADR 0077). */
+  kept?: Pick<KeptRetentionDeps, 'store' | 'sendDelete' | 'blobs'>;
   now?: () => Date;
 }
 
@@ -36,6 +43,8 @@ export interface RetentionRun {
   conversations: number;
   documents: number;
   outsideRunDays: number;
+  keptExpired: number;
+  keptResent: number;
 }
 
 const serviceNamed = (capabilities: CompiledCapability[], tenant: string, agent: string) =>
@@ -82,10 +91,25 @@ export const purgeExpired = async (deps: RetentionDeps): Promise<RetentionRun> =
           tenant,
           serviceNamed(capabilities, tenant, agent),
         );
+        const kept = deps.kept;
         conversations += await deps.threads.purge({
           tenant,
           agent,
           before: new Date(now.getTime() - policy.payloadDays * dayMs),
+          // A purged conversation's searched files go by the one delete order (ADR 0077, #1170 Q1).
+          ...(kept
+            ? {
+                onRemoved: async (ids: string[]) => {
+                  for (const conversation of ids)
+                    for (const document of await kept.store.markConversationDeleting(
+                      tenant,
+                      conversation,
+                      'retention',
+                    ))
+                      await kept.sendDelete({ tenant, document }).catch(() => undefined);
+                },
+              }
+            : {}),
         });
       }
   }
@@ -105,8 +129,26 @@ export const purgeExpired = async (deps: RetentionDeps): Promise<RetentionRun> =
         now,
       })
     : 0;
+  const kept = deps.kept
+    ? await purgeKeptDocuments({
+        ...deps.kept,
+        tenants: async () => [...tenants],
+        idleDays: (tenant) =>
+          (deps.settings.effective(tenant)['uploads.keptIdleDays']?.value as number | undefined) ??
+          keptIdleDaysDefault,
+        // A searched conversation file lasts its service's retention period from upload, as the
+        // upload itself does in `purgeRunDocuments`, also while its conversation is in use (ADR 0077).
+        uploadCutoff: (tenant, folder) => {
+          const policy = serviceFolderRetention(deps.settings, tenant, capabilities, folder);
+          return new Date(now.getTime() - policy.payloadDays * dayMs).toISOString();
+        },
+        now: () => now,
+      })
+    : { expired: 0, resent: 0 };
   return {
     at: now.toISOString(),
+    keptExpired: kept.expired,
+    keptResent: kept.resent,
     groups,
     payloads: groups.reduce((n, g) => n + g.payloads, 0),
     envelopes: groups.reduce((n, g) => n + g.envelopes, 0),

@@ -17,6 +17,8 @@ import {
 import { useFormat } from '@genai/i18n/react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../api';
+import { useChristmas } from '../christmas';
+import { ChristmasTree } from '../components/ChristmasDecor';
 import { isOpen, type DatasetView } from '../api/datasets';
 import { Icon } from '../components/Icon';
 import { isTrialService } from '../format';
@@ -24,7 +26,7 @@ import { listedServiceCount } from '../listed-services';
 import { useT, type Format, type T } from '../i18n';
 import { useAsync, type AsyncState } from '../hooks';
 import type { ScreenProps } from '../screen';
-import { useRights } from '../Shell';
+import { runLogRights, useRights } from '../Shell';
 import { failureText, lacksSource, needsFollowUp } from './datasets/live-model';
 import { datasetHref, datasetTabPath } from './datasets/model';
 import { ErrorState, limitOf, refusalOf } from '../states';
@@ -110,6 +112,10 @@ export const countFailedRuns = (rows: TaskRow[], total: number, now: Date): Fail
     complete: rows.length >= total,
   };
 };
+
+const shownApprovals = 3;
+
+const waitingRunsHref = '#/log?status=interrupted&period=30';
 
 export const failedRunsToday = (service: string, now: Date) =>
   `#/log/runs?status=failed&service=${encodeURIComponent(service)}&date=${localDate(now)}`;
@@ -484,15 +490,33 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
   );
   const { started, retry } = useIngestRetry(api, tenant, retryDatasets);
   const hasServices = overview.status === 'ready' && overview.data.services.length > 0;
+  const readsRunLog = rights.hasAny(runLogRights);
   const [failedRuns, retryFailedRuns] = useAsync(
     async (signal) => {
-      if (!hasServices) return undefined;
+      if (!hasServices || !readsRunLog) return undefined;
       const result = await api.tasks(tenant, failedRunsRequest(now), signal);
       return countFailedRuns(result.data, result.total, now);
     },
-    [api, tenant, now, hasServices],
+    [api, tenant, now, hasServices, readsRunLog],
   );
   const failed = failedRuns.status === 'ready' ? failedRuns.data : undefined;
+  const canAnswer = rights.has('use-services') || rights.has('manage-services');
+  const [waitingRuns] = useAsync(
+    async (signal) =>
+      hasServices && canAnswer
+        ? await api.tasks(
+            tenant,
+            {
+              status: 'interrupted',
+              limit: shownApprovals,
+              ...(rights.has('manage-services') ? {} : { actor: 'me' }),
+            },
+            signal,
+          )
+        : undefined,
+    [api, tenant, hasServices, canAnswer, rights.has('manage-services')],
+  );
+  const waiting = waitingRuns.status === 'ready' ? waitingRuns.data : undefined;
   const [listed] = useAsync(
     async (signal) => {
       const [all, drafts] = await Promise.all([
@@ -515,6 +539,7 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
   }, [anyRunning, retryDatasets]);
   const followUp = datasets.status === 'ready' ? datasets.data.filter(needsFollowUp) : [];
 
+  const christmas = useChristmas();
   const checkedAt = useMemo(
     () => (datasets.status === 'ready' || usage.status === 'ready' ? new Date() : undefined),
     [datasets, usage],
@@ -526,7 +551,18 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
         <Heading level={1} data-size="lg">
           {t('overview.title')}
         </Heading>
-        <p className="lead">{t('overview.lead', { name: tenantName, month })}</p>
+        <p className="lead">
+          {t('overview.lead', { name: tenantName, month })}
+          {christmas ? (
+            <>
+              {' · '}
+              <span className="christmas-greeting">
+                <ChristmasTree />
+                {t('overview.christmasGreeting')}
+              </span>
+            </>
+          ) : null}
+        </p>
       </div>
       {canCreate ? (
         <a className="ds-button" data-variant="primary" href="#/services/new">
@@ -567,6 +603,37 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
 
   const names = new Map(services.map((s) => [s.id, s.name]));
   const items: Item[] = [];
+  if (waiting && waiting.total > shownApprovals)
+    items.push({
+      key: 'approvals',
+      badge: t('overview.badgeApproval'),
+      color: 'warning',
+      text: t('overview.approvalsWaiting', { count: waiting.total }),
+      action: <a href={waitingRunsHref}>{t('overview.seeRuns')}</a>,
+    });
+  else
+    for (const run of waiting?.data ?? []) {
+      const name = names.get(run.service) ?? run.serviceName ?? run.service;
+      items.push({
+        key: `approval-${run.id}`,
+        badge: t('overview.badgeApproval'),
+        color: 'warning',
+        text: (
+          <>
+            <a href={`#/services/${encodeURIComponent(run.service)}`}>{name}</a>
+            {t('overview.approvalWaiting')}
+          </>
+        ),
+        action: (
+          <a
+            href={`#/log/${encodeURIComponent(run.id)}`}
+            aria-label={t('overview.answerFor', { service: name })}
+          >
+            {t('overview.answer')}
+          </a>
+        ),
+      });
+    }
   if (datasets.status === 'error')
     items.push({
       key: 'datasets',
@@ -785,7 +852,8 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
     datasets.status === 'loading' ||
     usage.status === 'loading' ||
     settings.status === 'loading' ||
-    failedRuns.status === 'loading';
+    failedRuns.status === 'loading' ||
+    waitingRuns.status === 'loading';
 
   return (
     <div className="stack overview">

@@ -253,6 +253,7 @@ export interface WayOfWorkingProps {
   onConfig: (config: Raw) => void;
   idPrefix?: string;
   showSteps?: boolean;
+  showPicker?: boolean;
   label?: string;
   service?: string | undefined;
 }
@@ -268,6 +269,7 @@ export const WayOfWorkingEditor = ({
   onConfig,
   idPrefix = 'strategi',
   showSteps = true,
+  showPicker = true,
   label,
   service,
 }: WayOfWorkingProps) => {
@@ -325,14 +327,16 @@ export const WayOfWorkingEditor = ({
 
   return (
     <div className="strategy-panel stack-sm">
-      <SelectField
-        id={`${idPrefix}-velg`}
-        label={label ?? t('serviceStrategy.way')}
-        description={t('serviceStrategy.wayDescription')}
-        value={sid}
-        options={strategiesFor(t).map((s) => ({ value: s.id, label: s.name }))}
-        onChange={(v) => strategyFor(v, t) && onPick(v)}
-      />
+      {showPicker ? (
+        <SelectField
+          id={`${idPrefix}-velg`}
+          label={label ?? t('serviceStrategy.way')}
+          description={t('serviceStrategy.wayDescription')}
+          value={sid}
+          options={strategiesFor(t).map((s) => ({ value: s.id, label: s.name }))}
+          onChange={(v) => strategyFor(v, t) && onPick(v)}
+        />
+      ) : null}
       {unknown ? (
         <Alert data-color="warning" data-size="sm">
           {t.rich('serviceStrategy.unknown', {

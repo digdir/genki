@@ -23,6 +23,7 @@ export const auditLog = {
   colTime: 'Time',
   colReason: 'Reason',
   digdirPerson: '{name}, Digdir',
+  viaClaude: '{who} via Claude',
   actionWithTarget: '{action}: {target}',
   more: 'Show more',
   noMatch: 'No events match the filters.',

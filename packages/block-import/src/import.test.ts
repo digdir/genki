@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { validateDefinition, type PluginSchemas } from '@genai/definitions';
+import { newEditionProblems, validateDefinition, type PluginSchemas } from '@genai/definitions';
 import { importDesign, ImportRefused, importLimits } from './index.js';
 
 const fixture = (name: string) =>
@@ -41,7 +41,10 @@ describe('importDesign', () => {
       expect(template).toContain(`"type":"${type}"`);
     expect(template).toContain('"type":"divider"');
     expect(template).toContain('"type":"alert","color":"warning"');
-    expect(template).toContain('"href":"https://www.digdir.no/om-oss"');
+    expect(template).toContain('"href":{"bind":"props.link"}');
+    expect(result.definition.spec.props?.properties.link?.default).toBe(
+      'https://www.digdir.no/om-oss',
+    );
     expect(result.definition.spec.events).toEqual(['ask']);
   });
 
@@ -172,8 +175,50 @@ describe('importDesign', () => {
     );
 
     expect(json(declarative.definition.spec.template)).not.toContain('javascript');
-    expect(json(declarative.definition.spec.template)).not.toContain('http://');
-    expect(json(declarative.definition.spec.template)).toContain('https://example.com');
+    expect(json(declarative.definition.spec)).not.toContain('http://');
+    expect(declarative.definition.spec.props?.properties).toEqual({
+      link: expect.objectContaining({ format: 'uri', default: 'https://example.com' }),
+    });
+  });
+
+  it('turns links past 32 settings into text and says why', () => {
+    const links = Array.from(
+      { length: 33 },
+      (_, i) => `<a href="https://example.com/${i}">Lenke ${i}</a>`,
+    ).join('');
+    const result = importDesign(links, options);
+
+    expect(Object.keys(result.definition.spec.props?.properties ?? {})).toHaveLength(32);
+    expect(codes(result)).toContain('tooManySettings');
+    expect(codes(result)).not.toContain('droppedLink');
+  });
+
+  it('makes every link and page a prop with its address as the default, so a service can change it', () => {
+    const result = importDesign(
+      '<a href="https://example.com/a">A</a><a href="https://example.com/b">B</a><button data-genki-event="open-page" data-genki-page="om">Om</button>',
+      options,
+    );
+    const { props, template } = result.definition.spec;
+
+    expect(json(template)).toContain('"href":{"bind":"props.link"}');
+    expect(json(template)).toContain('"href":{"bind":"props.link2"}');
+    expect(json(template)).toContain('"page":"props.page"');
+    expect(props?.properties).toEqual({
+      link: {
+        type: 'string',
+        format: 'uri',
+        default: 'https://example.com/a',
+        'x-label': 'https://example.com/a',
+      },
+      link2: {
+        type: 'string',
+        format: 'uri',
+        default: 'https://example.com/b',
+        'x-label': 'https://example.com/b',
+      },
+      page: { type: 'string', default: 'om', 'x-label': 'om' },
+    });
+    expect(newEditionProblems(result.definition)).toEqual([]);
   });
 
   it('never fetches anything the design points to', () => {
@@ -308,6 +353,7 @@ describe('importDesign', () => {
       const result = importDesign(fixture(name), options);
       const checked = validateDefinition(result.definition, noPlugins);
       expect(checked.ok ? [] : checked.errors, name).toEqual([]);
+      expect(newEditionProblems(result.definition), name).toEqual([]);
     }
   });
 
@@ -317,7 +363,8 @@ describe('importDesign', () => {
 
     expect(template).toContain('"type":"row","children":[{"type":"tag","color":"success"');
     expect(template).toContain('"type":"list","ordered":true');
-    expect(template).toContain('"event":{"name":"open-page","page":"om"}');
+    expect(template).toContain('"event":{"name":"open-page","page":"props.page"}');
+    expect(result.definition.spec.props?.properties.page?.default).toBe('om');
     expect(template).toContain('"type":"heading","level":2');
   });
 
@@ -398,6 +445,120 @@ describe('importDesign', () => {
         where: 'padding size.8',
         values: { property: 'padding', token: 'size.8' },
       },
+    ]);
+  });
+
+  it('turns a bordered box into a card and muted text into variant subtle, and says so', () => {
+    const result = importDesign(
+      `<style>.box { border: 1px solid #ddd; border-radius: 8px; padding: 16px } .note { color: #6b7280 }</style>
+       <div class="box"><h3>Kilder</h3><p>Første kilde</p><p class="note">Sist oppdatert i dag</p></div>
+       <div class="border rounded-lg p-4"><p>Andre</p><p class="text-sm text-gray-500">Dempet</p></div>`,
+      options,
+    );
+    const template = json(result.definition.spec.template);
+
+    expect(template.match(/"type":"card"/g)).toHaveLength(2);
+    expect(template.match(/"variant":"subtle"/g)).toHaveLength(2);
+    expect(result.report.filter((n) => n.code === 'mappedCard').map((n) => n.where)).toEqual([
+      'body > div',
+      'body > div[2]',
+    ]);
+    expect(result.report.filter((n) => n.code === 'mappedSubtle').map((n) => n.where)).toEqual([
+      'body > div > p[2]',
+      'body > div[2] > p[2]',
+    ]);
+  });
+
+  it('keeps a bordered row as a row inside the card, and draws no card for an empty box', () => {
+    const template = json(
+      importDesign(
+        '<div class="flex border gap-4"><p>A</p><p>B</p></div><div style="border: 1px solid #ddd"></div>',
+        options,
+      ).definition.spec.template,
+    );
+
+    expect(template).toContain('{"type":"card","children":[{"type":"row"');
+    expect(template.match(/"type":"card"/g)).toHaveLength(1);
+  });
+
+  it('draws no card for a border that is off or on one side only', () => {
+    for (const html of [
+      '<div style="border: none"><p>A</p><p>B</p></div>',
+      '<div style="border: 0"><p>A</p><p>B</p></div>',
+      '<div class="border-b border-t-2"><p>A</p><p>B</p></div>',
+      '<div style="border-width: 1px 0 0 0"><p>A</p><p>B</p></div>',
+      '<div style="border-style: solid none none none"><p>A</p><p>B</p></div>',
+    ])
+      expect(json(importDesign(html, options).definition.spec.template), html).not.toContain(
+        '"card"',
+      );
+  });
+
+  it('draws a card for a fractional border width', () => {
+    expect(
+      json(
+        importDesign('<div style="border: 0.5px solid #ddd"><p>A</p><p>B</p></div>', options)
+          .definition.spec.template,
+      ),
+    ).toContain('"card"');
+  });
+
+  it('names the first list item the same place in the subtle and dropped-class notes', () => {
+    const result = importDesign('<ul><li class="text-gray-500 foo">a</li></ul>', options);
+    const at = (code: string) => result.report.filter((n) => n.code === code).map((n) => n.where);
+
+    expect(at('mappedSubtle')).toHaveLength(1);
+    expect(at('droppedClass')).toEqual(at('mappedSubtle'));
+  });
+
+  it('counts faded text as muted, by opacity or its class', () => {
+    for (const html of [
+      '<p style="opacity: 0.6">Dempet</p>',
+      '<p class="opacity-70">Dempet</p>',
+      '<p class="text-muted-foreground">Dempet</p>',
+    ])
+      expect(json(importDesign(html, options).definition.spec.template), html).toContain(
+        '"variant":"subtle"',
+      );
+    expect(
+      json(importDesign('<p style="opacity: 1">Klar</p>', options).definition.spec.template),
+    ).not.toContain('subtle');
+  });
+
+  it('names an element by the same place in every note, also next to bound and inline siblings', () => {
+    const result = importDesign(
+      '<div><p data-genki-bind="title">x</p><span>løs</span><p class="text-gray-500 foo">B</p><p class="text-gray-500 bar">C</p></div>',
+      options,
+    );
+    const at = (code: string) => result.report.filter((n) => n.code === code).map((n) => n.where);
+
+    expect(at('mappedSubtle')).toEqual(['body > div > p[2]', 'body > div > p[3]']);
+    expect(at('droppedClass')).toEqual(['body > div > p[2]', 'body > div > p[3]']);
+  });
+
+  it('lists every class and style the template does not carry, with where it was', () => {
+    const result = importDesign(
+      `<style>.title { font-weight: 700; padding: 8px }</style>
+       <div class="border rounded-lg p-4 shadow"><h3 class="title">Kilder</h3><p class="text-sm text-gray-500">Dempet</p><p style="letter-spacing: 1px">Siste</p></div>`,
+      options,
+    );
+    const dropped = result.report
+      .filter((n) => n.code === 'droppedClass' || n.code === 'droppedProperty')
+      .map((n) => [n.code, n.where, n.values]);
+
+    expect(dropped).toEqual([
+      ['droppedClass', 'body > div', { where: 'body > div', classes: 'rounded-lg p-4 shadow' }],
+      [
+        'droppedProperty',
+        'body > div > h3',
+        { where: 'body > div > h3', properties: 'font-weight, padding' },
+      ],
+      ['droppedClass', 'body > div > p', { where: 'body > div > p', classes: 'text-sm' }],
+      [
+        'droppedProperty',
+        'body > div > p[2]',
+        { where: 'body > div > p[2]', properties: 'letter-spacing' },
+      ],
     ]);
   });
 

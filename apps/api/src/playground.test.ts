@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import type { Principal } from '@genai/contracts';
+import { FIGURES_MIME, maxLeftOut, maxLeftOutId, type Principal } from '@genai/contracts';
 import {
   InMemoryDefinitionStore,
   platformSettings,
@@ -14,6 +14,7 @@ import {
 import { parseTestSet } from '@genai/eval';
 import { envSecrets } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
+import { uploadFolder, uploadReadingName, type UploadReading } from '@genai/jobs';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
 import { outsideEuRule } from './building-blocks.js';
@@ -128,6 +129,27 @@ const knowledgeWith = (
   return { ...catalog, datasets: datasets(catalog.datasets) };
 };
 
+const modelsWith = (inNorway: string | undefined) => {
+  const catalog = yaml('models.yaml') as { models: Record<string, unknown>[] };
+  return {
+    ...catalog,
+    models: catalog.models.map((m) => (m.id === inNorway ? { ...m, residency: 'norway' } : m)),
+  };
+};
+
+const record = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+
+const residencyRun = (platform: Awaited<ReturnType<typeof boot>>['platform']) => {
+  const runDraft = platform.drafts.run.bind(platform.drafts);
+  const seen: unknown[] = [];
+  vi.spyOn(platform.drafts, 'run').mockImplementation(async (input) => {
+    seen.push(record(record(record(input.definition).spec).model).residency);
+    return runDraft(input);
+  });
+  return seen;
+};
+
 const otherTenant = '123456789';
 
 const withOthersDataset = (list: Record<string, unknown>[]) => {
@@ -155,8 +177,10 @@ const boot = async ({
   taskIndex,
   store = (plugins) => new InMemoryDefinitionStore(plugins),
   datasets = (list) => list,
+  inNorway,
 }: {
   residencyRule?: boolean;
+  inNorway?: string;
   datasets?: (list: Record<string, unknown>[]) => Record<string, unknown>[];
   taskIndex?: TaskIndex;
   store?: (plugins: PluginSchemas) => DefinitionStore;
@@ -169,8 +193,23 @@ const boot = async ({
   const blobs = new InMemoryBlobStore();
   const platform = await createPlatform({
     blobStore: blobs,
+    // The worker's part: a PDF reads as one page of text, unless its content says it has none.
+    uploadConvert: async (job) => {
+      const folder = uploadFolder(job);
+      const upload = (await blobs.list(job.tenant, `${folder}/`))[0];
+      const body = upload && (await blobs.get({ tenant: job.tenant, path: upload.path }))?.body;
+      const text = /^% text: (.*)$/m.exec(new TextDecoder().decode(body))?.[1]?.trim() ?? '';
+      const reading: UploadReading = text
+        ? { pages: [{ page: 1, text }], skipped: { pages: [], images: 0 } }
+        : { refused: 'document_no_text' };
+      await blobs.put(
+        { tenant: job.tenant, path: `${folder}/${uploadReadingName}` },
+        new TextEncoder().encode(JSON.stringify(reading)),
+        'application/json',
+      );
+    },
     catalogs: {
-      models: resolveCatalog(yaml('models.yaml'), 'models', env).catalog,
+      models: resolveCatalog(modelsWith(inNorway), 'models', env).catalog,
       knowledge: resolveCatalog(knowledgeWith(datasets), 'datasets', env).catalog,
       rerank: resolveCatalog(yaml('rerank.yaml'), 'rerankers', env).catalog,
     },
@@ -231,6 +270,31 @@ const own = (instructions: string) => ({
   instructions,
   output: 'text',
 });
+
+const figure = (n: number) => ({
+  title: { nb: `Figur ${n}`, en: `Figure ${n}` },
+  table: {
+    columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }],
+    rows: [{ name: 'Digdir' }],
+  },
+  source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+});
+
+// The run's parts carry the given figures, as the agent loop adds them from its tools.
+const withFigures = (
+  platform: Awaited<ReturnType<typeof boot>>['platform'],
+  figures: unknown[],
+) => {
+  const runDraft = platform.drafts.run.bind(platform.drafts);
+  vi.spyOn(platform.drafts, 'run').mockImplementationOnce(async (input) => {
+    const outcome = await runDraft(input);
+    if (!outcome.ok) return outcome;
+    return {
+      ...outcome,
+      parts: [...outcome.parts, { mime: FIGURES_MIME, body: { kind: 'json', json: { figures } } }],
+    };
+  });
+};
 
 // The run answers with excerpts c7 and c8 of two documents, and the answer part cites as given.
 const citing = (
@@ -361,6 +425,36 @@ describe('the playground', () => {
     expect(body).not.toHaveProperty('citeBy');
   });
 
+  it('gives a source its link only when it is an http or https address, as /v1 does', async () => {
+    const { platform, run } = await boot();
+    const runDraft = platform.drafts.run.bind(platform.drafts);
+    const sources = [
+      {
+        chunkId: 'tool:r:1',
+        title: 'Oppslag',
+        document: 'tool:r:1',
+        text: 'A',
+        url: 'javascript:alert(1)',
+      },
+      {
+        chunkId: 'tool:r:2',
+        title: 'Sak',
+        document: 'tool:r:2',
+        text: 'B',
+        url: 'https://www.stortinget.no/sak',
+      },
+    ];
+    vi.spyOn(platform.drafts, 'run').mockImplementationOnce(async (input) => {
+      const outcome = await runDraft(input);
+      return outcome.ok ? { ...outcome, sources } : outcome;
+    });
+
+    const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+
+    const given = (body as unknown as PlaygroundRunResponse).sources as { url?: string }[];
+    expect(given.map((s) => s.url)).toEqual([undefined, 'https://www.stortinget.no/sak']);
+  });
+
   it('gives the words a footnote rests on with its marker, as chat does', async () => {
     const { platform, run } = await boot();
     const quote = { type: 'TextQuoteSelector', exact: 'Ventetid.', prefix: '', suffix: '' };
@@ -391,6 +485,47 @@ describe('the playground', () => {
     const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
     expect(body.citations).toEqual([{ index: 1, chunkId: 'c7' }]);
     expect(body).not.toHaveProperty('markers');
+  });
+
+  it('gives the figures from the tools of the run, read as /v1 reads them and at most 5', async () => {
+    const { platform, run } = await boot();
+    const unsafe = {
+      ...figure(1),
+      script: '<b>x</b>',
+      source: { ...figure(1).source, url: 'javascript:alert(1)' },
+    };
+    withFigures(platform, [unsafe, 'no figure', ...[2, 3, 4, 5, 6].map(figure)]);
+    const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+    expect(body.figures).toEqual([figure(1), ...[2, 3, 4, 5].map(figure)]);
+  });
+
+  it('gives the figures of the compared run on compare', async () => {
+    const { platform, run } = await boot();
+    const runDraft = platform.drafts.run.bind(platform.drafts);
+    vi.spyOn(platform.drafts, 'run').mockImplementation(async (input) => {
+      const outcome = await runDraft(input);
+      if (!outcome.ok) return outcome;
+      return {
+        ...outcome,
+        parts: [
+          ...outcome.parts,
+          { mime: FIGURES_MIME, body: { kind: 'json', json: { figures: [figure(2)] } } },
+        ],
+      };
+    });
+    const { body } = await run({
+      setup: own('Svar på bokmål.'),
+      compareWith: own('Svar på nynorsk.'),
+      input: { text: 'Hei' },
+    });
+    expect(body.figures).toEqual([figure(2)]);
+    expect((body as unknown as PlaygroundRunResponse).compare?.figures).toEqual([figure(2)]);
+  });
+
+  it('gives no figures when the run has none', async () => {
+    const { run } = await boot();
+    const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+    expect(body).not.toHaveProperty('figures');
   });
 
   it('a failed model call answers a 502 problem, stores nothing and is not counted', async () => {
@@ -549,6 +684,46 @@ describe('the playground', () => {
     });
 
     expect(res.status).toBe(200);
+  });
+
+  it('runs a setup with a Norway model and an EU dataset, holding it to EU/EEA', async () => {
+    const { platform, run } = await boot({ inNorway: euModel });
+    const residencies = residencyRun(platform);
+
+    const res = await run({
+      setup: { model: euModel, datasets: ['digdir/kudos'], output: 'text' },
+      input: { text: 'Hei' },
+    });
+
+    expect(res.status).toBe(200);
+    expect(residencies).toEqual(['eu']);
+  });
+
+  it("holds a draft without a residency to its own datasets' place when the run names none", async () => {
+    const { platform, run } = await boot({ inNorway: euModel });
+    const residencies = residencyRun(platform);
+    const draft = service('svar', 'Svar kort.');
+    const definition = {
+      ...draft,
+      spec: {
+        ...draft.spec,
+        strategy: { id: 'rag-single-shot', version: 1, config: { instructions: 'Svar kort.' } },
+        knowledge: { datasets: [{ dataset: 'digdir/kudos' }] },
+        model: { primary: euModel },
+      },
+    };
+
+    const res = await run({
+      setup: {
+        service: { id: 'svar', version: 'draft', definition },
+        model: euModel,
+        output: 'text',
+      },
+      input: { text: 'Hei' },
+    });
+
+    expect(res.status).toBe(200);
+    expect(residencies).toEqual(['eu']);
   });
 
   it('refuses a playground model that runs wider than the residency the service declares', async () => {
@@ -863,6 +1038,285 @@ describe('the playground', () => {
     expect(JSON.stringify(model.seen.at(-1))).toContain('Eksempel IL');
   });
 
+  it('the playground reads input files only under playground/', async () => {
+    const { blobs, model, run } = await boot();
+    const secret = new TextEncoder().encode('Kari sin lønnsavtale');
+    await blobs.put({ tenant, path: 'users/u-1/d-1/lonn.txt' }, secret, 'text/plain');
+    await blobs.put(
+      { tenant, path: 'playground/p-1/svar.txt' },
+      new TextEncoder().encode('Lagret i lekeplassen'),
+      'text/plain',
+    );
+
+    for (const file of ['users/u-1/d-1/lonn.txt', 'playground/../users/u-1/d-1/lonn.txt']) {
+      const refused = await run({ setup: own('Svar på bokmål.'), input: { file } });
+      expect(refused.status, file).toBe(422);
+    }
+    expect(JSON.stringify(model.seen)).not.toContain('lønnsavtale');
+    const ok = await run({
+      setup: own('Svar på bokmål.'),
+      input: { file: 'playground/p-1/svar.txt' },
+    });
+    expect(ok.status).toBe(200);
+    expect(JSON.stringify(model.seen.at(-1))).toContain('Lagret i lekeplassen');
+  });
+
+  describe("a question's files in the builder's preview (#1170)", () => {
+    const takingFiles = () => {
+      const definition = service('svar', 'Svar på bokmål.');
+      return { ...definition, spec: { ...definition.spec, uploads: { conversation: true } } };
+    };
+    const draft = (definition: unknown) => ({
+      service: { id: 'svar', version: 'draft', definition },
+      output: 'text',
+    });
+    const file = (name: string, text: string, mediaType = 'text/plain') => ({
+      name,
+      mediaType,
+      data: Buffer.from(text).toString('base64'),
+    });
+
+    it('are read whole into the run beside the question, and none is kept', async () => {
+      const { blobs, model, run } = await boot();
+
+      const res = await run({
+        setup: draft(takingFiles()),
+        input: { text: 'Hvem søker?', files: [file('søknad.txt', 'Søker: Eksempel IL')] },
+      });
+
+      expect(res.status).toBe(200);
+      const prompt = JSON.stringify(model.seen.at(-1));
+      expect(prompt).toContain('Hvem søker?');
+      expect(prompt).toContain('Søker: Eksempel IL');
+      expect(await blobs.list(tenant, 'run-documents/')).toEqual([]);
+    });
+
+    it('a PDF the worker read starts the preview run with a reading step, counted from the question (#1316)', async () => {
+      const { run } = await boot();
+      const pdf = Buffer.from(
+        '%PDF-1.4\n1 0 obj << >> endobj\n% text: Søker: Eksempel IL\n%%EOF\n',
+      ).toString('base64');
+
+      const definition = takingFiles();
+      const takingPdf = {
+        ...definition,
+        spec: {
+          ...definition.spec,
+          input: { accepts: ['text/plain', 'application/pdf'] },
+        },
+      };
+
+      const res = await run({
+        setup: draft(takingPdf),
+        input: {
+          text: 'Hvem søker?',
+          files: [{ name: 'søknad.pdf', mediaType: 'application/pdf', data: pdf }],
+        },
+      });
+
+      expect(res.status).toBe(200);
+      const steps = res.body.steps as { type: string; title: string; at: number }[];
+      expect(steps[0]).toMatchObject({ type: 'reading', title: 'Leste 1 fil', at: 0 });
+    });
+
+    it('a file too long to read whole is refused with document_too_long, as without a conversation', async () => {
+      const { model, run } = await boot();
+      const asked = model.seen.length;
+
+      const res = await run({
+        setup: draft(takingFiles()),
+        input: { text: 'Hva står her?', files: [file('stor.txt', 'x'.repeat(100_001))] },
+      });
+
+      expect(res.status).toBe(422);
+      expect(JSON.stringify(res.body)).toContain('100001 characters');
+      expect(model.seen.length).toBe(asked);
+    });
+
+    it('a draft that takes no files, or not this type, refuses them', async () => {
+      const { model, run } = await boot();
+      const asked = model.seen.length;
+
+      const none = await run({
+        setup: draft(service('svar', 'Svar på bokmål.')),
+        input: { text: 'Hvem søker?', files: [file('søknad.txt', 'Søker: Eksempel IL')] },
+      });
+      const wrongType = await run({
+        setup: draft(takingFiles()),
+        input: { text: 'Hvem søker?', files: [file('arkiv.zip', 'PK', 'application/zip')] },
+      });
+
+      expect([none.status, wrongType.status]).toEqual([415, 415]);
+      expect(model.seen.length).toBe(asked);
+    });
+
+    it("a refused file is named in the caller's language", async () => {
+      const { app } = await boot();
+      const refusal = async (language: string) => {
+        const res = await app.request(`/tenants/${tenant}/playground/runs`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: 'Bearer kari',
+            'accept-language': language,
+          },
+          body: JSON.stringify({
+            setup: draft(takingFiles()),
+            input: { text: 'Hvem søker?', files: [file('arkiv.zip', 'PK', 'application/zip')] },
+          }),
+        });
+        return JSON.stringify(await res.json());
+      };
+
+      expect(await refusal('nb')).toContain(
+        'arkiv.zip: tjenesten tar ikke filer av typen application/zip',
+      );
+      expect(await refusal('en')).toContain(
+        'arkiv.zip: the service takes no application/zip files',
+      );
+    });
+
+    it("a file too long to read whole is refused in the caller's language", async () => {
+      const { app } = await boot();
+      const res = await app.request(`/tenants/${tenant}/playground/runs`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer kari',
+          'accept-language': 'nb',
+        },
+        body: JSON.stringify({
+          setup: draft(takingFiles()),
+          input: { text: 'Hva står her?', files: [file('stor.txt', 'x'.repeat(100_001))] },
+        }),
+      });
+
+      expect(JSON.stringify(await res.json())).toContain(
+        'Filene har 100001 tegn tekst, og et spørsmål kan ta høyst 100000.',
+      );
+    });
+  });
+
+  it('a PDF tried in the playground is read through the same intake as a question', async () => {
+    const { model, run } = await boot();
+    const pdf = (text: string) =>
+      Buffer.from(`%PDF-1.4\n1 0 obj << >> endobj\n% text: ${text}\n%%EOF\n`).toString('base64');
+
+    const read = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: { name: 'søknad.pdf', mediaType: 'application/pdf', data: pdf('Søker: Eksempel IL') },
+      },
+    });
+    const prompt = JSON.stringify(model.seen.at(-1));
+    const scanned = await run({
+      setup: own('Svar på bokmål.'),
+      input: { file: { name: 'skannet.pdf', mediaType: 'application/pdf', data: pdf('') } },
+    });
+    const notPdf = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'falsk.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('bare tekst').toString('base64'),
+        },
+      },
+    });
+
+    expect(read.status).toBe(200);
+    expect(prompt).toContain('Søker: Eksempel IL');
+    expect([scanned.status, notPdf.status]).toEqual([422, 415]);
+  });
+
+  it('an HTML page tried in the playground is read by the worker, not passed on as markup (#1527)', async () => {
+    const { model, run } = await boot();
+    const page =
+      '<!doctype html><html><body><script>spor()</script>\n% text: Søker: Eksempel IL\n</body></html>';
+
+    const read = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'søknad.html',
+          mediaType: 'text/html',
+          data: Buffer.from(page).toString('base64'),
+        },
+      },
+    });
+
+    const prompt = JSON.stringify(model.seen.at(-1));
+    expect(read.status).toBe(200);
+    expect(prompt).toContain('Søker: Eksempel IL');
+    expect(prompt).not.toContain('spor()');
+  });
+
+  it('the playground keeps no file it refused, and no copy of a PDF it read', async () => {
+    const { blobs, run } = await boot();
+    const before = await blobs.list(tenant);
+
+    const notPdf = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'falsk.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('bare tekst').toString('base64'),
+        },
+      },
+    });
+    const scanned = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'skannet.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n').toString('base64'),
+        },
+      },
+    });
+
+    expect([notPdf.status, scanned.status]).toEqual([415, 422]);
+    expect(await blobs.list(tenant)).toEqual(before);
+
+    const read = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'søknad.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\n% text: Søker\n%%EOF\n').toString(
+            'base64',
+          ),
+        },
+      },
+    });
+
+    expect(read.status).toBe(200);
+    expect(await blobs.list(tenant, 'run-documents/')).toEqual([]);
+  });
+
+  it('a text file over 100,000 characters tried in the playground is refused before a model call', async () => {
+    const { blobs, model, run } = await boot();
+    const before = await blobs.list(tenant);
+    const calls = model.seen.length;
+
+    const long = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'lang.txt',
+          mediaType: 'text/plain',
+          data: Buffer.from('x'.repeat(100_001)).toString('base64'),
+        },
+      },
+    });
+
+    expect(long.status).toBe(422);
+    expect(model.seen.length).toBe(calls);
+    expect(await blobs.list(tenant)).toEqual(before);
+  });
+
   it('the bundled sample file can be run without uploading anything', async () => {
     const { blobs, model, run } = await boot();
 
@@ -1046,6 +1500,14 @@ describe('the playground run stream', () => {
     const res = await stream(app, { setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
     const result = res.frames.find((f) => f.event === 'result')?.data.result;
     expect(result).toMatchObject({ markers: [{ marker: '1', chunk_id: 'c7', document: 'd1' }] });
+  });
+
+  it('gives the figures of the run in the result it streams', async () => {
+    const app = await boot();
+    withFigures(app.platform, [figure(1)]);
+    const res = await stream(app, { setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+    const result = res.frames.find((f) => f.event === 'result')?.data.result;
+    expect(result).toMatchObject({ figures: [figure(1)] });
   });
 
   it('streams status, steps, the answer, usage stats, the result and the quota', async () => {
@@ -1334,6 +1796,84 @@ describe('playground changes on top of a service version', () => {
     expect(res.status).toBe(200);
     expect(searched).toContain('digdir/public-docs');
     expect(searched).not.toContain('digdir/kudos');
+  });
+
+  it("leaves the documents the reader took out of the filter's selection out of the run's search, each id trimmed and sent once", async () => {
+    const { platform, run, search } = await boot();
+    await platform.definitions.publish(ragService('svar'), 'test', 'første');
+
+    const res = await run({
+      setup: { service: { id: 'svar', version: 1 }, output: 'text' },
+      input: { text: 'Hei' },
+      leftOut: ['330296', ' 16334 ', '330296'],
+    });
+    const kudos = search.searches().filter((s) => s.dataset === 'digdir/kudos');
+
+    expect(res.status).toBe(200);
+    expect(kudos.length).toBeGreaterThan(0);
+    for (const s of kudos)
+      expect(s.filters).toMatchObject({ doc_num: { not: ['330296', '16334'] } });
+  });
+
+  it("leaves the documents the reader took out of the filter's selection out of every search of a step flow too", async () => {
+    const { platform, run, search } = await boot();
+    const searchingFlow = {
+      apiVersion: 'genai/v1',
+      kind: 'StepFlow',
+      metadata: { tenant, id: 'sok-flyt', name: 'Søkeflyt' },
+      spec: {
+        purpose: 'Søker',
+        steps: [{ id: 'sok', block: 'retrieve@1', input: { query: '{{input.query}}' } }],
+      },
+    };
+    const base = service('flyt', 'Svar på bokmål.');
+    await platform.definitions.publish(searchingFlow, 'test', 'første');
+    await platform.definitions.publish(
+      {
+        ...base,
+        spec: {
+          ...base.spec,
+          strategy: { id: 'step-flow', version: 1, config: { flow: 'sok-flyt@1' } },
+          knowledge: { datasets: [{ dataset: 'digdir/kudos' }] },
+        },
+      },
+      'test',
+      'første',
+    );
+
+    const res = await run({
+      setup: { service: { id: 'flyt', version: 1 }, output: 'text' },
+      input: { text: 'Hva står i tildelingsbrevet?' },
+      leftOut: ['330296'],
+    });
+    const kudos = search.searches().filter((s) => s.dataset === 'digdir/kudos');
+
+    expect(res.status).toBe(200);
+    expect(kudos.length).toBeGreaterThan(0);
+    for (const s of kudos) expect(s.filters).toMatchObject({ doc_num: { not: ['330296'] } });
+  });
+
+  it(`refuses more than ${maxLeftOut} left-out documents, an empty or blank one, one that is not text and a list that is not one, in the playground before any search, as one error at leftOut`, async () => {
+    const { platform, run, search } = await boot();
+    await platform.definitions.publish(ragService('svar'), 'test', 'første');
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `d${i}`);
+
+    for (const leftOut of [ids(maxLeftOut + 1), [''], ['  '], [1], 'abc']) {
+      const res = await run({
+        setup: { service: { id: 'svar', version: 1 }, output: 'text' },
+        input: { text: 'Hei' },
+        leftOut,
+      });
+
+      expect(res.status, JSON.stringify(leftOut).slice(0, 20)).toBe(400);
+      expect(res.body.errors).toEqual([
+        {
+          path: 'leftOut',
+          message: `leftOut is a list of at most ${maxLeftOut} document ids of 1 to ${maxLeftOutId} characters`,
+        },
+      ]);
+    }
+    expect(search.searches()).toEqual([]);
   });
 
   it('refuses a dataset another tenant owns on top of a service version, before any search or model call', async () => {
