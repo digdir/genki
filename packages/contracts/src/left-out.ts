@@ -1,7 +1,7 @@
 /** The most documents one question may leave out of its filter's selection. */
 export const maxLeftOut = 500;
 
-/** The longest document id a question may leave out, as `genai_keep` takes them. */
+/** The longest document id a question may leave out, counted once trimmed. */
 export const maxLeftOutId = 200;
 
 export type LeftOutList = { ok: true; ids: string[] } | { ok: false };

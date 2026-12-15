@@ -233,7 +233,16 @@ export const apirefArea = {
     'ds-documents.p.q':
       'Tekst som tittelen eller et filterfelt utenom dokument-id-en, som virksomheten, skal inneholde',
     'ds-documents.p.limit': 'Hvor mange dokumenter på siden, fra 1 til 100',
-    'ds-documents.p.offset': 'Hvor siden begynner, et multiplum av limit, høyst 100000',
+    'ds-documents.p.offset': 'Hvor siden begynner, et multiplum av limit, høyst 100\u00a0000',
+    'ds-documents.e0.title': '400 invalid_request',
+    'ds-documents.e0.text': '«filter», «q», «limit» eller «offset» er ugyldig.',
+    'ds-documents.e1.title': '403 dataset_not_authorized',
+    'ds-documents.e1.text': 'Dokumentsamlingen finnes ikke, eller du kan ikke lese den.',
+    'ds-documents.e2.title': '501 documents_not_supported',
+    'ds-documents.e2.text':
+      'Dokumentsamlingen kan ikke liste dokumentene sine, eller ikke søke i dem med «q».',
+    'ds-documents.e3.title': '502 documents_unavailable',
+    'ds-documents.e3.text': 'Søkemotoren ga ikke dokumentene. Prøv igjen litt senere.',
     'inn-catalog.summary': 'List innstillingene',
     'inn-catalog.desc':
       'Alle innstillingene plattformen har, med type, grenser og hvilke lag som kan endre dem.',

@@ -648,18 +648,23 @@ export const batchRuns = (deps: ModuleDeps, leaseOptions: LeaseOptions = {}) => 
       throw new BatchProblem(422, messageOf(error), 'filters');
     }
     const leftOut = new Set(body.leftOut);
-    docs = docs.filter((d) => !leftOut.has(d.id));
-    const found = docs.length;
+    let found: number;
     let excluded: BatchExclusions | undefined;
-    if (!body.documents) {
+    if (body.documents) {
+      docs = docs.filter((d) => !leftOut.has(d.id));
+      found = docs.length;
+    } else {
+      // A left-out document leaves the run with its older duplicates, and found counts neither.
       const selected = selectDocuments(docs, body.filters);
-      docs = selected.kept;
+      const duplicates = selected.duplicates.filter(
+        (d) => !leftOut.has(d.doc.id) && !leftOut.has(d.keptId),
+      );
+      const otherYear = selected.otherYear.filter((d) => !leftOut.has(d.id));
+      docs = selected.kept.filter((d) => !leftOut.has(d.id));
+      found = docs.length + duplicates.length + otherYear.length;
       excluded = {
-        duplicates: selected.duplicates.map((d) => ({
-          document: toDocument(d.doc),
-          keptId: d.keptId,
-        })),
-        otherYear: selected.otherYear.map(toDocument),
+        duplicates: duplicates.map((d) => ({ document: toDocument(d.doc), keptId: d.keptId })),
+        otherYear: otherYear.map(toDocument),
       };
     }
     if (docs.length === 0) throw new BatchProblem(422, 'Utvalget har ingen dokumenter', 'filters');

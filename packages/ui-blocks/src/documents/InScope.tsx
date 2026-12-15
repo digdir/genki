@@ -83,7 +83,7 @@ export const DocumentsInScope = ({
   const id = useId();
   const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState('');
-  // Where «Vis … til» was pressed: once the last press removes it, the focus goes to the first new document.
+  // Where «Vis … til» was pressed: if the focus went with the button, it goes to the first new document.
   const moreFrom = useRef<number | undefined>(undefined);
   const list = useRef<HTMLUListElement>(null);
   const listedNow = documents?.length ?? 0;
@@ -92,7 +92,8 @@ export const DocumentsInScope = ({
     const from = moreFrom.current;
     if (from === undefined || listedNow <= from) return;
     moreFrom.current = undefined;
-    if (left > 0) return;
+    const page = list.current?.ownerDocument;
+    if (left > 0 || (page?.activeElement && page.activeElement !== page.body)) return;
     list.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[from]?.focus();
   }, [listedNow, left]);
   const name = corpusName(corpus) ?? t('corpus.unnamed');

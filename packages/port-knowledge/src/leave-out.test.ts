@@ -15,24 +15,29 @@ const open = async (filters: Record<string, unknown> = fixtureFilters) => {
 
 const withIdField = { ...fixtureFilters, doc_num: 'multiselect' };
 
-/** Records the filters each search asks the port for. */
+/** Records the filters each search, and each of many searches, asks the port for. */
 const recording = (port: KnowledgePort) => {
   const asked: (Record<string, FilterValue> | undefined)[] = [];
+  const askedMany: (Record<string, FilterValue> | undefined)[] = [];
   const recorded: KnowledgePort = {
     ...port,
     search: async (request: SearchRequest) => {
       asked.push(request.filters);
       return port.search(request);
     },
+    searchMany: async (requests: SearchRequest[]) => {
+      askedMany.push(...requests.map((r) => r.filters));
+      return port.searchMany(requests);
+    },
   };
-  return { recorded, asked };
+  return { recorded, asked, askedMany };
 };
 
 const documentsOf = (hits: { document?: string }[]) => new Set(hits.map((h) => h.document));
 
 describe('a knowledge port that leaves documents out', () => {
   it('leaves them out of search, many searches and facet counts through a not filter on the id field', async () => {
-    const { recorded, asked } = recording(await open(withIdField));
+    const { recorded, asked, askedMany } = recording(await open(withIdField));
     const port = leaveOutDocuments(recorded, ['dok-1', 'dok-2']);
 
     const one = await port.search({ query: 'tilskudd', limit: 20 });
@@ -45,6 +50,10 @@ describe('a knowledge port that leaves documents out', () => {
     expect(documentsOf(one.hits)).not.toContain('dok-2');
     expect(many.flatMap((r) => r.hits.map((h) => h.document))).not.toContain('dok-1');
     expect(asked[0]).toEqual({ doc_num: { not: ['dok-1', 'dok-2'] } });
+    expect(askedMany).toEqual([
+      { doc_num: { not: ['dok-1', 'dok-2'] } },
+      { doc_num: { not: ['dok-1', 'dok-2'] } },
+    ]);
     const total = (f: Record<string, { count: number }[]>) =>
       (f.kategori ?? []).reduce((n, v) => n + v.count, 0);
     expect(total(counts)).toBe(total(all) - 2);

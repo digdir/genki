@@ -1815,6 +1815,49 @@ describe('playground changes on top of a service version', () => {
       expect(s.filters).toMatchObject({ doc_num: { not: ['330296', '16334'] } });
   });
 
+  it("leaves the documents the reader took out of the filter's selection out of the compared setup's search too", async () => {
+    const { platform, run, search } = await boot();
+    await platform.definitions.publish(ragService('svar'), 'test', 'første');
+
+    const res = await run({
+      setup: {
+        service: { id: 'svar', version: 1 },
+        datasets: ['digdir/public-docs'],
+        output: 'text',
+      },
+      compareWith: { service: { id: 'svar', version: 1 }, output: 'text' },
+      input: { text: 'Hei' },
+      leftOut: ['330296'],
+    });
+    const kudos = search.searches().filter((s) => s.dataset === 'digdir/kudos');
+
+    expect(res.status).toBe(200);
+    expect(kudos.length).toBeGreaterThan(0);
+    for (const s of kudos) expect(s.filters).toMatchObject({ doc_num: { not: ['330296'] } });
+  });
+
+  it("leaves the documents the reader took out of the filter's selection out of a streamed run's search", async () => {
+    const { platform, app, search } = await boot();
+    await platform.definitions.publish(ragService('svar'), 'test', 'første');
+
+    const res = await app.request(`/tenants/${tenant}/playground/runs/stream`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer kari' },
+      body: JSON.stringify({
+        setup: { service: { id: 'svar', version: 1 }, output: 'text' },
+        input: { text: 'Hei' },
+        leftOut: ['330296'],
+      }),
+    });
+    const text = await res.text();
+    const kudos = search.searches().filter((s) => s.dataset === 'digdir/kudos');
+
+    expect(res.headers.get('content-type')).toMatch(/^text\/event-stream/);
+    expect(text).toContain('event: result');
+    expect(kudos.length).toBeGreaterThan(0);
+    for (const s of kudos) expect(s.filters).toMatchObject({ doc_num: { not: ['330296'] } });
+  });
+
   it("leaves the documents the reader took out of the filter's selection out of every search of a step flow too", async () => {
     const { platform, run, search } = await boot();
     const searchingFlow = {

@@ -745,7 +745,7 @@ export const frontendRoutes: RouteConfig[] = [
         },
       },
       400: v1Error(
-        'invalid_input, invalid_filters, invalid_version, invalid_environment, invalid_documents, documents_not_accepted, missing_model, missing_messages, invalid_messages, invalid_conversation_id, invalid_overrides, no_dataset_scope, conversations_unavailable, live_only, invalid_plan, invalid_refine, invalid_keep, invalid_research, research_off, invalid_mode, mode_off',
+        'invalid_input, invalid_filters, invalid_version, invalid_environment, invalid_documents, documents_not_accepted, missing_model, missing_messages, invalid_messages, invalid_conversation_id, invalid_overrides, no_dataset_scope, conversations_unavailable, live_only, invalid_plan, invalid_refine, invalid_keep, invalid_left_out, invalid_research, research_off, invalid_mode, mode_off',
       ),
       401: v1Error('Invalid or missing credentials'),
       403: v1Error(
