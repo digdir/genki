@@ -15,6 +15,7 @@ import {
   initialState,
   layoutStyle,
   narrowerThan,
+  sheetWidth,
   shellSides,
   storedLayout,
   widthRange,
@@ -208,11 +209,22 @@ describe('the state the reader changes', () => {
   });
 });
 
-describe('a panel that fills the shell, below the drawer breakpoint', () => {
-  it('gets no width from the sums, since it takes the shell’s whole box', () => {
+describe('a panel as a sheet over the shell, below the drawer breakpoint', () => {
+  it('gets no width from the row’s sums, since it stands over the shell’s whole box', () => {
     const style = layoutStyle(geometry, withCollapsed(start, 'primary', false), 1000, true, false);
     expect(Object.keys(style).filter((name) => name.includes('drawer'))).toEqual([]);
     expect(style['--uib-shell-primary-width']).toBe(`${defaultRail}px`);
+  });
+
+  it('is as wide as the panel’s own width, as the reader left it, not what the row would leave it', () => {
+    const opened = withCollapsed(start, 'secondary', false);
+    expect(sheetWidth(geometry, opened, 'primary')).toBe(400);
+    expect(sheetWidth(geometry, opened, 'secondary')).toBe(432);
+    const dragged = withWidth(geometry, opened, 'secondary', 600);
+    expect(sheetWidth(geometry, dragged, 'secondary')).toBe(600);
+    // Within the floor and ceiling the host gives it now, as on the row.
+    const menu = { width: 220, minWidth: 220, maxWidth: 220 };
+    expect(sheetWidth({ ...geometry, panels: { primary: menu } }, dragged, 'primary')).toBe(220);
   });
 });
 

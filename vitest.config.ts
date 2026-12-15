@@ -9,6 +9,8 @@ export default defineConfig({
   test: {
     testTimeout: 15_000,
     setupFiles: ['./vitest.setup.ts'],
+    // Vite resolves @opentelemetry/api's extensionless ESM build, which Node cannot load.
+    server: { deps: { inline: [/@modelcontextprotocol\/(server|core)/, '@opentelemetry/api'] } },
     include: [
       'packages/*/src/**/*.test.ts',
       'packages/*/src/**/*.test.tsx',

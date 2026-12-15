@@ -406,17 +406,17 @@ export const innstillingHtml = (facts: InnstillingFacts, html: string): string =
 /** An innstilling from Stortinget's XML, lowercase (to 2015-2016) or CamelCase. */
 export const innstillingXmlHtml = (facts: InnstillingFacts, xml: string): string => {
   refusedAnswer(xml, facts.id);
-  let failed = '';
-  const document = new DOMParser({
-    errorHandler: {
-      warning: () => undefined,
-      error: () => undefined,
-      fatalError: (message: string) => {
-        failed ||= message;
-      },
-    },
-  }).parseFromString(xml, 'application/xml') as unknown as XmlNode;
-  if (failed) throw new StortingetTextRefused(`the XML of ${facts.id} cannot be read: ${failed}`);
+  let document: XmlNode;
+  try {
+    // A warning or an error is not reported; a fatal error throws xmldom's ParseError.
+    document = new DOMParser({ onError: () => undefined }).parseFromString(
+      xml,
+      'application/xml',
+    ) as unknown as XmlNode;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new StortingetTextRefused(`the XML of ${facts.id} cannot be read: ${message}`);
+  }
   return innstillingPage(facts, { tag: '#root', attrs: {}, children: xmlTree(document) }, 'xml');
 };
 
