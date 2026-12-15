@@ -216,7 +216,12 @@ describe('Spør', () => {
         status: 'completed',
         message: 'To spørsmål først.',
         questions: [
-          { id: 'q1', label: 'Hvor kommer klagen inn?', options: ['E-post', 'Skjema'] },
+          {
+            id: 'q1',
+            label: 'Hvor kommer klagen inn?',
+            options: ['E-post', 'Skjema'],
+            allowOther: false,
+          },
           {
             id: 'q2',
             label: 'Hva skal skje etterpå?',
