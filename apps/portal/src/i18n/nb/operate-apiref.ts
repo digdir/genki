@@ -233,7 +233,7 @@ export const apirefArea = {
     'ds-documents.p.q':
       'Tekst som tittelen eller et filterfelt utenom dokument-id-en, som virksomheten, skal inneholde',
     'ds-documents.p.limit': 'Hvor mange dokumenter på siden, fra 1 til 100',
-    'ds-documents.p.offset': 'Hvor siden begynner, et multiplum av limit, høyst 100 000',
+    'ds-documents.p.offset': 'Hvor siden begynner, et multiplum av limit, høyst 100\u00a0000',
     'ds-documents.e0.title': '400 invalid_request',
     'ds-documents.e0.text': '«filter», «q», «limit» eller «offset» er ugyldig.',
     'ds-documents.e1.title': '403 dataset_not_authorized',

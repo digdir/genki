@@ -45,7 +45,7 @@ describe('API-referanse', () => {
     expectAccessible();
   });
 
-  it('lists the errors GET /api/documents gives, with 403 and not 404 for a dataset it cannot read or that does not exist', async () => {
+  it('lists the errors GET /api/documents gives, with 403 and not 404 for a dataset it cannot read or that does not exist, and keeps 100 000 on one line', async () => {
     await renderAt('#/developer/api/reference?endpoint=ds-documents');
     const detail = await screen.findByRole('article');
     const errors = [...detail.querySelectorAll('.ar-errors dt')].map((dt) => dt.textContent);
@@ -59,7 +59,9 @@ describe('API-referanse', () => {
       '403 Ingen tilgang',
       '429 For mange kall',
     ]);
-    expect(within(detail).getByText(/høyst 100 000$/)).toBeTruthy();
+    expect(
+      within(detail).getByText(/høyst 100\u00a0000$/, { normalizer: (text) => text }),
+    ).toBeTruthy();
   });
 
   it('keeps /v1 as the OpenAI-compatible endpoint and requires the caller for a timeline', async () => {
