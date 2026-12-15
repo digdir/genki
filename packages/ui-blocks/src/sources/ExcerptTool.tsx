@@ -200,6 +200,8 @@ export const ExcerptTool = ({
   const left = useRef<string | undefined>(undefined);
   // Which of a document's excerpts is shown, when the footnote names the whole document.
   const [picked, setPicked] = useState<string | undefined>(undefined);
+  // Back on the list, the choice is spent: a footnote followed later opens its document's first.
+  if (footnote === undefined && picked !== undefined) setPicked(undefined);
 
   const threaded = onAnswerChange !== undefined;
   const inThread = threaded && scope === 'thread';

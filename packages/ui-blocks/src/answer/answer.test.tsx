@@ -1308,6 +1308,25 @@ describe('marks per document until a service cites excerpts, `documentFootnotes`
     expect(onOpenCitation).toHaveBeenCalledWith(1, { documentId: 'kudos::2021', index: 1 });
   });
 
+  it('numbers the documents on from the thread’s earlier footnotes with `footnoteOffset`, in the text, the Kildeliste and the copy', () => {
+    render(
+      <Answer
+        text={byDocuments}
+        sources={sources}
+        documentFootnotes
+        footnoteOffset={4}
+        variant="plain"
+      />,
+    );
+    expect(
+      [...document.querySelectorAll('.uib-answer-mark')].map((mark) => mark.textContent),
+    ).toEqual(['[5]', '[6]', '[5]']);
+    const list = screen.getByRole('list', { name: 'Kildeliste' });
+    expect(within(list).getAllByRole('listitem')[0]?.textContent).toMatch(/^Fotnote 5/);
+    const copied = answerCopy(byDocuments, { sources, documentFootnotes: true, footnoteOffset: 4 });
+    expect(copied.text).toContain('Rapporteringen er fast [6], som før [5].');
+  });
+
   it('lists the documents in the Kildeliste in the order of their marks, with their numbers', () => {
     render(<Answer text={byDocuments} sources={sources} documentFootnotes variant="plain" />);
     const list = screen.getByRole('list', { name: 'Kildeliste' });

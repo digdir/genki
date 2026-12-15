@@ -139,13 +139,18 @@
                 tråden». Under the document stand its type, year and pages («Årsrapport, 2022 (side
                 32–33)»), the words the footnote rests on are tinted in accent, and «Åpne i
                 dokumentvisning» is the only action. There is no search and no fold of the sources
-                nothing cites. Without the <code>thread</code>, when the footnotes name documents,
-                the tool keeps the document cards. An excerpt from a Word file or a web page chunked
-                by section has no pages: its card shows the document and the section, and no page
-                (<a href="https://github.com/digdir/genki/issues/1277">genki#1277</a>). An excerpt
-                of a web page whose index knows the element it starts in, such as Article 26 of an
-                EU act (<code>#art_26</code>), gets «Les avsnittet», which opens the page at that
-                element; «Les dokumentet» still opens the page at its top (<a
+                nothing cites: the sources an answer read but cites nowhere are not listed. Without
+                the <code>thread</code>, when the footnotes name documents, the tool keeps the
+                document cards, and so it does with the <code>thread</code> for a
+                <code>target</code> document the answer cites nowhere, such as one a block's button
+                asks for. A <code>target</code> document the answer cites puts the focus on its
+                first row. An excerpt from a Word file or a web page chunked by section has no
+                pages: its card shows the document and the section, and no page (<a
+                  href="https://github.com/digdir/genki/issues/1277"
+                  >genki#1277</a
+                >). An excerpt of a web page whose index knows the element it starts in, such as
+                Article 26 of an EU act (<code>#art_26</code>), gets «Les avsnittet», which opens
+                the page at that element; «Les dokumentet» still opens the page at its top (<a
                   href="https://github.com/digdir/genki/issues/1351"
                   >genki#1351</a
                 >). A card of the person's own file, one sent in the chat or a kept one, has a
