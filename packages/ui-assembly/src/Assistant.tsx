@@ -1365,6 +1365,9 @@ const AssistantLayout = ({
             headerColor: 'brand3',
             disclaimer: false,
             foldUncited: true,
+            // «Hele tråden» and «Enkelte svar», and stepping between the answers (dev-kilder-hoyre-h1b).
+            thread: a.thread,
+            onAnswerChange: a.showAnswer,
             footnote: a.shownFootnote,
             // A card opened in Kilder makes it the chosen tool, so its footnote is filled.
             onFootnoteChange: (footnote: number | undefined) => {

@@ -1385,6 +1385,24 @@ export const useAssistant = ({
     0,
     answered.findIndex((t) => t.id === active?.id),
   );
+  // Every answer's sources and footnotes, for Kilder's «Hele tråden» and its stepping (#299): the
+  // earlier answers' sources stay in the panel when a follow-up question is answered.
+  const thread = useMemo(
+    () =>
+      answered.map((turn) => ({
+        question: turn.question,
+        sources: turn.answer?.sources,
+        citations:
+          turn.answer && footnotes
+            ? withFigureCitations(
+                answerCitations(turn.answer.text, turn.answer.sources, turn.answer.markers),
+                turn.answer.figures,
+                turn.answer.sources,
+              )
+            : undefined,
+      })),
+    [answered, footnotes],
+  );
 
   // The line under each title in «Dokumenter», where the profile says how to find it.
   const documentsOn = filterOn && option('filter', 'documents');
@@ -2541,6 +2559,7 @@ export const useAssistant = ({
     activeAnswer,
     citations,
     answered,
+    thread,
     shownIndex,
     sourceTarget,
     shownFootnote,
