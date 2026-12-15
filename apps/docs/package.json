@@ -10,8 +10,8 @@
     "build": "npm --prefix ../.. run elements:build && vite build"
   },
   "dependencies": {
-    "@digdir/designsystemet-css": "^1.24.1",
-    "@digdir/designsystemet-react": "^1.24.1",
+    "@digdir/designsystemet-css": "^1.25.0",
+    "@digdir/designsystemet-react": "^1.25.0",
     "@digdir/designsystemet-theme": "^1.11.0",
     "@genai/docs-content": "0.0.0",
     "@genai/docs-site": "0.0.0",
