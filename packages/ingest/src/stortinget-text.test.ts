@@ -8,6 +8,7 @@ import {
   innstillingXmlHtml,
   questionHtml,
   stortingetCredit,
+  StortingetTextRefused,
   type QuestionText,
 } from './stortinget-text.js';
 
@@ -272,5 +273,11 @@ describe("Stortinget's texts as HTML with headings", () => {
     const remarks = chunks.find((c) => c.headingPath.at(-1) === 'Komiteens merknader');
     expect(remarks?.headingPath).toEqual(['Innst. 81 S (2025–2026)', 'Komiteens merknader']);
     expect(remarks?.text).toContain('Komiteen slutter seg til Riksrevisjonens vurdering');
+  });
+
+  it('an innstilling whose XML has an unclosed tag is refused, never read in part', () => {
+    const torn = fixture('inns-202526-081s.xml').replace(/<\/[^>]+>\s*$/, '');
+    expect(() => innstillingXmlHtml(inns81, torn)).toThrow(StortingetTextRefused);
+    expect(() => innstillingXmlHtml(inns81, torn)).toThrow(/inns-202526-081s cannot be read/);
   });
 });

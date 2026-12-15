@@ -461,4 +461,14 @@ describe('docx-parts', () => {
       reason: 'conversion_failed',
     });
   });
+
+  it('a Word file whose XML has an unclosed tag has its parts refused', async () => {
+    const unclosed = await docx(`<w:p><w:r><w:t>Uten slutt.</w:t></w:r>`);
+    await expect(docxParts(unclosed)).rejects.toMatchObject({
+      name: 'DocxRefused',
+      reason: 'conversion_failed',
+    });
+    const badStyles = await docx(p('Tekst.'), { styles: '<w:style>' });
+    await expect(docxParts(badStyles)).rejects.toMatchObject({ reason: 'conversion_failed' });
+  });
 });
