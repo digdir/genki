@@ -52,6 +52,7 @@ export interface Block<I = unknown, P = unknown> {
   /** The output becomes this part of the run's result: `{ figure }` or `{ plan }`. */
   part?: 'figure' | 'plan';
   pauses?: boolean;
+  seconds?: (params: Record<string, unknown>) => number;
   run: BlockRun<I, P>;
 }
 

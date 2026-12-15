@@ -335,6 +335,57 @@ describe('deep-research', () => {
     );
   });
 
+  it('gives each named organisation a row before a second document of another takes the slot, and counts two copies of one report once', async () => {
+    const annual = (id: string, title: string, org: string): FlowDocument => ({
+      id,
+      title,
+      fields: { orgs_long: [org], type: 'Årsrapport', concerned_years: [2024] },
+    });
+    const library = [
+      annual('ske-a', 'Skatteetatens årsrapport 2024', 'Skatteetaten'),
+      annual('ske-b', 'Skatteetatens årsrapport 2024', 'Skatteetaten'),
+      annual('nav-a', 'Årsrapport NAV 2024', 'NAV'),
+      annual('nav-b', 'NAV tildelingsbrev og årsrapport, vedlegg 2024', 'NAV'),
+      annual('lk', 'Lånekassen årsrapport 2024', 'Lånekassen'),
+    ];
+    const named = {
+      plan: scopePlan(
+        {
+          ...confirmed,
+          filters: {
+            types: ['Årsrapport'],
+            orgs: ['Skatteetaten', 'NAV', 'Lånekassen'],
+            years: { from: 2024, to: 2024 },
+          },
+        },
+        'thorough',
+      ) as ResearchPlan,
+    };
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: named,
+        models,
+        retrieval: retrievalOver(library),
+        strategy: { settings: { maxDocuments: 3 } },
+      },
+      ask('Hva skriver Skatteetaten, NAV og Lånekassen om KI i årsrapportene for 2024?'),
+    );
+
+    const rows = figuresOf(out.result as Part[])[0]?.table.rows.map((r) => r.document) ?? [];
+    expect(rows).toHaveLength(3);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        'Skatteetatens årsrapport 2024',
+        'Årsrapport NAV 2024',
+        'Lånekassen årsrapport 2024',
+      ]),
+    );
+  });
+
   it('reports only the documents the question names as found, with one row of progress for each', async () => {
     const retrieval = retrievalOver(
       corpus,
@@ -811,7 +862,7 @@ describe('deep-research scope', () => {
         term: 'digital veiledning',
         exclude: ['veiledning av lærere'],
         filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 } },
-        estimate: { kr: 5.7, seconds: 204 },
+        estimate: { kr: 5.7, seconds: 242 },
       }),
     );
     expect(retrieval.calls.some((c) => c.method === 'retrieve')).toBe(false);
@@ -832,7 +883,7 @@ describe('deep-research scope', () => {
       ask('Hva sier evalueringer om digital veiledning?'),
     );
 
-    expect(planFrom(out.result as Part[])?.research?.estimate).toEqual({ kr: 13.7, seconds: 444 });
+    expect(planFrom(out.result as Part[])?.research?.estimate).toEqual({ kr: 13.7, seconds: 482 });
   });
 
   it('runs the research on the scope the user sends back, without asking the model for a scope again', async () => {
@@ -964,6 +1015,30 @@ describe('deep-research progress', () => {
     expect(text).toContain('mer deling');
     expect(text).not.toContain('millioner');
     expect(figuresOf(out.result as Part[])[0]?.table.rows).toHaveLength(2);
+  });
+
+  it('drops a sentence that refers back to a subject the check removed, so it cannot inherit the wrong subject', async () => {
+    const summary = (request: ChatRequest) =>
+      lastPrompt(request).includes('A table under your answer')
+        ? 'Rapportene peker mot mer deling [1]. Skatteetaten fikk ti millioner [2]. Etaten peker også på mer deling [1].'
+        : scripted((segment) => !/millioner/.test(segment))(request);
+    const models = fakeModels({ primary: [summary], cheap: [summary] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: started,
+        models,
+        retrieval: retrievalOver(docs(2)),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    const text = textOf((out.result as Part[]).slice(0, 1));
+    expect(text).toContain('Rapportene peker mot mer deling');
+    expect(text).not.toContain('Skatteetaten');
+    expect(text).not.toContain('Etaten');
   });
 
   it('keeps the checked rows when the summary call fails', async () => {

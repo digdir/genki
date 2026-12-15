@@ -226,6 +226,10 @@ export const catalogueUi: Translation<typeof nb> = {
     depth: 'How thoroughly the plan is run.',
     maxQuestions: 'How many sub-questions the plan may have.',
     secondsPerQuestion: 'The time the plan estimates for each sub-question.',
+    secondsPerGapRound:
+      'The time the plan estimates for the round that searches what the sub-questions did not find.',
+    onePerOrganisation:
+      'Each organisation the question names gets one document before another gets two.',
     sources: 'Only the sources the answer cites, or everything that was read.',
     floor: 'Documents below this relevance are set aside before they are read.',
     batch: 'How many documents the model assesses in one call.',

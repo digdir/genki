@@ -115,6 +115,7 @@ export const researchFigureBlock: Block<
 > = {
   name: 'research-figure',
   version: '1',
+  seconds: () => 0,
   description:
     'Turn an extracted table into a figure that shows the source of each cell, beside the cited summary',
   input: figureInput,
