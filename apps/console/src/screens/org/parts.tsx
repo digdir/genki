@@ -59,6 +59,7 @@ export const statusLabels: Record<TenantStatus, [PlainKey, Tone]> = {
 const flagNames: Record<string, PlainKey> = {
   blockStudio: 'org.flagBlockStudio',
   techniques: 'org.flagTechniques',
+  riskStep: 'org.flagRiskStep',
 } satisfies Record<FlagKey, PlainKey>;
 
 export const flagName = (key: string, t: T) => {

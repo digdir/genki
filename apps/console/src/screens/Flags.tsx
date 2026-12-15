@@ -19,6 +19,7 @@ type Row = OperatorFlag['rows'][number];
 const flagNames: Record<string, PlainKey> = {
   blockStudio: 'flags.nameBlockStudio',
   techniques: 'flags.nameTechniques',
+  riskStep: 'flags.nameRiskStep',
 } satisfies Record<FlagKey, PlainKey>;
 
 const failedText = (error: unknown, fallback: string) =>
