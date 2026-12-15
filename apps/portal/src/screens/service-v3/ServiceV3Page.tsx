@@ -23,6 +23,7 @@ import {
 } from './Frame';
 import { AssistantLauncher, markLauncherIntroSeen } from './launcher';
 import { LogV3 } from './LogV3';
+import { nextStepOf, useNextStepLabel, useTried } from './next-step';
 import { OverviewV3 } from './OverviewV3';
 import { PublishV3 } from './PublishV3';
 import { gateName } from './quality-gates';
@@ -158,6 +159,7 @@ export const ServiceV3Page = ({
   const [askQuestion, setAskQuestion] = useState<string>();
   useEffect(() => () => clearTimeout(highlightTimer.current), []);
   const publishing = publish !== undefined;
+  const tried = useTried(base, !published && !publishing);
   useEffect(() => {
     if (publishing) setRailOpen(false);
   }, [publishing]);
@@ -277,12 +279,16 @@ export const ServiceV3Page = ({
           ? { text: t('v3Frame.statusNew'), tone: 'neutral' }
           : { text: t('v3Frame.statusPublished'), tone: 'published' };
   const value: ServiceV3Value = { ...base, tab, changeNames, rail, highlight, highlighted };
+  const publishHref =
+    canPublish && !readOnly ? `#${v3Path(routeId, 'setup', '/publish')}` : undefined;
+  const nextStep = nextStepOf({ published: published || publishing, tried, publishHref });
+  const nextLabel = useNextStepLabel();
   const main = publish ? (
     <PublishV3 setup={publish} />
   ) : tab === 'overview' ? (
     <OverviewV3 />
   ) : tab === 'setup' ? (
-    <SetupV3 />
+    <SetupV3 next={nextStep} />
   ) : tab === 'interface' ? (
     interfaceTab
   ) : tab === 'quality' ? (
@@ -292,8 +298,6 @@ export const ServiceV3Page = ({
   ) : (
     <AdvancedV3 legacy={legacyAdvanced} />
   );
-  const publishHref =
-    canPublish && !readOnly ? `#${v3Path(routeId, 'setup', '/publish')}` : undefined;
   const switchable = !isNew && base.inUse !== undefined;
   return (
     <ServiceV3Provider value={value}>
@@ -313,13 +317,11 @@ export const ServiceV3Page = ({
             }
             publishPrimary={changes.length > 0 || isNew}
             next={
-              published || publish
+              !nextStep
                 ? undefined
-                : tab === 'setup'
-                  ? { label: t('v3Frame.toInterface'), href: v3Href(routeId, 'interface', edition) }
-                  : publishHref
-                    ? { label: t('v3Frame.toPublish'), href: publishHref }
-                    : undefined
+                : nextStep.kind === 'try'
+                  ? { label: nextLabel(nextStep), onClick: () => show('try') }
+                  : { label: nextLabel(nextStep), href: nextStep.href }
             }
             more={more}
             compact
