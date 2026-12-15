@@ -275,7 +275,7 @@ describe("Stortinget's texts as HTML with headings", () => {
     expect(remarks?.text).toContain('Komiteen slutter seg til Riksrevisjonens vurdering');
   });
 
-  it('an innstilling whose XML is not well-formed is refused, never read in part', () => {
+  it('an innstilling whose XML has an unclosed tag is refused, never read in part', () => {
     const torn = fixture('inns-202526-081s.xml').replace(/<\/[^>]+>\s*$/, '');
     expect(() => innstillingXmlHtml(inns81, torn)).toThrow(StortingetTextRefused);
     expect(() => innstillingXmlHtml(inns81, torn)).toThrow(/inns-202526-081s cannot be read/);

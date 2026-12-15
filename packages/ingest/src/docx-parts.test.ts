@@ -462,7 +462,7 @@ describe('docx-parts', () => {
     });
   });
 
-  it('a Word file whose XML is not well-formed has its parts refused', async () => {
+  it('a Word file whose XML has an unclosed tag has its parts refused', async () => {
     const unclosed = await docx(`<w:p><w:r><w:t>Uten slutt.</w:t></w:r>`);
     await expect(docxParts(unclosed)).rejects.toMatchObject({
       name: 'DocxRefused',
