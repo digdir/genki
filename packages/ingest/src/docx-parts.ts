@@ -83,7 +83,7 @@ const isW = (element: Element, name: string) =>
 const childW = (element: Element | undefined, name: string) =>
   element ? children(element).find((c) => isW(c, name)) : undefined;
 
-/** A `w:` attribute, or null when the element has none: xmldom gives '' for a missing one. */
+/** A `w:` attribute, or null when the element has none, by its namespace or its `w:` prefix. */
 const attrOf = (element: Element | undefined, name: string) =>
   !element
     ? null
