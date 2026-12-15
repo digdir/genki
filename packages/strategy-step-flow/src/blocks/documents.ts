@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Block, BlockContext } from '../blocks.js';
 import type { FlowChunk, FlowDocument, FlowRetrieval } from '../services.js';
 import { chunkSchema, retrievalFor } from './retrieval.js';
+import { mergeVersions } from './screen.js';
 import {
   mentions,
   namedTypes,
@@ -93,6 +94,8 @@ const documentsInput = z.looseObject({
 const documentsParams = z.strictObject({
   filters: filterMap,
   limit: z.number().int().positive().max(1000).default(50),
+  mergeVersionsBy: z.array(z.string().min(1)).max(8).optional(),
+  onePerOrganisation: z.boolean().default(false),
   ...scopeFieldParams,
 });
 
@@ -297,6 +300,19 @@ const listScoped = async (
   return unique([...primary, ...(unknownOrgs.length > 0 ? naming(wider, unknownOrgs) : wider)]);
 };
 
+const onePerOrganisation = (documents: FlowDocument[], scoped: ScopeFilters) => {
+  if (scoped.orgs.length === 0) return documents;
+  const own = (d: FlowDocument) =>
+    new Set(scoped.organisationFields.flatMap((f) => valuesOf(d.fields?.[f])));
+  const first = new Set(
+    scoped.orgs.flatMap((org) => {
+      const found = documents.find((d) => own(d).has(org));
+      return found ? [found] : [];
+    }),
+  );
+  return [...documents.filter((d) => first.has(d)), ...documents.filter((d) => !first.has(d))];
+};
+
 const listed = (documents: FlowDocument[]) =>
   documents.map((d) => ({
     id: d.id,
@@ -310,6 +326,7 @@ export const documentsBlock: Block<
 > = {
   name: 'documents',
   version: '1',
+  seconds: () => 5,
   needsDataset: true,
   description: "List documents from the service's datasets by filters or ids, without generating",
   input: documentsInput,
@@ -334,7 +351,7 @@ export const documentsBlock: Block<
         ? undefined
         : scopeFilters(input.scope, params, ctx.services.now());
     if (scoped) {
-      const matched = await listScoped(
+      const listedScoped = await listScoped(
         retrieval,
         scoped,
         filters,
@@ -343,7 +360,10 @@ export const documentsBlock: Block<
         params,
         ctx.invocation.signal,
       );
-      const documents = matched.slice(0, params.limit);
+      const matched = mergeVersions(listedScoped, params.mergeVersionsBy).documents;
+      const documents = (
+        params.onePerOrganisation ? onePerOrganisation(matched, scoped) : matched
+      ).slice(0, params.limit);
       const unmatched = unmatchedValues(scoped);
       const scope = {
         filters: scopeSummary(scoped),
@@ -478,6 +498,7 @@ const hitsOf = (chunks: FlowChunk[]) =>
 export const readDocumentBlock: Block<z.infer<typeof readInput>, z.infer<typeof readParams>> = {
   name: 'read-document',
   version: '1',
+  seconds: () => 9,
   needsDataset: true,
   description: "Read one document's chunks, optionally reranked by a question and cut to the best",
   input: readInput,

@@ -186,10 +186,23 @@ describe('forEach concurrency', () => {
         return { n: input.n };
       },
     };
-    return builtinBlocks().register(block);
+    const tail: Block<Record<string, unknown>, Record<string, never>> = {
+      name: 'tail',
+      version: '1',
+      description: 'A step after the loop that typically takes 30 seconds',
+      seconds: () => 30,
+      input: z.looseObject({}),
+      params: z.strictObject({}),
+      output: z.looseObject({}),
+      run: async function* () {
+        yield* [];
+        return {};
+      },
+    };
+    return builtinBlocks().register(block).register(tail);
   };
 
-  const pacedLoop = (budget: Record<string, number>) =>
+  const pacedLoop = (budget: Record<string, number>, after: string[] = []) =>
     flowFrom({
       metadata: { tenant, id: 'paced' },
       spec: {
@@ -205,6 +218,7 @@ describe('forEach concurrency', () => {
               steps: [{ id: 'take', block: 'paced@1', input: { n: '{{number}}' } }],
             },
           },
+          ...after.map((block, i) => ({ id: `after-${i}`, block })),
         ],
       },
     });
@@ -214,7 +228,31 @@ describe('forEach concurrency', () => {
       .filter((n) => n.kind === 'step' && n.status === 'skipped' && typeof n.item === 'number')
       .map((n) => [n.item, n.reason]);
 
-  it('stops starting items when the time left would not cover one more and the steps after the loop, and keeps the finished ones', async () => {
+  it('stops starting items when the time left would not cover one more and the typical time of the steps after the loop, and keeps the finished ones', async () => {
+    let at = Date.parse('2026-12-09T10:00:00Z');
+    const blocks = paced(async () => {
+      at += 30_000;
+    });
+
+    const out = await run(
+      {
+        flows: [pacedLoop({ seconds: 120 }, ['tail@1'])],
+        entry: 'paced@1',
+        blocks,
+        now: () => new Date(at),
+        strategy: { concurrency: 1 },
+      },
+      { data: { numbers: [0, 1, 2, 3, 4] } },
+    );
+
+    expect(out.task.status).toBe('completed');
+    expect(skippedBy(out.events)).toEqual([
+      [3, 'deadline'],
+      [4, 'deadline'],
+    ]);
+  });
+
+  it('reads items up to the deadline when no step follows the loop', async () => {
     let at = Date.parse('2026-12-09T10:00:00Z');
     const blocks = paced(async () => {
       at += 30_000;
@@ -231,11 +269,7 @@ describe('forEach concurrency', () => {
       { data: { numbers: [0, 1, 2, 3, 4] } },
     );
 
-    expect(out.task.status).toBe('completed');
-    expect(skippedBy(out.events)).toEqual([
-      [3, 'deadline'],
-      [4, 'deadline'],
-    ]);
+    expect(skippedBy(out.events)).toEqual([[4, 'deadline']]);
   });
 
   it('stops starting items when the kroner left would not cover one more and the steps after the loop', async () => {

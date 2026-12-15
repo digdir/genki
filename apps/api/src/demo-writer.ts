@@ -92,7 +92,7 @@ export const demoFocusTargets: Partial<Record<DemoApp, readonly FocusTarget[]>> 
     { target: 'new thread', focus: ['role', 'button', 'Ny tråd'] },
     { target: 'search the threads', focus: ['label', 'Søk i tråder'] },
     { target: 'feedback', focus: ['role', 'group', 'Var svaret nyttig?'] },
-    { target: 'useful', focus: ['role', 'button', 'Nyttig'] },
+    { target: 'useful', focus: ['role', 'button', 'Svaret var nyttig'] },
   ],
 };
 

@@ -209,7 +209,7 @@ GENAI_HOSTED_HOSTNAMES=kunnskap.assistent.test=991825827 npm run dev   # the API
 VITE_GENKI_HOST=kunnskap.assistent.test npm run dev -w apps/assistant # http://localhost:5179
 ```
 
-Publish the service with a layout and register the Client with the redirect URI `http://localhost:5179/auth/callback`; the mock login accepts it once the Client is saved. `VITE_GENKI_HOST` stands in for the hostname only in a dev build.
+Publish the service with a layout and register the Client with the redirect URI `http://localhost:5179/auth/callback`; the mock login accepts it once the Client is saved. `VITE_GENKI_HOST` stands in for the hostname only in a dev build. Without the BFF, the dev server's proxy also sends `https://$VITE_GENKI_HOST` as `Origin` for a page on `localhost`, as a hosted Client admits writes, such as a new project, only from its own hostnames.
 
 To run it through the BFF, the host needs https on its own hostname, as in Azure. A `*.localhost` name reaches this machine in Chrome, and [mkcert](https://github.com/FiloSottile/mkcert) makes a certificate for it:
 

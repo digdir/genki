@@ -235,6 +235,21 @@ describe('scope@1', () => {
     ).toBe(2 * 5 + 4);
   });
 
+  it('one round of gap searches adds its time when the technique sets it', async () => {
+    const base = await ask({
+      replies: [drafted()],
+      params: { maxDocuments: 20, secondsPerQuestion: 5 },
+    });
+    const gaps = await ask({
+      replies: [drafted()],
+      params: { maxDocuments: 20, secondsPerQuestion: 5, secondsPerGapRound: 35 },
+    });
+
+    expect(
+      (gaps.plan?.research?.estimate.seconds ?? 0) - (base.plan?.research?.estimate.seconds ?? 0),
+    ).toBe(35);
+  });
+
   const library = (documents: FlowDocument[]) => {
     const base = stubRetrieval([]);
     const backend: FlowRetrieval = {
@@ -290,6 +305,22 @@ describe('scope@1', () => {
 
     expect(out.output?.scope?.estimate).toEqual({ kr: 2.9, seconds: 45 });
     expect(out.output?.limit).toBe(3);
+  });
+
+  it('counts the versions of one report as one document, as the screening merges them', async () => {
+    const retrieval = library([
+      evaluation('a', 2023),
+      { ...evaluation('a2', 2023), title: 'Evaluering a revidert' },
+      evaluation('b', 2022),
+    ]);
+
+    const out = await ask({
+      steering: { plan: edited() },
+      params: { ...counted, mergeVersionsBy: ['type', 'concerned_years'] },
+      retrieval,
+    });
+
+    expect(out.output?.limit).toBe(2);
   });
 
   it('estimates for the most documents when a filter names a value the dataset does not know', async () => {

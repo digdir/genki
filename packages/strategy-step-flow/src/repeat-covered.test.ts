@@ -1,4 +1,4 @@
-import { textPart, type Part } from '@genai/contracts';
+import { figuresPart, textPart, type Part } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { Block } from './blocks.js';
@@ -204,6 +204,48 @@ describe('a repeat until the sub-questions are covered', () => {
     expect(withGaps([textPart('Svaret [1].'), cited], [questions[1] as string], 'nb')).toHaveLength(
       2,
     );
+  });
+
+  it('names no gap a filled table column answers', () => {
+    const risks = 'Hvilke risikoer, utfordringer og hensyn til etikk og personvern omtales?';
+    const table = figuresPart([
+      {
+        title: { nb: 'Funn per dokument', en: 'Findings per document' },
+        origin: 'extracted',
+        table: {
+          columns: [
+            { key: 'document', label: { nb: 'Dokument', en: 'Document' } },
+            { key: 'c5', label: { nb: 'Risikoer og utfordringer', en: 'Risks and challenges' } },
+          ],
+          rows: [
+            { document: 'Årsrapport NAV 2024', c5: null },
+            { document: 'Skatteetatens årsrapport 2024', c5: 'Ansvarlig bruk og cybersikkerhet' },
+          ],
+        },
+        source: { cite: { nb: 'Kilde: 2 dokumenter.', en: 'Source: 2 documents.' } },
+      },
+    ]);
+
+    expect(withGaps([textPart('Oppsummeringen [1].'), table], [risks], 'nb')).toHaveLength(2);
+  });
+
+  it('still names a gap when the column that would answer it is empty in every row', () => {
+    const risks = 'Hvilke risikoer, utfordringer og hensyn til etikk og personvern omtales?';
+    const table = figuresPart([
+      {
+        title: { nb: 'Funn per dokument', en: 'Findings per document' },
+        origin: 'extracted',
+        table: {
+          columns: [
+            { key: 'c5', label: { nb: 'Risikoer og utfordringer', en: 'Risks and challenges' } },
+          ],
+          rows: [{ c5: null }, { c5: '' }],
+        },
+        source: { cite: { nb: 'Kilde: 2 dokumenter.', en: 'Source: 2 documents.' } },
+      },
+    ]);
+
+    expect(withGaps([textPart('Oppsummeringen [1].'), table], [risks], 'nb')).toHaveLength(3);
   });
 
   it('names the gaps in the language of the question, not the service’s first language', async () => {

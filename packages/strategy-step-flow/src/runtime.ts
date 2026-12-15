@@ -452,6 +452,15 @@ const citedTexts = (result: Part[]) =>
     return Array.isArray(sources) ? sources.map(sourceText).filter(Boolean) : [];
   });
 
+const filled = (cell: unknown) => cell !== null && cell !== undefined && String(cell).trim() !== '';
+
+const filledColumns = (result: Part[]) =>
+  figuresOf(result).flatMap((figure) =>
+    figure.table.columns
+      .filter((column) => figure.table.rows.some((row) => filled(row[column.key])))
+      .flatMap((column) => [column.label.nb, column.label.en]),
+  );
+
 export const withGaps = (
   result: Part[],
   gaps: readonly string[],
@@ -460,8 +469,13 @@ export const withGaps = (
   if (declined(result)) return result;
   const text = result.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : [])).join('\n');
   const cited = citedTexts(result);
+  const columns = filledColumns(result);
   const unnamed = [...new Set(gaps)].filter(
-    (gap) => !text.includes(gap) && !cited.some((source) => covers(gap, source)),
+    (gap) =>
+      !text.includes(gap) &&
+      !covers(gap, text) &&
+      !cited.some((source) => covers(gap, source)) &&
+      !columns.some((label) => covers(label, gap)),
   );
   return unnamed.length
     ? [...result, textPart(`${text.trim() ? '\n\n' : ''}${uncoveredNote(unnamed, language)}`)]
@@ -498,6 +512,7 @@ interface Frame {
   vars: Record<string, unknown>;
   flows: string[];
   item?: Item;
+  after?: number;
 }
 
 class Runner {
@@ -522,7 +537,7 @@ class Runner {
 
   private readonly startLeft: number | undefined;
 
-  private itemGate() {
+  private itemGate(after = 0) {
     const leftAt = this.capsKroner ? this.leftMicroNok() : undefined;
     let started = 0;
     let longest = 0;
@@ -530,7 +545,7 @@ class Runner {
       const seconds = this.bounds.seconds;
       if (
         seconds !== undefined &&
-        this.services.now().getTime() - this.started + longest > seconds * 1000 * (1 - tailShare)
+        this.services.now().getTime() - this.started + longest + after > seconds * 1000
       )
         return 'deadline';
       const left = this.leftMicroNok();
@@ -551,14 +566,14 @@ class Runner {
     return this.ctx.budget.remaining()?.costMicroNok;
   }
 
-  private roomFor(last: Round | undefined): boolean {
+  private roomFor(last: Round | undefined, after = 0): boolean {
     if (!last) return true;
     const left = this.leftMicroNok();
     if (left !== undefined && left < Math.max(last.microNok ?? 0, 1)) return false;
     const seconds = this.bounds.seconds;
     return (
       seconds === undefined ||
-      this.services.now().getTime() - this.started + last.ms <= seconds * 1000
+      this.services.now().getTime() - this.started + last.ms + after <= seconds * 1000
     );
   }
 
@@ -638,8 +653,31 @@ class Runner {
     path: string,
   ): AsyncGenerator<Emitted, unknown> {
     let last: unknown;
-    for (const step of steps) last = yield* this.runStep(step, frame, path);
+    for (const [i, step] of steps.entries()) {
+      const after = (frame.after ?? 0) + this.typicalMs(steps.slice(i + 1));
+      last = yield* this.runStep(step, { ...frame, after }, path);
+    }
     return last;
+  }
+
+  private typicalMs(steps: FlowStep[]): number {
+    return steps.reduce((sum, step) => sum + this.stepMs(step), 0);
+  }
+
+  private stepMs(step: FlowStep): number {
+    if (step.block) {
+      const block = this.options.blocks.get(step.block);
+      return (block?.seconds?.((step.params ?? {}) as Record<string, unknown>) ?? 0) * 1000;
+    }
+    if (step.repeat) return this.typicalMs(step.repeat.steps);
+    if (step.forEach) return this.typicalMs(step.forEach.steps);
+    if (step.switchOn)
+      return Math.max(
+        0,
+        ...(step.cases ?? []).map((c) => this.typicalMs(c.steps)),
+        this.typicalMs(step.else ?? []),
+      );
+    return 0;
   }
 
   private async *runStep(
@@ -822,7 +860,7 @@ class Runner {
     const iterations: unknown[] = [];
     let met = false;
     let last: Round | undefined;
-    for (let i = 0; i < max && !met && this.roomFor(last); i += 1) {
+    for (let i = 0; i < max && !met && this.roomFor(last, frame.after); i += 1) {
       const vars = { ...frame.vars, loop: { index: i, previous: iterations.at(-1) ?? null } };
       const inner: Frame = { ...frame, vars };
       const done = yield* this.round(repeat.steps, inner, `${key}#${i}/`);
@@ -872,7 +910,7 @@ class Runner {
         stopped = 'max';
         break;
       }
-      if (!this.roomFor(last)) {
+      if (!this.roomFor(last, frame.after)) {
         stopped = 'budget';
         break;
       }
@@ -915,7 +953,7 @@ class Runner {
     const items = resolvePath(each.in, this.scope(frame));
     if (!Array.isArray(items)) throw new Error(`step ${step.id}: ${each.in} is not a list`);
     const scopes = items.map(() => ({ ...frame.steps }));
-    const gate = this.itemGate();
+    const gate = this.itemGate(frame.after);
     const runItem = (i: number) =>
       this.admitted(
         step,
