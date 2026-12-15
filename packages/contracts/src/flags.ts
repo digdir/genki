@@ -18,6 +18,13 @@ export const flags = {
     removeBy: '2027-04-30',
     selfService: false,
   },
+  riskStep: {
+    description:
+      'The risk level step on «Publiser»; while off, only a limited or high risk class is confirmed there',
+    owner: 'the lab',
+    removeBy: '2027-03-31',
+    selfService: false,
+  },
 } as const satisfies Record<string, FlagSpec>;
 
 export type FlagKey = keyof typeof flags;

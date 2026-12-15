@@ -16,6 +16,7 @@ import { audienceIds, offeredAudiences, riskClasses, withRisk } from '../../data
 import { Icon } from '../../components/Icon';
 import { riskConfirmedFor } from '../services/SetupTab';
 import { reasonProblem } from '../../components/ReasonField';
+import { useFlag } from '../../flags';
 import { usePortalFormat } from '../../format';
 import { useQualityStore } from './compare-store';
 import { BasisLine, changedAreas, CompareCells, whenOf } from './compare-summary';
@@ -41,7 +42,7 @@ import './publish.css';
 interface Blocker {
   key: string;
   text: string;
-  action?: { label: string; href?: string; onClick?: () => void };
+  action?: { label: string; href?: string; onClick?: () => void; disabled?: boolean };
 }
 
 const audienceKeys = {
@@ -63,6 +64,7 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const sameAnswers = runNeeded === false;
   const answerChanges = changes.filter(changesAnswers);
   const riskClass = definition.spec.riskClass;
+  const riskStep = useFlag('riskStep');
   const audience = (definition.spec.audience ?? []) as string[];
   const store = useQualityStore();
   const stale = measuredStale(store.comparison.stale, runNeeded, inUseVersion !== undefined);
@@ -95,7 +97,7 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const runAction = store.testSet
     ? store.running
       ? undefined
-      : { label: runLabel, onClick: () => void store.start() }
+      : { label: runLabel, onClick: () => void store.start(), disabled: store.starting }
     : { label: t('v3Publish.makeTests'), href: qualityHref };
   const qualityBlockers: Blocker[] = [
     ...stopping.map((j) => ({
@@ -170,11 +172,19 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
     ...qualityBlockers,
     ...setup.blockers
       .filter((b) => !b.gate)
-      .map((b) => ({
-        key: b.key,
-        text: b.text,
-        ...(b.href ? { action: { label: t('v3Publish.goThere'), href: b.href } } : {}),
-      })),
+      .map((b) =>
+        b.key === 'risk' && setup.confirmRisk
+          ? {
+              key: b.key,
+              text: t('v3Publish.riskToConfirm', { level: setup.riskLevel ?? '' }),
+              action: { label: t('v3Publish.confirmRisk'), onClick: setup.confirmRisk },
+            }
+          : {
+              key: b.key,
+              text: b.text,
+              ...(b.href ? { action: { label: t('v3Publish.goThere'), href: b.href } } : {}),
+            },
+      ),
   ];
   const at = measuredAt(store.comparison);
   const qualityMeta = at
@@ -251,8 +261,8 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
                         <button
                           type="button"
                           className="link-button"
-                          aria-disabled={store.starting || undefined}
-                          onClick={() => !store.starting && b.action?.onClick?.()}
+                          aria-disabled={b.action.disabled || undefined}
+                          onClick={() => !b.action?.disabled && b.action?.onClick?.()}
                         >
                           {b.action.label} ›
                         </button>
@@ -291,30 +301,32 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
           <Heading level={2} data-size="xs" id="v3-publish-risk">
             {t('setupList.areaRisk')}
           </Heading>
-          <div className="stack-sm">
-            <Heading level={3} data-size="2xs" id="v3-publish-risk-level">
-              {t('v3Publish.riskLevelTitle')}
-            </Heading>
-            {setup.risk ?? (
-              <>
-                <Fieldset aria-labelledby="v3-publish-risk-level">
-                  {riskClasses.map((rc) => (
-                    <Radio
-                      key={rc}
-                      name="v3-publish-risk"
-                      label={t(riskText[rc][0])}
-                      description={t(riskText[rc][1])}
-                      checked={riskClass === rc}
-                      onChange={() => patch(withRisk(rc))}
-                    />
-                  ))}
-                </Fieldset>
-                {riskClass && riskConfirmedFor(definition.spec) ? (
-                  <Paragraph data-size="sm">{t('v3Publish.riskConfirmed')}</Paragraph>
-                ) : null}
-              </>
-            )}
-          </div>
+          {riskStep || !riskClass ? (
+            <div className="stack-sm">
+              <Heading level={3} data-size="2xs" id="v3-publish-risk-level">
+                {t('v3Publish.riskLevelTitle')}
+              </Heading>
+              {setup.risk ?? (
+                <>
+                  <Fieldset aria-labelledby="v3-publish-risk-level">
+                    {riskClasses.map((rc) => (
+                      <Radio
+                        key={rc}
+                        name="v3-publish-risk"
+                        label={t(riskText[rc][0])}
+                        description={t(riskText[rc][1])}
+                        checked={riskClass === rc}
+                        onChange={() => patch(withRisk(rc))}
+                      />
+                    ))}
+                  </Fieldset>
+                  {riskClass && riskConfirmedFor(definition.spec) ? (
+                    <Paragraph data-size="sm">{t('v3Publish.riskConfirmed')}</Paragraph>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
           <div className="stack-sm">
             <Heading level={3} data-size="2xs" id="v3-publish-audience">
               {t('v3Publish.audienceTitle')}
