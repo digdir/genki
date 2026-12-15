@@ -7,7 +7,13 @@ import {
 } from '@genai/composition';
 import type { Definition } from '@genai/definitions';
 import type { Gate, TestSetStore } from '@genai/eval';
-import type { IndexWriterRouter, KnowledgeAdapter, KnowledgeRouter } from '@genai/port-knowledge';
+import { doclingKey } from '@genai/ingest';
+import type {
+  ConversionState,
+  IndexWriterRouter,
+  KnowledgeAdapter,
+  KnowledgeRouter,
+} from '@genai/port-knowledge';
 import type { Residency } from '@genai/port-model';
 import type { Env, Hono, Schema } from 'hono';
 import type { Admin } from './admin.js';
@@ -70,6 +76,35 @@ export const cachedDocumentCount = (knowledge: KnowledgeRouter) => {
     return count;
   };
 };
+
+/** How long the console waits for a dataset's conversion counts; the knowledge server stops them at 10 s. */
+const conversionStateWaitMs = 12_000;
+
+/** A dataset's conversion counts through the knowledge router's checks; undefined on other engines (#921). */
+export const conversionStateOf =
+  (knowledge: KnowledgeRouter) =>
+  async (input: {
+    dataset: string;
+    tenant: string;
+    principal: Principal;
+    platform?: boolean;
+  }): Promise<ConversionState | undefined> => {
+    // As the operator's dataset search does: usage stays the platform's.
+    const sharedWith = input.platform
+      ? knowledge.datasets().get(input.dataset)?.tenants?.[0]
+      : undefined;
+    const port = knowledge.open(
+      { kind: 'dataset', id: input.dataset, tenant: sharedWith ?? input.tenant },
+      {
+        tenant: input.tenant,
+        principal: input.principal,
+        task: `dataset-conversions-${crypto.randomUUID()}`,
+        signal: AbortSignal.timeout(conversionStateWaitMs),
+        meter: async () => undefined,
+      },
+    );
+    return port.conversionState?.(doclingKey);
+  };
 
 export const createConfigurables = (
   input: ConfigurablesInput & {
@@ -142,6 +177,7 @@ export const createConfigurables = (
       ...(deps.endpointSources ? { endpointSources: deps.endpointSources } : {}),
       names: actorNames(store),
       documentCount: cachedDocumentCount(deps.routers.knowledge),
+      conversionState: conversionStateOf(deps.routers.knowledge),
       connectorConnection: connectorConnectionOf(store),
       ...(input.gateProblem ? { gateProblem: input.gateProblem } : {}),
     };

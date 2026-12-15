@@ -43,6 +43,7 @@ export const retrievalConfig = z.strictObject({
   limit: z.number().int().positive().default(30),
   retrieveTopK: z.number().int().positive().default(100),
   maxPerDocument: z.number().int().positive().optional(),
+  documentTypeField: z.string().min(1).max(100).optional(),
   metadataOnly: z.boolean().default(false),
   queryAwareBoost: z.boolean().default(true),
   autoFilter: z

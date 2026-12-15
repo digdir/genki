@@ -10,6 +10,7 @@ export interface PlatformStatusMockOptions {
   toolConnections?: ToolConnectionView[];
   audit?: AuditRow[];
   email?: string;
+  operator?: boolean;
 }
 
 export const exampleTenantStatus: TenantStatus & { pastIncidents: PastIncident[] } = {
@@ -82,6 +83,7 @@ export const platformStatusMock = (options: PlatformStatusMockOptions = {}): Moc
           ['999666555', 'Eksempeldirektoratet'],
         ].map(([orgNumber, name]) => ({ orgNumber, name, rights: ['use-services'] })),
         email: options.email ?? 'kari.nordmann@testetaten.no',
+        ...(options.operator ? { operator: true } : {}),
       });
     const match = /^\/tenants\/([^/]+)\/(status|quota-requests|tool-connections|audit)$/.exec(
       req.path,

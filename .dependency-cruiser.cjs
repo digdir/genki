@@ -61,6 +61,7 @@ module.exports = {
           '^packages/providers-',
           '^packages/composition/',
           '^apps/api/src/(composition|main)\\.ts$',
+          '^apps/api/src/composition/',
           '^apps/worker/src/main\\.ts$',
           '^apps/parity/',
           '^packages/[^/]+/src/scripts/',

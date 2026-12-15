@@ -370,6 +370,10 @@ export class PostgresJobRunRecords {
   constructor(
     private readonly pool: Pool,
     private readonly sender: IngestSender,
+    private readonly options: {
+      /** Called once a run has ended, in any status: what was kept for it is forgotten (issue 1416). */
+      ended?: (run: IngestionExecution) => Promise<void>;
+    } = {},
   ) {}
 
   #platform<T>(purpose: string, run: (client: PoolClient) => Promise<T>) {
@@ -464,7 +468,10 @@ export class PostgresJobRunRecords {
     at: string,
     rules: QueuedRunRules,
   ): Promise<{ ended?: IngestionExecution; started?: IngestionExecution }> {
-    return this.#platform('knowledge-run-end', async (client) => {
+    const result = await this.#platform<{
+      ended?: IngestionExecution;
+      started?: IngestionExecution;
+    }>('knowledge-run-end', async (client) => {
       const { rows } = await client.query<Row>(
         'select * from end_job_ingestion_execution($1, $2, $3, $4, $5)',
         [
@@ -482,6 +489,10 @@ export class PostgresJobRunRecords {
       const started = await this.#startQueued(client, ended, at, rules);
       return { ended, ...(started ? { started } : {}) };
     });
+    if (result.ended && this.options.ended)
+      // The run has ended either way: what it kept is gone by the retention sweep at the latest.
+      await this.options.ended(result.ended).catch(() => undefined);
+    return result;
   }
 
   /**

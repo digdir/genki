@@ -7,7 +7,7 @@ import {
   textLayer,
   toMarkdown,
 } from '@genai/ingest';
-import { docxBytes } from '@genai/port-blob';
+import { docxBodyBytes, docxBytes } from '@genai/port-blob';
 import {
   TooManyPagesError,
   UnsupportedDocumentError,
@@ -118,6 +118,24 @@ describe('local document converter', () => {
     });
 
     expect(markdown).toBe('Tildelingsbrev 2025\n\nDepartementet stiller midler til disposisjon.');
+  });
+
+  it('a table in a Word file is stored as a Markdown table', async () => {
+    const run = (text: string) => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+    const cell = (...paragraphs: string[]) => `<w:tc>${paragraphs.map(run).join('')}</w:tc>`;
+    const row = (...cells: string[]) => `<w:tr>${cells.join('')}</w:tr>`;
+    const markdown = await markdownOf(converter, {
+      name: 'tildelingsbrev.docx',
+      bytes: docxBodyBytes(
+        run('Tildeling') +
+          `<w:tbl>${row(cell('Post'), cell('Beløp'))}${row(cell('01 Driftsutgifter'), cell('100', 'kroner'))}</w:tbl>` +
+          run('Slutt'),
+      ),
+    });
+
+    expect(markdown).toBe(
+      'Tildeling\n\n| Post | Beløp |\n| --- | --- |\n| 01 Driftsutgifter | 100<br>kroner |\n\nSlutt',
+    );
   });
 
   it('passes text through and cleans HTML', async () => {

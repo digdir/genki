@@ -1,8 +1,9 @@
+import { genkiDomains } from '@genai/composition';
 import type {
   DefinitionStore,
   ServiceDefinition,
   ServiceInterface,
-  ThemeLayer,
+  ServiceThemeLayer,
 } from '@genai/definitions';
 import type { HostnameClaimStore } from '@genai/kernel';
 import {
@@ -48,11 +49,7 @@ export const hostedStagesFrom = (env: NodeJS.ProcessEnv): Map<string, HostnameSt
       ),
   );
 
-export const defaultReservedDomains = [
-  'genki.digdir.cloud',
-  'genki-test.digdir.cloud',
-  'azurecontainerapps.io',
-];
+export const defaultReservedDomains = [...genkiDomains, 'azurecontainerapps.io'];
 
 export const reservedDomainsFrom = (env: NodeJS.ProcessEnv): string[] => [
   ...defaultReservedDomains,
@@ -191,7 +188,7 @@ export interface HostDeps {
   theme?:
     | ((
         tenant: string,
-        own: ThemeLayer | undefined,
+        own: ServiceThemeLayer | undefined,
         environment: string,
       ) => Promise<HostTheme | null>)
     | undefined;

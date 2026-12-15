@@ -158,7 +158,7 @@ const novemberUsage = (byModel: [string, number][], quota?: { used: number; mont
 const offeredModels = [
   { id: 'foundry/gpt-5.6-terra', name: 'gpt-5.6-terra', residency: 'eu', capabilities: [] },
   { id: 'foundry/text-embedding-3-large', residency: 'eu', capabilities: [] },
-  { id: 'local/borealis-27b', name: 'Borealis-27B', residency: 'norway', capabilities: [] },
+  { id: 'local/borealis-27b', name: 'Borealis 27B', residency: 'norway', capabilities: [] },
   { id: 'foundry/gpt-global', name: 'gpt-global', residency: 'global', capabilities: [] },
 ];
 
@@ -409,6 +409,15 @@ describe('live settings', () => {
 });
 
 describe('Målform i svar', () => {
+  it('shows målform once on a service page, as the service choice only', async () => {
+    const { fetch } = platform();
+    await renderLive('#/services/ka/setup/limits', fetch);
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre begrensninger' }));
+    await screen.findByRole('group', { name: 'Målform i svar, Tjeneste: Kunnskapsassistenten' });
+    expect(screen.queryByRole('group', { name: 'Målform i svar, Virksomhet' })).toBeNull();
+    expect(screen.getAllByText(/^Målform i svar$/)).toHaveLength(1);
+  });
+
   it('lets a service inherit or choose its own, and publishes the choice', async () => {
     const { calls, fetch } = platform();
     await renderLive('#/services/ka/setup/limits', fetch);
@@ -647,7 +656,7 @@ describe('Innstillinger: Vanlige', () => {
     await renderLive('#/settings', fetch);
     expect(
       await screen.findByText(
-        'I EU/EØS. gpt-5.6-terra og text-embedding-3-large behandler data i EU/EØS. Borealis-27B behandler data i Norge.',
+        'I EU/EØS. gpt-5.6-terra og text-embedding-3-large behandler data i EU/EØS. Borealis 27B behandler data i Norge.',
       ),
     ).toBeTruthy();
   });

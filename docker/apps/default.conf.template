@@ -13,6 +13,14 @@ map $uri $genki_moved_to {
   default $genki_moved_host;
 }
 
+# Hashed files are kept a year only when they exist: a 404 mid-deploy must not stick for a year.
+map $status $genki_asset_cache {
+  200 "public, max-age=31536000, immutable";
+  206 "public, max-age=31536000, immutable";
+  304 "public, max-age=31536000, immutable";
+  default "no-store";
+}
+
 upstream genki_api {
   server __API_SERVER__;
 }
@@ -20,6 +28,8 @@ upstream genki_api {
 server {
   listen 8080;
   server_tokens off;
+  # Redirects name only the path: nginx's own port 8080 is unreachable behind the ingress.
+  absolute_redirect off;
   root /usr/share/nginx/html/__APP__;
   index index.html;
   client_max_body_size 50m;
@@ -51,7 +61,7 @@ server {
 
   location /assets/ {
     include /etc/nginx/genki-headers.conf;
-    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header Cache-Control $genki_asset_cache always;
     try_files $uri =404;
   }
 
@@ -75,6 +85,7 @@ server {
   }
 
   include /tmp/genki/bff.conf;
+  include /tmp/genki/preview.conf;
 
   location / {
     include /etc/nginx/genki-headers.conf;

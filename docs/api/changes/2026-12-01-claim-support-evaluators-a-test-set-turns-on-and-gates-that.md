@@ -1,0 +1,6 @@
+### 2026-12-01: claim support, evaluators a test set turns on, and gates that only report
+
+- A test set may list `spec.evaluators`, each `{ id, model? }` with `id` `claim-support` or `trajectory`, on `POST /tenants/{tenant}/test-sets`, `PUT /tenants/{tenant}/test-sets/{id}` and in `GET` answers. A service's eval run (`POST /tenants/{tenant}/services/{id}/eval-runs`) runs them beside the default evaluators; a test set without the field runs as before.
+- `judge:claim-support` scores `judge.claim-support` (supported claims of all claims), `judge.citation-precision` (cited excerpts that support their claim, of all cited) and `judge.claim-coverage` (cited claims of all claims), with the claims that failed in `reason`. Its model is the one the test set names, else the tenant's judge model setting, always from another family than the answer's models and through the model gate.
+- `trajectory` scores `trajectory.searched-before-answer` and `trajectory.cited-only-read`, without model calls.
+- A gate may have `kind: no-decrease`, which fails when the paired mean is below the baseline by more than `maxRegression`, and `mode: report`, which reports a failure without blocking a publish. The built-in gates `claim-support-no-decrease` and `citation-precision-no-decrease` are both, in report mode.

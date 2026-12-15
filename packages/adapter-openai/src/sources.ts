@@ -17,13 +17,46 @@ export interface SourceRecord {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in, for a link to `#id` (issue 1351). */
+  elementId?: string;
   document?: string;
   position?: number;
   version?: string | number;
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  concernedYear?: number;
+  /** A source from a tool's own data, «Oppslag n» in «Kilder» (#758). */
+  kind?: 'lookup';
+  credit?: SourceCredit;
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
+
+/** Whom a tool's data is credited to, in the answer's language, and under which licence. */
+export interface SourceCredit {
+  text: string;
+  licence?: string;
+  url?: string;
+}
+
+const creditOf = (raw: unknown): SourceCredit | undefined => {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { text, licence, url } = raw as Record<string, unknown>;
+  if (typeof text !== 'string' || !text.trim()) return undefined;
+  return {
+    text,
+    ...(typeof licence === 'string' ? { licence } : {}),
+    ...(typeof url === 'string' ? { url } : {}),
+  };
+};
+
+/** A tool's source keeps its kind and credit through /v1 and the stored turn. */
+export const lookupOf = (record: { kind?: unknown; credit?: unknown }) => {
+  if (record.kind !== 'lookup') return {};
+  const credit = creditOf(record.credit);
+  return { kind: 'lookup' as const, ...(credit ? { credit } : {}) };
+};
 
 export interface OwuiSource {
   source: { name: string; id: string; url: string };
@@ -40,6 +73,11 @@ export interface OwuiSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  concerned_year?: number;
+  kind?: 'lookup';
+  credit?: SourceCredit;
+  /** Present only on the person's own file: «conversation» for one sent in this chat, «kept» for a kept one. */
+  own?: 'conversation' | 'kept';
 }
 
 export interface SourceExcerpt {
@@ -66,6 +104,7 @@ export interface AnswerMarker {
   chunk_id: string;
   document: string;
   quote?: TextQuote;
+  quotes?: TextQuote[];
 }
 
 const quoteOf = (raw: unknown): TextQuote | undefined => {
@@ -104,6 +143,7 @@ export const provenanceOf = (record: SourceRecord) => ({
   ...(record.publishedAt ? { published_at: record.publishedAt } : {}),
   ...(record.publisher ? { publisher: record.publisher } : {}),
   ...(record.documentType ? { document_type: record.documentType } : {}),
+  ...(record.concernedYear ? { concerned_year: record.concernedYear } : {}),
 });
 
 export interface CitationBundle {
@@ -133,6 +173,7 @@ interface PartCitation {
   chunkId: string;
   document?: string;
   quote?: unknown;
+  quotes?: unknown;
 }
 
 const markedPart = (parts: Part[]) =>
@@ -155,13 +196,83 @@ const citationsIn = (part: Part): PartCitation[] =>
 
 const citesExcerpts = (part: Part) => (part.meta as { citeBy?: unknown }).citeBy === 'excerpt';
 
-export const markersOf = (parts: Part[]): AnswerMarker[] => {
+const plainMarker = /( ?)\[(\d{1,3})\](?!\()/g;
+
+const resolvedCitations = (parts: Part[], marked: Part) => {
+  const listed = new Set(sourcesOf(parts).map((r) => r.chunkId));
+  return citationsIn(marked).filter((c) => listed.has(c.chunkId));
+};
+
+const orphansIn = (text: string, kept: Set<number>) =>
+  [...text.matchAll(plainMarker)].map((m) => Number(m[2])).filter((n) => !kept.has(n));
+
+export const orphanMarkersOf = (parts: Part[]): number[] => {
+  const marked = markedPart(parts);
+  if (!marked || marked.body.kind !== 'text' || citationsIn(marked).length === 0) return [];
+  return orphansIn(marked.body.text, new Set(resolvedCitations(parts, marked).map((c) => c.index)));
+};
+
+const perExcerpt = (citations: PartCitation[]) => {
+  const first = new Map<string, PartCitation>();
+  const quotes = new Map<string, TextQuote[]>();
+  for (const c of citations) {
+    if (!first.has(c.chunkId)) first.set(c.chunkId, c);
+    const quote = quoteOf(c.quote);
+    const kept = quotes.get(c.chunkId) ?? [];
+    if (quote && !kept.some((q) => JSON.stringify(q) === JSON.stringify(quote)))
+      quotes.set(c.chunkId, [...kept, quote]);
+  }
+  const numbers = new Map([...first.values()].map((c, at) => [c.chunkId, at + 1]));
+  return {
+    renumber: new Map(citations.map((c) => [c.index, numbers.get(c.chunkId) as number])),
+    citations: [...first.values()].map((c) => {
+      const all = quotes.get(c.chunkId) ?? [];
+      return {
+        index: numbers.get(c.chunkId) as number,
+        chunkId: c.chunkId,
+        ...(c.document === undefined ? {} : { document: c.document }),
+        ...(all[0] ? { quote: all[0] } : {}),
+        ...(all.length > 1 ? { quotes: all } : {}),
+      };
+    }),
+  };
+};
+
+const settledCache = new WeakMap<Part[], Part[]>();
+
+export const settledParts = (parts: Part[]): Part[] => {
+  const cached = settledCache.get(parts);
+  if (cached) return cached;
+  const marked = markedPart(parts);
+  let settled = parts;
+  if (marked && marked.body.kind === 'text' && citationsIn(marked).length > 0) {
+    const resolved = resolvedCitations(parts, marked);
+    const { renumber, citations } = citesExcerpts(marked)
+      ? perExcerpt(resolved)
+      : { renumber: new Map(resolved.map((c) => [c.index, c.index])), citations: resolved };
+    const text = marked.body.text.replace(plainMarker, (_all, space: string, n: string) => {
+      const to = renumber.get(Number(n));
+      return to === undefined ? '' : `${space}[${to}]`;
+    });
+    const meta = { ...(marked.meta as Record<string, unknown>), citations };
+    settled = parts.map((p) =>
+      p === marked ? { ...p, body: { kind: 'text' as const, text }, meta } : p,
+    );
+  }
+  settledCache.set(parts, settled);
+  settledCache.set(settled, settled);
+  return settled;
+};
+
+export const markersOf = (given: Part[]): AnswerMarker[] => {
+  const parts = settledParts(given);
   const marked = markedPart(parts);
   if (!marked || !citesExcerpts(marked)) return [];
   const byId = new Map(sourcesOf(parts).map((r) => [r.chunkId, r]));
   return citationsIn(marked).flatMap((c) => {
     const found = byId.get(c.chunkId);
     const quote = quoteOf(c.quote);
+    const quotes = Array.isArray(c.quotes) ? c.quotes.flatMap((q) => quoteOf(q) ?? []) : [];
     return found
       ? [
           {
@@ -169,6 +280,7 @@ export const markersOf = (parts: Part[]): AnswerMarker[] => {
             chunk_id: c.chunkId,
             document: c.document ?? found.document ?? c.chunkId,
             ...(quote ? { quote } : {}),
+            ...(quotes.length > 1 ? { quotes } : {}),
           },
         ]
       : [];
@@ -198,7 +310,8 @@ const citedByDocument = (parts: Part[]): CitedRecord[] => {
   return [...groups.values()];
 };
 
-const citedWithIndex = (parts: Part[]): CitedRecord[] => {
+const citedWithIndex = (given: Part[]): CitedRecord[] => {
+  const parts = settledParts(given);
   const records = sourcesOf(parts);
   const marked = markedPart(parts);
   if (!marked) return records.map((record) => ({ record }));
@@ -227,13 +340,18 @@ const byDocument = (records: SourceRecord[]) => {
 
 export const answerSourcesOf = (parts: Part[]): { cited: CitedRecord[]; retrieved: boolean } => {
   const cited = citedWithIndex(parts);
-  if (cited.length) return { cited, retrieved: false };
-  return {
-    cited: byDocument(sourcesOf(parts))
-      .slice(0, retrievedLimit)
-      .map((record) => ({ record })),
-    retrieved: true,
+  // A tool's data is listed after the other sources, whatever the answer cites (#758).
+  const lookupsAfter = (shown: CitedRecord[]) => {
+    const seen = new Set(shown.map((c) => c.record.document ?? c.record.chunkId));
+    return byDocument(sourcesOf(parts).filter((r) => r.kind === 'lookup'))
+      .filter((r) => !seen.has(r.document ?? r.chunkId))
+      .map((record) => ({ record }));
   };
+  if (cited.length) return { cited: [...cited, ...lookupsAfter(cited)], retrieved: false };
+  const retrieved = byDocument(sourcesOf(parts).filter((r) => r.kind !== 'lookup'))
+    .slice(0, retrievedLimit)
+    .map((record) => ({ record }));
+  return { cited: [...retrieved, ...lookupsAfter(retrieved)], retrieved: true };
 };
 
 export const FIELDS_MIME = 'application/json';
@@ -247,7 +365,8 @@ export const fieldsOf = (parts: Part[]): Record<string, unknown> | undefined => 
     : undefined;
 };
 
-export const answerOf = (parts: Part[]): string => {
+export const answerOf = (given: Part[]): string => {
+  const parts = settledParts(given);
   const text = parts
     .flatMap((p) => (p.body.kind === 'text' && p.mime !== SOURCES_MIME ? [p.body.text] : []))
     .join('');
@@ -261,8 +380,18 @@ export const answerOf = (parts: Part[]): string => {
 
 export const noAnswerOf = (parts: Part[]) => answerOf(parts).trim() === '';
 
+const declinedOf = (parts: Part[]) =>
+  parts.some(
+    (p) =>
+      p.mime !== SOURCES_MIME && (p.meta as { noAnswer?: unknown } | undefined)?.noAnswer === true,
+  );
+
+export const answeredNothing = (parts: Part[]) => noAnswerOf(parts) || declinedOf(parts);
+
 export const noAnswerMarker = (parts: Part[]) =>
-  noAnswerOf(parts) ? { no_answer: true as const, notice: NO_ANSWER_NOTICE } : {};
+  answeredNothing(parts)
+    ? { no_answer: true as const, notice: answerOf(parts).trim() || NO_ANSWER_NOTICE }
+    : {};
 
 const markersFor = (marked: Map<string, string[]> | undefined, chunkId: string) => {
   const found = marked?.get(chunkId);
@@ -272,10 +401,17 @@ const markersFor = (marked: Map<string, string[]> | undefined, chunkId: string) 
 const wholePage = (value: unknown) =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
 
-/** The page an excerpt starts on, where it ends when that is another, and its PDF at that page. */
+/** A web page excerpt's link: its document's http(s) page at `#<id>`, encoded (issue 1351). */
+const elementLinkOf = (r: SourceRecord) => {
+  const id = typeof r.elementId === 'string' && r.elementId !== '' ? r.elementId : undefined;
+  const page = openable(publicSourceUrl(r))?.split('#', 1)[0];
+  return id && page ? { url: `${page}#${encodeURIComponent(id)}` } : {};
+};
+
+/** An excerpt's pages and its PDF at its page, else its web page at its element. */
 const pageOf = (r: SourceRecord) => {
   const page = wholePage(r.page);
-  if (page === undefined) return {};
+  if (page === undefined) return elementLinkOf(r);
   const end = wholePage(r.pageEnd);
   const file = openable(r.fileUrl)?.split('#', 1)[0];
   return {
@@ -296,7 +432,14 @@ const excerptsOf = (
       : pool
           .filter((p) => p.document === record.document && p.chunkId !== record.chunkId)
           .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-  return [record, ...siblings].flatMap((r) => {
+  const firstMarker = (r: SourceRecord) =>
+    Math.min(...(marked?.get(r.chunkId) ?? []).map(Number), Number.POSITIVE_INFINITY);
+  const ordered = marked?.size
+    ? [record, ...siblings].sort(
+        (a, b) => firstMarker(a) - firstMarker(b) || (a.position ?? 0) - (b.position ?? 0),
+      )
+    : [record, ...siblings];
+  return ordered.flatMap((r) => {
     if (r.text === undefined || r.text.trim() === '') return [];
     const heading = sourceBreadcrumb(r.headers);
     return [
@@ -312,9 +455,12 @@ const excerptsOf = (
   });
 };
 
+export const untitledSource = { nb: 'Kilde uten tittel', en: 'Untitled source' } as const;
+
 export const citationBundle = (
   records: (SourceRecord | CitedRecord)[],
   pool: SourceRecord[] = [],
+  locale: keyof typeof untitledSource = 'nb',
 ): CitationBundle => {
   const resolved = records.map((entry) => {
     const {
@@ -326,20 +472,22 @@ export const citationBundle = (
     const title =
       (r.title === undefined
         ? r.headers?.map(plainHeadingLevel).find((h) => h.length > 0)
-        : plainHeading(r.title)) || 'Untitled source';
+        : plainHeading(r.title)) || untitledSource[locale];
     return {
       index,
       chunkId: r.chunkId,
       title,
-      url: publicSourceUrl(r) ?? `chunk:${r.chunkId}`,
+      url: publicSourceUrl(r) ?? '',
       breadcrumb: sourceBreadcrumb(r.headers),
       text: r.text,
       excerpt: excerptOf(r.text),
       provenance: provenanceOf(r),
+      lookup: lookupOf(r),
       publicUrl: openable(publicSourceUrl(r)),
       documentId: r.document,
       excerpts: excerptsOf(r, pool, excerptMarkers),
       markers,
+      own: r.own === 'conversation' || r.own === 'kept' ? r.own : undefined,
     };
   });
   return {
@@ -368,6 +516,8 @@ export const citationBundle = (
       excerpts: r.excerpts,
       ...(r.markers === undefined ? {} : { markers: r.markers }),
       ...r.provenance,
+      ...r.lookup,
+      ...(r.own === undefined ? {} : { own: r.own }),
     })),
   };
 };

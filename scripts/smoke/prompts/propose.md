@@ -1,6 +1,6 @@
 # Propose extra smoke checks
 
-genki is Digdir's platform for AI services. A deploy to genki-test just passed through a fixed smoke test. Your job is to propose up to 8 extra checks for behaviour that the pull requests merged since the last green run change and that the fixed checks do not cover.
+genki is Digdir's platform for AI services. A deploy of genki just passed through a fixed smoke test. Your job is to propose up to 8 extra checks for behaviour that the pull requests merged since the last green run change and that the fixed checks do not cover.
 
 ## What you have
 

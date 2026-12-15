@@ -1,3 +1,4 @@
+import { takesConversationFiles } from '@genai/definitions/uploads';
 import type { ServiceDefinition, ServiceSpec } from '../../data/service-definition';
 import { datasetsOf, toolRefsOf } from '../../data/service-form';
 import { sharedInstructionsOf } from '../../data/service-languages';
@@ -57,6 +58,10 @@ export type ChangeTopic =
   | 'settings'
   | 'channels'
   | 'quality'
+  | 'design'
+  | 'gate'
+  | 'sourceRule'
+  | 'memory'
   | 'other';
 
 export interface DraftChange {
@@ -121,6 +126,8 @@ const handled = new Set([
   'output',
   'strategy',
   'knowledge',
+  'uploads',
+  'memory',
   'tools',
   'skills',
   'model',
@@ -205,11 +212,27 @@ const specChangesOf = (was: ServiceSpec, now: ServiceSpec): DraftChange[] => {
     )
   )
     simple('sources', 'knowledge');
-  if ((was.knowledge?.runtimeDocuments === true) !== (now.knowledge?.runtimeDocuments === true))
+  // Files sent with a question: `uploads.conversation`, or the old `knowledge.runtimeDocuments`.
+  if (takesConversationFiles(was) !== takesConversationFiles(now))
     out.push({
       area: 'input',
       topic: 'files',
-      kind: now.knowledge?.runtimeDocuments === true ? 'added' : 'removed',
+      kind: takesConversationFiles(now) ? 'added' : 'removed',
+    });
+  // The rest of `uploads`, such as `kept`, as any other key.
+  if (
+    !sameValue(
+      without(tree(was.uploads), ['conversation']),
+      without(tree(now.uploads), ['conversation']),
+    )
+  )
+    out.push({ area: 'other', topic: 'other', kind: 'changed', subject: 'uploads' });
+
+  if (differs('memory'))
+    out.push({
+      area: 'sources',
+      topic: 'memory',
+      kind: was.memory ? (now.memory ? 'changed' : 'removed') : 'added',
     });
 
   const fieldId = (f: { id?: unknown; label?: unknown }) =>

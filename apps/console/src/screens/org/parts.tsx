@@ -1,3 +1,4 @@
+import type { FlagKey } from '@genai/contracts/flags';
 import { intlLocale, type Format } from '@genai/i18n';
 import type { ReactNode } from 'react';
 import type { PlainKey, T } from '../../i18n';
@@ -55,7 +56,10 @@ export const statusLabels: Record<TenantStatus, [PlainKey, Tone]> = {
   paused: ['org.statusPaused', 'neutral'],
 };
 
-const flagNames: Record<string, PlainKey> = { blockStudio: 'org.flagBlockStudio' };
+const flagNames: Record<string, PlainKey> = {
+  blockStudio: 'org.flagBlockStudio',
+  techniques: 'org.flagTechniques',
+} satisfies Record<FlagKey, PlainKey>;
 
 export const flagName = (key: string, t: T) => {
   const named = flagNames[key];

@@ -1,4 +1,5 @@
 export * from './spi.js';
+export * from './steering.js';
 export * from './gate.js';
 export {
   CapabilityRegistry,
@@ -42,6 +43,7 @@ export {
 export {
   InMemoryOutsideRunRetention,
   InMemoryRetentionStore,
+  InMemoryTaskContentErasure,
   InMemoryThreadErasure,
   minimumRetentionDays,
   outsideRunLogPrefix,
@@ -57,6 +59,7 @@ export {
   type RetentionGroup,
   type RetentionPolicy,
   type RetentionStore,
+  type TaskContentErasure,
   type ThreadCutoff,
   type ThreadErasure,
   type ThreadRetentionStore,

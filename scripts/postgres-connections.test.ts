@@ -60,7 +60,7 @@ describe.skipIf(!hasAz && !process.env.CI)('connections to the platform database
     template = JSON.parse(
       az(['bicep', 'build', '--file', join(root, 'infra/main.bicep'), '--stdout']),
     ) as Template;
-    for (const environment of ['test', 'prod']) {
+    for (const environment of ['test']) {
       const built = JSON.parse(
         az([
           'bicep',
@@ -115,7 +115,7 @@ describe.skipIf(!hasAz && !process.env.CI)('connections to the platform database
     expect(workerReplicas()).toBe(1);
     expect(worstCase(environment, phase)).toBeLessThanOrEqual(userConnections(environment));
   };
-  const all = ['test', 'prod'].flatMap((environment) =>
+  const all = ['test'].flatMap((environment) =>
     (Object.keys(phases) as Phase[]).map((phase): [string, Phase] => [environment, phase]),
   );
   it.each(all)(

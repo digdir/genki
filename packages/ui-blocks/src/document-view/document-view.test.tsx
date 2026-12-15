@@ -542,6 +542,37 @@ describe('the link to the original', () => {
     ).toBeTruthy();
   });
 
+  it('links to the element a web page excerpt starts in, and only through an http(s) #id', () => {
+    const act: SourceDocument = {
+      index: 1,
+      title: 'AI-forordningen',
+      url: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
+      documentId: 'eu:32024R1689',
+      excerpts: [
+        {
+          chunkId: 'a26',
+          text: 'Idriftsettere skal treffe egnede tiltak.',
+          heading: 'Artikkel 26',
+          url: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj#art_26',
+        },
+        {
+          chunkId: 'a27',
+          text: 'Vurdering av grunnleggende rettigheter.',
+          heading: 'Artikkel 27',
+          url: 'javascript:alert(1)#art_27',
+        },
+      ],
+    };
+    render(
+      <DocumentView sources={[act]} target={{ documentId: 'eu:32024R1689' }} corpus="EUR-Lex" />,
+    );
+    const link = within(passageOf(/Idriftsettere/)).getByRole('link', {
+      name: /^Les avsnittet på EUR-Lex/,
+    });
+    expect(link.getAttribute('href')).toBe('https://eur-lex.europa.eu/eli/reg/2024/1689/oj#art_26');
+    expect(within(passageOf(/Vurdering/)).queryByRole('link')).toBeNull();
+  });
+
   it('names the page link in one piece, so no browser reads a space before the comma', () => {
     draw();
     const link = within(passageOf(/594,2/)).getByRole('link', { name: /^Les side 12/ });
@@ -549,6 +580,261 @@ describe('the link to the original', () => {
       `Les side 12 på Kudos, utdrag fra Ressursbruk, ${report.title} (åpnes i ny fane)`,
     );
     expect(link.querySelector('.ds-sr-only')).toBeNull();
+  });
+});
+
+describe('a source from a tool', () => {
+  const lookup: SourceDocument = {
+    index: 3,
+    title: 'Stortinget, sak 100032: Grunnlovsforslag om endring i §§ 25 og 26',
+    url: 'https://www.stortinget.no/no/Saker-og-publikasjoner/Saker/Sak/?p=100032',
+    documentId: 'tool:run-1:1',
+    kind: 'lookup',
+    credit: { text: 'Inneholder data under NLOD tilgjengeliggjort av Stortinget.' },
+    excerpts: [
+      {
+        chunkId: 'tool:run-1:1',
+        text: '- **Sesjon:** 2025-2026\n- **Komité:** Kontroll- og konstitusjonskomiteen\n\n**Voteringer**\n\n| Tema | Resultat |\n| --- | --- |\n| Grunnlovsforslaget | Ikke vedtatt |\n\nKilde: Stortinget (data.stortinget.no), sesjon 2025-2026.',
+      },
+    ],
+  };
+  const result: SourceDocument = {
+    index: 4,
+    title: 'Saksregister',
+    documentId: 'tool:run-1:2',
+    excerpts: [
+      {
+        chunkId: 'tool:run-1:2',
+        heading: 'action: question, id: 107546',
+        text: '{"source":"Saksregister","question":{"id":107546,"title":"Om KI i skolen"}}',
+      },
+    ],
+  };
+  const documentWords =
+    /utdrag(et|ene)? som ble hentet fra dokumentet|sitater fra dokumentet|i dette dokumentet/i;
+  const drawTool = (props: Partial<DocumentViewProps> = {}) =>
+    render(<DocumentView sources={[report, lookup, result]} corpus="Kudos" {...props} />);
+
+  it('says a lookup was looked up in the data, never that it is quoted from a document', () => {
+    drawTool({
+      target: { chunkId: 'tool:run-1:1' },
+      citations: cite('kudos::2021-9', 'tool:run-1:1'),
+    });
+    expect(screen.getByText('Her er det som ble slått opp i dataene.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'All tekst er hentet uendret fra dataene. Ikke generert av kunstig intelligens.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('i dette oppslaget:')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(documentWords);
+  });
+
+  it('numbers a cited lookup «Oppslag N», on its title and its chip', () => {
+    drawTool({ target: { chunkId: 'tool:run-1:1' }, citations: cite('tool:run-1:1') });
+    expect(screen.getByRole('heading', { name: 'Oppslag 1' })).toBeTruthy();
+    const chips = within(screen.getByRole('group', { name: 'Utdrag i svaret:' })).getAllByRole(
+      'button',
+    );
+    expect(chips.map((c) => c.getAttribute('aria-label'))).toEqual(['Oppslag 1']);
+  });
+
+  it('draws a lookup’s labelled fields as a list, each label set off from its value', () => {
+    drawTool({ target: { chunkId: 'tool:run-1:1' } });
+    const items = passageOf(/Voteringer/).querySelectorAll('li');
+    expect([...items].map((li) => li.querySelector('strong')?.textContent)).toEqual([
+      'Sesjon:',
+      'Komité:',
+    ]);
+    expect(items[1]?.textContent).toBe('Komité: Kontroll- og konstitusjonskomiteen');
+  });
+
+  it('draws a lookup’s table as a table, as Sources does', () => {
+    drawTool({ target: { chunkId: 'tool:run-1:1' } });
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('cell', { name: 'Ikke vedtatt' })).toBeTruthy();
+  });
+
+  it('links a lookup to its data in a new tab', () => {
+    drawTool({ target: { chunkId: 'tool:run-1:1' } });
+    const link = screen.getByRole('link', { name: /^Åpne dataene hos kilden/ });
+    expect(link.getAttribute('href')).toBe(lookup.url);
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  it('draws what a tool returned as JSON as labelled fields, nested ones inside their field', () => {
+    drawTool({ target: { chunkId: 'tool:run-1:2' } });
+    const passage = passageOf(/107546/);
+    const terms = [...passage.querySelectorAll('dt')].map((dt) => dt.textContent);
+    expect(terms).toEqual(['source', 'question', 'id', 'title']);
+    const question = [...passage.querySelectorAll('dt')].find(
+      (dt) => dt.textContent === 'question',
+    );
+    expect(question?.nextElementSibling?.querySelector('dl')?.textContent).toContain(
+      'Om KI i skolen',
+    );
+    expect(passage.querySelector('pre')).toBeNull();
+    expect(passage.textContent).not.toContain('{"');
+  });
+
+  it('draws a list of objects that share their keys as a table, and other lists as lists', () => {
+    const listed: SourceDocument = {
+      ...result,
+      excerpts: [
+        {
+          chunkId: 'tool:run-1:2',
+          text: JSON.stringify({
+            hits: [
+              { id: 1, title: 'Om KI' },
+              { id: 2, title: 'Om skolen', date: '2025-10-20' },
+            ],
+            topics: ['KI', 'skole'],
+          }),
+        },
+      ],
+    };
+    render(<DocumentView sources={[listed]} target={{ chunkId: 'tool:run-1:2' }} />);
+    const table = screen.getByRole('table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual(['id', 'title', 'date']);
+    expect(within(table).getByRole('cell', { name: 'Om skolen' })).toBeTruthy();
+    const list = document.querySelector<HTMLElement>('.uib-document-view-tool-list');
+    expect(
+      within(list as HTMLElement)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['KI', 'skole']);
+  });
+
+  it('draws markup in what a tool returned as text, never as markup', () => {
+    const marked: SourceDocument = {
+      ...result,
+      excerpts: [
+        {
+          chunkId: 'tool:run-1:2',
+          text: JSON.stringify({
+            '<b>key</b>': '<img src=x onerror=alert(1)> **fet** [lenke](https://x.example)',
+          }),
+        },
+      ],
+    };
+    render(<DocumentView sources={[marked]} target={{ chunkId: 'tool:run-1:2' }} />);
+    const passage = passageOf(/onerror/);
+    expect(passage.querySelector('img, b, strong, a')).toBeNull();
+    expect(passage.querySelector('dt')?.textContent).toBe('<b>key</b>');
+  });
+
+  it('says a tool result is what the tool returned, never that it is quoted from a document', () => {
+    drawTool({
+      target: { chunkId: 'tool:run-1:2' },
+      citations: cite('kudos::2021-9', 'tool:run-1:2'),
+    });
+    expect(screen.getByText('Her er det verktøyet svarte.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'All tekst er det verktøyet svarte. KI-assistenten har ikke skrevet den om.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('i dette verktøysvaret:')).toBeTruthy();
+    expect(screen.getByText('Dette er det verktøyet svarte, ikke et dokument.')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(documentWords);
+  });
+
+  it('shows a tool result that is not JSON, such as one cut short, as plain text as it came', () => {
+    const cut: SourceDocument = {
+      ...result,
+      excerpts: [{ chunkId: 'tool:run-1:2', text: '{"question":{"id":107546,"title":"**Om** K…' }],
+    };
+    render(<DocumentView sources={[cut]} target={{ chunkId: 'tool:run-1:2' }} />);
+    const passage = passageOf(/107546/);
+    expect(passage.querySelector('.uib-document-view-tool-text')?.textContent).toBe(
+      '{"question":{"id":107546,"title":"**Om** K…',
+    );
+    expect(passage.querySelector('strong, dl')).toBeNull();
+  });
+
+  it('draws each part a tool returned on its own: fields for one that is JSON, text for one cut short', () => {
+    const parts: SourceDocument = {
+      ...result,
+      excerpts: [
+        {
+          chunkId: 'tool:run-1:2',
+          text: '{"status":"funnet"}\n\nSvaret kom i to deler.\n\n{"question":{"id":107546,"title":"Om K…',
+        },
+      ],
+    };
+    render(<DocumentView sources={[parts]} target={{ chunkId: 'tool:run-1:2' }} />);
+    const passage = passageOf(/funnet/);
+    expect([...passage.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['status']);
+    expect(
+      [...passage.querySelectorAll('.uib-document-view-tool-text')].map((p) => p.textContent),
+    ).toEqual(['Svaret kom i to deler.', '{"question":{"id":107546,"title":"Om K…']);
+  });
+
+  it('says it shows the source, not a document, when a chip opens a tool’s source', async () => {
+    drawTool({
+      target: { chunkId: 'kudos::2021-9' },
+      citations: cite('kudos::2021-9', 'tool:run-1:1'),
+    });
+    await frame();
+    fireEvent.click(screen.getByRole('button', { name: `Oppslag 2, i ${lookup.title}` }));
+    await frame();
+    expect(document.querySelector('output')?.textContent).toBe(`Viser kilden ${lookup.title}.`);
+  });
+
+  it('shows a value nested deeper than six levels as its JSON text, an empty list, object or null as a dash', () => {
+    const deep = { a: { b: { c: { d: { e: { f: { g: 'bunn' } } } } } } };
+    const shaped: SourceDocument = {
+      ...result,
+      excerpts: [
+        { chunkId: 'tool:run-1:2', text: JSON.stringify({ deep, tom: [], ingen: {}, null: null }) },
+      ],
+    };
+    render(<DocumentView sources={[shaped]} target={{ chunkId: 'tool:run-1:2' }} />);
+    const passage = passageOf(/bunn/);
+    expect(passage.querySelector('dd code')?.textContent).toBe('{"f":{"g":"bunn"}}');
+    const value = (term: string) =>
+      [...passage.querySelectorAll('dt')].find((dt) => dt.textContent === term)?.nextElementSibling
+        ?.textContent;
+    expect([value('tom'), value('ingen'), value('null')]).toEqual(['–', '–', '–']);
+  });
+
+  it('draws a list of objects with more than eight keys as a list, not a table too wide to read', () => {
+    const wide = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`k${i}`, i]));
+    const listed: SourceDocument = {
+      ...result,
+      excerpts: [{ chunkId: 'tool:run-1:2', text: JSON.stringify({ rader: [wide, wide] }) }],
+    };
+    render(<DocumentView sources={[listed]} target={{ chunkId: 'tool:run-1:2' }} />);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(document.querySelectorAll('.uib-document-view-tool-list > li')).toHaveLength(2);
+  });
+
+  it('links a tool result to its address in a new tab when it has one', () => {
+    const linked = { ...result, url: 'https://data.example.no/sak/107546' };
+    render(<DocumentView sources={[linked]} target={{ chunkId: 'tool:run-1:2' }} />);
+    const link = screen.getByRole('link', { name: /^Åpne dataene hos kilden/ });
+    expect(link.getAttribute('href')).toBe(linked.url);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(screen.queryByText('Dette er det verktøyet svarte, ikke et dokument.')).toBeNull();
+  });
+
+  it('asks about the source, not a document, for a tool’s source', () => {
+    drawTool({ target: { chunkId: 'tool:run-1:2' }, onAsk: () => {} });
+    expect(screen.getByRole('textbox', { name: 'Spør om denne kilden' })).toBeTruthy();
+  });
+
+  it('speaks English for a tool’s source when the reader does', () => {
+    render(
+      <InLocale locale="en">
+        <DocumentView sources={[lookup]} target={{ chunkId: 'tool:run-1:1' }} />
+      </InLocale>,
+    );
+    expect(screen.getByText('Here is what was looked up in the data.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Open the data at its source/ })).toBeTruthy();
   });
 });
 

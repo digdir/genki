@@ -52,9 +52,9 @@ describe('the 60 minute session', () => {
     );
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await auth.login();
-    window.location.hash = '#/datasets';
+    window.location.hash = '#/services';
     render(<App auth={auth} fetch={mockFetch()} live />);
-    await screen.findByLabelText('Søk i dokumentsamlinger');
+    await screen.findByLabelText('Søk i tjenester');
     expect(auth.refreshed).toBe(0);
     vi.advanceTimersByTime(minutes(2));
     await waitFor(() => expect(auth.refreshed).toBe(1));
@@ -68,9 +68,9 @@ describe('the 60 minute session', () => {
     );
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await auth.login();
-    window.location.hash = '#/datasets';
+    window.location.hash = '#/services';
     render(<App auth={auth} fetch={mockFetch()} live />);
-    await screen.findByLabelText('Søk i dokumentsamlinger');
+    await screen.findByLabelText('Søk i tjenester');
     expect(screen.queryByText(/Økten din utløper/)).toBeNull();
     vi.advanceTimersByTime(minutes(2));
     expect(await screen.findByText(/^Økten din utløper klokka \d\d[.:]\d\d\./)).toBeTruthy();
@@ -84,9 +84,9 @@ describe('the 60 minute session', () => {
       () => undefined,
     );
     await auth.login();
-    window.location.hash = '#/datasets';
+    window.location.hash = '#/services';
     render(<App auth={auth} fetch={mockFetch()} live />);
-    fireEvent.change(await screen.findByLabelText('Søk i dokumentsamlinger'), {
+    fireEvent.change(await screen.findByLabelText('Søk i tjenester'), {
       target: { value: 'tilsyn' },
     });
 
@@ -94,7 +94,7 @@ describe('the 60 minute session', () => {
     lifetime = minutes(60);
     fireEvent.click(screen.getByRole('button', { name: 'Logg inn' }));
 
-    const search = (await screen.findByLabelText('Søk i dokumentsamlinger')) as HTMLInputElement;
+    const search = (await screen.findByLabelText('Søk i tjenester')) as HTMLInputElement;
     await waitFor(() => expect(search.value).toBe('tilsyn'));
     expect(window.sessionStorage.getItem('genai.unsaved-input')).toBeNull();
   });

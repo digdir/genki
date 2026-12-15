@@ -18,7 +18,7 @@ import { useFormat } from '@genai/i18n/react';
 import type { ApiClient } from '../../api';
 import type { DatasetReader } from '../../api/datasets';
 import { navigate, useAsync } from '../../hooks';
-import { useRights } from '../../Shell';
+import { runLogRights, useRights } from '../../Shell';
 import { useState } from 'react';
 import { ErrorState } from '../../states';
 import { serviceSourcesPath } from './model';
@@ -131,7 +131,9 @@ export const UsedBy = ({
 }) => {
   const t = useT();
   const f = useFormat();
-  const canUse = useRights().has('manage-services');
+  const rights = useRights();
+  const canUse = rights.has('manage-services');
+  const readsRunLog = rights.hasAny(runLogRights);
   const services = readers.filter((r) => r.kind === 'service' && r.tenant === tenant);
   const others = readers.filter((r) => !(r.kind === 'service' && r.tenant === tenant));
   const ids = services.map((s) => s.id);
@@ -140,7 +142,9 @@ export const UsedBy = ({
       if (ids.length === 0) return new Map();
       const [listed, lasts] = await Promise.all([
         api.services(tenant, signal),
-        Promise.all(ids.map((id) => api.tasks(tenant, { service: id, limit: 1 }, signal))),
+        readsRunLog
+          ? Promise.all(ids.map((id) => api.tasks(tenant, { service: id, limit: 1 }, signal)))
+          : [],
       ]);
       return new Map(
         ids.map((id, i): [string, ServiceFacts] => {
@@ -150,7 +154,7 @@ export const UsedBy = ({
         }),
       );
     },
-    [api, tenant, ids.join(',')],
+    [api, tenant, ids.join(','), readsRunLog],
   );
 
   if (readers.length === 0)

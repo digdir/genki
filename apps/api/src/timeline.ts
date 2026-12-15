@@ -1,9 +1,15 @@
 import type { Event, Task } from '@genai/contracts';
 import { KernelError, type Kernel, type TaskErasure, type TaskStore } from '@genai/kernel';
 import type { Principal } from '@genai/contracts';
-import { mapRun, type RunStats, type TimelineStep } from './run-steps.js';
+import { mapRun, type EvidenceEntry, type RunStats, type TimelineStep } from './run-steps.js';
+import { modeServiceOf } from './research-turns.js';
 
-export { warningText, type TimelineBlock, type TimelineStep } from './run-steps.js';
+export {
+  warningText,
+  type EvidenceEntry,
+  type TimelineBlock,
+  type TimelineStep,
+} from './run-steps.js';
 
 export type Erasure = Omit<TaskErasure, 'task'>;
 
@@ -30,7 +36,11 @@ export interface TaskTimeline {
   units?: Record<string, number>;
   unpricedUnits?: Record<string, number>;
   erasure?: Erasure;
+  /** The run read the person's own kept document: its content is not shown to this viewer (ADR 0077). */
+  contentHidden?: 'kept-document';
   steps: TimelineStep[];
+  /** What each step read, cited and checked, from its evidence notices. */
+  evidence?: EvidenceEntry[];
   omittedSteps?: number;
   stats: RunStats | Omit<RunStats, UsageStats>;
 }
@@ -48,7 +58,25 @@ type UsageStats =
 const seconds = (from: string, to: string) =>
   Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 10) / 100);
 
-const auditKept = new Set(['kernel.error', 'kernel.usage', 'kernel.task.input', 'x.search.error']);
+const auditKept = new Set([
+  'kernel.error',
+  'kernel.usage',
+  'kernel.task.input',
+  'x.search.error',
+  'x.settings.applied',
+]);
+
+const auditNoticesKept = new Set(['follow-ups']);
+
+const keptForTimeline = (e: Event) =>
+  e.audience !== 'audit' ||
+  auditKept.has(e.type) ||
+  (e.type === 'kernel.notice' &&
+    auditNoticesKept.has(String((e.data as { stage?: unknown } | null)?.stage)));
+
+export async function* withoutFeedback(events: AsyncIterable<Event>): AsyncGenerator<Event> {
+  for await (const e of events) if (e.type !== 'kernel.feedback') yield e;
+}
 
 export const erasureOf = ({ reason, at }: TaskErasure): Erasure => ({
   reason,
@@ -84,7 +112,7 @@ export const kernelTaskReader = (
       if (error instanceof KernelError && error.code === 'not_found') return [];
       throw error;
     }
-    return events.filter((e) => e.audience !== 'audit' || auditKept.has(e.type));
+    return events.filter((e) => e.type !== 'kernel.feedback' && keptForTimeline(e));
   },
 });
 
@@ -101,6 +129,7 @@ export const toTimeline = (
     usage,
     startedAt: task.createdAt,
     erased: options.erasure !== undefined,
+    mode: modeServiceOf(task.service.capability.id)?.mode,
   });
   const {
     inputTokens,
@@ -138,6 +167,7 @@ export const toTimeline = (
       : {}),
     ...(options.erasure ? { erasure: options.erasure } : {}),
     steps: mapper.steps,
+    ...(mapper.evidence.length ? { evidence: mapper.evidence } : {}),
     stats: usage
       ? {
           ...counts,

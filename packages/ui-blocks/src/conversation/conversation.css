@@ -50,6 +50,20 @@
     color: var(--genai-conversation-attachments-color, var(--ds-color-text-subtle));
   }
 
+  /* One row per file once it can be kept in «Dine dokumenter»: its name, then the button or «Lagret». */
+  .uib-conversation-attachment-list {
+    margin-inline: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .uib-conversation-attachment {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--genai-conversation-attachment-gap, var(--ds-size-2));
+  }
+
   /* «Avgrenset til: Årsrapport · 2023» over an answer: a statement about a question already
      asked, so not a chip, which is a control. */
   /* The thread's name, with the column's gap under it, as kunnskapsassistenten's chat column. */
@@ -145,6 +159,25 @@
   .uib-conversation-search-steps {
     display: flex;
     gap: var(--genai-conversation-search-steps-gap, var(--ds-size-1));
+  }
+  /* The search field, its clear button, the steps and «Lukk» in the corner «Ny tråd» has. */
+  .uib-conversation-search .ds-button {
+    --dsc-button-border-radius: var(
+      --genai-conversation-search-button-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+  .uib-conversation-search .ds-search {
+    --dsc-suggestion-clear-border-radius: var(
+      --genai-conversation-search-button-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+  .uib-conversation-search .ds-input {
+    --dsc-input-border-radius: var(
+      --genai-conversation-search-field-radius,
+      var(--ds-border-radius-xl)
+    );
   }
 
   /* The marks Sources draws, on the same two grounds. Pinned to warning, as kunnskapsassistenten

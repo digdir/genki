@@ -28,7 +28,8 @@
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "enabled": true,
-    "labels": ["security"]
+    "labels": ["security"],
+    "minimumReleaseAge": null
   },
   "lockFileMaintenance": {
     "enabled": true,
@@ -65,6 +66,14 @@
       "groupName": "npm non-major"
     },
     {
+      "description": "Designsystemet changes what users see and the theme CSS genki builds, so it gets a pull request of its own that waits for a person, pinned so a lock file refresh cannot move it",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@digdir/designsystemet", "@digdir/designsystemet-*"],
+      "groupName": "designsystemet",
+      "rangeStrategy": "pin",
+      "automerge": false
+    },
+    {
       "matchPackageNames": ["typescript"],
       "rangeStrategy": "replace"
     },
@@ -77,6 +86,13 @@
       "description": "Node stays on 24 in mise, engines and the Docker image, so dev, CI and production move together",
       "matchDatasources": ["docker", "node-version"],
       "matchPackageNames": ["node"],
+      "allowedVersions": "/^24\\./",
+      "groupName": "node 24"
+    },
+    {
+      "description": "mise's Node joins the Docker image's in the same pull request",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["node"],
       "allowedVersions": "/^24\\./",
       "groupName": "node 24"
     },

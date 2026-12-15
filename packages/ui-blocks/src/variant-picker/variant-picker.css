@@ -48,4 +48,21 @@
   .uib-variant-picker-check {
     flex-shrink: 0;
   }
+  /* The toggle group, the trigger, its menu and the menu's options in the corner «Ny tråd» has. */
+  .uib-variant-picker-toggle {
+    --dsc-togglegroup-border-radius: var(
+      --genai-variant-picker-toggle-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+  .uib-variant-picker-trigger,
+  .uib-variant-picker-option {
+    --dsc-button-border-radius: var(
+      --genai-variant-picker-button-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+  .uib-variant-picker-list {
+    border-radius: var(--genai-variant-picker-menu-radius, var(--ds-border-radius-xl));
+  }
 }

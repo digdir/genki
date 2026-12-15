@@ -1,5 +1,7 @@
 import type { Principal } from '@genai/contracts';
 import {
+  cellSupportJudge,
+  cellSupportJudgeId,
   claimSupportJudge,
   claimSupportJudgeId,
   criteriaJudge,
@@ -26,6 +28,17 @@ export const runJudges =
       costMicroNok: m.costMicroNok(),
     });
     const claimModel = run.judgeModels?.['claim-support'];
+    const cellModel = run.judgeModels?.['cell-support'];
+    const cellMeter = models.meter();
+    const pickFor = (meter: Meter) => async (writers: string[], requested?: string) => {
+      const id = models.pickJudge(
+        await models.usable(tenant),
+        tenant,
+        [...writers, ...run.avoid],
+        requested,
+      );
+      return id ? models.judgeModel(principal, tenant, id, 'builder', meter) : undefined;
+    };
     return new Map([
       [
         claimSupportJudgeId,
@@ -41,6 +54,13 @@ export const runJudges =
           },
           { ...(claimModel ? { model: claimModel } : {}), usage: usageOf(claimMeter) },
         ),
+      ],
+      [
+        cellSupportJudgeId,
+        cellSupportJudge(pickFor(cellMeter), {
+          ...(cellModel ? { model: cellModel } : {}),
+          usage: usageOf(cellMeter),
+        }),
       ],
       [
         criteriaJudgeId,

@@ -10,9 +10,10 @@ import {
   TableRow,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
+import { useMemo } from 'react';
 import { useT } from '../../i18n';
 import type { Bar, Category } from './model';
-import { capitalise, money, nb, short, tokensIn } from './model';
+import { capitalise, chartSeries, money, nb, short, tokensIn, usedOnDay } from './model';
 
 interface Props {
   bars: Bar[];
@@ -26,8 +27,8 @@ interface Props {
 }
 
 export const UsageChart = ({
-  bars,
-  cats,
+  bars: allBars,
+  cats: allCats,
   selected,
   onSelect,
   max,
@@ -37,7 +38,9 @@ export const UsageChart = ({
 }: Props) => {
   const t = useT();
   const f = useFormat();
-  const sel = bars[selected];
+  const { bars, cats } = useMemo(() => chartSeries(allBars, allCats, t), [allBars, allCats, t]);
+  const sel = allBars[selected];
+  const used = sel ? usedOnDay(sel, allCats) : [];
   return (
     <>
       <ul aria-label={t('usage.legend')} className="usage-legend">
@@ -119,15 +122,19 @@ export const UsageChart = ({
               })}
             </span>
           </div>
-          <ul>
-            {cats.map((c) => (
-              <li key={c.id}>
-                <span aria-hidden="true" className="swatch" style={{ background: c.color }} />
-                <span className="grow">{c.label}</span>
-                <span className="numeric">{short(f, t, tokensIn(sel.values, c.id))}</span>
-              </li>
-            ))}
-          </ul>
+          {used.length ? (
+            <ul>
+              {used.map(({ c, tokens }) => (
+                <li key={c.id}>
+                  <span aria-hidden="true" className="swatch" style={{ background: c.color }} />
+                  <span className="grow">{c.label}</span>
+                  <span className="numeric">{short(f, t, tokens)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="meta-xs">{t('usage.noUsageDay')}</span>
+          )}
           <span className="meta-xs">{t('usage.selectBar')}</span>
         </div>
       ) : null}

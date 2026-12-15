@@ -64,6 +64,16 @@ export const parts = {
     () => import('./nb/build-themeUi'),
     () => import('./en/build-themeUi'),
   ),
+  serviceV3Ui: lane(
+    'serviceV3Ui',
+    () => import('./nb/build-serviceV3Ui'),
+    () => import('./en/build-serviceV3Ui'),
+  ),
+  catalogueUi: lane(
+    'catalogueUi',
+    () => import('./nb/build-catalogueUi'),
+    () => import('./en/build-catalogueUi'),
+  ),
   blocksLane: lane(
     'blocksLane',
     () => import('./nb/data-blocks'),
@@ -142,6 +152,8 @@ export type Part = keyof typeof parts;
 export const areas = {
   access: ['serviceUi', 'accessArea'],
   buildingBlocks: [
+    'catalogueUi',
+    'serviceV3Ui',
     'serviceUi',
     'stepflowsUi',
     'playgroundUi',
@@ -153,7 +165,7 @@ export const areas = {
   ],
   contact: [],
   dataHandling: [],
-  design: ['designUi', 'themeUi'],
+  design: ['serviceUi', 'designUi', 'themeUi'],
   datasets: ['serviceUi', 'playgroundUi', 'configLane'],
   developerTools: [
     'serviceUi',
@@ -166,11 +178,13 @@ export const areas = {
   integrations: ['serviceUi', 'blocksLane', 'integrationsArea', 'settingsArea'],
   log: ['playgroundUi'],
   onboarding: [],
-  playground: ['serviceUi', 'playgroundUi', 'blocksUi', 'modelsLane'],
+  playground: ['serviceUi', 'playgroundUi', 'blocksUi', 'modelsLane', 'catalogueUi'],
   pricePage: [],
   profile: [],
   services: [
     'serviceUi',
+    'serviceV3Ui',
+    'catalogueUi',
     'stepflowsUi',
     'batchUi',
     'playgroundUi',
@@ -183,6 +197,7 @@ export const areas = {
     'integrationsArea',
     'settingsArea',
     'qualityArea',
+    'accessArea',
   ],
   settings: ['batchUi', 'playgroundUi', 'skillsLane', 'settingsArea'],
   sharedServices: ['blocksLane', 'configLane'],

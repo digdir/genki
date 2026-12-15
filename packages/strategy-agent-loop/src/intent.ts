@@ -1,4 +1,26 @@
+import { z } from 'zod';
 import type { ConversationTurn } from './workspace.js';
+
+const terms = z.array(z.string().min(1).max(200)).max(50);
+
+export const queryVocabulary = z.strictObject({
+  metrics: terms.optional(),
+  documentFamilies: z
+    .array(z.strictObject({ name: z.string().min(1).max(200), terms }))
+    .max(50)
+    .optional(),
+  countedFamily: z.string().min(1).max(200).optional(),
+  datedTerms: terms.optional(),
+  organisations: terms.optional(),
+  wholeOrganisationTerms: terms.optional(),
+  qualifiers: terms.optional(),
+  norwegianWords: terms.optional(),
+  expansions: z
+    .array(z.strictObject({ term: z.string().min(1).max(200), alternatives: terms }))
+    .max(100)
+    .optional(),
+});
+export type QueryVocabulary = z.infer<typeof queryVocabulary>;
 
 export type AnswerType = 'numeric-fact' | 'comparison' | 'definition' | 'explanation' | 'lookup';
 
@@ -18,14 +40,12 @@ export const extractTargetYear = (text: string): string | null =>
 
 const historyText = (history: ConversationTurn[]) => history.map((m) => m.text).join(' ');
 
-const inferTargetMetric = (query: string): string | null => {
+const mentions = (text: string, list: readonly string[] | undefined) =>
+  (list ?? []).some((t) => text.includes(t.toLowerCase()));
+
+const inferTargetMetric = (query: string, vocabulary: QueryVocabulary): string | null => {
   const q = query.toLowerCase();
-  if (q.includes('årsverk')) return 'årsverk';
-  if (q.includes('ansatte')) return 'ansatte';
-  if (q.includes('stillinger')) return 'stillinger';
-  if (q.includes('employees')) return 'employees';
-  if (q.includes('fte')) return 'fte';
-  return null;
+  return vocabulary.metrics?.find((m) => q.includes(m.toLowerCase())) ?? null;
 };
 
 export const questionWords = new Set(
@@ -65,40 +85,47 @@ const inferAnswerType = (query: string): AnswerType => {
   return 'lookup';
 };
 
-const inferDocFamilyPreference = (query: string, history: ConversationTurn[]): string | null => {
+const inferDocFamilyPreference = (
+  query: string,
+  history: ConversationTurn[],
+  vocabulary: QueryVocabulary,
+): string | null => {
   const combined = `${query.toLowerCase()} ${historyText(history).toLowerCase()}`;
-  if (combined.includes('årsrapport') || combined.includes('annual report')) return 'årsrapport';
-  if (combined.includes('tildelingsbrev') || combined.includes('allocation letter'))
-    return 'tildelingsbrev';
-  if (extractTargetYear(query) && inferTargetMetric(query)) return 'årsrapport';
+  const family = vocabulary.documentFamilies?.find((f) => mentions(combined, f.terms));
+  if (family) return family.name;
+  if (extractTargetYear(query) && inferTargetMetric(query, vocabulary))
+    return vocabulary.countedFamily ?? null;
   return null;
 };
 
-const inferScopeSignals = (query: string, history: ConversationTurn[]): string[] => {
+const inferScopeSignals = (
+  query: string,
+  history: ConversationTurn[],
+  vocabulary: QueryVocabulary,
+): string[] => {
   const text = `${query} ${historyText(history)}`;
   const c = text.toLowerCase();
   return [
     ...(extractTargetYear(text) ? ['year-bounded'] : []),
-    ...(c.includes('digdir') || c.includes('digitaliseringsdirektoratet')
-      ? ['organization-bounded']
-      : []),
+    ...(mentions(c, vocabulary.organisations) ? ['organization-bounded'] : []),
     ...(c.includes('2022') || c.includes('2021') || c.includes('2020') ? ['time-specific'] : []),
-    ...(c.includes('konsern') || c.includes('group') || c.includes('hele virksomheten')
-      ? ['group-scope']
-      : []),
-    ...(['utførte', 'avtalte', 'faste', 'midlertidige'].some((t) => c.includes(t))
-      ? ['qualified-metric']
-      : []),
+    ...(mentions(c, vocabulary.wholeOrganisationTerms) ? ['group-scope'] : []),
+    ...(mentions(c, vocabulary.qualifiers) ? ['qualified-metric'] : []),
   ];
 };
 
-export const inferQueryIntent = (query: string, history: ConversationTurn[]): QueryIntent => ({
+export const inferQueryIntent = (
+  query: string,
+  history: ConversationTurn[],
+  vocabulary: QueryVocabulary = {},
+): QueryIntent => ({
   'answer-type': inferAnswerType(query),
   entity: inferTargetEntity(query) ?? inferTargetEntity(historyText(history)),
   'year-or-date': extractTargetYear(query) ?? extractTargetYear(historyText(history)),
-  metric: inferTargetMetric(query) ?? inferTargetMetric(historyText(history)),
-  'doc-family-preference': inferDocFamilyPreference(query, history),
-  'scope-signals': inferScopeSignals(query, history),
+  metric:
+    inferTargetMetric(query, vocabulary) ?? inferTargetMetric(historyText(history), vocabulary),
+  'doc-family-preference': inferDocFamilyPreference(query, history, vocabulary),
+  'scope-signals': inferScopeSignals(query, history, vocabulary),
 });
 
 export const normalizeQueryText = (s: string): string =>
@@ -108,23 +135,13 @@ export const normalizeQueryText = (s: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const semanticQueryExpansions: [string, string[]][] = [
-  ['årsverk', ['utførte årsverk', 'antall ansatte', 'fte', 'full-time equivalents']],
-  ['ansatte', ['bemanning', 'employees', 'staff']],
-  ['årsrapport', ['årsmelding', 'annual report']],
-  ['årsmelding', ['årsrapport', 'annual report']],
-  ['rapport', ['report']],
-  ['forskrift', ['regulation']],
-  ['veileder', ['guidance']],
-];
-
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const extractYears = (text: string) => [
   ...new Set([...text.matchAll(/\b(19|20)\d{2}\b/g)].map((m) => m[0])),
 ];
 
-const detectNorwegianQuery = (text: string) => {
+const detectNorwegianQuery = (text: string, vocabulary: QueryVocabulary) => {
   const n = normalizeQueryText(text);
   return (
     /[æøå]/.test(n) ||
@@ -133,24 +150,23 @@ const detectNorwegianQuery = (text: string) => {
       ' hva ',
       ' hvor ',
       ' hvilke ',
-      ' årsverk',
-      ' ansatte',
-      ' årsmelding',
-      ' årsrapport',
+      ...(vocabulary.norwegianWords ?? []).map((w) => ` ${w.toLowerCase()}`),
     ].some((t) => n.includes(t))
   );
 };
 
-export const queryExpansionTerms = (text: string): string[] => {
+export const queryExpansionTerms = (text: string, vocabulary: QueryVocabulary = {}): string[] => {
   const n = normalizeQueryText(text);
-  const expansions = semanticQueryExpansions.flatMap(([needle, terms]) =>
-    new RegExp(`(?<!\\p{L})${escapeRegex(needle)}(?!\\p{L})`, 'u').test(n) ? terms : [],
+  const expansions = (vocabulary.expansions ?? []).flatMap(({ term, alternatives }) =>
+    new RegExp(`(?<!\\p{L})${escapeRegex(normalizeQueryText(term))}(?!\\p{L})`, 'u').test(n)
+      ? alternatives
+      : [],
   );
   const focus = [
     ...(/\b(hvor mange|antall|how many|number of)\b/.test(n)
       ? ['eksakt tall', 'oppgitt', 'reported figure']
       : []),
-    ...(extractYears(n).length ? ['årsrapport', 'annual report'] : []),
+    ...(extractYears(n).length ? (vocabulary.datedTerms ?? []) : []),
     ...(/\b(når|when|date|dato)\b/.test(n) ? ['tidslinje', 'date', 'published'] : []),
   ];
   return [...new Set([...expansions, ...focus])];
@@ -175,17 +191,22 @@ export const uniqueNormalizedQueries = (queries: string[]): string[] => {
   return out;
 };
 
-const intentAwareQueryVariants = (query: string, intent: QueryIntent, extraTerms: string[]) => {
+const intentAwareQueryVariants = (
+  query: string,
+  intent: QueryIntent,
+  extraTerms: string[],
+  vocabulary: QueryVocabulary,
+) => {
   const { metric, entity } = intent;
   const year = intent['year-or-date'];
-  const metricExpansions = queryExpansionTerms(metric ?? query).filter(
+  const metricExpansions = queryExpansionTerms(metric ?? query, vocabulary).filter(
     (t) => normalizeQueryText(t) !== normalizeQueryText(metric ?? ''),
   );
   const metricSpecific = metricExpansions[0];
   const disambiguating = metricExpansions[1] ?? extraTerms[0];
   const numericFocus =
     intent['answer-type'] === 'numeric-fact'
-      ? detectNorwegianQuery(query)
+      ? detectNorwegianQuery(query, vocabulary)
         ? 'oppgitt tall'
         : 'reported figure'
       : undefined;
@@ -203,7 +224,13 @@ export const plannedQueryBatch = (
   history: ConversationTurn[],
   plannerPhrases: string[],
   extraTerms: string[] = [],
+  vocabulary: QueryVocabulary = {},
 ): string[] => {
-  const generated = intentAwareQueryVariants(query, inferQueryIntent(query, history), extraTerms);
+  const generated = intentAwareQueryVariants(
+    query,
+    inferQueryIntent(query, history, vocabulary),
+    extraTerms,
+    vocabulary,
+  );
   return uniqueNormalizedQueries([...plannerPhrases, ...generated]).slice(0, 6);
 };

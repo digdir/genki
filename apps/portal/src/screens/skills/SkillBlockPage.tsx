@@ -46,7 +46,7 @@ import '../skills.css';
 export type SkillTab = 'setup' | 'tests' | 'sharing' | 'versions' | 'yaml';
 
 const tabPaths: Record<SkillTab, string> = {
-  setup: '',
+  setup: '/setup',
   tests: '/tests',
   sharing: '/sharing',
   versions: '/versions',

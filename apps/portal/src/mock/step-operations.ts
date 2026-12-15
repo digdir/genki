@@ -14,7 +14,7 @@ export const exampleStepOperations: StepOperation[] = [
     models: [
       {
         id: 'aivar/borealis-27b',
-        name: 'Borealis-27B',
+        name: 'Borealis 27B',
         residency: 'norway',
         processorRecord: true,
       },

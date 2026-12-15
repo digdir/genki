@@ -103,7 +103,7 @@ describe('audit labels', () => {
       'Endret modell i katalogen',
     );
     expect(labelOf(entry('platform.operations.descriptor-upload', 'x'), t)).toBe(
-      'Lastet opp oppskrift',
+      'Lastet opp API-beskrivelse',
     );
   });
 

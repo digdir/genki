@@ -27,6 +27,7 @@ import {
   criteriaJudgeId,
   criteriaJudgePrompt,
   evaluatorOfJudge,
+  readsCandidate,
   runState,
   type StoredRun,
 } from '@genai/eval';
@@ -84,6 +85,8 @@ import { pluginBlockOf, pluginEntries } from './external-plugins.js';
 import { actorNameOf, changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { requestLocale, t, translate, translatorFor, type ApiKey } from './i18n/index.js';
 
+const adoptionKeyOf = (kind: string, id: string) =>
+  blockKey(kind === 'technique' ? 'step_flow' : kind, id);
 export const blockKinds = [
   'model',
   'dataset',
@@ -94,6 +97,7 @@ export const blockKinds = [
   'guardrail',
   'judge',
   'step_flow',
+  'technique',
   'shared_service',
 ] as const;
 export type BlockKind = (typeof blockKinds)[number];
@@ -269,13 +273,7 @@ export interface PolicyRule {
   approver?: 'digdir' | 'tenant';
 }
 
-export const registrationTypes = [
-  'mcp',
-  'openapi',
-  'a2a',
-  'extension_point',
-  'skill_package',
-] as const;
+export const registrationTypes = ['mcp', 'openapi', 'a2a'] as const;
 export type RegistrationType = (typeof registrationTypes)[number];
 
 export interface RegistrationAuth {
@@ -293,11 +291,11 @@ export interface RegistrationInput {
   id?: string;
   endpoint?: string;
   auth?: RegistrationAuth;
-  extensionPoint?: string;
   document?: string;
   documentUrl?: string;
   operations?: string[];
   writes?: boolean;
+  citable?: boolean;
   residency?: Residency;
 }
 
@@ -354,16 +352,6 @@ const typeNames: Partial<Record<RegistrationType, ApiKey>> = {
   mcp: 'blocks.typeMcp',
   a2a: 'blocks.typeA2a',
   openapi: 'blocks.typeOpenapi',
-};
-
-const extensionPointLabels: Record<string, ApiKey> = {
-  before_search: 'blocks.pointBeforeSearch',
-  after_search: 'blocks.pointAfterSearch',
-  before_model: 'blocks.pointBeforeModel',
-  after_model: 'blocks.pointAfterModel',
-  before_tool: 'blocks.pointBeforeTool',
-  on_publish: 'blocks.pointOnPublish',
-  on_feedback: 'blocks.pointOnFeedback',
 };
 
 export const policyKind = 'block-policy';
@@ -477,7 +465,7 @@ export const blockStatusFor = (
   );
   const blocked = matching.find((r) => r.effect === 'not_allowed');
   const approval = matching.find((r) => r.effect === 'requires_approval');
-  const adoption = policy.adoptions.get(blockKey(subject.kind, subject.id));
+  const adoption = policy.adoptions.get(adoptionKeyOf(subject.kind, subject.id));
   const approver = approval
     ? approval.approver === 'tenant'
       ? (context.owner ?? policy.tenant)
@@ -531,11 +519,16 @@ const scoreOf = (stored: StoredRun) => {
     : Math.round((means.reduce((a, b) => a + b, 0) / means.length) * 100);
 };
 
-/** The latest completed run of the whole test set per service: no unfinished or marked-case run. */
+/** The latest completed run of the whole test set per service: no unfinished, marked-case or candidate run. */
 const latestRuns = (runs: StoredRun[]) => {
   const latest = new Map<string, StoredRun>();
   for (const stored of runs) {
-    if (runState(stored.run) !== 'completed' || stored.run.tested?.selected) continue;
+    if (
+      runState(stored.run) !== 'completed' ||
+      stored.run.tested?.selected ||
+      readsCandidate(stored.run)
+    )
+      continue;
     const key = `${stored.service ?? stored.run.capability}|${stored.run.testSet.id}`;
     const known = latest.get(key);
     if (!known || known.run.endedAt < stored.run.endedAt) latest.set(key, stored);
@@ -959,7 +952,9 @@ export const createBuildingBlocksModule =
         });
       }
       const definitionOwners = [...new Set([tenant, deps.platformTenant])];
-      for (const owner of wants('skill') || wants('step_flow') ? definitionOwners : []) {
+      for (const owner of wants('skill') || wants('step_flow') || wants('technique')
+        ? definitionOwners
+        : []) {
         for (const entry of await deps.definitions.list(owner)) {
           if (entry.kind !== 'Skill' && entry.kind !== 'StepFlow') continue;
           const history = await deps.definitions.versions(entry.kind, owner, entry.id);
@@ -970,8 +965,19 @@ export const createBuildingBlocksModule =
             (await isFlowArchived(deps.configEntries, owner, entry.id, latest.version))
           )
             continue;
-          const kind: BlockKind = entry.kind === 'Skill' ? 'skill' : 'step_flow';
           const definition = latest.definition as SkillDefinition | StepFlowDefinition;
+          const kind: BlockKind =
+            definition.kind === 'Skill'
+              ? 'skill'
+              : definition.spec.technique
+                ? 'technique'
+                : 'step_flow';
+          if (
+            kind === 'technique' &&
+            owner !== tenant &&
+            (definition as StepFlowDefinition).spec.technique?.ownOrganisationOnly
+          )
+            continue;
           const spec = definition.spec as {
             description?: string;
             purpose?: string;
@@ -1009,13 +1015,14 @@ export const createBuildingBlocksModule =
             versionDates: Object.fromEntries(
               history.map((v) => [String(v.version), v.publishedAt]),
             ),
-            uses: (ref) => ref.kind === kind && ref.id === entry.id,
+            uses: (ref) =>
+              ref.kind === (kind === 'technique' ? 'step_flow' : kind) && ref.id === entry.id,
             history: async () =>
               history.map((v) => ({
                 source: 'publisher',
                 version: String(v.version),
                 at: v.publishedAt,
-                by: v.publishedBy,
+                ...(kind === 'technique' && owner !== tenant ? {} : { by: v.publishedBy }),
                 reason: v.reason,
               })),
           });
@@ -1287,7 +1294,7 @@ export const createBuildingBlocksModule =
         (e) => e.spec as ApprovalRequest,
       );
 
-    const keyOf = blockKey;
+    const keyOf = adoptionKeyOf;
 
     const assemble = async (tenant: string): Promise<BuildingBlock[]> => {
       const [all, uses, runs, policy, pending] = await Promise.all([
@@ -1875,6 +1882,7 @@ export const createBuildingBlocksModule =
                   },
                 }
               : {}),
+        ...(input.citable ? { citable: true } : {}),
       });
     };
 
@@ -2186,15 +2194,7 @@ export const createBuildingBlocksModule =
     const manifestFor = (tenant: string, input: RegistrationInput): ManifestPreview => {
       const host = hostOf(input.endpoint);
       const secret = input.auth?.secret ? tenantSecretRef(tenant, input.auth.secret) : undefined;
-      const pointKey = input.extensionPoint
-        ? extensionPointLabels[input.extensionPoint]
-        : undefined;
-      const data =
-        input.type === 'skill_package'
-          ? t('blocks.dataSkillPackage')
-          : input.type === 'extension_point' && pointKey
-            ? t('blocks.dataExtensionPoint', { point: translate(pointKey).toLowerCase() })
-            : t('blocks.dataCall');
+      const data = t('blocks.dataCall');
       const permissions: BlockPermission[] = [
         { type: 'network', value: host ?? t('blocks.none'), note: '' },
         {
@@ -2217,7 +2217,6 @@ export const createBuildingBlocksModule =
         spec: {
           type: input.type,
           ...(input.endpoint ? { endpoint: input.endpoint } : {}),
-          ...(input.extensionPoint ? { extensionPoint: input.extensionPoint } : {}),
           ...(input.type === 'openapi'
             ? {
                 document: input.documentUrl ?? (input.document ? 'opplastet fil' : ''),
@@ -2395,9 +2394,6 @@ const problem = (
     'content-type': 'application/problem+json',
   });
 
-const undecided: RegistrationType[] = ['extension_point', 'skill_package'];
-const connectionTypes: RegistrationType[] = ['mcp', 'a2a', 'openapi'];
-
 const mountRoutes = <E extends Env, S extends Schema, B extends string>(
   app: Hono<E, S, B>,
   deps: MountDeps,
@@ -2501,7 +2497,6 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
       ...(typeof raw.id === 'string' && raw.id ? { id: raw.id } : {}),
       ...(typeof raw.endpoint === 'string' ? { endpoint: raw.endpoint.trim() } : {}),
       ...(auth && typeof auth === 'object' ? { auth } : {}),
-      ...(typeof raw.extensionPoint === 'string' ? { extensionPoint: raw.extensionPoint } : {}),
       ...(typeof raw.document === 'string' && raw.document ? { document: raw.document } : {}),
       ...(typeof raw.documentUrl === 'string' && raw.documentUrl.trim()
         ? { documentUrl: raw.documentUrl.trim() }
@@ -2510,18 +2505,10 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
         ? { operations: raw.operations.filter((o): o is string => typeof o === 'string') }
         : {}),
       ...(typeof raw.writes === 'boolean' ? { writes: raw.writes } : {}),
+      ...(typeof raw.citable === 'boolean' ? { citable: raw.citable } : {}),
       ...(raw.residency === undefined ? {} : { residency: raw.residency as Residency }),
     };
   };
-
-  const unsupported = (c: Context, type: RegistrationType) =>
-    problem(
-      c,
-      501,
-      undecided.includes(type) ? 'API ikke bestemt' : 'Typen støttes ikke ennå',
-      [{ path: 'type', message: 'unsupported' }],
-      { code: 'unsupported' },
-    );
 
   const registration = async (c: Context, raw: Record<string, unknown>) => {
     const input = registrationInput(raw);
@@ -2549,7 +2536,6 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
       ...(query.auth
         ? { auth: { kind: query.auth, ...(query.secret ? { secret: query.secret } : {}) } }
         : {}),
-      ...(query.extensionPoint ? { extensionPoint: query.extensionPoint } : {}),
     });
     if (parsed.response) return parsed.response;
     return c.json(reads.manifestFor(guard.tenant, parsed.input));
@@ -2568,7 +2554,6 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
     if (guard.response) return guard.response;
     const parsed = await registration(c, await body(c));
     if (parsed.response) return parsed.response;
-    if (!connectionTypes.includes(parsed.input.type)) return unsupported(c, parsed.input.type);
     return c.json(await reads.contractTest(guard.tenant, parsed.input, c.req.raw.signal));
   });
 
@@ -2579,7 +2564,6 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
     const parsed = await registration(c, raw);
     if (parsed.response) return parsed.response;
     const { input } = parsed;
-    if (!connectionTypes.includes(input.type)) return unsupported(c, input.type);
     const reason = reasonOf(c);
     const missing = needsReason(c, reason);
     if (missing) return missing;

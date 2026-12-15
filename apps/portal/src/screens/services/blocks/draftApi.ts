@@ -1,4 +1,6 @@
+import { figuresFrom } from '@genai/contracts/figures';
 import {
+  base64Of,
   failureOf,
   filterSet,
   HttpError,
@@ -9,7 +11,9 @@ import {
   type AssistantApi,
   type AssistantProfile,
   type CorpusProfile,
+  type DocumentList,
   type FieldSpec,
+  type ProjectsApi,
   type ThreadRow,
   type Turn,
 } from '@genai/ui-assembly';
@@ -22,6 +26,7 @@ import {
 import type { ApiClient } from '../../../api';
 import type {
   PlaygroundHistoryTurn,
+  PlaygroundQuestionFile,
   PlaygroundOptions,
   PlaygroundResult,
   PlaygroundSetup,
@@ -31,6 +36,7 @@ import type {
 import { withDraftService } from '../../../components/playground/PlaygroundPanel';
 import type { Problem } from '../../../types';
 import { initialSetup, sourcePageLink } from '../../../data/playground';
+import { projectLimits, type ProjectItem } from '@genai/ui-blocks';
 import { loadDatasetFilters } from './datasetFilters';
 import {
   draftServiceOf,
@@ -95,6 +101,7 @@ export const sourcesOf = (sources: readonly PlaygroundSource[]): Source[] => {
       title: source.title ?? '',
       ...(source.url ? { url: source.url } : {}),
       ...(source.document ? { documentId: source.document } : {}),
+      ...(source.kind === 'lookup' ? { kind: 'lookup' } : {}),
       excerpts: [],
     };
     const heading = source.headers?.length ? source.headers.join(' › ') : undefined;
@@ -114,6 +121,21 @@ export const sourcesOf = (sources: readonly PlaygroundSource[]): Source[] => {
   });
   return [...documents.values()];
 };
+
+/**
+ * Each document the run cites by its [N], when it cites documents, so a footnote leads to its
+ * source, a data tool's lookup too (#758). With markers the footnotes name excerpts instead.
+ */
+const numbered = (
+  sources: Source[],
+  citations: readonly { index: number; chunkId: string }[],
+): Source[] =>
+  sources.map((source) => {
+    const cited = citations
+      .filter((c) => source.excerpts.some((e) => e.chunkId === c.chunkId))
+      .map((c) => c.index);
+    return cited.length ? { ...source, index: Math.min(...cited) } : source;
+  });
 
 // The excerpt each [N] cites, as the run gives it; none when the run cites documents.
 const markersOf = (result: PlaygroundResult) =>
@@ -176,7 +198,33 @@ interface Kept {
   title: string;
   created: number;
   turns: Turn[];
+  /** The reader's project the thread is in, set only by a move or a question asked in it. */
+  projectId?: string | undefined;
+  /** The files sent in the thread: every question sends them again, as genki keeps them (#1170 Q8). */
+  files: PlaygroundQuestionFile[];
 }
+
+interface KeptProject {
+  name: string;
+  goal: string;
+  updated: number;
+}
+
+// The server's answers, so the preview refuses what the hosted assistant would (ADR 0081).
+const projectNotFound = () => new HttpError(404, 'Project not found', 'project_not_found');
+const threadNotFound = () => new HttpError(404, 'Conversation not found', 'conversation_not_found');
+
+/** A name or goal as the server keeps it: trimmed, and 1 to its limit long. */
+const projectText = (value: string, name: keyof typeof projectLimits) => {
+  const text = value.trim();
+  if (text.length === 0 || text.length > projectLimits[name])
+    throw new HttpError(
+      400,
+      `The ${name} must be 1 to ${projectLimits[name]} characters`,
+      'invalid_length',
+    );
+  return text;
+};
 
 /** Each question's latest attempt, as the assembly reads genki's threads, copied from the store. */
 const latestAttempts = (turns: readonly Turn[]): Turn[] => {
@@ -202,6 +250,9 @@ export interface DraftApiOptions {
   now?: () => number;
 }
 
+/** An `AssistantApi` for a draft, with the reader's projects kept for the visit as its threads are. */
+export type DraftApi = AssistantApi & { projects: ProjectsApi };
+
 /** An `AssistantApi` for a draft: each question a playground run, the threads this visit's. */
 const facetsKeptMs = 60_000;
 
@@ -213,7 +264,7 @@ export const createDraftApi = ({
   onProblem,
   profile,
   now = () => Date.now(),
-}: DraftApiOptions): AssistantApi => {
+}: DraftApiOptions): DraftApi => {
   const service = draftServiceOf(source());
   // A layout's collections are JSON: only its own keys are read.
   const corpusProfile = (key: string | undefined): CorpusProfile | undefined => {
@@ -286,12 +337,72 @@ export const createDraftApi = ({
   const datasetOf = async (key: string) =>
     (await datasetsOf()).find((d) => (d['dataset-config-key'] ?? d.id) === key);
 
+  // The reader's projects, gone with this visit's threads; the goal is never sent (ADR 0081).
+  const ownProjects = new Map<string, KeptProject>();
+  let projectsMinted = 0;
+  const projectItem = (id: string, p: KeptProject): ProjectItem => ({
+    id,
+    name: p.name,
+    goal: p.goal,
+    updatedAt: p.updated,
+  });
+  const projectFound = (id: string) => {
+    const found = ownProjects.get(id);
+    if (!found) throw projectNotFound();
+    return found;
+  };
+  const projects: ProjectsApi = {
+    list: async () => [...ownProjects.entries()].reverse().map(([id, p]) => projectItem(id, p)),
+    create: async (input) => {
+      const project = {
+        name: projectText(input.name, 'name'),
+        goal: projectText(input.goal, 'goal'),
+        updated: now(),
+      };
+      const id = `draft-project-${(projectsMinted += 1)}`;
+      ownProjects.set(id, project);
+      return projectItem(id, project);
+    },
+    update: async (id, input) => {
+      // The fields first, then the project, in the server's order.
+      const name = projectText(input.name, 'name');
+      const goal = projectText(input.goal, 'goal');
+      const found = projectFound(id);
+      Object.assign(found, { name, goal, updated: now() });
+      return projectItem(id, found);
+    },
+    remove: async (id) => {
+      projectFound(id);
+      ownProjects.delete(id);
+      let moved = 0;
+      for (const thread of threads.values())
+        if (thread.projectId === id) {
+          thread.projectId = undefined;
+          moved += 1;
+        }
+      return { threads: moved };
+    },
+    moveThread: async (threadId, projectId) => {
+      const thread = threads.get(threadId);
+      if (!thread) throw threadNotFound();
+      if (projectId !== null) projectFound(projectId);
+      thread.projectId = projectId ?? undefined;
+    },
+  };
+
   return {
+    projects,
     loadModels: rowsOf,
 
     loadThreads: async (): Promise<ThreadRow[]> =>
       [...threads.entries()]
-        .map(([id, kept]) => ({ id, title: kept.title, updatedAt: kept.created, service }))
+        .map(([id, kept]) => ({
+          id,
+          title: kept.title,
+          updatedAt: kept.created,
+          service,
+          ...(kept.projectId ? { projectId: kept.projectId } : {}),
+        }))
         .reverse(),
 
     loadThread: async (id) => {
@@ -372,13 +483,39 @@ export const createDraftApi = ({
 
     loadAbout: async () => undefined,
 
+    // A page of what the reader's filter keeps, in the dataset's tenant as its facets are.
+    loadDocuments: async (dataset, filters, page) => {
+      const found = await datasetOf(dataset.key);
+      const query = new URLSearchParams({
+        tenant: found?.tenant || dataset.tenant || tenant,
+        'dataset-config-key': dataset.key,
+        ...(filters ? { filter: JSON.stringify(filters) } : {}),
+        ...(page.query?.trim() ? { q: page.query.trim() } : {}),
+        limit: String(page.limit),
+        offset: String(page.offset),
+      });
+      return (await api.getJson(`/api/documents?${query}`)) as DocumentList;
+    },
+
     ask: async function* (params) {
+      // A new thread asked into a project the visit does not have asks nothing, as on the server.
+      const inProject = params.conversationId ? undefined : params.projectId;
+      if (inProject) projectFound(inProject);
       const id = params.conversationId ?? `draft-${(minted += 1)}`;
       const kept = threads.get(id) ?? {
         title: shortTitle(params.question),
         created: now(),
         turns: [],
+        files: [],
       };
+      const sent = await Promise.all(
+        (params.files ?? []).map(async (file) => ({
+          name: file.name,
+          mediaType: file.type,
+          data: base64Of(new Uint8Array(await file.arrayBuffer())),
+        })),
+      );
+      const files = [...kept.files, ...sent];
       // The thread is kept, and named to the assistant, once the playground takes the run: a run
       // it refuses leaves no thread behind, only its reason.
       let accepted = false;
@@ -418,7 +555,7 @@ export const createDraftApi = ({
             }
           : setup;
       const asked = now();
-      const seen = new Set<string>();
+      const seen = new Map<string, string>();
       let answer: AnswerData | undefined;
       // Kept once the playground takes the run, with its answer as it ended: stopped or failed too.
       let turn: Turn | undefined;
@@ -439,8 +576,9 @@ export const createDraftApi = ({
               tenant,
               {
                 setup: run,
-                input: { text: params.question },
+                input: { text: params.question, ...(files.length ? { files } : {}) },
                 ...(history.length ? { history } : {}),
+                ...(params.leftOut?.length ? { leftOut: [...params.leftOut] } : {}),
               },
               push,
               params.signal,
@@ -470,8 +608,12 @@ export const createDraftApi = ({
               id: `${id}-${kept.turns.length + 1}`,
               question: params.question,
               askedAt: asked,
+              ...(sent.length ? { attachments: sent.map((file) => file.name) } : {}),
             };
+            kept.files = files;
             kept.turns.push(turn);
+            // Into its project unless it went meanwhile; the hosted client would then ask nothing.
+            if (inProject && ownProjects.has(inProject)) kept.projectId = inProject;
             threads.set(id, kept);
             if (!params.conversationId) yield { type: 'conversation', conversationId: id };
           }
@@ -483,13 +625,15 @@ export const createDraftApi = ({
           } else if (event.event === 'retract') {
             partial = '';
             yield { type: 'retract' };
-          } else if (event.event === 'step' && !seen.has(event.step.id)) {
-            seen.add(event.step.id);
-            const { title, iteration } = event.step;
+          } else if (event.event === 'step' && seen.get(event.step.id) !== event.step.title) {
+            // A step comes again as it runs; only a new title, such as «Slo opp i …», is passed on (#758).
+            const { id, title, iteration } = event.step;
+            seen.set(id, title);
             yield {
               type: 'step',
               step: {
                 event: 'step',
+                id,
                 label: title,
                 ...(iteration === undefined ? {} : { iteration }),
               },
@@ -502,17 +646,22 @@ export const createDraftApi = ({
             onProblem?.(problem, id);
             throw new HttpError(event.problem.status, title);
           } else if (event.event === 'result') {
-            const sources = sourcesOf(event.result.sources);
+            const sources = numbered(
+              sourcesOf(event.result.sources),
+              event.result.markers?.length ? [] : (event.result.citations ?? []),
+            );
             const text = answerTextOf(event.result);
             const noAnswer = event.result.noAnswer === true;
             // Kept with the collection's links, so the thread opened again links as the answer did.
             const corpus = corpusProfile(params.dataset?.key);
             const markers = markersOf(event.result);
+            const figures = figuresFrom(event.result.figures);
             answer = {
               text,
               status: 'complete',
               sources: sources.map((s, at) => sourceFromWire(s, corpus, at)),
               ...(markers ? { markers } : {}),
+              ...(figures.length ? { figures } : {}),
               noAnswer,
               created: now(),
             };
@@ -525,6 +674,7 @@ export const createDraftApi = ({
                 sources,
                 citations: [],
                 ...(markers ? { markers } : {}),
+                ...(figures.length ? { figures } : {}),
                 noAnswer,
               },
             };

@@ -15,8 +15,13 @@ export interface PartsChunk {
   /** The first and last unit its parts' regions reach. */
   pageFrom: number;
   pageTo: number;
-  /** Its first part's. */
+  /** `parts-unit`: its first part's. `parts-section`: its section's, the section's own heading included. */
   headingPath: string[];
+  /**
+   * Set by `parts-section`: the chunk is embedded and searched with its context line, the document
+   * title and `headingPath` joined by " > ", which is not part of its text (issue 636).
+   */
+  contextLine?: true;
 }
 
 /** The separator the conversion's text joins its body parts with (`conversionText`). */

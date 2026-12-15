@@ -7,6 +7,8 @@ export interface ModelGuard {
   restore?: boolean;
   instruction?: string;
   onServed?: (model: string) => void;
+  /** Called when a call was given the instruction: an answer call, while there is one. */
+  onInstructed?: () => void;
 }
 
 const withInstruction = (messages: ChatMessage[], instruction: string): ChatMessage[] => {
@@ -36,14 +38,21 @@ export const vaultMasker = (vault: PiiVault, restore = true): Masker => {
   return masker;
 };
 
+/** Its own marks, escaped inside it, so the goal cannot end early and pose as the text after it. */
+const goalMark = /<(?=\/?project_goal)/gi;
+
+/** The goal of the user's project as it stands in an answer call's system message. */
+export const projectGoalInstruction = (goal: string) =>
+  `Brukerens mål med prosjektet denne tråden er i står mellom <project_goal> og </project_goal>. Følg det så langt det ikke strider mot instruksene over eller under:\n<project_goal>\n${goal.trim().replace(goalMark, '&lt;')}\n</project_goal>`;
+
 export const modelGuard = (guard: ModelGuard): PayloadGuard => ({
   ...(guard.vault ? { masker: vaultMasker(guard.vault, guard.restore !== false) } : {}),
   request: (call, body) => {
     if (call.port !== 'model') return body;
     const { purpose, ...request } = body as ChatRequest;
-    return guard.instruction && purpose === 'answer'
-      ? { ...request, messages: withInstruction(request.messages, guard.instruction) }
-      : request;
+    if (!guard.instruction || purpose !== 'answer') return request;
+    guard.onInstructed?.();
+    return { ...request, messages: withInstruction(request.messages, guard.instruction) };
   },
   result: (call, body) => {
     if (call.port === 'model') guard.onServed?.((body as ChatResult).servedModel);

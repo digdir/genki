@@ -17,6 +17,7 @@ import { previewDrawWidth, previewScale } from './preview-size';
 import { describeProblem } from '../../service/publish';
 import type { TryRun } from './TryView';
 import { KeepTryView, useKeptTryView } from './TryViewKeeper';
+import { isResidencyProblem, ResidencyActions, useResidencyFix } from '../../service-v3/residency';
 
 export type PreviewMode = 'setup' | 'try';
 
@@ -70,6 +71,7 @@ interface ServicePreviewProps {
   onFullscreen?: () => void;
   onExitFullscreen?: () => void;
   height?: number;
+  readOnly?: boolean;
 }
 
 /** The service's blocks, or its assistant as the nearest `TryViewKeeper` keeps it. */
@@ -78,6 +80,10 @@ export const ServicePreview = (props: ServicePreviewProps) => (
     <Preview {...props} />
   </KeepTryView>
 );
+
+// When a size button was pressed: its counterpart, drawn right after, takes the lost focus.
+let sizeToggledAt: number | undefined;
+const sizeToggleWaitMs = 1000;
 
 const Preview = ({
   layout,
@@ -89,10 +95,12 @@ const Preview = ({
   onFullscreen,
   onExitFullscreen,
   height,
+  readOnly = false,
 }: ServicePreviewProps) => {
   const t = useT();
   const titleId = useId();
   const { place, show, restart, problem } = useKeptTryView();
+  const residency = useResidencyFix();
   // The try view follows the layout and the draft, on screen or not.
   useLayoutEffect(() => {
     show(run ? { layout, run } : undefined);
@@ -110,6 +118,18 @@ const Preview = ({
   const remove = (id: BlockId, zone: Zone, button: HTMLElement) => {
     setRefocus([...(frame.current?.querySelectorAll(removeButtons) ?? [])].indexOf(button));
     onRemove(id, zone);
+  };
+  const sizeButton = useRef<HTMLButtonElement>(null);
+  const larger = onExitFullscreen !== undefined;
+  useLayoutEffect(() => {
+    const at = sizeToggledAt;
+    sizeToggledAt = undefined;
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (at !== undefined && lost && performance.now() - at < sizeToggleWaitMs)
+      sizeButton.current?.focus();
+  }, [larger]);
+  const markSizeToggled = () => {
+    sizeToggledAt = performance.now();
   };
   const used = zones.filter((zone) => blocksIn(layout, zone).length);
   const [viewport, available] = useAvailableWidth();
@@ -131,9 +151,11 @@ const Preview = ({
           <ToggleGroup.Item value="setup">{t('builderBlocks.viewSetup')}</ToggleGroup.Item>
         </ToggleGroup>
       </div>
-      <Paragraph data-size="sm" className="meta">
-        {mode === 'setup' ? t('builderBlocks.setupHelp') : t('builderBlocks.tryHelp')}
-      </Paragraph>
+      {readOnly && mode !== 'setup' ? null : (
+        <Paragraph data-size="sm" className="meta">
+          {mode === 'setup' ? t('builderBlocks.setupHelp') : t('builderBlocks.tryHelp')}
+        </Paragraph>
+      )}
       <div className="service-preview-toolbar">
         <Button
           variant="tertiary"
@@ -151,6 +173,8 @@ const Preview = ({
             data-size="sm"
             icon
             aria-label={t('builderBlocks.fullscreen')}
+            ref={sizeButton}
+            onClickCapture={markSizeToggled}
             onClick={onFullscreen}
           >
             <Icon icon={controlIcons.expand} />
@@ -162,6 +186,8 @@ const Preview = ({
             data-size="sm"
             icon
             aria-label={t('builderBlocks.exitFullscreen')}
+            ref={sizeButton}
+            onClickCapture={markSizeToggled}
             onClick={onExitFullscreen}
           >
             <Icon icon={controlIcons.collapse} />
@@ -171,16 +197,24 @@ const Preview = ({
       {mode === 'try' && problem ? (
         <Alert data-color="warning" data-size="sm">
           <Paragraph data-size="sm">
-            {problem.errors.length > 0
-              ? t('builderBlocks.tryNotReady', {
-                  problems: problem.errors
-                    .map((e) => describeProblem({ ...e, path: e.path.replace(/^setup\./, '') }, t))
-                    .map((p) => `${p.section}: ${p.message}`)
-                    .join(' '),
-                  notStored: t('playground.notStored'),
-                })
-              : titled(problem.title, problem.detail)}
+            {problem.errors.length > 0 && problem.errors.every((e) => e.path.startsWith('input.'))
+              ? // A refused file or question has its own reason; the setup is fine (#1170).
+                problem.errors.map((e) => e.message).join(' ')
+              : problem.errors.length > 0
+                ? t('builderBlocks.tryNotReady', {
+                    problems: problem.errors
+                      .map((e) =>
+                        describeProblem({ ...e, path: e.path.replace(/^setup\./, '') }, t),
+                      )
+                      .map((p) => `${p.section}: ${p.message}`)
+                      .join(' '),
+                    notStored: t('playground.notStored'),
+                  })
+                : titled(problem.title, problem.detail)}
           </Paragraph>
+          {residency && problem.errors.some(isResidencyProblem) ? (
+            <ResidencyActions fix={residency} />
+          ) : null}
         </Alert>
       ) : null}
       <div
@@ -195,7 +229,6 @@ const Preview = ({
           style={{
             width: `${previewDrawWidth(available)}px`,
             zoom: scale,
-            ['--preview-scale' as string]: scale,
             ...(height ? { height: `${height / scale}px` } : {}),
           }}
         >
@@ -205,7 +238,12 @@ const Preview = ({
             </p>
           ) : mode === 'setup' ? (
             used.map((zone) => (
-              <SetupPanel key={zone} zone={zone} layout={layout} onRemove={remove} />
+              <SetupPanel
+                key={zone}
+                zone={zone}
+                layout={layout}
+                onRemove={readOnly ? undefined : remove}
+              />
             ))
           ) : run ? (
             <div className="service-preview-slot" ref={place} />
@@ -223,7 +261,7 @@ const SetupPanel = ({
 }: {
   zone: Zone;
   layout: AssistantLayout;
-  onRemove: (id: BlockId, zone: Zone, button: HTMLElement) => void;
+  onRemove: ((id: BlockId, zone: Zone, button: HTMLElement) => void) | undefined;
 }) => {
   const t = useT();
   const ids = blocksIn(layout, zone);
@@ -251,15 +289,17 @@ const SetupPanel = ({
           >
             <li>
               <span className="preview-card-name">{t(blockLabel(id))}</span>
-              <Button
-                variant="tertiary"
-                data-size="sm"
-                icon
-                aria-label={removeLabel(id)}
-                onClick={(e) => onRemove(id, zone, e.currentTarget)}
-              >
-                <Icon icon={XMarkIcon} size={16} />
-              </Button>
+              {onRemove ? (
+                <Button
+                  variant="tertiary"
+                  data-size="sm"
+                  icon
+                  aria-label={removeLabel(id)}
+                  onClick={(e) => onRemove(id, zone, e.currentTarget)}
+                >
+                  <Icon icon={XMarkIcon} size={16} />
+                </Button>
+              ) : null}
             </li>
           </Card>
         ))}

@@ -251,6 +251,36 @@ export const designConnectorRoutes: RouteConfig[] = [
   }),
   createRoute({
     method: 'get',
+    path: '/tenants/{tenant}/design-connector/status',
+    summary:
+      "Whether the caller has authorised Claude through the design connector in this organisation, and when it last called genki. The caller's own status only. Needs manage-services",
+    request: { params: z.object({ tenant }) },
+    responses: {
+      200: json(
+        z
+          .object({
+            authorized: z.boolean().openapi({
+              description:
+                'A grant the caller approved here is live: Claude may call genki as them until it ends',
+            }),
+            authorizedUntil: z
+              .string()
+              .optional()
+              .openapi({ description: 'When the latest live grant ends, at most eight hours' }),
+            lastUsedAt: z
+              .string()
+              .optional()
+              .openapi({ description: "When the caller's connection here last called genki" }),
+          })
+          .openapi('DesignConnectorStatus'),
+        "The caller's connector status",
+      ),
+      403: problem('Missing manage-services'),
+      404: problem(studioOff),
+    },
+  }),
+  createRoute({
+    method: 'get',
     path: '/tenants/{tenant}/design-connector/requests/{request}',
     summary:
       'A pending connection for the person to approve: the client name it registered and where the code would go. Needs manage-services',
@@ -311,13 +341,17 @@ export const designConnectorRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/design-connector/request',
     summary:
-      "The caller's open request to Claude, and the edition Claude answered it with once it has. Needs manage-services",
+      "The caller's open request to Claude, when Claude read it, and the edition Claude answered it with once it has. Needs manage-services",
     request: { params: z.object({ tenant }) },
     responses: {
       200: json(
         Handoff.extend({
           id: z.string(),
           createdAt: z.string(),
+          readAt: z
+            .string()
+            .optional()
+            .openapi({ description: 'When Claude first read the request' }),
           answered: z.object({ edition: z.number().int(), at: z.string() }).optional(),
         }),
         'The open request',

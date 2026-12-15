@@ -151,6 +151,11 @@ const ModelCard = ({
             {text.t('modelWords.recommended')}
           </Tag>
         ) : null}
+        {m.candidate ? (
+          <Tag data-size="sm" data-color="warning">
+            {text.t('modelWords.notReleased')}
+          </Tag>
+        ) : null}
         {text.uses(m).map((op) => (
           <Tag key={op} data-size="sm" data-color="neutral">
             {text.use(op)}

@@ -167,6 +167,15 @@
       var(--genai-shell-border-color, var(--ds-color-neutral-border-default));
   }
 
+  /* The title and its controls on one line, the controls at its end (P3). */
+  .uib-shell-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--genai-shell-title-row-gap, var(--ds-size-3));
+  }
+
   /* The foot: under the scroller when pinned, at its end by default (kunnskapsassistenten#123). */
   .uib-shell-foot {
     flex: 0 0 auto;
@@ -475,7 +484,7 @@
     );
   }
 
-  /* ── A panel that fills the shell, where an open panel does not fit beside the main column ── */
+  /* ── A panel as a sheet over the shell, where an open panel does not fit beside the main column ── */
 
   /* The shell holds the fill; the rails leave it alone, and the main column's layers stay under it. */
   .uib-shell[data-drawer] {
@@ -491,25 +500,57 @@
     isolation: isolate;
   }
 
-  /* Over the shell's whole box, on a ground of its own: no dialog, no backdrop, no top layer. */
+  /* Over the shell's box, no dialog or top layer: a sheet from its own edge beside a dimmed shell. */
   .uib-shell-fill {
     position: absolute;
     inset: 0;
     z-index: 1;
     display: flex;
     flex-direction: column;
-    container-type: inline-size;
-    background: var(--genai-shell-drawer-background, var(--ds-color-neutral-surface-default));
+    align-items: flex-start;
+    background: color-mix(
+      in srgb,
+      var(--genai-shell-drawer-scrim-color, var(--ds-color-neutral-text-default)) 40%,
+      transparent
+    );
   }
 
-  /* `min-block-size: 0` lets the content scroll; the head row starts closer to the top. */
+  /* In dark mode the text colour is light, so the dimming takes a token that is dark there. */
+  [data-color-scheme='dark'] .uib-shell-fill {
+    background: color-mix(
+      in srgb,
+      var(--genai-shell-drawer-scrim-color-dark, var(--ds-color-neutral-base-contrast-default)) 40%,
+      transparent
+    );
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-color-scheme='auto'] .uib-shell-fill {
+      background: color-mix(
+        in srgb,
+        var(--genai-shell-drawer-scrim-color-dark, var(--ds-color-neutral-base-contrast-default))
+          40%,
+        transparent
+      );
+    }
+  }
+
+  .uib-shell-fill[data-side='secondary'] {
+    align-items: flex-end;
+  }
+
+  /* At most the shell's width, so a phone gets all of it; `min-block-size: 0` lets it scroll. */
   .uib-shell-fill > .uib-shell-box {
     --_shell-region: var(--genai-shell-drawer-background, var(--ds-color-neutral-surface-default));
 
     flex: 1 1 auto;
     block-size: auto;
     min-block-size: 0;
+    inline-size: min(var(--uib-shell-sheet-width, 100%), 100%);
+    container-type: inline-size;
     padding-block-start: var(--genai-shell-drawer-close-margin, var(--ds-size-3));
+    background: var(--genai-shell-drawer-background, var(--ds-color-neutral-surface-default));
+    box-shadow: var(--genai-shell-drawer-shadow, var(--ds-shadow-lg));
   }
 
   /* Ends the head row even alone, where the panel has no title and no head. */
@@ -734,6 +775,19 @@
     --dsc-button-size: var(--genai-shell-rail-button-size, var(--ds-size-11));
   }
 
+  /* In cards, the reader's button, «Lukk» and the menus' entries take the panels' corner too. */
+  .uib-shell[data-frame='cards'] .uib-shell-profile,
+  .uib-shell[data-frame='cards'] .uib-shell-close,
+  .uib-shell[data-frame='cards'] .uib-shell-profile-menu .ds-button,
+  .uib-shell[data-frame='cards'] .uib-shell-tools-menu .ds-button {
+    --dsc-button-border-radius: var(--genai-shell-button-radius, var(--ds-border-radius-xl));
+  }
+
+  .uib-shell[data-frame='cards'] .uib-shell-profile-menu,
+  .uib-shell[data-frame='cards'] .uib-shell-tools-menu {
+    border-radius: var(--genai-shell-menu-radius, var(--ds-border-radius-xl));
+  }
+
   /* The tools card (dev-verktoy-1 to -4): its parts 12 apart, and no line under the switcher. */
   .uib-shell[data-frame='cards'] > .uib-shell-side[data-side='secondary'] > .uib-shell-box {
     gap: var(--genai-shell-tools-card-gap, var(--ds-size-3));
@@ -884,6 +938,12 @@
     inline-size: 100%;
     border-block-start: var(--genai-shell-border-width, var(--ds-border-width-default)) solid
       var(--genai-shell-divider-color, var(--ds-color-neutral-border-subtle));
+  }
+
+  /* Over a long companion the panel's own content keeps its height, up to half the drawer; the companion scrolls. */
+  .uib-shell-fill > .uib-shell-box > .uib-shell-content:has(~ .uib-shell-companion) {
+    flex-shrink: 0;
+    max-block-size: var(--genai-shell-drawer-content-max-height, 50%);
   }
 
   /* Something new in «Endringslogg»: the accent's dot. */

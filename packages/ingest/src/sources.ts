@@ -180,6 +180,12 @@ export interface WebsiteSourceOptions {
   fetchBody?(entry: SitemapEntry): Promise<FetchedBody>;
   converter?: DocumentConverter;
   extract?: ContentExtractor;
+  /** The meta tags kept as fields of each HTML page (issue 1283). */
+  meta?: readonly string[];
+  /** Field names for the labels each HTML page prints next to its values (issue 1307). */
+  labels?: Readonly<Record<string, string>>;
+  /** Field names for CSS selectors whose first match's text is the value (issue 1307). */
+  select?: Readonly<Record<string, string>>;
 }
 
 const readWebsiteEntry = async (
@@ -187,7 +193,9 @@ const readWebsiteEntry = async (
   entry: SitemapEntry,
 ): Promise<ReadDocument> => {
   if (options.fetchBody) {
-    const body = await options.fetchBody(entry);
+    // The bytes the first fetch kept for its parts, so the job after their wait fetches nothing (#1376).
+    const kept = await options.converter?.kept?.();
+    const body = kept ? { bytes: kept, contentType: 'text/html' } : await options.fetchBody(entry);
     return readDocument(
       {
         name: new URL(entry.loc).pathname,
@@ -198,6 +206,9 @@ const readWebsiteEntry = async (
         defaultExtension: '.html',
         ...(options.converter ? { converter: options.converter } : {}),
         ...(options.extract ? { extract: options.extract } : {}),
+        ...(options.meta ? { meta: options.meta } : {}),
+        ...(options.labels ? { labels: options.labels } : {}),
+        ...(options.select ? { select: options.select } : {}),
       },
     );
   }
@@ -218,6 +229,8 @@ export const websiteSource = (options: WebsiteSourceOptions): IngestSource => ({
       const markdown = 'text' in read ? read.text : '';
       const merged = mergeFrontmatter(urlToDoc(entry), markdown);
       const doc = 'title' in read && read.title ? { ...merged, title: read.title } : merged;
+      // A page's meta fields; its url stays the sitemap's, whatever its canonical link says.
+      const fields = 'meta' in read && read.meta ? read.meta.fields : {};
       yield {
         key: doc.id,
         docNum: doc.doc_num,
@@ -226,8 +239,10 @@ export const websiteSource = (options: WebsiteSourceOptions): IngestSource => ({
         texts: [markdown],
         ...('file' in read && read.file ? { files: [read.file] } : {}),
         location: { key: 'url', value: entry.loc },
-        stored: (chunks: Chunk[]) =>
-          prepareWebsiteDoc(options.baseUrl, { ...doc, total_chunks: chunks.length }),
+        stored: (chunks: Chunk[]) => ({
+          ...fields,
+          ...prepareWebsiteDoc(options.baseUrl, { ...doc, total_chunks: chunks.length }),
+        }),
         storedChunks: (chunks: Chunk[]) => prepareWebsiteChunks(options.baseUrl, chunks),
       };
     }
@@ -318,6 +333,12 @@ export interface UploadSourceOptions {
   tenant: string;
   prefix: string;
   converter?: DocumentConverter;
+  /** The meta tags kept as fields of each HTML file, and its canonical link as url (issue 1283). */
+  meta?: readonly string[];
+  /** Field names for the labels each HTML file prints next to its values (issue 1307). */
+  labels?: Readonly<Record<string, string>>;
+  /** Field names for CSS selectors whose first match's text is the value (issue 1307). */
+  select?: Readonly<Record<string, string>>;
 }
 
 export const uploadDocumentId = (tenant: string, path: string) =>
@@ -340,9 +361,18 @@ export const uploadSource = (options: UploadSourceOptions): IngestSource => ({
           ? { skip: skip ?? 'no_text' }
           : await readDocument(
               { name, bytes: blob.body, mimetype: info.contentType },
-              options.converter ? { converter: options.converter } : {},
+              {
+                ...(options.converter ? { converter: options.converter } : {}),
+                ...(options.meta ? { meta: options.meta } : {}),
+                ...(options.labels ? { labels: options.labels } : {}),
+                ...(options.select ? { select: options.select } : {}),
+              },
             );
+      const meta = 'meta' in read ? read.meta : undefined;
       const doc = {
+        // The file's own fields first, so none can replace what the source sets itself.
+        ...meta?.fields,
+        ...(meta?.canonical ? { url: meta.canonical } : {}),
         id,
         doc_num: id,
         title: extractTitleFromFileName(name),

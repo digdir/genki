@@ -29,6 +29,7 @@ import {
 } from './hardening.js';
 import { localeMiddleware, t } from './i18n/index.js';
 import { refuseLockedRoutes, refuseUntrustedEntra } from './lockdown.js';
+import { isRecorderSession } from './bff/recorder.js';
 import { keepsOwnErrorShape, problemResponses } from './problem-responses.js';
 import { problem, type Authenticator } from './http.js';
 import { withChangeReasons, withTags, withUndocumentedRoutes } from './openapi-routes.js';
@@ -38,6 +39,7 @@ import { refuseOutsideTestRunnerScope } from './test-runner.js';
 import { requestTiming, type RequestTimingOptions } from './request-timing.js';
 import type { ServiceDrafts } from './service-drafts.js';
 import { kernelTaskReader, type TaskReader } from './timeline.js';
+import type { KeptTurnsOf } from './kept-turns.js';
 import {
   hidingInternalServices,
   hidingInternalTasks,
@@ -146,6 +148,8 @@ export type PlatformOptions = Authentication & {
   admin?: Admin;
   access?: Access;
   tasks?: TaskReader;
+  /** The runs that read a kept document, whose content others may not read (ADR 0077). */
+  keptTurns?: KeptTurnsOf;
   tenantDirectory?: PlatformApiOptions['tenantDirectory'];
   organisationName?: PlatformApiOptions['organisationName'];
   registeredName?: PlatformApiOptions['registeredName'];
@@ -162,6 +166,7 @@ export type PlatformOptions = Authentication & {
   serviceAddress?: DefinitionsApiOptions['serviceAddress'];
   unmaskedInput?: DefinitionsApiOptions['unmaskedInput'];
   themeProblems?: DefinitionsApiOptions['themeProblems'];
+  missingFlows?: DefinitionsApiOptions['missingFlows'];
   names?: ActorNames;
   targetNames?: AuditTargetNames;
   now?: () => Date;
@@ -295,7 +300,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
           new Set(options.platform.platformClientIds ?? []),
         ),
       );
-    if (lockdown) app.use('*', refuseLockedRoutes(caller));
+    app.use('*', refuseLockedRoutes(caller, lockdown ? undefined : isRecorderSession));
     app.use('*', refuseOutsideTestRunnerScope(caller));
     app.use('*', requireChangeReason(caller));
     app.use('/tenants/:tenant/*', refuseHiddenServices(store));
@@ -340,6 +345,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
         : {}),
       ...(options.platform.unmaskedInput ? { unmaskedInput: options.platform.unmaskedInput } : {}),
       ...(options.platform.themeProblems ? { themeProblems: options.platform.themeProblems } : {}),
+      ...(options.platform.missingFlows ? { missingFlows: options.platform.missingFlows } : {}),
       ...(options.platform.names ? { names: options.platform.names } : {}),
       ...(options.platform.registered ? { registered: options.platform.registered } : {}),
     });
@@ -350,6 +356,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
       admin,
       access,
       tasks,
+      ...(options.platform.keptTurns ? { keptTurns: options.platform.keptTurns } : {}),
       ...(options.platform.models ? { models: options.platform.models } : {}),
       ...(options.platform.tenantDirectory
         ? { tenantDirectory: options.platform.tenantDirectory }

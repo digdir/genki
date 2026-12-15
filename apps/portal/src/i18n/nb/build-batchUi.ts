@@ -95,6 +95,7 @@ export const batchUi = {
     failRestarted: 'Kjøringen ble avbrutt da tjenesten startet på nytt.',
     failQuota: 'Stoppet fordi månedskvoten for tokens er brukt opp.',
     failCap: 'Stoppet fordi kostnaden nådde taket.',
+    failServiceCap: 'Stoppet fordi tjenesten har brukt kostnadstaket for måneden.',
     leavePage: 'Du kan gå fra siden. Jobben fortsetter.',
     cancelJob: 'Avbryt jobben',
     cancelFlash: 'Jobben stopper når dokumentene som kjører nå, er ferdige.',

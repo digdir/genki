@@ -8,6 +8,7 @@ export const inboxTypes = [
   'suggestion',
   'incident',
   'expiring',
+  'service',
 ] as const;
 export type InboxType = (typeof inboxTypes)[number];
 
@@ -32,6 +33,10 @@ export interface InboxItem {
     version?: number;
     on?: boolean;
     person?: { issuer: string; subject: string };
+    service?: string;
+    reason?: string;
+    availableTo?: '*' | string[];
+    requestedBy?: string;
   };
 }
 

@@ -20,6 +20,9 @@ if (process.env.QUARANTINE !== 'off') {
     });
 }
 
+// jsdom has no layout: its scrollTo only prints "Not implemented", once per call.
+if (typeof window !== 'undefined') window.scrollTo = () => {};
+
 const app = /[\\/]apps[\\/](portal|console)[\\/]/.exec(expect.getState().testPath ?? '')?.[1];
 
 if (app) {

@@ -36,6 +36,9 @@ param serviceHealthAlert bool = false
 
 param mailMaxSeverity int = 4
 
+@description('genki\'s Key Vault: a secret version near its expiry date or past it raises an alert. Empty: none.')
+param keyVaultName string = ''
+
 resource insights 'Microsoft.Insights/components@2020-02-02' existing = {
   name: insightsName
 }
@@ -220,11 +223,11 @@ var appLogAlerts = [
   {
     key: 'worker-jobs'
     title: 'Worker jobs failing or waiting'
-    description: 'At least ${thresholds.workerFailures} ingestion runs failed, knowledge jobs were refused or knowledge server calls failed in the last hour, or the state register is stale (ADR 0058), or a queued job outside the bulk queues (${bulkQueueList}) waited more than ${thresholds.queueWaitMinutes} minutes.'
+    description: 'At least ${thresholds.workerFailures} ingestion runs failed, knowledge jobs were refused or knowledge server calls failed in the last hour, or the state register, the state accounts or the Stortinget copy are stale (ADR 0058, ADR 0082), or a queued job outside the bulk queues (${bulkQueueList}) waited more than ${thresholds.queueWaitMinutes} minutes.'
     severity: 3
     frequency: 'PT15M'
     window: 'PT1H'
-    query: 'let lines = ${consoleLogs} | where Log has_any (\'ingestion run failed\', \'knowledge job refused\', \'knowledge server unreachable\', \'knowledge reconciler failed\', \'state register stale\', \'queue stats\') | extend entry = parse_json(Log) | extend msg = tostring(entry.msg); let waiting = toscalar(lines | where msg == \'queue stats\' | mv-expand q = entry.queues | where tostring(q.queue) !in (${bulkQueueList}) and toint(q.oldestQueuedSeconds) > ${thresholds.queueWaitMinutes * 60} | count); lines | summarize failures = countif(msg in (\'ingestion run failed\', \'knowledge job refused\', \'knowledge server unreachable\', \'knowledge reconciler failed\')), stale = countif(msg == \'state register stale\') | extend problems = iff(failures >= ${thresholds.workerFailures} or stale > 0 or waiting > 0, 1, 0)'
+    query: 'let lines = ${consoleLogs} | where Log has_any (\'ingestion run failed\', \'knowledge job refused\', \'knowledge server unreachable\', \'knowledge reconciler failed\', \'state register stale\', \'state accounts stale\', \'stortinget stale\', \'queue stats\') | extend entry = parse_json(Log) | extend msg = tostring(entry.msg); let waiting = toscalar(lines | where msg == \'queue stats\' | mv-expand q = entry.queues | where tostring(q.queue) !in (${bulkQueueList}) and toint(q.oldestQueuedSeconds) > ${thresholds.queueWaitMinutes * 60} | count); lines | summarize failures = countif(msg in (\'ingestion run failed\', \'knowledge job refused\', \'knowledge server unreachable\', \'knowledge reconciler failed\')), stale = countif(msg in (\'state register stale\', \'state accounts stale\', \'stortinget stale\')) | extend problems = iff(failures >= ${thresholds.workerFailures} or stale > 0 or waiting > 0, 1, 0)'
     measure: 'problems'
     aggregation: 'Maximum'
     threshold: 1
@@ -390,5 +393,53 @@ resource failureAnomalies 'Microsoft.AlertsManagement/smartDetectorAlertRules@20
     actionGroups: { groupIds: [group.id] }
   }
 }
+
+resource vault 'Microsoft.KeyVault/vaults@2024-11-01' existing = if (!empty(keyVaultName)) {
+  name: keyVaultName
+}
+
+resource vaultEvents 'Microsoft.EventGrid/systemTopics@2025-02-15' = if (!empty(keyVaultName)) {
+  name: '${name}-kv-events'
+  location: location
+  tags: tags
+  properties: {
+    source: vault.id
+    topicType: 'Microsoft.KeyVault.vaults'
+  }
+}
+
+var secretExpiryAlerts = [
+  {
+    key: 'secret-near-expiry'
+    event: 'Microsoft.KeyVault.SecretNearExpiry'
+    severity: 2
+    description: 'A Key Vault secret expires within 30 days: rotate it (docs/security/README.md, "Rotating credentials").'
+  }
+  {
+    key: 'secret-expired'
+    event: 'Microsoft.KeyVault.SecretExpired'
+    severity: 1
+    description: 'A Key Vault secret is past its expiry date: rotate it now (docs/security/README.md, "Rotating credentials").'
+  }
+]
+
+resource secretExpiry 'Microsoft.EventGrid/systemTopics/eventSubscriptions@2025-02-15' = [for alert in secretExpiryAlerts: if (!empty(keyVaultName)) {
+  parent: vaultEvents
+  name: alert.key
+  properties: {
+    eventDeliverySchema: 'CloudEventSchemaV1_0'
+    destination: {
+      endpointType: 'MonitorAlert'
+      properties: {
+        severity: 'Sev${alert.severity}'
+        description: alert.description
+        actionGroups: alert.severity <= mailMaxSeverity ? [group.id] : []
+      }
+    }
+    filter: {
+      includedEventTypes: [alert.event]
+    }
+  }
+}]
 
 output actionGroupId string = group.id

@@ -1,4 +1,4 @@
-import type { Ref } from '@genai/contracts';
+import { pricedUsage, type Ref, type UnitPrices } from '@genai/contracts';
 import {
   createGate,
   credentialFor,
@@ -38,6 +38,7 @@ export interface RerankRouterOptions {
   onWarning?: (message: string) => void;
   gate?: Gate;
   descriptors?: DescriptorRegistry;
+  priceOf?: (id: string) => UnitPrices | undefined;
 }
 
 interface Route {
@@ -59,10 +60,10 @@ const refusalCodes: Record<GateRefusal, RerankError['code']> = {
   quota: 'forbidden',
 };
 
-const rerankPayload: GatePayload<Ranked[]> = {
+const rerankPayload = (prices: UnitPrices | undefined): GatePayload<Ranked[]> => ({
   shape: rerankShape,
-  usage: () => ({ requests: 1 }),
-};
+  usage: () => pricedUsage({ requests: 1 }, prices),
+});
 
 /** A fixed message per status: the provider's text can echo the query or documents. */
 const rerankErrorFromStatus = (status: number | undefined): RerankError => {
@@ -277,22 +278,27 @@ export class RerankRouter implements PortProvider<RerankPort> {
           throw new RerankError('bad_request', `at most ${maxDocuments} documents per rerank`);
         if (request.documents.length === 0) return { ranking: [] };
         try {
-          const ranking = await this.#gate.call(ctx, target, rerankPayload, request, (sent) =>
-            described
-              ? describedSend<Ranked[]>(
-                  described.descriptor,
-                  described.endpoint,
-                  described.deployment,
-                  sent,
-                  { signal: ctx.signal, fail: (status) => rerankErrorFromStatus(status) },
-                ).then(
-                  (answer) => answer.result,
-                  (error: unknown) => {
-                    if (error instanceof RerankError || ctx.signal.aborted) throw error;
-                    throw new RerankError('unavailable', 'the reranker is unavailable');
-                  },
-                )
-              : (connection as RerankConnection).rerank(config, sent, ctx.signal),
+          const ranking = await this.#gate.call(
+            ctx,
+            target,
+            rerankPayload(this.options.priceOf?.(reranker.id)),
+            request,
+            (sent) =>
+              described
+                ? describedSend<Ranked[]>(
+                    described.descriptor,
+                    described.endpoint,
+                    described.deployment,
+                    sent,
+                    { signal: ctx.signal, fail: (status) => rerankErrorFromStatus(status) },
+                  ).then(
+                    (answer) => answer.result,
+                    (error: unknown) => {
+                      if (error instanceof RerankError || ctx.signal.aborted) throw error;
+                      throw new RerankError('unavailable', 'the reranker is unavailable');
+                    },
+                  )
+                : (connection as RerankConnection).rerank(config, sent, ctx.signal),
           );
           return { ranking: valid(ranking, request.documents.length) };
         } catch (error) {

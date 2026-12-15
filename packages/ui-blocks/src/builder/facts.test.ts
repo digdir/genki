@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blockIds } from './catalogue.js';
 import {
+  documentTypes,
   factsFromDefinition,
   factsFromModels,
   modelRowsFromDefinition,
@@ -67,6 +68,7 @@ describe('the service facts', () => {
 describe('the blocks a service is offered', () => {
   it('offers kunnskapsassistenten every built block', () => {
     expect(offered('kunnskapsassistenten')).toEqual([
+      'projects',
       'threads',
       'settings',
       'chat',
@@ -121,7 +123,15 @@ describe('the blocks a service is offered', () => {
       planned: true,
       unmet: [],
     });
-    expect(offerOf('projects', facts('kunnskapsassistenten')).unmet).toEqual(['genki:projects']);
+  });
+
+  it('offers Projects only where the frontend keeps conversations, as Threads', () => {
+    const without = factsFromModels(models, 'kunnskapsassistenten', { channels: ['facets'] });
+    if (!without) throw new Error('no facts');
+    expect(offerOf('projects', without)).toMatchObject({
+      offered: false,
+      unmet: ['channel:conversations'],
+    });
   });
 });
 
@@ -179,6 +189,14 @@ describe('the facts of a draft', () => {
     expect(offered).not.toContain('filter');
   });
 
+  it('reads a draft whose uploads.conversation is on as taking documents, as the old runtimeDocuments', () => {
+    const draft = {
+      metadata: { id: 'svarhjelp', name: 'Svarhjelp' },
+      spec: { exposure: { chat: true }, uploads: { conversation: true } },
+    };
+    expect(factsFromDefinition(draft, given)?.documents).toBe(true);
+  });
+
   it('names a draft by its name when it has no id yet, and finds a dataset without a tenant in its own', () => {
     const facts = factsFromDefinition(draftWithDocuments, given);
     expect(facts?.service).toBe('vedleggsleser');
@@ -193,6 +211,22 @@ describe('the facts of a draft', () => {
   it('knows nothing of a draft without an id or a name', () => {
     expect(factsFromDefinition({ spec: { output: { kind: 'answer' } } }, given)).toBeUndefined();
     expect(modelRowsFromDefinition(undefined)).toEqual([]);
+  });
+
+  it('a draft that takes files in the conversation lists their types, so the preview offers «+»', () => {
+    const takes = (spec: Record<string, unknown>) =>
+      modelRowsFromDefinition({
+        metadata: { tenant: '991825827', id: 'svar' },
+        spec: {
+          exposure: { chat: true },
+          input: { accepts: ['text/plain', 'image/png'] },
+          ...spec,
+        },
+      })[0]?._documents;
+
+    expect(takes({ uploads: { conversation: true } })).toEqual({ accepts: documentTypes });
+    expect(takes({ knowledge: { runtimeDocuments: true } })).toEqual({ accepts: documentTypes });
+    expect(takes({})).toBeUndefined();
   });
 
   it('lists a draft as `/v1/models` rows, so the try view reads the same facts as the builder', () => {

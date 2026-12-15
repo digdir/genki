@@ -1,5 +1,6 @@
 export * from './schema.js';
 export * from './validate.js';
+export * from './technique.js';
 export * from './settings.js';
 export * from './compile.js';
 export * from './store.js';
@@ -22,3 +23,4 @@ export * from './block-code.js';
 export * from './block-look.js';
 export * from './block-source.js';
 export * from './block-spec.js';
+export * from './uploads.js';

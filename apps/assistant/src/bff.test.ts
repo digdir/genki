@@ -43,6 +43,11 @@ describe('sign-in through the BFF', () => {
     expect(await bffSignIn(fetcher).session()).toEqual({ kind: 'unavailable' });
   });
 
+  it('keeps to the BFF when the login service does not answer, never falling back to a browser login', async () => {
+    const { fetcher } = answering(503, { code: 'login-unavailable' }, 'application/problem+json');
+    expect(await bffSignIn(fetcher).session()).toEqual({ kind: 'unavailable' });
+  });
+
   it('takes JSON that does not describe a session as no BFF', async () => {
     expect(await bffSignIn(answering(200, { data: [] }).fetcher).session()).toEqual({
       kind: 'off',

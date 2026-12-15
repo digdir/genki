@@ -250,6 +250,38 @@ describe('listing models', () => {
     });
     expect(listed.text).toContain('not available: requires approval');
   });
+
+  it('says a candidate model is not released, with the price the playground options give', async () => {
+    const price = { inputPerThousand: 0, outputPerThousand: 0 };
+    const client: GenkiClient = {
+      tenant,
+      request: async <T>(_method: string, path: string) =>
+        (path.startsWith('/models')
+          ? { data: [] }
+          : {
+              models: [
+                {
+                  id: 'ai-gateway/ny',
+                  status: 'allowed',
+                  dataLocation: 'norway',
+                  candidate: true,
+                  price,
+                },
+              ],
+            }) as T,
+    };
+
+    const listed = await runTool(
+      adminTools,
+      'list_models',
+      {},
+      { client, spend: { budgetNok: 5, spentNok: 0 } },
+    );
+
+    expect(listed.text).toContain('ai-gateway/ny: allowed (candidate, not released');
+    expect(listed.text).toContain('0 kr in / 0 kr out');
+    expect(listed.data).toMatchObject({ models: [{ candidate: true, price }] });
+  });
 });
 
 describe('evaluating a change on the test set', () => {

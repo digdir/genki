@@ -95,12 +95,27 @@ export interface ServiceInputs {
   id: string;
   _files?: InputLimits;
   _media?: InputLimits;
+  _documents?: InputLimits;
 }
 
 export type ChatPart =
   | { type: 'text'; text: string }
   | { type: 'file'; file: { filename: string; file_data: string } }
+  | { type: 'image_url'; image_url: { url: string } }
   | { type: 'input_audio'; input_audio: { data: string; format: string } };
+
+/** A file sent in `genai_documents`. */
+export interface QuestionDocument {
+  name: string;
+  media_type: string;
+  data: string;
+}
+
+/** What a question to a published service carries besides its text: content parts and documents. */
+export interface QuestionFiles {
+  parts: ChatPart[];
+  documents: QuestionDocument[];
+}
 
 export type ModelWithFacts = ModelOption & Pick<BlockFacts, 'maker' | 'operator'>;
 

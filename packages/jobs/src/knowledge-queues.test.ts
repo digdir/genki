@@ -19,6 +19,16 @@ import {
 const sixHours = 6 * 60 * 60 * 1000;
 
 describe('the knowledge queues', () => {
+  it('gives an ingest attempt six hours, room for a full CELLAR listing that took about 110 minutes on 5 December 2026', () => {
+    // Acts took 79 minutes; COM got most of the way in 11; SWD, a little larger, is estimated at 15.
+    const fullCellarListingSeconds = (79 + 15 + 15) * 60;
+    expect(knowledgeIngestQueue.expireInSeconds).toBe(6 * 3600);
+    expect(knowledgeIngestQueue.expireInSeconds).toBeGreaterThanOrEqual(
+      3 * fullCellarListingSeconds,
+    );
+    expect(knowledgeIngestQueue.heartbeatSeconds).toBe(60);
+  });
+
   it('each queue runs with the contract ADR 0042 gives it', () => {
     const contract = (queue: (typeof knowledgePlatformQueues)[number]) => ({
       name: queue.name,
@@ -33,7 +43,7 @@ describe('the knowledge queues', () => {
       {
         name: 'knowledge.ingest',
         policy: 'exclusive',
-        expireInSeconds: 7200,
+        expireInSeconds: 6 * 3600,
         heartbeatSeconds: 60,
         retryLimit: 2,
         retryBackoff: true,

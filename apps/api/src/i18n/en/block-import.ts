@@ -36,6 +36,7 @@ export const blockImport = {
   mappedSubtle: 'Turned the muted text on {where} into variant: subtle',
   englishLeftOut: 'The texts are in bokmål only; add English in Design',
   buttonWithoutEvent: 'A button without data-genki-event became text',
+  tooManySettings: 'Links and pages past {max} settings became text',
   linkAsText: 'A link inside running text became text',
   bindOutsideFields: '{path} is not a field the design element can read, so it stays as text',
   eachOutsideFields: '{path} is not a list the design element can repeat',

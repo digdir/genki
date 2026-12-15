@@ -580,6 +580,30 @@ describe('what a screen reader hears of an answer on its way', () => {
   });
 });
 
+describe('the reading of a file sent with a question, to a screen reader (#1316)', () => {
+  const region = () => document.querySelector('[aria-live="polite"]')?.textContent;
+
+  it('says «Leser <file>» once in the polite region while the file is read, not each second', () => {
+    vi.useFakeTimers();
+    try {
+      const coming: ConversationAnswer = { ...answer, id: 'a3', text: '', status: 'streaming' };
+      const { rerender } = render(<Conversation turns={[question, coming]} />);
+      expect(region()).toBe('Henter svar.');
+
+      const reading = { ...coming, reading: { documents: ['rapport.pdf'], since: Date.now() } };
+      rerender(<Conversation turns={[question, reading]} />);
+      expect(region()).toBe('Leser rapport.pdf');
+      // The count goes on for the eye; the region keeps its words.
+      act(() => vi.advanceTimersByTime(3_000));
+      rerender(<Conversation turns={[question, { ...reading }]} />);
+      expect(region()).toBe('Leser rapport.pdf');
+      expect(document.querySelectorAll('[role="status"]')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('an answer that takes long', () => {
   const streaming: ConversationAnswer = { ...answer, id: 'a2', text: '', status: 'streaming' };
   const region = () => document.querySelector('[aria-live="polite"]')?.textContent;
@@ -625,6 +649,38 @@ describe('an answer that takes long', () => {
       expect(onStalled).not.toHaveBeenCalled();
       act(() => vi.advanceTimersByTime(1_000));
       expect(onStalled.mock.calls.map(([turn]) => turn.id)).toEqual(['a2']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a deep research turn warns only after its estimate plus half of it has passed', () => {
+    vi.useFakeTimers();
+    try {
+      const planned = { ...streaming, estimate: { seconds: 120, since: Date.now() } };
+      render(<Conversation turns={[question, planned]} />);
+      act(() => vi.advanceTimersByTime(90_000));
+      expect(line()?.textContent).toBe('1 min av ca. 2 min');
+      expect(region()).not.toBe('Dette tar lengre tid enn vanlig.');
+      act(() => vi.advanceTimersByTime(89_000));
+      expect(line()?.textContent).toBe('2 min av ca. 2 min');
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(line()?.textContent).toBe('Dette tar lengre tid enn anslått.');
+      expect(region()).toBe('Dette tar lengre tid enn anslått.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a deep research turn shows the time waited against its estimate while the estimate holds', () => {
+    vi.useFakeTimers();
+    try {
+      const planned = { ...streaming, estimate: { seconds: 120, since: Date.now() } };
+      const { rerender } = render(<Conversation turns={[question, planned]} />);
+      act(() => vi.advanceTimersByTime(40_000));
+      expect(line()?.textContent).toBe('40 s av ca. 2 min');
+      rerender(<Conversation turns={[question, { ...planned, text: 'Nkom' }]} />);
+      expect(line()?.textContent).toBe('40 s av ca. 2 min');
     } finally {
       vi.useRealTimers();
     }
@@ -710,6 +766,29 @@ describe('following an answer on its way', () => {
     act(() => resized?.());
     expect(box.top).toBe(1400);
     element.remove();
+  });
+
+  it('as the answer ends, moves at most a third of a view toward its end, so the last lines read stay in sight', () => {
+    const ends = (grownTo: number) => {
+      const { element, box } = column();
+      const streaming: ConversationAnswer = { ...answer, id: 'a2', status: 'streaming' };
+      const { rerender, unmount } = render(
+        <Conversation turns={[question, streaming]} scrollContainer={{ current: element }} />,
+      );
+      box.top = 900;
+      box.height = grownTo;
+      rerender(
+        <Conversation
+          turns={[question, { ...streaming, status: 'complete' }]}
+          scrollContainer={{ current: element }}
+        />,
+      );
+      unmount();
+      element.remove();
+      return box.top;
+    };
+    expect(ends(2400)).toBe(1067);
+    expect(ends(1500)).toBe(1000);
   });
 
   it('leaves a thread that opens with no answer on its way where it is', () => {
@@ -1016,5 +1095,51 @@ describe('the dev boards’ answer, `answerVariant="plain"` (dev-kilder-hoyre)',
     expect(document.querySelector('.uib-conversation-label')).toBeNull();
     expect(screen.queryByText('Kunnskapsassistenten')).toBeNull();
     expect(document.querySelector('.uib-answer')?.hasAttribute('data-plain')).toBe(true);
+  });
+});
+
+describe('Conversation: a table that fills in while the answer is written', () => {
+  const partial = {
+    title: { nb: 'Funn per dokument', en: 'Findings per document' },
+    origin: 'extracted' as const,
+    table: {
+      columns: [
+        { key: 'document', label: { nb: 'Dokument', en: 'Document' } },
+        { key: 'c0', label: { nb: 'Mål', en: 'Goal' } },
+      ],
+      rows: [{ document: 'Årsrapport 1', c0: 'Mer deling' }],
+    },
+    source: { cite: { nb: 'Kilde: 1 av 3 dokumenter så langt.', en: 'Source: 1 of 3.' } },
+  };
+  const writing: ConversationAnswer = {
+    kind: 'answer',
+    id: 'a2',
+    text: '',
+    status: 'streaming',
+    figures: [partial],
+  };
+
+  it('shows the rows found so far before the answer has any text', () => {
+    render(<Conversation turns={[question, writing]} now={now} />);
+
+    expect(screen.getByText('Mer deling')).toBeTruthy();
+  });
+
+  it('draws the rows found so far inside the answer card, in place of the skeleton', () => {
+    render(<Conversation turns={[question, writing]} now={now} />);
+
+    const card = document.querySelector('.uib-answer') as HTMLElement;
+    expect(within(card).getByText('Mer deling')).toBeTruthy();
+  });
+
+  it('leaves the figure to the answer once its text has come', () => {
+    render(
+      <Conversation
+        turns={[question, { ...writing, text: 'Rapportene peker mot mer deling (figur 1).' }]}
+        now={now}
+      />,
+    );
+
+    expect(screen.getAllByText('Mer deling')).toHaveLength(1);
   });
 });

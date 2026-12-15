@@ -80,6 +80,26 @@ export const blobContract: ContractSuite<BlobStore> = {
       },
     },
     {
+      name: 'deleteFolder removes a folder and nothing beside it',
+      run: async (store) => {
+        const base = folder();
+        await store.put({ tenant, path: `${base}/dok/a.txt` }, text('a'), 'text/plain');
+        await store.put({ tenant, path: `${base}/dok/del/b.txt` }, text('b'), 'text/plain');
+        await store.put({ tenant, path: `${base}/dok-2/c.txt` }, text('c'), 'text/plain');
+        await store.put({ tenant: other, path: `${base}/dok/a.txt` }, text('a'), 'text/plain');
+        await store.deleteFolder(tenant, `${base}/dok/`);
+        checkEqual(
+          (await store.list(tenant, `${base}/`)).map((b) => b.path),
+          [`${base}/dok-2/c.txt`],
+          'left in the tenant',
+        );
+        checkEqual((await store.list(other, `${base}/`)).length, 1, "the other tenant's file");
+        await store.deleteFolder(tenant, `${base}/dok/`);
+        for (const bad of ['', `${base}/dok`, '../ut/'])
+          await checkFailsWith(() => store.deleteFolder(tenant, bad), 'bad_key', `folder "${bad}"`);
+      },
+    },
+    {
       name: 'tenants never see each other',
       run: async (store) => {
         const path = `${folder()}/hemmelig.txt`;

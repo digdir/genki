@@ -40,7 +40,7 @@ export interface DatasetsMockOptions {
 
 const day = 86_400_000;
 const maxUploadBytes = 50 * 1024 * 1024;
-const uploadTypes = /\.(pdf|docx|txt|md|html?)$/i;
+const uploadTypes = /\.(pdf|docx|txt|md|html?|xhtml)$/i;
 
 const tomorrow = () => new Date(Date.now() + day).toISOString();
 

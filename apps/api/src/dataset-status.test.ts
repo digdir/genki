@@ -115,6 +115,7 @@ describe('the status of a dataset', () => {
         endedAt: '2026-10-07T10:00:00.000Z',
         stored: 2,
         skipped: 1,
+        failed: 0,
       },
       nextRunAt: '2026-10-08T01:00:00.000Z',
       updatedAt: '2026-10-07T10:00:00.000Z',
@@ -124,6 +125,31 @@ describe('the status of a dataset', () => {
       documents: null,
       chunks: null,
     });
+  });
+
+  it("counts the last run's failed documents as failed plus dead letters", async () => {
+    const pipeline = { id: 'p', spec: { enabled: true, source: { kind: 'upload' } } } as Pipeline;
+    const ended = {
+      id: 'r1',
+      dataset,
+      pipeline: 'p',
+      pipelineVersion: 1,
+      backend: 'index',
+      status: 'succeeded',
+      startedBy: 'kari',
+      startedAt: '2026-11-01T00:00:00.000Z',
+      endedAt: '2026-11-01T01:00:00.000Z',
+      report: { stored: 5, skipped: 3, failed: ['a.pdf', 'b.pdf'], failedDocuments: 4 },
+    } satisfies Execution;
+    const ingestion = {
+      list: async () => [pipeline],
+      executions: async () => [ended],
+      nextRunAt: async () => null,
+    } as unknown as IngestionService;
+
+    const status = await datasetStatus({ ingestion, countable: () => false }, item);
+
+    expect(status.lastExecution).toMatchObject({ stored: 5, skipped: 3, failed: 6 });
   });
 
   it('reads the document count from the search engine for a shared dataset genki cannot count in its own store', async () => {

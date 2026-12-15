@@ -14,6 +14,7 @@ import {
   type PayloadGuard,
   type PortContext,
   type PortProvider,
+  withUse,
 } from './index.js';
 import {
   gateContract,
@@ -370,6 +371,101 @@ describe('the gate', () => {
     expect(audit).toMatchObject([{ outcome: 'refused', refusal: 'guard' }]);
   });
 
+  it('tells every guard of a call that failed, and not of one that finished', async () => {
+    const failed: string[] = [];
+    const guard: PayloadGuard = {
+      request: (_call, body) => body,
+      failed: (call) => {
+        failed.push(call.model);
+      },
+    };
+    const gate = createGate();
+    const target = targetFor({}, 'model', 'chat', 'admitted');
+    await expect(
+      gate.call(contextFor({ guards: [guard] }, [], []), target, chat, { messages: ['hei'] }, () =>
+        Promise.reject(new Error('the provider is down')),
+      ),
+    ).rejects.toThrow('the provider is down');
+    expect(failed).toHaveLength(1);
+    await gate.call(
+      contextFor({ guards: [guard] }, [], []),
+      target,
+      chat,
+      { messages: ['hei'] },
+      async () => 'svar',
+    );
+    expect(failed).toHaveLength(1);
+  });
+
+  it('tells every guard of a streamed call that failed or was stopped early, once', async () => {
+    const failed: string[] = [];
+    const guard: PayloadGuard = {
+      request: (_call, body) => body,
+      failed: (call) => {
+        failed.push(call.model);
+      },
+    };
+    const gate = createGate();
+    const target = targetFor({}, 'model', 'chat', 'admitted');
+    const broken = gate.stream(
+      contextFor({ guards: [guard] }, [], []),
+      target,
+      chat,
+      { messages: ['hei'] },
+      async function* () {
+        yield { kind: 'delta' as const, text: 'sv' };
+        throw new Error('the stream broke');
+      },
+    );
+    await expect(
+      (async () => {
+        for await (const _chunk of broken) void _chunk;
+      })(),
+    ).rejects.toThrow('the stream broke');
+    expect(failed).toHaveLength(1);
+
+    const stream = gate.stream(
+      contextFor({ guards: [guard] }, [], []),
+      target,
+      chat,
+      { messages: ['hei'] },
+      async function* () {
+        yield { kind: 'delta' as const, text: 'svar' };
+        yield { kind: 'delta' as const, text: ' mer' };
+        yield { kind: 'done' as const, result: 'svar mer' };
+      },
+    );
+    const abandoned = stream[Symbol.asyncIterator]();
+    await abandoned.next();
+    await abandoned.return?.(undefined);
+    expect(failed).toHaveLength(2);
+  });
+
+  it('tells every guard when a request guard refuses the call', async () => {
+    const failed: string[] = [];
+    const reserving: PayloadGuard = {
+      request: (_call, body) => body,
+      failed: (call) => {
+        failed.push(call.model);
+      },
+    };
+    const refusing: PayloadGuard = {
+      request: () => {
+        throw new Error('over the cap');
+      },
+    };
+    await expect(
+      createGate().call(
+        contextFor({ guards: [reserving, refusing] }, [], []),
+        targetFor({}, 'model', 'chat', 'admitted'),
+        chat,
+        { messages: ['hei'] },
+        async () => 'svar',
+      ),
+    ).rejects.toThrow('over the cap');
+    expect(failed).toHaveLength(1);
+  });
+
   it('turns a refusal into the error the port gives', async () => {
     const target: GateTarget = {
       ...targetFor({ residency: 'global' }, 'model', 'chat', 'admitted'),
@@ -443,6 +539,18 @@ describe('the bar before real data', () => {
 });
 
 describe('use', () => {
+  it('a wrapper that adds its own options keeps the signal it was given', () => {
+    const given = new AbortController();
+    const own = new AbortController();
+
+    const alone = withUse({ signal: given.signal }, { guards: [] });
+    const both = withUse({ signal: given.signal }, { signal: own.signal });
+    given.abort();
+
+    expect(alone.signal).toBe(given.signal);
+    expect(both.signal?.aborted).toBe(true);
+  });
+
   it('hands the guards and the service residency to the port and writes kernel.gate.call to the audit log', async () => {
     const guard: PayloadGuard = { masker: tokenMasker() };
     const opened: PortContext[] = [];

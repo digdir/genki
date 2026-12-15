@@ -7,10 +7,32 @@ import {
   Paragraph,
   Textarea,
 } from '@digdir/designsystemet-react';
-import { useState } from 'react';
+import {
+  AttachmentList,
+  useAttachmentText,
+  type ComposerAttachment,
+  type ComposerAttachmentError,
+} from '@genai/ui-blocks';
+import '@genai/ui-blocks/styles.css';
+import { useRef, useState } from 'react';
 import type { ApiClient, PublishedRunResult } from '../../api';
+import { ApiError } from '../../api/error';
 import { Attachments } from '../../components/Attachments';
+import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
+import { mediaTypeOf, typeName } from '../shared/upload';
+import {
+  acceptedTypes,
+  filesPerQuestion,
+  fitsOneRequest,
+  kindOf,
+  questionFiles,
+  refusalOf,
+  refusalWords,
+  sharedMaxBytes,
+  type FileKind,
+  type Refusal,
+} from './published-files';
 
 interface Props {
   api: ApiClient;
@@ -18,27 +40,94 @@ interface Props {
   version: number | undefined;
 }
 
+// The chips' own refusals; a file over the count is shown as failed, as the hosted assistant does.
+const chipError: Record<Refusal, ComposerAttachmentError> = {
+  'wrong-type': 'wrong-type',
+  'too-large': 'too-large',
+  'too-many': 'failed',
+  'too-many-of-kind': 'unavailable',
+};
+
+interface Picked {
+  item: ComposerAttachment;
+  file?: File;
+  kind?: FileKind;
+}
+
 export const PublishedTest = ({ api, model, version }: Props) => {
   const t = useT();
+  const [row] = useAsync(
+    async (signal) =>
+      version === undefined
+        ? undefined
+        : (await api.blocks.serviceInputs(signal).catch(() => [])).find((m) => m.id === model),
+    [api, model, version],
+  );
+  const inputs = row.status === 'ready' ? row.data : undefined;
+  const accepts = acceptedTypes(inputs);
+  const chipText = useAttachmentText({
+    items: [],
+    onRemove: () => undefined,
+    types: accepts.map(typeName),
+    maxBytes: sharedMaxBytes(inputs),
+  });
+  const [picked, setPicked] = useState<readonly Picked[]>([]);
+  const count = useRef(0);
+  const picker = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const [textErr, setTextErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PublishedRunResult>();
   const [failed, setFailed] = useState('');
 
+  const addFiles = (files: File[]) => {
+    if (!inputs) return;
+    setPicked((before) => {
+      const taken = before.flatMap((one) => (one.kind ? [one.kind] : []));
+      const added = files.map((file): Picked => {
+        count.current += 1;
+        const id = `file-${count.current}`;
+        const refusal = refusalOf(inputs, file, taken);
+        const kind = kindOf(inputs, mediaTypeOf(file));
+        if (refusal || !kind)
+          return {
+            item: {
+              id,
+              name: file.name,
+              status: 'failed',
+              error: chipError[refusal ?? 'wrong-type'],
+            },
+          };
+        taken.push(kind);
+        return { item: { id, name: file.name, status: 'ready' }, file, kind };
+      });
+      return [...before, ...added];
+    });
+    setTextErr('');
+  };
+  const chosen = picked.flatMap((one) => (one.file ? [one.file] : []));
+
   const run = async () => {
     if (busy) return;
-    if (!text.trim()) {
-      setTextErr(t('serviceTest.queryRequired'));
+    if (!text.trim() && chosen.length === 0) {
+      setTextErr(t(accepts.length ? 'serviceTest.queryOrFile' : 'serviceTest.queryRequired'));
+      return;
+    }
+    if (!fitsOneRequest(chosen)) {
+      setResult(undefined);
+      setFailed(t('serviceTest.filesTooBig'));
       return;
     }
     setBusy(true);
     setResult(undefined);
     setFailed('');
     try {
-      setResult(await api.runPublished(model, text.trim()));
+      const files = inputs && chosen.length ? await questionFiles(inputs, chosen) : undefined;
+      setResult(await api.runPublished(model, text.trim(), files));
     } catch (error) {
-      setFailed(error instanceof Error ? error.message : String(error));
+      const code = error instanceof ApiError ? error.problem?.error : undefined;
+      const words = code ? refusalWords[code] : undefined;
+      setFailed(words ? t(words) : error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -72,6 +161,42 @@ export const PublishedTest = ({ api, model, version }: Props) => {
             />
             {textErr ? <Field.Description role="alert">{textErr}</Field.Description> : null}
           </Field>
+          {accepts.length ? (
+            <div className="stack-xs">
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                accept={accepts.join(',')}
+                aria-label={chipText.attach}
+                onChange={(e) => {
+                  addFiles([...(e.target.files ?? [])]);
+                  e.target.value = '';
+                }}
+              />
+              <Button
+                variant="secondary"
+                data-size="sm"
+                className="align-start"
+                onClick={() => picker.current?.click()}
+              >
+                {chipText.attach}
+              </Button>
+              <AttachmentList
+                items={picked.map((one) => one.item)}
+                error={(code) =>
+                  code === 'failed'
+                    ? t('serviceTest.fileTooMany', { max: filesPerQuestion })
+                    : code === 'unavailable'
+                      ? t('serviceTest.fileKindTooMany')
+                      : chipText.error(code)
+                }
+                onRemove={(id) => setPicked((before) => before.filter((one) => one.item.id !== id))}
+                onRetry={undefined}
+              />
+            </div>
+          ) : null}
           <Button
             variant="primary"
             data-size="sm"

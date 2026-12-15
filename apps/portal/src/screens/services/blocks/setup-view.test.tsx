@@ -51,7 +51,7 @@ const switchIn = (group: string, name: string) => {
 /** Fremgangsmåte in the content and the right panel, in Oppsett. */
 const inTwoPanels = () => {
   render(<Harness start={defaultLayout} />);
-  fireEvent.click(switchIn('Høyre', 'Fremgangsmåte'));
+  fireEvent.click(switchIn('Høyre panel', 'Fremgangsmåte'));
   fireEvent.click(screen.getByRole('radio', { name: 'Plasser' }));
 };
 
@@ -92,7 +92,7 @@ describe('«Fjern» in the preview’s Oppsett', () => {
   it('takes a block that stands in two panels out of the panel whose «Fjern» is pressed only', async () => {
     inTwoPanels();
     await remove('Fjern Fremgangsmåte fra feltet høyre');
-    expect(switchIn('Høyre', 'Fremgangsmåte').checked).toBe(false);
+    expect(switchIn('Høyre panel', 'Fremgangsmåte').checked).toBe(false);
     expect(switchIn('Midten', 'Fremgangsmåte').checked).toBe(true);
     expect(removeButtons()).toContain('Fjern Fremgangsmåte');
   });

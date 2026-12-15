@@ -3,31 +3,50 @@ import { defineNamespace } from '@genai/i18n';
 // The blocks', options', templates' and reasons' words are the UI blocks catalogue's `builder`.
 export const blocksUi = {
   builderBlocks: defineNamespace({
+    residencyWhy:
+      'Tjenesten tillater bare behandling i {where}. Det endres i Avansert, Risiko og sikkerhet.',
+    residencyAllow: 'Tillat {where}',
+    residencyAllowAnywhere: 'Tillat hvor som helst',
+    residencyNorwayModel: 'Bytt til en modell i Norge ({name})',
     sectionLabel: 'Utforming',
     tabChat: 'Samtale',
     tabBlocks: 'Designelementer',
-    tabTemplates: 'Maler',
+    tabTemplates: 'Struktur',
     tabTexts: 'Tekster',
-    leftLabel: 'Designelementer og maler',
+    leftLabel: 'Designelementer og struktur',
     paneBlocks: 'Designelementer',
     panePreview: 'Forhåndsvisning',
     intro:
       'Slå på designelementene du vil ha i hvert felt. Noen designelementer kan stå flere steder, de fleste bare ett sted om gangen.',
     usedIn: 'Står i feltet {panel}. Slår du det på her, flyttes det hit.',
     held: 'Valgt, men vises ikke ennå. {reasons} Det kommer når tjenesten har det den trenger.',
-    groupLeft: 'Venstre',
+    groupLeft: 'Venstre panel',
     groupMain: 'Midten',
-    groupRight: 'Høyre',
-    panelLeft: 'Venstre',
+    groupRight: 'Høyre panel',
+    panelLeft: 'Venstre panel',
     panelMain: 'Midten',
-    panelRight: 'Høyre',
+    panelRight: 'Høyre panel',
     panelLeftShort: 'Venstre',
     panelMainShort: 'Midten',
     panelRightShort: 'Høyre',
     plannedNote: '{block} kommer senere.',
+    filesWhole:
+      'Personen kan laste opp dokumenter med spørsmålet. Teknikken søker ikke i filer, så et dokument som er for langt til å leses helt, blir avvist.',
+    filesRemote: 'Ikke mulig: tjenesten svarer fra et annet system, som ikke får filene.',
+    keptOwn: 'Brukernes egne dokumenter',
+    keptOwnHelp:
+      'Hver innlogget person kan lagre egne dokumenter under «Dine dokumenter». Tjenesten søker i dem bare når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dokumentene, og de er de samme i alle tjenester i organisasjonen som har dette på.',
+    keptProjects: 'Dokumenter i prosjekter',
+    keptProjectsHelp:
+      'Hver innlogget person kan lagre dokumenter i sine egne prosjekter, der Prosjekter er plassert. Tjenesten søker i dem bare i det prosjektets samtaler, når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dem, og prosjektene er de samme i alle tjenester i organisasjonen som har Prosjekter.',
+    keptNotSearched:
+      'Brukernes egne dokumenter og Dokumenter i prosjekter: Av. Teknikken søker ikke, så den kan ikke søke i dokumenter personen har lagret.',
+    projectsNeedDocuments:
+      'Prosjektene får «Egne dokumenter» når «Dokumenter i prosjekter» er på under Valg for Samtale.',
+    keptNoSearch: 'Ikke mulig: teknikken søker ikke.',
     optionsFor: 'Valg for {block}',
     templatesIntro:
-      'Malene er vanlige sammensetninger av designelementene. Malen fyller feltene i forhåndsvisningen, og du kan bygge videre med designelementene. Å bytte mal erstatter oppsettet du har nå.',
+      'En struktur er en vanlig sammensetning av designelementene. Den fyller feltene i forhåndsvisningen, og du kan bygge videre med designelementene. Å bytte struktur erstatter oppsettet du har nå.',
     templateUse: 'Bruk {name}',
     templateNone: 'Ingen',
     previewTitle: 'Forhåndsvisning av tjenesten',
@@ -38,10 +57,12 @@ export const blocksUi = {
     tryHelp:
       'Prøv assistenten med kildene du valgte i skjemaet. Bare du ser utkastet til du publiserer.',
     tryLoading: 'Henter assistenten',
+    tryFrameTitle: 'Tjenesten slik den ser ut for brukerne, med utkastet',
+    tryFrameTitleInUse: 'Tjenesten slik den ser ut for brukerne, utgaven som er i bruk',
     tryNotReady:
       'Oppsettet er ikke klart til å prøves ennå. {problems} Fyll ut det som mangler i Oppsett, og prøv igjen. {notStored}',
     reload: 'Start samtalen på nytt',
-    noAddress: 'Forhåndsvisning',
+    noAddress: 'Testutgaven, forhåndsvisning',
     fullscreen: 'Vis større',
     exitFullscreen: 'Vis mindre',
     backToBuilder: 'Tilbake til byggeren',
@@ -55,7 +76,7 @@ export const blocksUi = {
     frameRight: 'Høyre',
     keptTitle: 'Et oppsett i denne nettleseren er ikke lagret',
     keptText:
-      'Før oppsettet ble lagret i utkastet, husket portalen det bare i nettleseren. Lagre det for å beholde det, eller forkast det og start fra malen.',
+      'Før oppsettet ble lagret i utkastet, husket portalen det bare i nettleseren. Lagre det for å beholde det, eller forkast det og start fra strukturen.',
     keptSave: 'Lagre',
     keptDiscard: 'Forkast',
     foreignTitle: 'Byggeren kan ikke endre dette oppsettet',

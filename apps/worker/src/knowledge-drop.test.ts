@@ -77,6 +77,7 @@ const now = () => new Date('2026-12-01T10:00:00Z');
 const work = (
   catalog: DatasetConfig[],
   store: ConfigEntryStore = new InMemoryConfigEntryStore(),
+  listingPages?: { dropDataset(scope: string, dataset: string): Promise<void> },
 ) => {
   const heavy = knowledgeHeavyWork(owner());
   return dropWork({
@@ -84,6 +85,7 @@ const work = (
     server: heavy,
     catalog: async (scope, id) => (await store.history('dataset', scope, id)).at(-1),
     drops: new PostgresDatasetDrops(platform),
+    ...(listingPages ? { listingPages } : {}),
     now,
   });
 };
@@ -276,6 +278,27 @@ describe('knowledge.drop', () => {
       { scope: ORG, dataset: id, version: 2, dropped_at: '2026-12-01T10:00:00.000Z' },
     ]);
     expect(await publishDataset(registry, 'arkiv')).toMatchObject({ ok: true });
+  }, 60_000);
+
+  it('deletes kept pages when their dataset is dropped', async () => {
+    const store = new InMemoryConfigEntryStore();
+    const registry = await catalogOn(store);
+    const id = `${ORG}/eu-sider`;
+    expect(await publishDataset(registry, 'eu-sider')).toMatchObject({ ok: true });
+    await filledDataset(id, 'g-20261201-dddddd');
+    expect(
+      await registry.remove({ kind: 'dataset', scope: ORG, id: 'eu-sider', ...change }),
+    ).toMatchObject({ ok: true });
+    const forgotten: [string, string][] = [];
+    const listingPages = {
+      dropDataset: async (scope: string, dataset: string) => {
+        forgotten.push([scope, dataset]);
+      },
+    };
+
+    await work([], store, listingPages).handler(job({ tenant: ORG, dataset: id }));
+
+    expect(forgotten).toEqual([[ORG, id]]);
   }, 60_000);
 
   it('a drop refuses a dataset whose latest catalog version is not a deletion', async () => {

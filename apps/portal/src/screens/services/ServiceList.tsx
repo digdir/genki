@@ -213,7 +213,7 @@ const ServiceRows = ({
                     {t(jobKey[r.job])}
                   </Tag>
                 </dd>
-                <dt>{t('serviceList.start')}</dt>
+                <dt>{t('v3Overview.startsFrom')}</dt>
                 <dd className="tag-row">
                   {r.start.length
                     ? r.start.map((s) => (
@@ -236,7 +236,7 @@ const ServiceRows = ({
                 ) : (
                   <>
                     <span className="services-usage numeric">{r.usage}</span>
-                    <span className="meta">{t('serviceList.perWeek', { unit: r.unit })}</span>
+                    <span className="meta">{t('v3Overview.listPeriod', { unit: r.unit })}</span>
                   </>
                 )}
                 <span className="meta">{t('serviceList.changed', { when: r.when, by: r.by })}</span>

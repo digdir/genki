@@ -217,6 +217,20 @@ describe('mcp tool source', () => {
     );
   });
 
+  it("a connection's tools are citable as sources only when the connection turns it on", async () => {
+    const off = await setup();
+    const on = await setup({}, { citable: true });
+    await off.source.sync(TENANT, 'saker');
+    await on.source.sync(TENANT, 'saker');
+
+    expect(off.source.resolve('saker.search-cases', '1', context().ctx)?.definition().citable).toBe(
+      undefined,
+    );
+    expect(on.source.resolve('saker.search-cases', '1', context().ctx)?.definition().citable).toBe(
+      true,
+    );
+  });
+
   it('pins the tools from every page, then calls one with the tenant credential and a session', async () => {
     const { source, seen } = await setup();
 

@@ -267,7 +267,9 @@ export const TypeList = ({
   const inUse = ofType.filter((b) => b.status === 'in_use');
   const inCatalogue = ofType.filter((b) => b.status !== 'in_use');
   const pool = catalogue ? inCatalogue : inUse;
-  const shown = pool.filter((b) => !q || `${b.name} ${b.description}`.toLowerCase().includes(q));
+  const matches = (b: CatalogItem) => !q || `${b.name} ${b.description}`.toLowerCase().includes(q);
+  const shown = pool.filter(matches);
+  const otherHits = q ? (catalogue ? inUse : inCatalogue).filter(matches).length : 0;
   const { skills, ownerOf, hrefOf } = useItemHref(api, tenant);
   const inUseSkills = new Set(inUse.map((b) => `${ownerOf(b) ?? tenant}/${b.id}`));
   const catalogueSkills = new Set(
@@ -323,9 +325,22 @@ export const TypeList = ({
             <Paragraph>
               {catalogue ? t('blockPages.noMatchCatalogueBody') : t('blockPages.noMatchInUseBody')}
             </Paragraph>
-            <Button variant="secondary" data-size="sm" onClick={() => set({ q: '' })}>
-              {t('blockTypes.resetSearch')}
-            </Button>
+            <div className="tag-row">
+              {otherHits ? (
+                <Button
+                  variant="primary"
+                  data-size="sm"
+                  onClick={() => set({ show: catalogue ? 'in-use' : 'catalogue' })}
+                >
+                  {t(catalogue ? 'blockTypes.otherHitsInUse' : 'blockTypes.otherHitsCatalogue', {
+                    count: otherHits,
+                  })}
+                </Button>
+              ) : null}
+              <Button variant="secondary" data-size="sm" onClick={() => set({ q: '' })}>
+                {t('blockTypes.resetSearch')}
+              </Button>
+            </div>
           </div>
         ) : (
           <ul className="bb-rows">

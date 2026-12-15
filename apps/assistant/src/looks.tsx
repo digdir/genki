@@ -6,6 +6,12 @@ export interface InterfaceLooks {
   blocks?: BuiltInLooks | undefined;
 }
 
+/** The look editions' words, and their variables' stylesheet, which is in the page while the look is drawn. */
+export interface Look {
+  blocks: BuiltInLooks;
+  sheet?: HTMLElement | undefined;
+}
+
 export const lookStylesheet = (css: string | null | undefined) =>
   css && /^\/v1\/looks\/[0-9a-f]{64}\.css$/.test(css) ? `/api${css}` : undefined;
 
@@ -19,17 +25,19 @@ const loaded = (doc: Document, href: string) =>
     doc.head.append(link);
   });
 
-/** The scope that gives the assistant its look editions, once their stylesheet has loaded. */
-export const loadLook = async (looks: InterfaceLooks, doc: Document) => {
+/** The look editions the interface names, once their stylesheet from genki has loaded. */
+export const loadLook = async (looks: InterfaceLooks, doc: Document): Promise<Look> => {
   const href = lookStylesheet(looks.css);
-  const link = href ? await loaded(doc, href) : undefined;
-  const blocks = looks.blocks ?? {};
-  const LookScope = ({ children }: { children: ReactNode }) => {
-    useEffect(() => {
-      if (link) doc.head.append(link);
-      return () => link?.remove();
-    }, []);
-    return <BuiltInTextScope looks={blocks}>{children}</BuiltInTextScope>;
-  };
-  return LookScope;
+  return { blocks: looks.blocks ?? {}, sheet: href ? await loaded(doc, href) : undefined };
+};
+
+/** Gives the assistant its look editions: their words around it, their stylesheet in the page's head. */
+export const LookScope = ({ look, children }: { look: Look | undefined; children: ReactNode }) => {
+  const sheet = look?.sheet;
+  useEffect(() => {
+    if (!sheet) return;
+    sheet.ownerDocument.head.append(sheet);
+    return () => sheet.remove();
+  }, [sheet]);
+  return <BuiltInTextScope looks={look?.blocks}>{children}</BuiltInTextScope>;
 };

@@ -110,11 +110,11 @@ describe('the service draft template', () => {
     expect(body.definition.spec.improve).toEqual({ allow: ['instructions'] });
   });
 
-  it('picks the first enabled model with the capabilities the strategy needs, with its residency', async () => {
+  it('picks the first enabled model with the capabilities the strategy needs, allowing EU/EEA even when it runs in Norway', async () => {
     const { request } = await boot();
     const { body } = await template(request);
 
-    expect(body.definition.spec.model).toEqual({ primary: 'fake/b-norsk', residency: 'norway' });
+    expect(body.definition.spec.model).toEqual({ primary: 'fake/b-norsk', residency: 'eu' });
   });
 
   it('prefers the cheapest priced model over the first by id', async () => {

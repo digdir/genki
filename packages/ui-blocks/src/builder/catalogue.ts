@@ -24,7 +24,6 @@ export type Zone = (typeof zones)[number];
 export const needWords = [
   'service:chat',
   'service:datasets|documents',
-  'service:documents',
   'service:filter-fields',
   'service:steps',
   'service:variants',
@@ -32,7 +31,6 @@ export const needWords = [
   'channel:facets',
   'channel:feedback',
   'component:sources|document-view',
-  'genki:projects',
 ] as const;
 export type Need = (typeof needWords)[number];
 
@@ -79,6 +77,11 @@ export type BlockOption =
       status?: 'planned';
       /** The looks that draw it; without, every look. In another look it is not in force. */
       looks?: readonly Look[];
+      /**
+       * Not a layout setting: the switch is this field of the service definition, which the
+       * builder writes, and the layout's value is never in force.
+       */
+      definition?: 'spec.uploads.conversation';
     }
   | {
       id: string;
@@ -118,13 +121,13 @@ export const blockCatalogue: readonly BlockSpec[] = [
   {
     id: 'projects',
     zones: ['primary'],
-    // Last in Venstre, under Innstillinger, while it is «kommer».
-    order: { primary: 4 },
-    members: [],
-    needs: ['genki:projects'],
+    // «Prosjekter» is one link under «Ny tråd» (V1), opening the projects page (V3).
+    order: { primary: 0 },
+    members: ['Projects', 'ProjectList', 'ProjectForm', 'ProjectPage', 'MoveThread'],
+    needs: ['channel:conversations'],
     covers: ['organise-work'],
     options: [],
-    status: 'planned',
+    status: 'built',
   },
   {
     id: 'threads',
@@ -174,19 +177,20 @@ export const blockCatalogue: readonly BlockSpec[] = [
         needs: ['component:sources|document-view'],
       },
       { id: 'suggestions', kind: 'switch', default: true },
-      // The next look draws no follow-ups: no board has them.
-      { id: 'followUps', kind: 'switch', default: true, looks: ['current'] },
+      { id: 'followUps', kind: 'switch', default: false },
       { id: 'disclaimer', kind: 'switch', default: true },
       { id: 'copy', kind: 'switch', default: true },
       // Off by default, as in kunnskapsassistenten since 6 October (AnswerActions' `feedback`).
       { id: 'feedback', kind: 'switch', default: false, needs: ['channel:feedback'] },
       { id: 'variantPicker', kind: 'switch', default: true, needs: ['service:variants'] },
+      { id: 'refine', kind: 'switch', default: false },
+      // «Filer i samtalen» (#1170 Q6): the definition's `spec.uploads.conversation`, offered where
+      // the service's strategy searches (`strategySearchesFiles` in @genai/definitions).
       {
         id: 'attachments',
         kind: 'switch',
         default: false,
-        needs: ['service:documents'],
-        status: 'planned',
+        definition: 'spec.uploads.conversation',
       },
     ],
     status: 'built',

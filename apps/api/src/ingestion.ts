@@ -1,5 +1,11 @@
 import type { Principal, Usage } from '@genai/contracts';
 import {
+  defaultStrategy,
+  cellarNarrowing,
+  cellarOnKnowledgeOnly,
+  stortingetOnKnowledgeOnly,
+  chunkStrategyKinds,
+  isPartsStrategy,
   knowledgeSourceRefusal,
   kudosNarrowing,
   partsChunkingRefusal,
@@ -357,6 +363,10 @@ export type PipelineResult =
   | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean };
 
 const kind = 'ingestion-pipeline';
+
+/** Why a saved pipeline on the knowledge database keeps its chunking (issue 139). */
+export const chunkingLockMessage =
+  "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with";
 const scheduleKind = 'ingestion-schedule';
 const deleteHoldKind = 'dataset-delete';
 const scheduleActor = 'platform:ingestion-schedule';
@@ -600,6 +610,27 @@ export class IngestionService {
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
+  /** A dataset's default strategy, parts kinds and locked pipelines, deleted ones too (issue 1276). */
+  async chunking(scope: string, dataset: string) {
+    const onKnowledge = this.options.jobs?.runsAsJobs(dataset) ?? false;
+    const refused = partsChunkingRefusal(
+      { chunking: pipelineSpec.shape.chunking.parse({ strategy: defaultStrategy(true) }) },
+      onKnowledge,
+    );
+    const kinds = Object.keys(chunkStrategyKinds).filter((k) => isPartsStrategy({ kind: k }));
+    return {
+      default: defaultStrategy(onKnowledge),
+      parts: refused
+        ? { available: false, reason: refused.message, kinds }
+        : { available: true, kinds },
+      locked: Object.fromEntries(
+        onKnowledge
+          ? (await this.pipelineIdsEver(scope, dataset)).map((id) => [id, chunkingLockMessage])
+          : [],
+      ) as Record<string, string>,
+    };
+  }
+
   async pipelineIdsEver(scope: string, dataset: string): Promise<string[]> {
     return (await this.options.store.latest({ kind, scope }))
       .filter((e) => e.id.startsWith(`${dataset}#`))
@@ -626,11 +657,13 @@ export class IngestionService {
     by: string;
     reason: string;
     ifVersion?: number;
+    /** An engine switch's rebuild or roll back: the chunking follows the generation (issue 1237). */
+    rechunk?: true;
   }): Promise<PipelineResult> {
     return this.#serial(async () => {
       if (!slug.safeParse(input.id).success)
         return { ok: false, errors: [{ path: 'id', message: 'not a valid id' }] };
-      const parsed = pipelineSpec.safeParse(input.spec);
+      const parsed = pipelineSpec.safeParse(await this.#withStrategy(input));
       if (!parsed.success)
         return {
           ok: false,
@@ -639,11 +672,18 @@ export class IngestionService {
             message: i.message,
           })),
         };
+      const onKnowledge = this.options.jobs?.runsAsJobs(input.dataset) ?? false;
       const refused =
-        partsChunkingRefusal(parsed.data, this.options.jobs?.runsAsJobs(input.dataset) ?? false) ??
-        (await this.#kudosNarrowing(input, parsed.data)) ??
+        partsChunkingRefusal(parsed.data, onKnowledge) ??
+        (parsed.data.source.kind === 'cellar' && !onKnowledge
+          ? { path: 'spec.source.kind', message: cellarOnKnowledgeOnly }
+          : undefined) ??
+        (parsed.data.source.kind === 'stortinget' && !onKnowledge
+          ? { path: 'spec.source.kind', message: stortingetOnKnowledgeOnly }
+          : undefined) ??
+        (await this.#narrowing(input, parsed.data)) ??
         (this.options.jobs?.runsAsJobs(input.dataset)
-          ? await this.#knowledgeRefusal(input, parsed.data)
+          ? await this.#knowledgeRefusal(input, parsed.data, input.rechunk === true)
           : undefined);
       if (refused) return { ok: false, errors: [refused] };
       try {
@@ -672,21 +712,52 @@ export class IngestionService {
   }
 
   /**
-   * A Kudos slice only grows, whatever engine its dataset is on: an engine switch fills the knowledge
-   * database while the dataset is still on its old engine, and two complete listings delete what a
-   * narrower slice leaves out. Compared with the last version saved, deleted or not.
+   * A spec that names no chunking strategy takes the one its pipeline was saved with, so a saved
+   * pipeline keeps chunking as before; a new pipeline takes the default of its dataset's engine
+   * (issue 1275). The strategy is stored with the spec, so a later default never reaches it.
    */
-  async #kudosNarrowing(
-    input: { scope: string; dataset: string; id: string },
-    spec: PipelineSpec,
-  ): Promise<{ path: string; message: string } | undefined> {
-    if (spec.source.kind !== 'kudos') return undefined;
+  async #withStrategy(input: { scope: string; dataset: string; id: string; spec: unknown }) {
+    const spec = input.spec;
+    if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return spec;
+    // Only a chunking left out takes a strategy: a null one is the schema's to refuse.
+    const given = (spec as { chunking?: unknown }).chunking;
+    const chunking = given === undefined ? {} : given;
+    if (typeof chunking !== 'object' || chunking === null || Array.isArray(chunking)) return spec;
+    if ((chunking as { strategy?: unknown }).strategy !== undefined) return spec;
     const previous = (
       await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
     ).at(-1);
     const before = previous ? pipelineSpec.safeParse(previous.spec) : undefined;
-    return before?.success && before.data.source.kind === 'kudos'
-      ? kudosNarrowing(before.data.source, spec.source)
+    const strategy = before?.success
+      ? before.data.chunking.strategy
+      : defaultStrategy(this.options.jobs?.runsAsJobs(input.dataset) ?? false);
+    return { ...spec, chunking: { ...chunking, strategy } };
+  }
+
+  /**
+   * A Kudos or CELLAR slice only grows, whatever engine its dataset is on: an engine switch fills
+   * the knowledge database while the dataset is still on its old engine, and two complete listings
+   * delete what a narrower slice leaves out. Compared with the last version of the same kind saved,
+   * deleted or not, so a change to another kind and back narrows nothing either.
+   */
+  async #narrowing(
+    input: { scope: string; dataset: string; id: string },
+    spec: PipelineSpec,
+  ): Promise<{ path: string; message: string } | undefined> {
+    if (spec.source.kind !== 'kudos' && spec.source.kind !== 'cellar') return undefined;
+    const sourceKind = spec.source.kind;
+    const before = (
+      await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
+    )
+      .map((version) => pipelineSpec.safeParse(version.spec))
+      .findLast((parsed) => parsed.success && parsed.data.source.kind === sourceKind);
+    if (!before?.success) return undefined;
+    if (spec.source.kind === 'kudos')
+      return before.data.source.kind === 'kudos'
+        ? kudosNarrowing(before.data.source, spec.source)
+        : undefined;
+    return before.data.source.kind === 'cellar'
+      ? cellarNarrowing(before.data.source, spec.source)
       : undefined;
   }
 
@@ -698,6 +769,7 @@ export class IngestionService {
   async #knowledgeRefusal(
     input: { scope: string; dataset: string; id: string },
     spec: PipelineSpec,
+    rechunk = false,
   ): Promise<{ path: string; message: string } | undefined> {
     const source = knowledgeSourceRefusal(spec.source.kind);
     if (source) return { path: 'spec.source.kind', message: source };
@@ -705,7 +777,7 @@ export class IngestionService {
       return {
         path: 'spec.phrases',
         message:
-          'search phrases cannot fill a dataset on the knowledge database until recipes hold them',
+          'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them',
       };
     const others = (await this.options.store.latest({ kind, scope: input.scope })).filter(
       (e) =>
@@ -725,11 +797,14 @@ export class IngestionService {
       await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
     ).at(-1);
     const before = previous ? pipelineSpec.safeParse(previous.spec) : undefined;
-    if (before?.success && JSON.stringify(before.data.chunking) !== JSON.stringify(spec.chunking))
+    if (
+      !rechunk &&
+      before?.success &&
+      JSON.stringify(before.data.chunking) !== JSON.stringify(spec.chunking)
+    )
       return {
         path: 'spec.chunking',
-        message:
-          "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with",
+        message: chunkingLockMessage,
       };
     return undefined;
   }

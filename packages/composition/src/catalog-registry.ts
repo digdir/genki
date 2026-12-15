@@ -9,6 +9,7 @@ import {
   residencies,
   type Residency,
 } from '@genai/port-model';
+import { catalogDatasetFields } from '@genai/port-knowledge';
 import { z } from 'zod';
 import {
   appendVersion,
@@ -141,6 +142,17 @@ export interface CatalogRegistryOptions {
   now?: () => Date;
 }
 
+export const datasetEditsKind = 'dataset-edits';
+
+export type DatasetDriftState = 'in-sync' | 'drifted' | 'removed';
+
+export interface DatasetDriftItem {
+  id: string;
+  state: DatasetDriftState;
+  published?: { version: number; by: string; at: string; reason: string };
+  differences?: { field: string; git?: unknown; live?: unknown }[];
+}
+
 export type CatalogResult =
   { ok: true; item: CatalogItem } | { ok: false; errors: CatalogProblem[]; conflict?: boolean };
 
@@ -168,6 +180,12 @@ const registryOnly: Partial<Record<CatalogKind, string[]>> = {
   dataset: ['facets', 'searchScope'],
   model: ['release'],
 };
+
+const knownDatasetFields = new Set([...catalogDatasetFields, ...(registryOnly.dataset ?? [])]);
+
+/** Stored dataset fields a later version added: kept in the entry, left out of the run catalog. */
+export const unknownDatasetFields = (spec: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(spec).filter(([k]) => !knownDatasetFields.has(k)));
 
 export const datasetSearchScopes = ['tenant', 'all'] as const;
 export type DatasetSearchScope = (typeof datasetSearchScopes)[number];
@@ -201,6 +219,31 @@ const publicHost = (raw: unknown): string | undefined => {
 
 const keyOf = (kind: string, id: string) => `${kind}\u0000${id}`;
 
+const canonical = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.length === 0 ? undefined : value.map(canonical);
+  if (value === null || typeof value !== 'object') return value;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .map(([k, v]) => [k, canonical(v)] as const)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
+};
+
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+
+const fieldsOf = (...specs: Record<string, unknown>[]) => [
+  ...new Set(specs.flatMap((spec) => Object.keys(spec))),
+];
+
+const differing = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  fieldsOf(a, b).filter((field) => !same(a[field], b[field]));
+
+const overlay = (git: Record<string, unknown>, own: Record<string, unknown>, fields: string[]) => ({
+  ...omit(git, fields),
+  ...Object.fromEntries(fields.filter((f) => f in own).map((f) => [f, own[f]])),
+});
+
 const timeOf = (entry: ConfigEntry<unknown>) => new Date(entry.at).getTime();
 
 const endpointsFirst = (a: ConfigEntry<unknown>, b: ConfigEntry<unknown>) =>
@@ -216,6 +259,11 @@ interface Slot {
   version: number;
   entry?: ConfigEntry<unknown>;
 }
+
+const editedFields = (spec: unknown) => {
+  const fields = record(spec).fields;
+  return Array.isArray(fields) ? fields.map(String) : [];
+};
 
 const seedSlots = (seed: CatalogSeed): Map<string, Slot> => {
   const slots = new Map<string, Slot>();
@@ -252,9 +300,12 @@ export class CatalogRegistry {
   #slots = new Map<string, Slot>();
   #skipped: SkippedCatalogEntry[] = [];
   #derived = new Map<string, string>();
+  #seed: Map<string, Slot>;
+  #edits = new Map<string, string[]>();
 
   constructor(options: CatalogRegistryOptions) {
     this.#options = options;
+    this.#seed = seedSlots(options.seed);
     this.#slots = seedSlots(options.seed);
   }
 
@@ -277,6 +328,11 @@ export class CatalogRegistry {
       .filter((e) => catalogKinds.includes(e.kind as CatalogKind))
       .sort(endpointsFirst);
     this.#derived = new Map(derived.map((d) => [keyOf(d.kind, d.id), d.reason] as const));
+    this.#edits = new Map(
+      latest
+        .filter((e) => e.kind === datasetEditsKind && e.scope === platformScope && !e.deleted)
+        .map((e) => [keyOf('dataset', e.id), editedFields(e.spec)] as const),
+    );
     this.#skipped = await this.#markUnused(this.#replay(slots, entries), slots);
     this.#slots = slots;
     this.#report();
@@ -338,6 +394,10 @@ export class CatalogRegistry {
       });
     for (const slot of this.#slots.values()) {
       if (slot.kind !== 'dataset') continue;
+      const git = this.#gitSpec(slot.kind, slot.scope, slot.id);
+      const kept = git && slot.entry ? differing(slot.spec, git) : [];
+      if (kept.length > 0)
+        log('catalog dataset kept', { level: 'info', dataset: slot.id, fields: kept.sort() });
       const endpoint = String(slot.spec.endpoint ?? '');
       const engine = this.#slots.get(keyOf('knowledge-endpoint', endpoint))?.spec.engine;
       log('catalog dataset endpoint', {
@@ -364,11 +424,73 @@ export class CatalogRegistry {
       kind: entry.kind as CatalogKind,
       id: entry.id,
       scope: entry.scope,
-      spec: record(entry.spec),
+      spec: this.#followingGit(
+        entry.kind as CatalogKind,
+        entry.scope,
+        entry.id,
+        record(entry.spec),
+      ),
       origin: 'api',
       version: entry.version,
       entry,
     });
+  }
+
+  #gitSpec(kind: CatalogKind, scope: string, id: string) {
+    if (kind !== 'dataset' || scope !== platformScope) return undefined;
+    return this.#seed.get(keyOf(kind, id))?.spec;
+  }
+
+  #followingGit(kind: CatalogKind, scope: string, id: string, spec: Record<string, unknown>) {
+    const git = this.#gitSpec(kind, scope, id);
+    const fields = this.#edits.get(keyOf(kind, id));
+    return git && fields ? { ...overlay(git, spec, fields), ...unknownDatasetFields(spec) } : spec;
+  }
+
+  #editedAfter(
+    kind: CatalogKind,
+    scope: string,
+    id: string,
+    spec: Record<string, unknown>,
+    fields: string[] | undefined,
+  ) {
+    const git = this.#gitSpec(kind, scope, id);
+    if (!git) return undefined;
+    const existing = this.#slots.get(keyOf(kind, id));
+    const before = existing?.spec ?? git;
+    const earlier =
+      this.#edits.get(keyOf(kind, id)) ?? (existing?.entry ? differing(before, git) : []);
+    const changed = differing(spec, before).filter(
+      (f) => !fields || fields.includes(f) || f === 'generation',
+    );
+    return [...new Set([...earlier, ...changed])].filter((f) => !same(spec[f], git[f])).sort();
+  }
+
+  async datasetDrift(): Promise<DatasetDriftItem[]> {
+    const items: DatasetDriftItem[] = [];
+    for (const git of this.#seed.values()) {
+      if (git.kind !== 'dataset') continue;
+      const slot = this.#slots.get(keyOf(git.kind, git.id));
+      const entry =
+        slot?.entry ?? (slot ? undefined : (await this.history('dataset', git.id)).at(-1));
+      const published = entry
+        ? { version: entry.version, by: entry.by, at: entry.at, reason: entry.reason }
+        : undefined;
+      if (!slot) {
+        items.push({ id: git.id, state: 'removed', ...(published ? { published } : {}) });
+        continue;
+      }
+      const differences = differing(slot.spec, git.spec)
+        .sort()
+        .map((field) => ({ field, git: git.spec[field], live: slot.spec[field] }));
+      items.push({
+        id: git.id,
+        state: differences.length === 0 ? 'in-sync' : 'drifted',
+        ...(published ? { published } : {}),
+        ...(differences.length > 0 ? { differences } : {}),
+      });
+    }
+    return items.sort((a, b) => a.id.localeCompare(b.id));
   }
 
   #compose(slots: Map<string, Slot>): EffectiveCatalogs {
@@ -379,7 +501,11 @@ export class CatalogRegistry {
       prices: {},
     };
     for (const slot of slots.values()) {
-      const spec = omit(slot.spec, registryOnly[slot.kind] ?? []);
+      const stored =
+        slot.kind === 'dataset' && slot.origin === 'api'
+          ? Object.keys(unknownDatasetFields(slot.spec))
+          : [];
+      const spec = omit(slot.spec, [...(registryOnly[slot.kind] ?? []), ...stored]);
       const group = groupOf[slot.kind];
       if (group === 'prices') {
         out.prices[slot.id] = spec as EffectiveCatalogs['prices'][string];
@@ -672,6 +798,7 @@ export class CatalogRegistry {
     ifVersion?: number;
     /** Only an engine switch's activation moves a dataset onto the knowledge server (ADR 0025). */
     movedBySwitch?: boolean;
+    fields?: string[];
   }): Promise<CatalogResult> {
     return this.#serial(async () => {
       const id = this.qualify(input.scope, input.id);
@@ -712,30 +839,48 @@ export class CatalogRegistry {
             },
           ],
         };
+      const stored =
+        input.kind === 'dataset' && existing ? unknownDatasetFields(existing.spec) : {};
       const { spec, errors } = this.#normalize(
         input.kind,
         input.scope,
-        record(input.spec),
+        { ...stored, ...record(input.spec) },
         this.#slots,
         id,
       );
       if (errors.length > 0) return { ok: false, errors };
       if (input.kind === 'dataset') {
+        // Only a field the entry already stores, with the value it stores, may be one this version does not know.
+        const refused = Object.entries(unknownDatasetFields(spec)).flatMap(([field, value]) =>
+          !Object.hasOwn(stored, field)
+            ? [{ path: `spec.${field}`, message: `unknown dataset field ${field}` }]
+            : same(value, stored[field])
+              ? []
+              : [
+                  {
+                    path: `spec.${field}`,
+                    message: `${field} is not a field this version can change`,
+                  },
+                ],
+        );
+        if (refused.length > 0) return { ok: false, errors: refused };
         const problem = this.#nameGeneration(spec, existing?.spec, input.movedBySwitch === true);
         if (problem) return { ok: false, errors: [problem] };
       }
+      const edited = this.#editedAfter(input.kind, input.scope, id, spec, input.fields);
+      const git = this.#gitSpec(input.kind, input.scope, id);
       const candidate = new Map(this.#slots);
       candidate.set(keyOf(input.kind, id), {
         kind: input.kind,
         id,
         scope: input.scope,
-        spec,
+        spec: git && edited ? overlay(git, spec, edited) : spec,
         origin: 'api',
         version: (existing?.version ?? 0) + 1,
       });
       const problems = this.#check(candidate, groupOf[input.kind]);
       if (problems.length > 0) return { ok: false, errors: problems };
-      return this.#commit(input, id, spec, false);
+      return this.#commit(input, id, spec, false, edited);
     });
   }
 
@@ -874,6 +1019,7 @@ export class CatalogRegistry {
     id: string,
     spec: Record<string, unknown>,
     deleted: boolean,
+    edited?: string[],
   ): Promise<CatalogResult> {
     const history = await this.#options.store.history(input.kind, input.scope, id);
     const current = history.at(-1)?.version ?? 0;
@@ -893,6 +1039,19 @@ export class CatalogRegistry {
       reason: input.reason,
       at: (this.#options.now?.() ?? new Date()).toISOString(),
     });
+    if (edited && !same(edited, this.#edits.get(keyOf(input.kind, id)) ?? null)) {
+      await appendVersion(this.#options.store, {
+        kind: datasetEditsKind,
+        scope: input.scope,
+        id,
+        spec: { fields: edited },
+        deleted: false,
+        by: input.by,
+        reason: input.reason,
+        at: saved.at,
+      });
+      this.#edits.set(keyOf(input.kind, id), edited);
+    }
     this.#place(this.#slots, saved);
     await this.#options.apply(this.effective());
     const slot = this.#slots.get(keyOf(input.kind, id));

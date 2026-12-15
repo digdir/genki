@@ -24,7 +24,7 @@ export const evalSlotLimitsFromEnv = (
   };
 };
 
-export const defaultShutdownGraceMs = 100_000;
+export const defaultShutdownGraceMs = 320_000;
 
 export const shutdownGraceFromEnv = (env: Record<string, string | undefined>) =>
   positive(env.SHUTDOWN_GRACE_MS) ?? defaultShutdownGraceMs;

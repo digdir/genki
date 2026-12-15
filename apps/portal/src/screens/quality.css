@@ -372,14 +372,6 @@
   border-radius: var(--ds-border-radius-lg);
 }
 
-.too-few {
-  padding: 14px 16px;
-  border-radius: var(--ds-border-radius-lg);
-  background: var(--ds-color-neutral-background-tinted);
-  font-size: 15px;
-  line-height: 1.5;
-}
-
 .feedback-q {
   font-size: 16px;
   font-weight: 500;

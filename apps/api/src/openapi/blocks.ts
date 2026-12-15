@@ -303,7 +303,13 @@ export const blockRoutes: RouteConfig[] = [
               zone: zone.optional().openapi({
                 description: "Where it stands; where it stood, or the edition's first zone",
               }),
-              settings: z.record(z.string(), z.union([z.boolean(), z.string()])).optional(),
+              settings: z
+                .record(z.string(), z.union([z.boolean(), z.string()]))
+                .optional()
+                .openapi({
+                  description:
+                    "Values for the edition's props, and text.<key> to replace a bokmål text of the edition in every language; a setting on an address prop is an https address or a path on the site",
+                }),
             }),
           },
         },
@@ -318,7 +324,7 @@ export const blockRoutes: RouteConfig[] = [
       ),
       409: problem('The draft was changed by someone else'),
       422: problem(
-        'The service has no layout, the edition cannot stand there, or a setting is not one of its props',
+        'The service has no layout, the edition cannot stand there, or a setting is not one of its props or texts or not of its type',
       ),
     },
   }),

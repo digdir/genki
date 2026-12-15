@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Event, Principal } from '@genai/contracts';
 import { mediaRefKind, type MediaOutputConfig } from '@genai/kernel';
 import { descriptorRegistry, loadDescriptors, parseDescriptor } from '@genai/operations';
+import { InMemoryBlobStore } from '@genai/port-blob';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { bootPlatform, digdir } from './testkit.js';
 import { toTimeline } from './timeline.js';
@@ -126,8 +127,10 @@ const boot = async (mediaOutput?: MediaOutputConfig) => {
         },
   );
   servers.push(server);
+  const blobs = new InMemoryBlobStore();
   const booted = await bootPlatform({
     people,
+    blobStore: blobs,
     descriptors: descriptorRegistry([
       ...loadDescriptors().list(),
       parseDescriptor(imageYaml),
@@ -176,7 +179,7 @@ const boot = async (mediaOutput?: MediaOutputConfig) => {
       })
     ).status,
   ).toBe(200);
-  return { ...booted, server };
+  return { ...booted, blobs, server };
 };
 
 type Booted = Awaited<ReturnType<typeof boot>>;
@@ -419,6 +422,23 @@ describe('the media route', () => {
     const unknown = await booted.send(`/v1/tasks/${task}/media/none`, 'saksbehandling');
     expect([other.status, nobody.status, unknown.status]).toEqual([404, 401, 404]);
     expect(await other.text()).not.toContain(png);
+  });
+
+  it('the media route answers 404 once the stored bytes no longer have the sha256 the run recorded', async () => {
+    const booted = await boot();
+    await publish(booted);
+    const { text } = await ask(booted);
+    const [attachment] = (JSON.parse(text) as { attachments: Attachment[] }).attachments;
+    const [stored] = await booted.blobs.list(digdir, 'runs/');
+    expect(stored).toBeDefined();
+    await booted.blobs.put(
+      { tenant: digdir, path: stored?.path ?? '' },
+      new TextEncoder().encode('Fristen er 1. mars.'),
+      'image/png',
+    );
+    const fetched = await booted.send(attachment?.url ?? '', 'saksbehandling');
+    expect(fetched.status).toBe(404);
+    expect(await fetched.text()).not.toContain('Fristen');
   });
 });
 

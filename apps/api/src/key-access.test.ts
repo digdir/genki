@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { textPart, type Principal, type Task } from '@genai/contracts';
@@ -489,6 +489,13 @@ describe('rate limits and quota', () => {
     expect((await mcp('alle', 'tools/list')).status).toBe(429);
   });
 
+  it('counts document lists against the tenant limit like facets', async () => {
+    const { send } = await boot({ tenantCallsPerMinute: 1 });
+    const documents = '/api/documents?tenant=digdir&dataset-config-key=kudos';
+    expect((await send(documents, 'alle')).status).not.toBe(429);
+    expect((await send(documents, 'alle')).status).toBe(429);
+  });
+
   it('follows a change to the tenant call limit setting', async () => {
     const { mcp, settings } = await boot();
     for (let i = 0; i < 3; i++) expect((await mcp('veileder', 'tools/list')).status).toBe(200);
@@ -594,8 +601,16 @@ describe('rate limits and quota', () => {
   });
 
   it('no route-level quota lookup remains: entry points leave the refusal to the kernel and the gate', () => {
+    const root = join(import.meta.dirname, '..', '..', '..');
+    const composition = readdirSync(join(root, 'apps/api/src/composition'), { recursive: true })
+      .map(String)
+      .filter((file) => file.endsWith('.ts'))
+      .map((file) => `apps/api/src/composition/${file}`);
+    expect(composition).toContain('apps/api/src/composition/index.ts');
+    expect(composition).toContain('apps/api/src/composition/mount/user.ts');
     const entryPoints = [
       'apps/api/src/composition.ts',
+      ...composition,
       'apps/api/src/extensions.ts',
       'apps/api/src/dataset-enrichment.ts',
       'apps/api/src/playground.ts',
@@ -603,7 +618,6 @@ describe('rate limits and quota', () => {
       'packages/adapter-mcp/src/app.ts',
       'packages/adapter-a2a/src/app.ts',
     ];
-    const root = join(import.meta.dirname, '..', '..', '..');
 
     const checks = entryPoints.filter((file) =>
       /if\s*\([^)]*\.exhausted\b|quotaExhausted\??\.?\(/.test(

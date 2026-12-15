@@ -7,6 +7,7 @@ import {
   FileCheckmarkIcon,
   FileXMarkIcon,
   FileTextIcon,
+  HourglassIcon,
   InformationSquareIcon,
   LightningIcon,
   MagnifyingGlassIcon,
@@ -40,7 +41,10 @@ export const stepIcons: Record<string, IconComponent> = {
   error: ExclamationmarkTriangleIcon,
   step: BulletListIcon,
   note: InformationSquareIcon,
+  technique: InformationSquareIcon,
   searchnote: FileXMarkIcon,
+  // The files a question waited on before its run started (#1316).
+  reading: HourglassIcon,
 };
 const unknownIcon = QuestionmarkCircleIcon;
 
@@ -57,8 +61,10 @@ export const stepTypes: Record<string, PlainKey> = {
   result: 'steps.typeResult',
   error: 'steps.typeError',
   searchnote: 'steps.typeSearchnote',
+  reading: 'steps.typeReading',
   step: 'steps.typeStep',
   note: 'steps.typeNote',
+  technique: 'steps.typeTechnique',
 };
 
 const listRows = (block: TimelineBlock): [string, string][] =>
@@ -289,7 +295,7 @@ export const Steps = ({
                       <span className="log-step-type">
                         {known
                           ? t(stepTypes[step.type] as PlainKey)
-                          : t('logSteps.unknown', { type: step.type })}
+                          : `${t('logSteps.unknown')} (${step.type})`}
                       </span>
                       <span className="log-step-title">{step.title}</span>
                       {tag ? (
@@ -316,7 +322,9 @@ export const Steps = ({
                 {open ? (
                   <div className="log-step-body" id={bodyId}>
                     {known ? null : (
-                      <p className="log-raw">{step.description ?? t('logSteps.unknownText')}</p>
+                      <p className="log-raw">
+                        {step.description ?? t('logSteps.unknownText', { type: step.type })}
+                      </p>
                     )}
                     {step.blocks.map((b, k) => (
                       <Block key={`${b.kind}-${k}`} block={b} media={media} />
@@ -324,7 +332,9 @@ export const Steps = ({
                     {step.raw === undefined ? null : (
                       <RawData id={`${idPrefix}${step.id}-raw`} raw={step.raw} />
                     )}
-                    {isApproval && step.state === 'waiting' ? (
+                    {isApproval &&
+                    step.state === 'waiting' &&
+                    (approvalDetails ?? defaultApprovalDetails).length > 0 ? (
                       <div className="log-approval">
                         <dl className="log-kv">
                           {(approvalDetails ?? defaultApprovalDetails).map(([k, v]) => (

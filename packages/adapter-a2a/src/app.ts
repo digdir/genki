@@ -9,7 +9,16 @@ import {
   type Principal,
   type Task,
 } from '@genai/contracts';
-import { KernelError, quotaExhaustedProblem, type Kernel, type Run } from '@genai/kernel';
+import {
+  KernelError,
+  quotaExhaustedProblem,
+  readModeId,
+  withoutModeSuffix,
+  withoutSteering,
+  type ModeLookup,
+  type Kernel,
+  type Run,
+} from '@genai/kernel';
 import {
   a2aVersion,
   acceptsOutput,
@@ -81,6 +90,7 @@ export interface A2aAppOptions {
   maxBodyBytes?: number;
   heartbeatMs?: number;
   cancelWaitMs?: number;
+  mode?: ModeLookup;
 }
 
 type RpcBody = ReturnType<typeof rpcResult> | ReturnType<typeof rpcError>;
@@ -89,7 +99,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const pinned = /@\d+$/;
-const sameCapability = (a: string, b: string) => a.replace(pinned, '') === b.replace(pinned, '');
+const sameCapability = (a: string, b: string) => withoutModeSuffix(a) === b.replace(pinned, '');
 
 const supportedVersion = (raw: string | undefined) => {
   const value = raw?.trim();
@@ -367,6 +377,22 @@ export const createA2aApp = (options: A2aAppOptions) => {
           code: 'missing_query',
         }),
       };
+    const askedMode = readModeId(message.metadata?.genai_mode);
+    if ('error' in askedMode)
+      return {
+        error: rpcError(id, errorCodes.invalidParams, askedMode.error, { code: 'invalid_mode' }),
+      };
+    let capability = entry.capability;
+    if (askedMode.mode) {
+      const granted = options.mode
+        ? await options.mode(principal, entry, askedMode.mode)
+        : { refused: 'mode_off', message: 'This service has no such mode.' };
+      if ('refused' in granted)
+        return {
+          error: rpcError(id, errorCodes.invalidParams, granted.message, { code: granted.refused }),
+        };
+      capability = granted.capability;
+    }
     const contextId = message.contextId || newContext();
     const history = message.contextId
       ? ((await options.history?.(principal, contextId).catch(() => [])) ?? [])
@@ -379,12 +405,13 @@ export const createA2aApp = (options: A2aAppOptions) => {
           ...(fields?.length ? { meta: { inputFields: true } } : {}),
         },
       ],
-      data: { ...data, ...values, query, history },
+      data: { ...withoutSteering({ ...data, ...values }), query, history },
     };
     try {
-      const run = await kernel.invoke(principal, entry.capability, input, {
+      const run = await kernel.invoke(principal, capability, input, {
         thread: contextId,
         entryPoint: 'a2a',
+        ...(askedMode.mode ? { steering: { mode: askedMode.mode } } : {}),
         ...(entry.environment ? { environment: entry.environment } : {}),
       });
       return { run, contextId, read };

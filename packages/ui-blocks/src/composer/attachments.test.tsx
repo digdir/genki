@@ -57,10 +57,10 @@ const frame = () => {
 const liveRegion = () => document.querySelector('[aria-live="polite"]') as HTMLElement;
 
 describe('attaching files to the question', () => {
-  it('opens the file picker from the paperclip, so nothing depends on dragging', () => {
+  it('opens the file picker from «+», so nothing depends on dragging', () => {
     render(<Controlled attachments={attachmentsWith()} />);
     const opened = vi.spyOn(picker() as HTMLInputElement, 'click');
-    fireEvent.click(screen.getByRole('button', { name: 'Legg ved dokument' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Last opp dokumenter' }));
     expect(opened).toHaveBeenCalledOnce();
   });
 
@@ -80,11 +80,10 @@ describe('attaching files to the question', () => {
     expect(input.value).toBe('');
   });
 
-  it('names the file types it takes on the paperclip, since the picker filters silently', () => {
+  it('names «+» Last opp dokumenter, as its tooltip says, whatever types the service takes', () => {
     render(<Controlled attachments={attachmentsWith({ types: ['PDF', '.docx'] })} />);
-    expect(
-      screen.getByRole('button', { name: 'Legg ved dokument (PDF eller .docx)' }),
-    ).toBeTruthy();
+    const plus = screen.getByRole('button', { name: 'Last opp dokumenter' });
+    expect(plus.getAttribute('title')).toBe('Last opp dokumenter');
   });
 
   it('draws a file from uploading to ready, with the percentage only while it uploads', () => {
@@ -249,7 +248,7 @@ describe('attaching files to the question', () => {
     expect(liveRegion().textContent).toBe('stor.pdf ble ikke lagt ved. Filen er for stor.');
   });
 
-  it('attaches a file dropped on the field, as a shortcut to the paperclip', () => {
+  it('attaches a file dropped on the field, as a shortcut to «+»', () => {
     const added: string[] = [];
     render(
       <Controlled
@@ -281,18 +280,18 @@ describe('attaching files to the question', () => {
 describe('attaching where uploading is coming', () => {
   const soon = (): ComposerAttachments => ({ items: [], onRemove: () => {} });
 
-  it('draws the paperclip switched off, with its words on it, and keeps it in the tab order', () => {
+  it('draws «+» switched off, with its words on it, and keeps it in the tab order', () => {
     render(<Controlled attachments={soon()} />);
-    const attach = screen.getByRole('button', { name: 'Legg ved dokument, kommer snart' });
+    const attach = screen.getByRole('button', { name: 'Last opp dokumenter, kommer snart' });
     expect(attach.getAttribute('aria-disabled')).toBe('true');
     expect(attach.hasAttribute('disabled')).toBe(false);
     expect(attach.textContent).toBe('Kommer snart');
   });
 
-  it('has no file picker behind the switched-off paperclip', () => {
+  it('has no file picker behind the switched-off «+»', () => {
     render(<Controlled attachments={soon()} />);
     expect(picker()).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Legg ved dokument, kommer snart' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Last opp dokumenter, kommer snart' }));
     expect(screen.queryByRole('list', { name: 'Vedlegg til spørsmålet' })).toBeNull();
   });
 
@@ -340,9 +339,9 @@ describe('attaching where uploading is coming', () => {
 });
 
 describe('a composer without attachments', () => {
-  it('draws no paperclip and takes no dropped file', () => {
+  it('draws no «+» and takes no dropped file', () => {
     render(<Composer value="" onChange={() => {}} onSubmit={() => {}} />);
-    expect(screen.queryByRole('button', { name: /Legg ved/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Last opp/u })).toBeNull();
     expect(picker()).toBeNull();
     const notSwallowed = fireEvent.dragOver(field().parentElement as HTMLElement, {
       dataTransfer: { files: [], types: ['Files'] },

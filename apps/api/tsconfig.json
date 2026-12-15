@@ -6,8 +6,10 @@
     "types": ["node"]
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/testkit.ts"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test-utils.ts", "src/testkit.ts"],
   "references": [
+    { "path": "../../packages/crypto-policy" },
+
     {
       "path": "../../packages/composition"
     },

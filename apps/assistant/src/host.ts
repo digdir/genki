@@ -1,8 +1,8 @@
 import type { Locale } from '@genai/i18n';
 import type { RefBlockPayload, ShellSizes } from '@genai/ui-assembly';
 import type { AssistantLayout } from '@genai/ui-blocks/builder';
-import type { ComponentType, ReactNode } from 'react';
-import type { InterfaceLooks } from './looks.js';
+import type { Decorations } from '@genai/ui-blocks/seasonal';
+import { loadLook, type InterfaceLooks, type Look } from './looks.js';
 
 export type Text = string | { nb: string; en: string };
 
@@ -43,15 +43,18 @@ export interface HostTheme {
   css: string | null;
   colorScheme: 'light' | 'dark' | 'auto';
   shell?: ShellSizes | undefined;
+  decorations?: Decorations | undefined;
 }
 
 export const themeStylesheet = (css: string) =>
   /^\/v1\/themes\/[0-9a-f]{64}\.css$/.test(css) ? `/api${css}` : undefined;
 
+/** The theme on the page's `:root`: genki's stylesheet for it, or in a preview the stylesheet itself (`text`). */
 export const showTheme = (
   theme: HostTheme | null | undefined,
   doc: Document,
   chosenScheme: string | null,
+  text?: string,
 ) => {
   const href = theme?.css ? themeStylesheet(theme.css) : undefined;
   const linked = doc.querySelector<HTMLLinkElement>('link[data-genki-theme]');
@@ -64,15 +67,26 @@ export const showTheme = (
     link.href = href;
     if (!linked) doc.head.append(link);
   }
+  const written = doc.querySelector<HTMLStyleElement>('style[data-genki-theme]');
+  if (href || !text) {
+    written?.remove();
+  } else if (written?.textContent !== text) {
+    const style = written ?? doc.createElement('style');
+    style.dataset.genkiTheme = '';
+    style.textContent = text;
+    if (!written) doc.head.append(style);
+  }
   if (chosenScheme) return;
   doc.documentElement.dataset.colorScheme = theme?.colorScheme ?? 'auto';
 };
 
-export const choosesLanguage = (view: HostView) => (view.languages ?? []).length !== 1;
+export const choosesLanguage = (view: Pick<HostView, 'languages'>) =>
+  (view.languages ?? []).length !== 1;
 
-export const lockedLanguage = (view: HostView, locale: Locale): Locale | undefined => {
+export const languageOf = (view: HostView, preference: Locale | null, locale: Locale): Locale => {
   const languages = view.languages ?? [];
-  return languages.length === 0 || languages.includes(locale) ? undefined : languages[0];
+  if (preference && (languages.length === 0 || languages.includes(preference))) return preference;
+  return languages[0] ?? locale;
 };
 
 export const textIn = (text: Text, locale: Locale) =>
@@ -135,8 +149,17 @@ export const loadPage = async (fetcher: typeof fetch, hostname: string, id: stri
 export interface ShownInterface {
   layout: AssistantLayout;
   blocks: Record<string, RefBlockPayload>;
-  LookScope?: ComponentType<{ children: ReactNode }> | undefined;
+  look?: Look | undefined;
+  /** «Dine dokumenter»: only where the service has `uploads.kept` and genki keeps them. */
+  ownDocuments?: { maxBytes: number } | undefined;
+  /** «Egne dokumenter» in projects: only where the service has project documents on (#1374). */
+  projectDocuments?: { maxBytes: number } | undefined;
 }
+
+const limitOf = (given: unknown) => {
+  const maxBytes = (given as { maxBytes?: unknown } | null | undefined)?.maxBytes;
+  return typeof maxBytes === 'number' && maxBytes > 0 ? { maxBytes } : undefined;
+};
 
 /** The layout the service runs and its pinned blocks, read as the signed-in person through its first variant. */
 export const loadLayout = async (
@@ -154,10 +177,37 @@ export const loadLayout = async (
     layout?: AssistantLayout;
     blocks?: Record<string, RefBlockPayload>;
     looks?: InterfaceLooks | null;
+    ownDocuments?: unknown;
+    projectDocuments?: unknown;
   }>(await fetcher(`/api/v1/models/${encodeURIComponent(model)}/interface`, { headers }));
   if (!shown?.layout) return undefined;
-  const LookScope = shown.looks
-    ? await (await import('./looks.js')).loadLook(shown.looks, document)
-    : undefined;
-  return { layout: shown.layout, blocks: shown.blocks ?? {}, LookScope };
+  const look = shown.looks ? await loadLook(shown.looks, document) : undefined;
+  const ownDocuments = limitOf(shown.ownDocuments);
+  const projectDocuments = limitOf(shown.projectDocuments);
+  return {
+    layout: shown.layout,
+    blocks: shown.blocks ?? {},
+    look,
+    ...(ownDocuments ? { ownDocuments } : {}),
+    ...(projectDocuments ? { projectDocuments } : {}),
+  };
 };
+
+/**
+ * Where the hosted app keeps a person's documents, each from its own key in the interface (#1374):
+ * «Egne dokumenter» rides on the projects only with `projectDocuments`, and «Dine dokumenter» shows
+ * only with `ownDocuments`, where the service keeps them (#1171).
+ */
+export const keptPlacesOf = <P extends object, D, K>(
+  api: {
+    projects: P;
+    projectDocuments: (limit: { maxBytes: number }) => D;
+    keptDocuments: (limit: { maxBytes: number }) => K;
+  },
+  shown: Pick<ShownInterface, 'ownDocuments' | 'projectDocuments'>,
+): { projects: P | (P & { documents: D }); keptDocuments: K | undefined } => ({
+  projects: shown.projectDocuments
+    ? { ...api.projects, documents: api.projectDocuments(shown.projectDocuments) }
+    : api.projects,
+  keptDocuments: shown.ownDocuments ? api.keptDocuments(shown.ownDocuments) : undefined,
+});

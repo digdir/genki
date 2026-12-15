@@ -96,6 +96,9 @@ describe('step blocks for the step flow editor', () => {
       'rows',
       'pair',
       'columns',
+      'labelsFrom',
+      'context',
+      'yearField',
     ]);
     expect(body.blocks.map((b) => b.ref)).toEqual(builtinBlocks().refs());
     expect((await app.request(`/tenants/${tenant}/step-flows/blocks`)).status).toBe(401);
@@ -477,6 +480,83 @@ describe('recipes', () => {
     ]);
     expect(body.recipes.every((r) => r.steps.length > 0)).toBe(true);
     expect((await app.request(`/tenants/${tenant}/step-flows/recipes`)).status).toBe(401);
+  });
+
+  it('a step flow offered under spec.listing is a technique, like one under the old spec.recipe', async () => {
+    const { app, platform } = await boot();
+    const shipped = parseYaml(readFileSync(join(flowsDir, 'compare-documents.yaml'), 'utf8')) as {
+      metadata: { id: string };
+      spec: Record<string, unknown>;
+    };
+    const { recipe, ...spec } = shipped.spec;
+    const listed = {
+      ...shipped,
+      metadata: { ...shipped.metadata, id: 'listed' },
+      spec: { ...spec, listing: recipe },
+    };
+    const published = await platform.definitions.publish(listed, 'kari', 'Teknikk', {});
+    expect(published.ok ? [] : published.errors).toEqual([]);
+
+    const res = await app.request(`/tenants/${tenant}/step-flows/techniques`, {
+      headers: { authorization: 'Bearer kari' },
+    });
+    const body = (await res.json()) as { recipes: { ref: string; title: unknown }[] };
+    expect(body.recipes).toEqual([
+      expect.objectContaining({ ref: 'listed@1', title: (recipe as { title: unknown }).title }),
+    ]);
+  });
+
+  it('a step flow has one phase per step, in the order of the steps', async () => {
+    const { platform } = await boot();
+    await publishShipped(platform);
+
+    for (const recipe of await recipesOf(platform.definitions, tenant))
+      expect(
+        recipe.phases.map((p) => p.id),
+        recipe.id,
+      ).toEqual(recipe.steps.map((s) => s.id));
+  });
+
+  it('a recipe phase names only the settings the recipe declares, and the steps that use them', async () => {
+    const { platform } = await boot();
+    await publishShipped(platform);
+    const recipes = await recipesOf(platform.definitions, tenant);
+
+    for (const recipe of recipes) {
+      const declared = Object.keys(recipe.settings.properties as Record<string, unknown>);
+      const named = recipe.phases.flatMap((p) => p.settings);
+      expect(
+        named.filter((s) => !declared.includes(s.replace('settings.', ''))),
+        recipe.id,
+      ).toEqual([]);
+    }
+    const brief = recipes.find((r) => r.id === 'answer-briefly-with-sources');
+    expect(brief?.phases.map((p) => [p.id, p.settings])).toEqual([
+      ['retrieve', []],
+      ['rerank', ['settings.maxSources']],
+      ['synthesize', ['settings.answerLength']],
+      ['answer', []],
+    ]);
+  });
+
+  it('a recipe phase takes its title, models and instructions from the block its step uses', async () => {
+    const { platform } = await boot();
+    await publishShipped(platform);
+    const brief = (await recipesOf(platform.definitions, tenant)).find(
+      (r) => r.id === 'answer-briefly-with-sources',
+    );
+    const synthesize = brief?.phases.find((p) => p.id === 'synthesize');
+    const blockTitle = describeBlocks(builtinBlocks()).find((b) => b.name === 'synthesize')?.title;
+
+    expect(synthesize).toMatchObject({
+      title: blockTitle,
+      models: [{ use: 'primary' }],
+      instructions: 'params.generationPrompt',
+      tools: [],
+    });
+    expect(brief?.phases.find((p) => p.id === 'retrieve')?.models).toEqual([
+      { use: 'planner', fallback: 'primary' },
+    ]);
   });
 
   it('matches the recipes the portal mock serves', async () => {

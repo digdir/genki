@@ -8,6 +8,8 @@
   "include": ["src"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test-utils.ts"],
   "references": [
+    { "path": "../crypto-policy" },
+
     {
       "path": "../contracts"
     },

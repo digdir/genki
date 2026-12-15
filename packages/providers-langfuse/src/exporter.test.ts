@@ -1,7 +1,13 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { textPart, type Event, type Principal, type Task } from '@genai/contracts';
+import {
+  modelContextKind,
+  textPart,
+  type Event,
+  type Principal,
+  type Task,
+} from '@genai/contracts';
 import {
   createKernel,
   envSecrets,
@@ -76,6 +82,9 @@ const attr = (span: OtlpSpan | undefined, key: string) => {
 
 const personalNumber = '01017012345';
 const secretAnswer = 'Hemmelig svar om saken';
+const secretGoal = 'Svar Kari om saken hennes';
+const keptDocument = '11111111-1111-4111-8111-111111111111';
+const ownDocument = '22222222-2222-4222-8222-222222222222';
 const kari: Principal = {
   kind: 'employee',
   issuer: 'test',
@@ -105,6 +114,7 @@ const run = async (
   fail = false,
   beforeSend?: (traces: { trace: string; task: string }[]) => Promise<boolean>,
   sampleRateFor?: ExporterDeps['sampleRateFor'],
+  withoutContent?: ExporterDeps['withoutContent'],
 ) => {
   const tasks = new InMemoryTaskStore();
   const exporter = createTraceExporter(
@@ -114,6 +124,7 @@ const run = async (
       tasks: async (id) => (await tasks.get(id))?.task,
       ...(beforeSend ? { beforeSend } : {}),
       ...(sampleRateFor ? { sampleRateFor } : {}),
+      ...(withoutContent ? { withoutContent } : {}),
     },
   );
   const capabilities: Capability[] = [
@@ -141,6 +152,37 @@ const run = async (
             type: 'kernel.notice',
             data: { text: `Søker etter ${personalNumber}` },
             span: { id: 'retrieve' },
+          };
+          yield {
+            type: 'kernel.notice',
+            audience: 'audit',
+            data: {
+              kind: modelContextKind,
+              items: [
+                { type: 'project-goal', chars: secretGoal.length, text: secretGoal },
+                {
+                  type: 'dataset',
+                  dataset: 'digdir/kudos',
+                  document: 'd1',
+                  chunk: 'c1',
+                  page: 4,
+                  chars: 12,
+                },
+                {
+                  type: 'project-document',
+                  document: keptDocument,
+                  chunk: `${keptDocument}#0`,
+                  page: 2,
+                  chars: 10,
+                },
+                {
+                  type: 'own-document',
+                  document: ownDocument,
+                  chunk: `${ownDocument}#3`,
+                  chars: 8,
+                },
+              ],
+            },
           };
           const port = await ctx.use<{ chat(): Promise<string> }>('model', model);
           const answer = await port.chat();
@@ -260,6 +302,17 @@ describe('trace exporter', () => {
     const root = received.flatMap((r) => r.spans).find((s) => s.name === 'kunnskapsassistenten');
     expect(attr(root, 'langfuse.observation.input')).toContain(personalNumber);
     expect(attr(root, 'langfuse.observation.output')).toContain(secretAnswer);
+  });
+
+  it('sends no content of a kept turn to a trace sink, also when content is on', async () => {
+    const { url, received } = await collector();
+
+    await run({ content: true }, url, false, undefined, undefined, async () => true);
+
+    const raw = received.map((r) => r.raw).join('');
+    expect(received.flatMap((r) => r.spans).length).toBeGreaterThan(0);
+    expect(raw).not.toContain(personalNumber);
+    expect(raw).not.toContain(secretAnswer);
   });
 
   it('authenticates to Langfuse and adds a pseudonymous user id when a pseudonym key is set', async () => {
@@ -430,5 +483,70 @@ describe('export queue', () => {
       ['generation'],
       ['agent', 'generation'],
     ]);
+  });
+});
+
+describe('what the model got, in the trace', () => {
+  const contextSpan = (spans: OtlpSpan[]) => spans.find((s) => s.name === 'model context');
+  const items = (span: OtlpSpan | undefined) =>
+    JSON.parse(String(attr(span, 'langfuse.observation.input'))) as Record<string, unknown>[];
+
+  it('sends what the model got as a span with the type and length of each item, and the text only with content', async () => {
+    const { url, received } = await collector();
+
+    const { task } = await run({}, url);
+
+    const spans = received.flatMap((r) => r.spans);
+    const root = spans.find((s) => attr(s, 'genai.task.id') === task);
+    const span = contextSpan(spans);
+    expect(span?.parentSpanId).toBe(root?.spanId);
+    expect(attr(span, 'genai.context.types')).toEqual([
+      'project-goal',
+      'dataset',
+      'project-document',
+      'own-document',
+    ]);
+    expect(attr(span, 'genai.context.count')).toBe(4);
+    expect(attr(root, 'genai.context.summary')).toBe(
+      'project-goal:1, dataset:1, project-document:1, own-document:1',
+    );
+    // A kept document's excerpt: its type and length only, never its ids or page.
+    expect(items(span)).toEqual([
+      { type: 'project-goal', chars: secretGoal.length },
+      { type: 'dataset', dataset: 'digdir/kudos', document: 'd1', chunk: 'c1', page: 4, chars: 12 },
+      { type: 'project-document', chars: 10 },
+      { type: 'own-document', chars: 8 },
+    ]);
+    const raw = received.map((r) => r.raw).join('');
+    expect(raw).not.toContain(secretGoal);
+    expect(raw).not.toContain(keptDocument);
+    expect(raw).not.toContain(ownDocument);
+  });
+
+  it('sends the project goal’s text the run kept, and the ids of a project document, when the connection opts in to content', async () => {
+    const { url, received } = await collector();
+
+    await run({ content: true }, url);
+
+    const given = items(contextSpan(received.flatMap((r) => r.spans)));
+    expect(given.map((i) => i.text)).toEqual([secretGoal, undefined, undefined, undefined]);
+    expect(given[2]).toMatchObject({
+      document: keptDocument,
+      chunk: `${keptDocument}#0`,
+      page: 2,
+    });
+    expect(given[3]).toMatchObject({ document: ownDocument, chunk: `${ownDocument}#3` });
+  });
+
+  it('sends no text of what the model got for a kept turn, also when content is on', async () => {
+    const { url, received } = await collector();
+
+    await run({ content: true }, url, false, undefined, undefined, async () => true);
+
+    const raw = received.map((r) => r.raw).join('');
+    expect(attr(contextSpan(received.flatMap((r) => r.spans)), 'genai.context.count')).toBe(4);
+    expect(raw).not.toContain(secretGoal);
+    expect(raw).not.toContain(keptDocument);
+    expect(raw).not.toContain(ownDocument);
   });
 });

@@ -1,14 +1,14 @@
 import { defineNamespace, type Translation } from '@genai/i18n';
 
 export const nbBuilder = defineNamespace({
-  zonePrimary: 'Venstre',
+  zonePrimary: 'Venstre panel',
   zoneMain: 'Midten',
-  zoneSecondary: 'Høyre',
+  zoneSecondary: 'Høyre panel',
   zoneBoth: 'Begge steder',
   planned: 'kommer',
 
   projects: 'Prosjekter',
-  projectsHelp: 'Samle samtaler med felles instrukser og dokumenter',
+  projectsHelp: 'Samle samtaler under et mål som assistenten tar med i hver av dem',
   threads: 'Tidligere samtaler',
   threadsHelp: 'Samtalene, gruppert etter dato',
   settings: 'Innstillinger',
@@ -33,8 +33,8 @@ export const nbBuilder = defineNamespace({
     'Nummer i svaret som peker til utdraget i Kilder eller Dokumentvisning, og «Kilder brukt i svaret» under svaret',
   chatSuggestions: 'Forslag til spørsmål',
   chatSuggestionsHelp: 'Tre spørsmål å starte med under feltet',
-  chatFollowUps: 'Forslag til oppfølging',
-  chatFollowUpsHelp: 'Knapper over feltet etter et svar. Ikke med «Nytt utseende».',
+  chatFollowUps: 'Foreslå oppfølgingsspørsmål',
+  chatFollowUpsHelp: 'To eller tre spørsmål under svaret. Ett lite modellkall per svar.',
   chatDisclaimer: 'Merknad om feil',
   chatDisclaimerHelp:
     'Under feltet: «Assistenten kan gjøre feil. Husk å sjekke viktig informasjon.», med assistentens navn',
@@ -44,8 +44,11 @@ export const nbBuilder = defineNamespace({
   chatFeedbackHelp: 'Tommel opp eller ned på hvert svar',
   chatVariantPicker: 'Velg variant',
   chatVariantPickerHelp: 'Leseren velger mellom tjenestens varianter',
-  chatAttachments: 'Vedlegg',
-  chatAttachmentsHelp: 'Legg ved egne dokumenter til et spørsmål',
+  chatRefine: 'Endre svaret',
+  chatRefineHelp: '«Kortere», «Som tabell» og lignende under hvert svar, uten nytt søk',
+  chatAttachments: 'Filer i samtalen',
+  chatAttachmentsHelp:
+    'Personen kan laste opp dokumenter med spørsmålet. Et dokument som er for langt til å leses helt, blir søkt i.',
   filterCorpus: 'Velg dokumentsamling',
   filterCorpusHelp: 'Leseren kan bytte samling. Av: samlingen fra oppsettet',
   filterDocuments: 'Dokumenter',
@@ -95,7 +98,6 @@ export const nbBuilder = defineNamespace({
   // Why a block or an option is not offered, one per need the service does not meet.
   needServiceChat: 'Tjenesten svarer ikke i en samtale.',
   needServiceSources: 'Tjenesten søker ikke i dokumenter.',
-  needServiceDocuments: 'Tjenesten tar ikke imot dokumenter.',
   needServiceFilterFields: 'Dokumentsamlingen har ingen felt å filtrere på.',
   needServiceSteps: 'Tjenesten forteller ikke hvilke steg den tar.',
   needServiceVariants: 'Tjenesten har bare én variant.',
@@ -103,18 +105,17 @@ export const nbBuilder = defineNamespace({
   needChannelFacets: 'Filtrering er ikke slått på for denne egne løsningen.',
   needChannelFeedback: 'Tilbakemelding er ikke slått på for denne egne løsningen.',
   needComponentSourcesOrDocumentView: 'Trenger Kilder eller Dokumentvisning.',
-  needGenkiProjects: 'GenKI kan ikke lagre prosjekter ennå.',
 });
 
 export const enBuilder = {
-  zonePrimary: 'Left',
+  zonePrimary: 'Left panel',
   zoneMain: 'Middle',
-  zoneSecondary: 'Right',
+  zoneSecondary: 'Right panel',
   zoneBoth: 'Both places',
   planned: 'coming',
 
   projects: 'Projects',
-  projectsHelp: 'Group conversations with shared instructions and documents',
+  projectsHelp: 'Group conversations under a goal the assistant takes into each of them',
   threads: 'Previous chats',
   threadsHelp: 'The conversations, grouped by date',
   settings: 'Settings',
@@ -139,8 +140,8 @@ export const enBuilder = {
     'Numbers in the answer that point to the excerpt in Sources or Document view, and “Sources used in the answer” under it',
   chatSuggestions: 'Suggested questions',
   chatSuggestionsHelp: 'Three questions to start with under the field',
-  chatFollowUps: 'Suggested follow-ups',
-  chatFollowUpsHelp: 'Buttons over the field after an answer. Not with the “New look”.',
+  chatFollowUps: 'Suggest follow-up questions',
+  chatFollowUpsHelp: 'Two or three questions under the answer. One small model call per answer.',
   chatDisclaimer: 'Note on mistakes',
   chatDisclaimerHelp:
     'Under the field: “The assistant can make mistakes. Remember to check important information.”, with the assistant’s name',
@@ -150,8 +151,11 @@ export const enBuilder = {
   chatFeedbackHelp: 'Thumbs up or down on each answer',
   chatVariantPicker: 'Pick a variant',
   chatVariantPickerHelp: 'The reader picks between the service’s variants',
-  chatAttachments: 'Attachments',
-  chatAttachmentsHelp: 'Attach your own documents to a question',
+  chatRefine: 'Change the answer',
+  chatRefineHelp: '“Shorter”, “As a table” and the like under each answer, without a new search',
+  chatAttachments: 'Files in the conversation',
+  chatAttachmentsHelp:
+    'The person can upload documents with the question. A document too long to read whole is searched.',
   filterCorpus: 'Choose a collection',
   filterCorpusHelp: 'The reader can switch collections. Off: the collection from the setup',
   filterDocuments: 'Documents',
@@ -199,7 +203,6 @@ export const enBuilder = {
 
   needServiceChat: 'The service does not answer in a chat.',
   needServiceSources: 'The service does not search documents.',
-  needServiceDocuments: 'The service does not take documents.',
   needServiceFilterFields: 'The collection has no fields to filter by.',
   needServiceSteps: 'The service does not report its steps.',
   needServiceVariants: 'The service has only one variant.',
@@ -207,7 +210,6 @@ export const enBuilder = {
   needChannelFacets: 'Filtering is not turned on for this frontend.',
   needChannelFeedback: 'Feedback is not turned on for this frontend.',
   needComponentSourcesOrDocumentView: 'Needs Sources or Document view.',
-  needGenkiProjects: 'GenKI cannot store projects yet.',
 } satisfies Translation<typeof nbBuilder>;
 
 /** A key in the `builder` namespace of the package's catalogue. */

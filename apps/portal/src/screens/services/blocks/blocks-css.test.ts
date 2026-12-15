@@ -30,6 +30,15 @@ describe('the Grensesnitt tab’s stylesheet', () => {
     );
   });
 
+  it('lifts the 1240px section cap from the builder, its menu row and the full-screen preview only, never from notices or dialogs', () => {
+    expect(
+      rule(
+        '.v3-main > :is(.blocks-split, .blocks-fullscreen, .stack-sm:has(> .blocks-transfer-menu))',
+      ),
+    ).toBe('max-inline-size: none;');
+    expect(css).not.toMatch(/\.v3-main[^{,]*>\s*\*\s*\{/);
+  });
+
   it('scrolls a preview wider than its space from its left edge, so none of it is out of reach', () => {
     expect(rule('.service-preview-viewport')).toContain('overflow: auto hidden;');
     expect(rule('.service-preview-viewport')).toContain('justify-content: safe center;');
@@ -39,12 +48,9 @@ describe('the Grensesnitt tab’s stylesheet', () => {
     expect(rule('.service-preview-slot,\n.service-preview-try')).toBe('height: 100%;');
   });
 
-  it('undoes the zoom on a thread title shown over its row, as on a menu, so it lands on the row at its text size', () => {
-    expect(
-      rule('.service-preview-frame .ds-dropdown,\n.service-preview-frame .uib-threads-overlay'),
-    ).toBe('zoom: calc(1 / var(--preview-scale, 1));');
-    expect(rule('.service-preview-frame .uib-threads-overlay > *')).toBe(
-      'zoom: var(--preview-scale, 1);',
+  it('draws the service’s app frame borderless across the whole slot, zoomed with the frame around it', () => {
+    expect(rule('.service-preview-app')).toBe(
+      'display: block; width: 100%; height: 100%; border: 0;',
     );
   });
 

@@ -19,7 +19,7 @@ import {
 import { altinnActionNames, altinnResourceTitle } from '@genai/contracts';
 import { intlLocale } from '@genai/i18n';
 import { useFormat } from '@genai/i18n/react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { AccessPeopleView, AccessPerson, ServiceAccess } from '../api/access';
 import { ApiError } from '../api/error';
 import { Icon } from '../components/Icon';
@@ -29,6 +29,7 @@ import type { ScreenProps } from '../screen';
 import type { PortalRight, ServiceSummaryView } from '../types';
 import { rightLabel, useRightLabels, useRights, useUserName } from '../Shell';
 import { EmptyState, ErrorState, Loading } from '../states';
+import { AppLogin } from './AppLogin';
 import { NoAccess } from './NoAccess';
 import './access.css';
 
@@ -352,6 +353,7 @@ const ServicesTab = ({
   const [saveError, setSaveError] = useState('');
   const [reasonShort, setReasonShort] = useState(false);
   const [saved, setSaved] = useState<{ service: string; text: string } | undefined>();
+  const [loginDirty, setLoginDirty] = useState(false);
   const collator = new Intl.Collator(intlLocale(f.locale));
 
   const users = people?.filter(canUse).length;
@@ -370,7 +372,8 @@ const ServicesTab = ({
     const s = savedState(d.service);
     return d.some !== s.some || (d.some && d.members.join('|') !== s.members.join('|'));
   };
-  const dirty = isDirty(draft);
+  const accessDirty = isDirty(draft);
+  const dirty = accessDirty || loginDirty;
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
@@ -529,13 +532,15 @@ const ServicesTab = ({
                   onChange={change}
                   onRemoveAsk={setRemoveAsk}
                   saved={saved?.service === s.id ? saved.text : undefined}
-                />
+                >
+                  <AppLogin api={api} tenant={tenant} service={s.id} onDirty={setLoginDirty} />
+                </ServiceEditor>
               ) : null}
             </li>
           );
         })}
       </ul>
-      {dirty && openService ? (
+      {accessDirty && openService ? (
         <div className="access-save-bar">
           <div className="access-save-text">
             <strong>{t('access.unsaved')}</strong>
@@ -595,6 +600,7 @@ const ServiceEditor = ({
   onChange,
   onRemoveAsk,
   saved,
+  children,
 }: {
   service: ServiceSummaryView;
   draft: Draft;
@@ -609,6 +615,7 @@ const ServiceEditor = ({
   onChange: (draft: Draft) => void;
   onRemoveAsk: (id: string | undefined) => void;
   saved: string | undefined;
+  children?: ReactNode;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -746,6 +753,7 @@ const ServiceEditor = ({
           {saved} <a href="#/log/changes?area=access">{t('access.seeInLog')}</a>
         </p>
       ) : null}
+      {children}
     </div>
   );
 };

@@ -7,7 +7,7 @@ color: '#4ad3bb'
 status: Strategy plugin
 packages:
   - '@genai/strategy-step-flow'
-summary: 'Runs StepFlow definitions: blocks, repeat, forEach, switchOn and subflows.'
+summary: 'Runs StepFlow definitions: blocks, repeat, forEach, switchOn and subflows, and techniques with their preset and fills.'
 description: A step has exactly one action and an onError policy (ADR 0007). Built-in blocks call
   models, classify, extract with cited sources, retrieve, list and read documents, build tables with a
   source per cell, route, ask for approval, run the agent loop, call a tool from a registered tool
@@ -59,6 +59,13 @@ edges:
     witness:
       file: packages/strategy-step-flow/src/blocks/model.ts
       imports: '@genai/port-model'
+  - to: strategy-agent-loop
+    label: Agent-loop config and the claim verifier for agent@2 and source-check@1
+    kind: call
+    target: call
+    witness:
+      file: packages/strategy-step-flow/src/blocks/source-check.ts
+      imports: '@genai/strategy-agent-loop'
   - to: port-tools
     label: Tool calls through the tool port
     kind: call

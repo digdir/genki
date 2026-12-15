@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { discoverWithRetry } from './discovery-retry.js';
+import { withFollowUps } from './follow-ups.js';
+import { heldBackBy, withGuarantees } from './guarantees.js';
 import {
   unitPricesFor,
   type PriceSpec,
@@ -20,6 +22,7 @@ import {
   type FlowFinder,
   type SkillFinder,
   type StepFlowDefinition,
+  takesConversationFiles,
 } from '@genai/definitions';
 import {
   guardrailSchemas,
@@ -29,7 +32,13 @@ import {
   type PiiCategory,
 } from '@genai/guardrails';
 import { withHooks } from '@genai/hooks';
-import { batchCapabilityFor, batchStrategy, serviceLifecycleKind } from '@genai/jobs';
+import {
+  batchCapabilityFor,
+  batchStrategy,
+  serviceLifecycleKind,
+  type KeptDocumentStore,
+  type KeptJob,
+} from '@genai/jobs';
 import {
   CapabilityRegistry,
   checkCapability,
@@ -41,6 +50,7 @@ import {
   type EventLog,
   type GateOptions,
   type Kernel,
+  type KernelOptions,
   type MediaOutputConfig,
   type ProviderObjectStore,
   type PolicyDecisionPoint,
@@ -96,7 +106,14 @@ import {
   type ModelClassification,
 } from '@genai/port-model';
 import { parseRerankCatalog, type RerankAdapter, RerankRouter } from '@genai/port-rerank';
-import { parseToolRef, textOf, ToolRegistry } from '@genai/port-tools';
+import {
+  parseToolRef,
+  refusingToolSource,
+  sharedToolSource,
+  textOf,
+  ToolRegistry,
+  type ToolSource,
+} from '@genai/port-tools';
 import { A2aToolSource } from '@genai/providers-a2a-client';
 import { anthropicMessages } from '@genai/providers-anthropic';
 import {
@@ -114,19 +131,14 @@ import {
   openAiModels,
 } from '@genai/providers-openai';
 import { OpenApiToolSource } from '@genai/providers-openapi-tools';
-import { pgvectorEngine, type KnowledgePools } from '@genai/providers-pgvector';
+import { pgvectorEngine, privateSpaceReads, type KnowledgePools } from '@genai/providers-pgvector';
 import {
   createAgentRetrieval,
   createRagRetrieval,
   retrievalConfig,
   sourceFacts,
 } from '@genai/retrieval';
-import {
-  agentLoopConfig,
-  createAgentLoop,
-  serviceFactsToolRef,
-  sourceFactsToolRef,
-} from '@genai/strategy-agent-loop';
+import { agentLoopConfig, createAgentLoop, type QueryVocabulary } from '@genai/strategy-agent-loop';
 import { createRagSingleShot, ragConfig } from '@genai/strategy-rag';
 import {
   createRemoteAgent,
@@ -135,7 +147,12 @@ import {
   remoteAgentConfig,
 } from '@genai/strategy-remote';
 import { singleCall, singleCallConfig } from '@genai/strategy-single-call';
-import { builtinBlocks, createStepFlow, stepFlowConfig } from '@genai/strategy-step-flow';
+import {
+  builtinBlocks,
+  createStepFlow,
+  stepFlowConfig,
+  withRefineTurn,
+} from '@genai/strategy-step-flow';
 import { z as zod, type z } from 'zod';
 import {
   CatalogRegistry,
@@ -150,6 +167,7 @@ import {
 } from './config-store.js';
 import type { DatasetDrops } from './dataset-drops.js';
 import { withDocumentScope } from './document-scope.js';
+import { withLeftOutDocuments } from './left-out.js';
 import { mayUseModels, withModelAdmission } from './lockdown.js';
 import { outsideRun } from './outside-run.js';
 import { operationGovernance } from './operation-governance.js';
@@ -184,15 +202,27 @@ import {
 } from './knowledge-context.js';
 import { sharedRecipeFinder } from './recipe-shares.js';
 import {
-  hasDataset,
+  datasetPorts,
+  narrowedKnowledge,
   openRetrievalPorts,
+  runSourcesOf,
+  nothingToSearch,
+  searchesAnything,
   usingRetrievalPorts,
   type RuntimeConfig,
 } from './retrieval-ports.js';
+import type { KeptSearchDeps } from './kept-search.js';
+import { embedOnRun, type ConversationFileDeps } from './conversation-files.js';
 import { serviceFactsLookup, type ServiceFactsDeps } from './service-facts.js';
-import { stateOrganisationTool, stateOrganisationToolRef } from './state-organisation-tool.js';
+import { stateOrganisationTool } from './state-organisation-tool.js';
+import { MemoryStateAccounts, type StateAccountsStore } from './state-accounts-store.js';
+import { stateAccountsTool } from './state-accounts-tool.js';
+import { MemoryStortinget, type StortingetStore } from './stortinget-store.js';
+import { stortingetTool } from './stortinget-tool.js';
+import { platformTools } from './platform-tools.js';
 import { createGuardrailRuleRegistry, resolveRules } from './scoped-registry.js';
 import {
+  agentStepSettings,
   answerLanguageFor,
   houseStyleFor,
   withSettings,
@@ -308,6 +338,8 @@ export const publishedOnly = (
 
 export interface RuntimeInput {
   platformTenant: string;
+  /** Keep the user's own text in what a run logs the model got: dev mode with content on only. */
+  contextText?: boolean;
   catalogs: Catalogs;
   secrets: SecretResolver;
   vault: TenantSecretVault;
@@ -323,6 +355,7 @@ export interface RuntimeInput {
   policy: PolicyDecisionPoint | ((parts: PolicyParts) => PolicyDecisionPoint);
   admitsModelUse?: (principal: Principal) => boolean;
   modelQuota?: GateOptions['quota'];
+  modelQuotaReturned?: KernelOptions['quotaReturned'];
   environmentTier?: EnvironmentTier;
   descriptors?: DescriptorRegistry;
   published?: (capabilityId: string) => boolean;
@@ -340,6 +373,17 @@ export interface RuntimeInput {
   discoveredModels?: DiscoveredModelStore;
   modelDiscovery?: ModelDiscoverySettings;
   knowledgeServer?: KnowledgePools;
+  /** Each person's own kept documents, searched in their own chat turns (ADR 0077). */
+  keptDocuments?: Pick<
+    KeptDocumentStore,
+    'userOf' | 'touch' | 'markTurn' | 'conversationFiles' | 'deleting' | 'list' | 'listProject'
+  >;
+  /** Sends `kept.read` for a conversation file its run embedded, so the worker writes it (#1170). */
+  sendKeptRead?: (job: KeptJob) => Promise<unknown>;
+  /** The stored copy of DFØ's state accounts that state-accounts@1 sums (ADR 0082); in memory when left out. */
+  stateAccounts?: StateAccountsStore;
+  /** The stored copy of Stortinget's cases and written questions that stortinget@1 reads (ADR 0082); in memory when left out. */
+  stortinget?: StortingetStore;
   knowledgeGuard?: () => void;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -364,9 +408,14 @@ export interface RuntimeInput {
   logFailureMessages?: boolean;
   derivedCatalog?: (entries: ConfigEntry<unknown>[]) => ConfigEntry<unknown>[];
   sharedTools?: (connection: string) => string | undefined;
+  toolCallRefusal?: (
+    ctx: PortContext,
+    connection: { tenant: string; id: string },
+  ) => Promise<string | undefined>;
   lastImport?: (dataset: string) => Promise<string | undefined>;
   /** The owner organisation's name for the service-facts@1 tool (ADR 0068). */
   organisationName?: ServiceFactsDeps['organisationName'];
+  agentVocabulary?: QueryVocabulary;
   endpointFetch?: (endpoint: string) => typeof fetch | undefined;
   foreignFetch?: (hosts: string[]) => typeof fetch;
   providerObjects?: ProviderObjectStore;
@@ -445,6 +494,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     kernel?: Kernel;
     store?: DefinitionStore;
     mcp?: ConnectionToolSources;
+    connectionTools?: ToolSource;
     registry?: CapabilityRegistry;
   } = {};
   const ruleHooks: CustomRuleHooks = {
@@ -460,10 +510,11 @@ export const createRuntime = async (input: RuntimeInput) => {
         tenant: owner,
         principal: ctx.principal,
         task: ctx.task,
+        capability: ctx.capability.id,
         signal: ctx.signal,
         meter: async () => undefined,
       };
-      const tool = late.mcp?.resolve(name, version, portContext, owner);
+      const tool = late.connectionTools?.resolve(name, version, portContext, owner);
       if (!tool) throw new Error(`no tool ${rule.tool} for ${owner}`);
       const result = await tool.call({ text });
       if (result.isError) throw new Error('the check failed');
@@ -566,6 +617,8 @@ export const createRuntime = async (input: RuntimeInput) => {
       )
     : embedders;
   const embeddingModels = new Set(embedders.describe().map((e) => e.id));
+  const smallestEmbedder = () =>
+    embedders.describe().sort((a, b) => a.dimensions - b.dimensions || a.id.localeCompare(b.id))[0];
   const embeddingResidency = (model: string) =>
     embedders.describe().find((e) => e.id === model)?.residency;
   const residencyOf = (dataset: string) => knowledge.datasets().get(dataset)?.residency;
@@ -660,6 +713,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     models: modelSeed,
     adapters: rerankAdapters,
     secrets: catalogSecrets,
+    priceOf: (id) => unitPricesFor(unitPrices[id], 'rerank'),
     ...(input.tokenProviders ? { tokenProviders: input.tokenProviders } : {}),
     ...(input.federatedTokens ? { federatedTokens: input.federatedTokens } : {}),
     ...(input.onWarning ? { onWarning: input.onWarning } : {}),
@@ -719,6 +773,8 @@ export const createRuntime = async (input: RuntimeInput) => {
       },
     }),
   );
+  tools.register(stateAccountsTool({ store: input.stateAccounts ?? new MemoryStateAccounts() }));
+  tools.register(stortingetTool({ store: input.stortinget ?? new MemoryStortinget() }));
   const connections = input.connections ?? new InMemoryConnections();
   const toolSourceOptions = {
     registry: connections,
@@ -731,15 +787,18 @@ export const createRuntime = async (input: RuntimeInput) => {
     new OpenApiToolSource(toolSourceOptions),
   ]);
   late.mcp = mcp;
-  tools.addSource(mcp);
+  const connectionTools: ToolSource = input.toolCallRefusal
+    ? refusingToolSource(mcp, input.toolCallRefusal)
+    : mcp;
+  late.connectionTools = connectionTools;
+  tools.addSource(connectionTools);
   const sharedTools = input.sharedTools;
   if (sharedTools)
-    tools.addSource({
-      resolve: (name, version, ctx, owner) => {
-        const owning = sharedTools(name.slice(0, Math.max(name.indexOf('.'), 0)));
-        return owning && owning !== owner ? mcp.resolve(name, version, ctx, owning) : undefined;
-      },
-    });
+    tools.addSource(
+      sharedToolSource(connectionTools, (name) =>
+        sharedTools(name.slice(0, Math.max(name.indexOf('.'), 0))),
+      ),
+    );
   const blob = new BlobPortProvider(blobStore);
 
   const factSources = (ports: Record<string, KnowledgePort>) =>
@@ -751,24 +810,97 @@ export const createRuntime = async (input: RuntimeInput) => {
         id: dataset,
         knowledge: port,
         ...(known?.name ? { name: known.name } : {}),
+        ...(known?.description ? { description: known.description } : {}),
         ...(known?.valueTypes ? { valueTypes: known.valueTypes } : {}),
         ...(lastImport ? { lastImport: () => lastImport(id) } : {}),
       };
     });
+  const keptReader = input.knowledgeServer?.read ?? input.knowledgeServer?.reader;
+  const keptStore = input.keptDocuments;
+  const keptSearch: KeptSearchDeps | undefined =
+    keptStore && keptReader
+      ? {
+          reads: privateSpaceReads(keptReader),
+          store: keptStore,
+          embed: async (ctx, text) => {
+            // The same embedder the worker embeds kept documents with; a vector of another is not compared.
+            const model = smallestEmbedder()?.id;
+            if (!model) return undefined;
+            const port = loggedEmbedderRouter.open(
+              { kind: 'embedder', id: model },
+              {
+                tenant: ctx.tenant,
+                principal: ctx.principal,
+                task: ctx.task,
+                capability: ctx.capability.id,
+                signal: ctx.signal,
+                meter: async () => undefined,
+              },
+            );
+            const [vector] = (await port.embed([text]).catch(() => ({ vectors: [] }))).vectors;
+            return vector ? { model, vector } : undefined;
+          },
+          ...(input.now ? { now: input.now } : {}),
+        }
+      : undefined;
+  // A conversation's files too big for the prompt: embedded on the run, searched in it (#1170).
+  const conversationFiles: ConversationFileDeps | undefined =
+    keptStore && keptReader && input.sendKeptRead
+      ? {
+          reads: privateSpaceReads(keptReader),
+          store: keptStore,
+          blobs: blobStore,
+          write: input.sendKeptRead,
+          embed: embedOnRun(
+            (ref, ctx) => loggedEmbedderRouter.open(ref, ctx),
+            () => smallestEmbedder()?.id,
+            input.admitsModelUse,
+          ),
+          embedQuery: async (ctx, text) => {
+            const embedded = await embedOnRun(
+              (ref, portCtx) => loggedEmbedderRouter.open(ref, portCtx),
+              () => smallestEmbedder()?.id,
+              input.admitsModelUse,
+            )(ctx, [text]).catch(() => undefined);
+            const vector = embedded?.vectors[0];
+            return embedded && vector ? { model: embedded.model, vector } : undefined;
+          },
+        }
+      : undefined;
   const agentLoop = usingRetrievalPorts(
     createAgentLoop({
+      ...(input.agentVocabulary ? { defaultVocabulary: input.agentVocabulary } : {}),
       serviceFacts: serviceFactsLookup({
         definitions: () => late.store,
         models: () => models.describe(),
         organisationName: input.organisationName,
       }),
       retrieval: async (ctx, config, request) => {
-        if (!hasDataset(config as RuntimeConfig)) return undefined;
-        const ports = await openRetrievalPorts(ctx, config as RuntimeConfig, request);
+        if (
+          !searchesAnything(config as RuntimeConfig) &&
+          !takesConversationFiles(config as RuntimeConfig)
+        )
+          return undefined;
+        const ports = await openRetrievalPorts(
+          ctx,
+          config as RuntimeConfig,
+          request,
+          keptSearch,
+          conversationFiles,
+        );
+        if (nothingToSearch(config as RuntimeConfig, ports)) return undefined;
         return {
-          ...createAgentRetrieval(ports),
+          ...createAgentRetrieval({ ...ports, narrow: (ids) => narrowedKnowledge(ports, ids) }),
+          // The card's facts are the datasets'; the person's own files are listed per run (#1528).
           sourceFacts: (facts, signal) =>
-            sourceFacts(factSources(ports.sources), ports.filters, facts, signal),
+            sourceFacts(
+              factSources(datasetPorts(ports.sources)),
+              ports.filters,
+              facts,
+              signal,
+              input.now,
+            ),
+          runSources: (signal) => runSourcesOf(ports, signal),
         };
       },
     }),
@@ -780,37 +912,56 @@ export const createRuntime = async (input: RuntimeInput) => {
     platformTenant,
     'shared-once',
   );
+  /** A service's step flow by its reference, `<id>@<major>`, as its owner reaches it. */
+  const stepFlowOf = async (ref: string, owner: string) => {
+    const at = ref.lastIndexOf('@');
+    const id = at < 0 ? ref : ref.slice(0, at);
+    const major = at < 0 ? undefined : Number(ref.slice(at + 1).split('.')[0]);
+    const found = await late.store?.get('StepFlow', owner, id, major);
+    return (
+      (found?.definition as StepFlowDefinition | undefined) ??
+      (major === undefined ? undefined : await keptRecipe(owner, id, major))
+    );
+  };
   const stepFlow = usingRetrievalPorts(
     createStepFlow({
       blocks,
-      flows: async (ref, owner) => {
-        const at = ref.lastIndexOf('@');
-        const id = at < 0 ? ref : ref.slice(0, at);
-        const major = at < 0 ? undefined : Number(ref.slice(at + 1).split('.')[0]);
-        const found = await late.store?.get('StepFlow', owner, id, major);
-        return (
-          (found?.definition as StepFlowDefinition | undefined) ??
-          (major === undefined ? undefined : await keptRecipe(owner, id, major))
-        );
-      },
+      flows: stepFlowOf,
       retrieval: async (ctx, config) =>
-        createRagRetrieval(await openRetrievalPorts(ctx, config as RuntimeConfig)),
+        createRagRetrieval(
+          await openRetrievalPorts(ctx, config as RuntimeConfig, {}, keptSearch, conversationFiles),
+        ),
       agent: agentLoop as Strategy<unknown>,
+      agentSettings: agentStepSettings(settings),
       describedOperations: true,
     }),
   );
   const wrap = input.wrapStrategy ?? ((strategy: Strategy) => strategy);
   const preferences = userPreferenceReader(configEntries);
   const liveSessions = input.liveSessions ?? new SessionChannels();
+  const refineTurn = { blocks, flows: stepFlowOf };
+  const guarantees = { flows: stepFlowOf, prices: unitPrices };
+  const heldBack = heldBackBy(guarantees);
   const serviceStrategies: Strategy[] = [
-    singleCall as Strategy,
-    agentLoop as Strategy,
-    usingRetrievalPorts(
-      createRagSingleShot({
-        retrieval: async (ctx, config, request) =>
-          createRagRetrieval(await openRetrievalPorts(ctx, config as RuntimeConfig, request)),
-      }),
-    ) as Strategy,
+    withRefineTurn(singleCall as Strategy, refineTurn),
+    withRefineTurn(agentLoop as Strategy, refineTurn),
+    withRefineTurn(
+      usingRetrievalPorts(
+        createRagSingleShot({
+          retrieval: async (ctx, config, request) =>
+            createRagRetrieval(
+              await openRetrievalPorts(
+                ctx,
+                config as RuntimeConfig,
+                request,
+                keptSearch,
+                conversationFiles,
+              ),
+            ),
+        }),
+      ) as Strategy,
+      refineTurn,
+    ),
     stepFlow,
     liveSession(liveSessions) as Strategy,
     createRemoteAgent({
@@ -818,29 +969,39 @@ export const createRuntime = async (input: RuntimeInput) => {
       ...(input.agents ? { agents: input.agents } : {}),
     }),
   ].map((strategy) =>
-    withDocumentScope(
+    withLeftOutDocuments(
       (dataset) => knowledge.resolve(dataset),
-      wrap(
-        withHooks(
-          withSourcesSetting(
-            settings,
-            guardStrategy(withSettings(settings, strategy), {
-              decisions: true,
-              rules: ruleHooks,
-              answerLanguage: async (ctx, request, config, question) =>
-                answerLanguageFor(
-                  settings,
-                  ctx,
-                  request,
-                  config,
-                  question,
-                  await preferences.of(ctx.tenant, ctx.principal),
+      withDocumentScope(
+        (dataset) => knowledge.resolve(dataset),
+        wrap(
+          withHooks(
+            withSourcesSetting(
+              settings,
+              withGuarantees(
+                guardStrategy(
+                  withFollowUps(withSettings(settings, strategy), undefined, heldBack),
+                  {
+                    decisions: true,
+                    ...(input.contextText ? { contextText: true } : {}),
+                    rules: ruleHooks,
+                    answerLanguage: async (ctx, request, config, question) =>
+                      answerLanguageFor(
+                        settings,
+                        ctx,
+                        request,
+                        config,
+                        question,
+                        await preferences.of(ctx.tenant, ctx.principal),
+                      ),
+                    houseStyle: (ctx, _request, config, language) =>
+                      houseStyleFor(settings, ctx, config, language),
+                  },
                 ),
-              houseStyle: (ctx, _request, config, language) =>
-                houseStyleFor(settings, ctx, config, language),
-            }),
+                guarantees,
+              ),
+            ),
+            { hooks: hookRuntime.forContext, invoke: hookRuntime.invoke },
           ),
-          { hooks: hookRuntime.forContext, invoke: hookRuntime.invoke },
         ),
       ),
     ),
@@ -866,11 +1027,9 @@ export const createRuntime = async (input: RuntimeInput) => {
       ],
       ...(input.extraStrategyConfigs ?? []),
     ]),
-    tools: new Map<string, z.ZodType>([
-      [sourceFactsToolRef, zod.strictObject({})],
-      [serviceFactsToolRef, zod.strictObject({})],
-      [stateOrganisationToolRef, zod.strictObject({})],
-    ]),
+    tools: new Map<string, z.ZodType>(
+      platformTools.map((tool) => [tool.ref, zod.strictObject({})]),
+    ),
     guardrails: guardrailSchemas,
     blocks: new Set(blocks.refs()),
     models: models.models(),
@@ -952,7 +1111,11 @@ export const createRuntime = async (input: RuntimeInput) => {
   const released: { catalog?: CatalogRegistry } = {};
   const grantNames = new Map<string, string[]>();
   const namesOf = (ref: Ref) =>
-    grantNames.get(ref.id.replace(/\.batch$/, '').replace(pinnedSuffix, '')) ?? [ref.id];
+    grantNames.get(
+      ref.id
+        .replace(pinnedSuffix, '')
+        .replace(/\.(?:batch|research|mode\.[a-z][a-z0-9-]{0,31})$/, ''),
+    ) ?? [ref.id];
   const policy =
     typeof input.policy === 'function'
       ? input.policy({ namesOf, catalog: () => released.catalog })
@@ -963,6 +1126,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     ports,
     policy: operationTryPolicy(policy),
     ...(input.modelQuota ? { quota: input.modelQuota } : {}),
+    ...(input.modelQuotaReturned ? { quotaReturned: input.modelQuotaReturned } : {}),
     log,
     tasks: taskStore,
     ...(input.state ? { state: input.state } : {}),
@@ -1106,15 +1270,9 @@ export const createRuntime = async (input: RuntimeInput) => {
     input.logger?.('model prices moved to prices per kind and unit', { prices: pricesMoved });
     await catalog.refresh();
   }
-  const smallestEmbedder = embedders
-    .describe()
-    .sort((a, b) => a.dimensions - b.dimensions || a.id.localeCompare(b.id))[0];
-  const defaultEmbedding = smallestEmbedder
-    ? {
-        model: smallestEmbedder.id,
-        dimensions: smallestEmbedder.dimensions,
-        residency: smallestEmbedder.residency,
-      }
+  const smallest = smallestEmbedder();
+  const defaultEmbedding = smallest
+    ? { model: smallest.id, dimensions: smallest.dimensions, residency: smallest.residency }
     : undefined;
   const unrecorded = await connectionsWithoutProcessorRecord(
     governance,
@@ -1219,6 +1377,7 @@ export const createRuntime = async (input: RuntimeInput) => {
   return {
     kernel,
     gate,
+    stepFlowOf,
     modelDiscovery,
     learnModelCapabilities,
     registry,

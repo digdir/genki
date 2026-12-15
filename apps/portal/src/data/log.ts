@@ -174,7 +174,7 @@ const t1Steps: CompactStep[] = [
   {
     type: 'model',
     title: 'Modellkall',
-    summary: 'Borealis-27B · 4 120 inn, 350 ut',
+    summary: 'Borealis 27B · 4 120 inn, 350 ut',
     t: 2.6,
     dur: 1.9,
     tokens: 4470,
@@ -182,7 +182,7 @@ const t1Steps: CompactStep[] = [
       {
         kind: 'kv',
         rows: [
-          ['Modell', 'Borealis-27B via AIVAR'],
+          ['Modell', 'Borealis 27B via AIVAR'],
           ['Data behandlet i', 'Norge'],
           ['Tokens', '4 120 inn, 350 ut'],
           ['Tid', '1,9 s'],
@@ -406,7 +406,7 @@ const t3Steps: CompactStep[] = [
   {
     type: 'model',
     title: 'Modellkall',
-    summary: 'Qwen3.8-27B · 2 980 inn, 140 ut',
+    summary: 'Qwen3 8B · 2 980 inn, 140 ut',
     t: 0.8,
     dur: 1.4,
     tokens: 3120,
@@ -414,7 +414,7 @@ const t3Steps: CompactStep[] = [
       {
         kind: 'kv',
         rows: [
-          ['Modell', 'Qwen3.8-27B via AIVAR'],
+          ['Modell', 'Qwen3 8B via AIVAR'],
           ['Data behandlet i', 'Norge'],
           ['Tokens', '2 980 inn, 140 ut'],
         ],

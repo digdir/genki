@@ -23,6 +23,7 @@ const rows: ModelRow[] = [
   {
     id: `${service}__default`,
     _service: service,
+    _service_title: 'Forhåndsvisning',
     _variant_title: 'Standard',
     _pickable: true,
     _chat: true,

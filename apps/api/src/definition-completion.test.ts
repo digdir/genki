@@ -44,11 +44,34 @@ const complete = async (definition: unknown, as = 'kari') => {
 };
 
 describe('completing a service definition', () => {
-  it('takes the residency from the model catalogue when the definition has none', async () => {
+  it("gives a service without a residency the platform default, not a Norway-only model's narrower place", async () => {
     const { body } = await complete(service({ model: { primary: 'fake/gpt' } }));
 
-    expect(body.definition.spec.model).toEqual({ primary: 'fake/gpt', residency: 'norway' });
+    expect(body.definition.spec.model).toEqual({ primary: 'fake/gpt', residency: 'eu' });
     expect(body.applied).toEqual([{ path: 'spec.model.residency', rule: 'residency-from-model' }]);
+  });
+
+  it('gives a service without a residency the place of a model that runs outside the EU/EEA', () => {
+    const { definition } = completeService(service({ model: { primary: 'fake/world' } }), {
+      ...none,
+      residencyOf: () => 'global',
+    });
+    expect((definition.spec as { model: unknown }).model).toEqual({
+      primary: 'fake/world',
+      residency: 'global',
+    });
+  });
+
+  it('keeps the residency a service already has when its model runs elsewhere', () => {
+    const { definition, applied } = completeService(
+      service({ model: { primary: 'fake/gpt', residency: 'global' } }),
+      { ...none, residencyOf: () => 'norway' },
+    );
+    expect((definition.spec as { model: unknown }).model).toEqual({
+      primary: 'fake/gpt',
+      residency: 'global',
+    });
+    expect(applied).toEqual([]);
   });
 
   it('gives a form field without an id one made from its label, never a reserved or taken one', () => {

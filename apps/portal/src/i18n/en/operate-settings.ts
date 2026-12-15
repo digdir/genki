@@ -301,7 +301,7 @@ const settings = {
   fileMustBeYaml: 'The file must be a YAML file exported from the platform.',
   downloaded: 'The file has been downloaded. The export is logged.',
   fileYaml: 'Configuration file (YAML)',
-  useExample: 'Use the example file from genki-test',
+  useExample: 'Use the example file',
   include: 'Include',
   itemTenant: 'Organisation settings',
   itemTenantDesc: '{count} settings set, of which {secrets} secrets (reference only)',
@@ -378,8 +378,6 @@ const settings = {
   wsChange: 'Change:',
   wsTenantHelp: 'Applies to all services of {name} that have no choice of their own.',
   wsServiceHelp: 'Takes precedence over the choice for the organisation.',
-  wsOrder:
-    'The order: the choice for the service takes precedence over the choice for the organisation.',
   wsFailedWith: 'The change was not saved: {title}',
   wsTenantSaved:
     'The written standard in answers has been changed for {name}. The change is logged.',
@@ -627,6 +625,8 @@ const settingDefs = {
     'Calls per minute the organisation may make, across all its API keys and people.',
   batch_approvalLimitNok_desc:
     'Kroner a batch run may be estimated to cost before someone who manages services must approve it with a reason. 0 turns approval off.',
+  uploads_keptIdleDays_desc:
+    'A document a person keeps in «Dine dokumenter» is deleted once it has not been read into an answer or opened for this many days. Only Digdir changes it.',
   cat_Oppbevaring: 'Retention',
   retention_class_label: 'How long content is kept',
   retention_class_desc:

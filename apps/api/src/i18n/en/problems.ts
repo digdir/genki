@@ -13,11 +13,15 @@ export const problems = {
   toolNotFound: 'The connection has no such tool to decide on',
   invalidRequest: 'Invalid request',
   notFound: 'Not found',
+  notRecipe: 'Not a technique',
   unauthorized: 'Unauthorized',
   notAuthenticated: 'Not authenticated',
   notAllowedForTenant: 'Not allowed for this tenant',
   forbiddenEn: 'Forbidden',
   conflict: 'Conflict',
+  conversionsTooSlow: 'Counting conversions took too long',
+  conversionsNotYet: 'The knowledge server cannot count conversions yet',
+  knowledgeNotAnswering: 'The knowledge server did not answer',
   badGateway: 'Bad gateway',
   changedElsewhere: 'Changed elsewhere',
   notAccessDataset: 'You do not have access to the dataset',
@@ -41,24 +45,32 @@ export const problems = {
   modelsLocked:
     'The environment is locked: only registered clients and Entra ID logins may use models here',
   modelsLockedDetail:
-    'In this test environment only clients from the configuration, Digdir staff who log in with Entra ID, and keys and clients those staff created reach a model. Others can read, but not run.',
+    'While the environment is locked, only clients from the configuration, Digdir staff who log in with Entra ID, and keys and clients those staff created reach a model. Others can read, but not run.',
   ingestionLocked:
     'The environment is locked: only registered clients and Entra ID logins may run ingestion here',
   ingestionLockedDetail:
-    'In this test environment only clients from the configuration, Digdir staff who log in with Entra ID, and keys and clients those staff created fetch documents and write new embeddings. Others can read and search, but not ingest.',
+    'While the environment is locked, only clients from the configuration, Digdir staff who log in with Entra ID, and keys and clients those staff created fetch documents and write new embeddings. Others can read and search, but not ingest.',
   changesLocked: 'The environment is locked: changes need an Entra ID login',
   changesLockedDetail:
-    'In this test environment anyone who logs in with TestID can read, but only Digdir staff who log in with Entra ID can make changes.',
+    'While the environment is locked, anyone who logs in can read, but only Digdir staff who log in with Entra ID can make changes.',
   secretChecksLocked:
     'The environment is locked: tests that use stored secrets need an Entra ID login',
   secretChecksLockedDetail:
-    'In this test environment only Digdir staff who log in with Entra ID can run tests that send a stored secret to an address.',
+    'While the environment is locked, only Digdir staff who log in with Entra ID can run tests that send a stored secret to an address.',
   entraNotTrusted: 'Your login gives no access to genki',
   entraNotTrustedDetail:
     'genki only lets in Digdir accounts (Entra ID) in the groups given access. Ask the people who run genki for access.',
+  useEntraLogin:
+    'Log in with your Microsoft account instead. Log in again and choose Microsoft Entra ID among the login options in Ansattporten, not BankID or MinID.',
   serviceLocked: 'This assistant is only open to Digdir employees',
   serviceLockedDetail:
     'Log in with your Digdir account (Entra ID). If you have and still cannot get in, ask the team behind the service for access.',
+  inviteRefusedTitle: 'The invitation cannot be used',
+  inviteRefusedDetail:
+    'The link has been used or has expired. Ask the person who invited you for a new one.',
+  notGuestTitle: 'You do not have access',
+  notGuestDetail:
+    'The service is open only to people who are invited. Ask its owner for an invitation.',
   unreadableDefinition: 'Unreadable definition',
   invalidDefinition: 'Invalid definition',
   skillsPublishedThrough:
@@ -92,6 +104,11 @@ export const problems = {
   noSuchService: 'no such service',
   noFile: 'no file {file}',
   noFileAtAll: 'no file',
+  fileTypeNotTaken: '{name}: the service takes no {type} files',
+  fileLargerThan: '{name} is larger than {maxBytes} bytes',
+  filesTooLong: 'The files hold {total} characters of text; a question can take at most {budget}.',
+  filesTooLongNoConversation:
+    'The files hold {total} characters of text; a question can take at most {budget}. Send genai_conversation: true to keep the files in a conversation, where a file too long to read whole is searched.',
   exists: '{id} exists',
   noKindId: 'no {kind} {id}',
   reasonTooShortTitle: 'The reason is too short',
@@ -114,6 +131,24 @@ export const problems = {
   endpointNotAllowed: 'genki does not call this address',
   originalNotKept: 'The original file is not kept',
   uploadPeopleOnly: 'Only people can download original files',
+  keptLoginsOnly: 'Only people who signed in themselves have their own documents',
+  keptUnavailable: 'Own documents are not switched on in this environment',
+  keptTooLarge: 'A document can be at most {size} MB.',
+  keptOneFile: 'Send one document in the field file as multipart/form-data',
+  keptUnsupportedType: 'genki reads PDF, Word, HTML, text and Markdown',
+  keptEmpty: 'The document is empty',
+  keptEncrypted:
+    'The document is protected by a password. Remove the password and upload it again.',
+  keptLockdown: 'You cannot upload your own documents while genki is locked down',
+  keptErasePerson: "Give the person's login as issuer and subject",
+  keptProjectNotFound: 'Project not found',
+  answerNotFound: 'No such answer in your thread',
+  answerRequest: 'Give the thread as conversation and the run of the answer as task',
+  answerDocumentFailed: 'Failed to make the document',
+  answerTitleTooLong: 'The title can be at most {max} characters',
+  answerRequestTooLarge: 'The request can be at most {size} kB',
+  answerTooLong: 'The answer is too long for Word and PDF. Download it as Markdown.',
+  answerFormat: 'Choose the format docx, pdf or md',
   datasetDocumentNotFound: 'The dataset has no such document',
   datasetDocumentsFiltersNotObject: 'filters must be a JSON object',
   datasetDocumentsPeopleOnly: 'Only people can list the documents in a dataset',
@@ -126,6 +161,10 @@ export const problems = {
   evalRunsNotComparable: 'The runs are of different test sets',
   draftNotFound: 'The service has no draft',
   draftOtherService: 'The draft names another organisation or service than the one it is saved for',
+  evalSwitchNotFound: 'No engine switch {named}',
+  evalSwitchNotReady: 'The engine switch is {state}, not ready to compare',
+  evalRepeatsInvalid: 'repeats is a whole number from 1 to 20',
+  evalSwitchInvalid: 'engineSwitch names a switch as dataset:number',
   datasetDocumentsQueryUnsupported: "The dataset's search engine cannot search document titles",
   datasetDocumentsSortUnsupported: "The dataset's search engine cannot sort documents by {sort}",
   datasetDocumentsStatusOnlyQuery: 'Failed and pending documents take only query, limit and offset',
@@ -236,7 +275,7 @@ export const problems = {
   definitionOutdatedNewest:
     'Version {version} of {service} no longer fits the platform: {problem}. It is the newest version, so correct the definition and publish a new version.',
   playgroundInstructionsNotSingle:
-    'The {strategy} way of working has no single instructions field, so the playground cannot replace them. Change the steps in a draft instead.',
+    'The {strategy} technique has no single instructions field, so the playground cannot replace them. Change the steps in a draft instead.',
   playgroundDatasetNotAvailable:
     'The dataset {dataset} does not exist, or the organisation has no access to it.',
   stepFlowNotFound: 'No step flow {id}',
@@ -289,4 +328,24 @@ export const problems = {
   themeConfigInvalid: 'The configuration is not a Designsystemet theme.',
   themeConfigUnknown: 'Unknown colour: {names}. Use accent, neutral, brand1, brand2 and brand3.',
   themeConfigFont: 'The font {font} cannot be used. Use Inter.',
+  appLoginOwnTenant: 'only the tenant or an operator changes it',
+  appLoginUnknownMode: 'unknown login mode',
+  appLoginPlatformOnly: 'guests log in only to a hosted client on genki’s platform login',
+  appInviteNotFound: 'no unused invite with that id',
+  appGuestNotFound: 'no guest with that id',
+  appInviteDays: 'a whole number of days from 1 to {maxInviteDays}',
+  appInviteName: 'at most {maxInviteName} characters',
+  appInviteNotPending: 'no invite is being made',
+  appGuestUnfitHighRisk: 'guests may not use a service with high risk',
+  appGuestUnfitDecides: 'guests may not use a service that decides about people',
+  appGuestUnfitInternal: 'guests may not use an internal service',
+  appLoginNotForGuests: 'Not for guests',
+  appGuestEndDate: 'a date after today, as YYYY-MM-DD',
+  appInviteHostname: 'the app has no such hostname',
+  appGuestEndDateOrNull: 'a date after today, as YYYY-MM-DD, or null',
+  appLoginOperatorNeeded: 'Needs a platform operator',
+  appLoginNotOffered: 'Not offered',
+  costCapOwnTenant: 'only the owning organisation sets a cap',
+  costCapAmount:
+    'krPerMonth is a number of kroner above 0 and at most {maxCostCapKr}, or null for no cap',
 } satisfies Translation<typeof source>;

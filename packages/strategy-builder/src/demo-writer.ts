@@ -26,9 +26,15 @@ const card = z.object({ title: z.string(), subtitle: z.string().optional() });
 
 export const demoWriterInput = z.object({
   description: z.string().min(1).max(demoBriefMaxChars),
-  app: z.enum(['portal', 'console']).optional(),
+  app: z.enum(['portal', 'console', 'service-app']).optional(),
   minutes: z.number().int().min(1).max(demoMaxMinutes).optional(),
   screens: z.record(z.string(), z.array(z.string())),
+  targets: z
+    .record(
+      z.string(),
+      z.array(z.object({ target: z.string(), focus: z.array(z.string()).min(2).max(3) })),
+    )
+    .optional(),
   current: z
     .object({
       title: z.string(),
@@ -40,15 +46,32 @@ export const demoWriterInput = z.object({
       steps: z.array(currentStep).max(50),
     })
     .optional(),
+  repair: z
+    .object({
+      draft: z.unknown(),
+      errors: z
+        .array(z.object({ path: z.string(), message: z.string() }))
+        .min(1)
+        .max(50),
+    })
+    .optional(),
 });
 
 export type DemoWriterInput = z.infer<typeof demoWriterInput>;
 
-export const demoWriterSystem = (instructions: string, screens: DemoWriterInput['screens']) =>
+export const demoWriterSystem = (
+  instructions: string,
+  screens: DemoWriterInput['screens'],
+  targets: DemoWriterInput['targets'] = {},
+) =>
   [
     instructions,
     ...Object.entries(screens).map(
       ([app, paths]) => `Skjermer i ${app}:\n${paths.map((p) => `- ${p}`).join('\n')}`,
+    ),
+    ...Object.entries(targets).map(
+      ([app, list]) =>
+        `Ringer i ${app}:\n${list.map((t) => `- ${t.target}: ${JSON.stringify(t.focus)}`).join('\n')}`,
     ),
   ].join('\n\n');
 
@@ -81,6 +104,22 @@ export const demoWriterRequest = (input: DemoWriterInput) =>
       : []),
   ].join('\n\n');
 
+const stepPath = /^steps\.(\d+)(?:\.(.+))?$/;
+
+const placeOf = (path: string) => {
+  const step = stepPath.exec(path);
+  if (!step) return path;
+  const scene = Number(step[1]) + 1;
+  return step[2] ? `steg ${scene}, ${step[2]}` : `steg ${scene}`;
+};
+
+export const demoWriterRepair = (errors: NonNullable<DemoWriterInput['repair']>['errors']) =>
+  [
+    'Utkastet ditt brøt disse reglene, så det ble ikke tatt i bruk:',
+    errors.map((e) => `- ${placeOf(e.path)}: ${e.message}`).join('\n'),
+    'Rett bare det som er feil, og svar med hele utkastet på nytt, bare JSON i samme form. Når et stikkord (`cue`) ikke blir sagt, skriv det om til et ord som står i replikken akkurat slik, eller skriv replikken om så den sier ordet.',
+  ].join('\n\n');
+
 export const parseDemoDraft = (reply: string): unknown => {
   const start = reply.indexOf('{');
   const end = reply.lastIndexOf('}');
@@ -101,8 +140,17 @@ export const createDemoWriter = (): Strategy<PlatformServiceConfig> => ({
     const model = await platformModel(ctx, config);
     const reply = await model.chat({
       messages: [
-        { role: 'system', content: demoWriterSystem(config.strategy.instructions, data.screens) },
+        {
+          role: 'system',
+          content: demoWriterSystem(config.strategy.instructions, data.screens, data.targets),
+        },
         { role: 'user', content: demoWriterRequest(data) },
+        ...(data.repair
+          ? [
+              { role: 'assistant' as const, content: JSON.stringify(data.repair.draft ?? null) },
+              { role: 'user' as const, content: demoWriterRepair(data.repair.errors) },
+            ]
+          : []),
       ],
     });
     yield {

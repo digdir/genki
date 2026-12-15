@@ -43,3 +43,24 @@ describe('app.css', () => {
       expect(track.replace(/minmax\((?:[^()]|\([^()]*\))*\)/g, ''), track).not.toMatch(/\b1fr\b/);
   });
 });
+
+describe('log.css', () => {
+  it('lets the run link fill its cell, so a click anywhere on a wrapped run opens it', () => {
+    const css = new Map(stylesheets).get('log.css') ?? '';
+    expect(css).toMatch(/\.log-run-link \{[^}]*display: block/);
+  });
+
+  it('stretches the run link over its whole row, so a click anywhere on the row opens the run', () => {
+    const css = new Map(stylesheets).get('log.css') ?? '';
+    expect(css).toMatch(/\.log-table tbody tr \{[^}]*position: relative/);
+    expect(css).toMatch(/\.log-run-link::after \{[^}]*position: absolute;[^}]*inset: 0/);
+  });
+});
+
+describe('the sidebar', () => {
+  it('lets the account scroll with the menu on a screen too short for both, so no menu item hides under it', () => {
+    expect(appCss).toMatch(
+      /@media \(max-height: 1040px\) \{\s*\.sidebar-account \{\s*position: static;/,
+    );
+  });
+});

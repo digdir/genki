@@ -87,7 +87,19 @@ const operatorOnly = {
 };
 
 const member = 'Any member of the tenant, or an operator';
+const runLogReader = 'manage-services or view-usage';
+const runLogRefused = problem('Missing right: the run log needs manage-services or view-usage');
 const operator = 'Operators only';
+
+const MemberName = z.object({
+  id: z.string(),
+  name: z.string(),
+  addedBy: z.string(),
+  addedAt: z.string(),
+  reason: z.string(),
+  bound: z.boolean(),
+  boundAt: z.string().optional(),
+});
 const audited = 'Audited.';
 const notAudited = 'Not in the audit log.';
 const described = (right: string, audit: string, more = '') =>
@@ -281,7 +293,9 @@ const TaskRow = TaskBase.extend({
     .describe('The start of the input; only for callers with manage-services'),
   erasure: RunErasure.optional(),
   actor: z.object({
-    kind: z.enum(['api-key', 'person', 'system']),
+    kind: z
+      .enum(['api-key', 'person', 'guest', 'system'])
+      .describe('guest: a person outside the organisation let in to a hosted app (ADR 0086)'),
     id: z
       .string()
       .optional()
@@ -954,7 +968,11 @@ const taskRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/tasks',
     summary:
       "The tenant's service runs, or its playground runs, newest first, with the failure reason of failed runs",
-    description: described(member, notAudited),
+    description: described(
+      runLogReader,
+      notAudited,
+      'Without either right, a member lists only their own runs, with actor=me.',
+    ),
     request: {
       params: z.object({ tenant }),
       query: z.object({
@@ -1009,6 +1027,7 @@ const taskRoutes: RouteConfig[] = [
       ),
       ...memberRead,
       400: problem('An actor that is not me or an actor id'),
+      403: runLogRefused,
     },
   }),
   createRoute({
@@ -1016,7 +1035,7 @@ const taskRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/service-failures',
     summary:
       "Each service's failed runs since a time, grouped by failure code, the most common first",
-    description: described(member, notAudited),
+    description: described(runLogReader, notAudited),
     request: {
       params: z.object({ tenant }),
       query: z.object({
@@ -1043,6 +1062,7 @@ const taskRoutes: RouteConfig[] = [
         'Failure causes per service',
       ),
       ...memberRead,
+      403: runLogRefused,
     },
   }),
   createRoute({
@@ -1063,9 +1083,13 @@ const taskRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/tasks/{task}',
     summary: 'One service run or playground run',
-    description: described(member, notAudited),
+    description: described(
+      runLogReader,
+      notAudited,
+      'Without either right, a member reads only a run they started.',
+    ),
     request: { params: z.object({ tenant, task }) },
-    responses: { 200: json(TaskRow, 'Run'), ...memberRead },
+    responses: { 200: json(TaskRow, 'Run'), ...memberRead, 403: runLogRefused },
   }),
   createRoute({
     method: 'post',
@@ -1243,6 +1267,45 @@ const taskRoutes: RouteConfig[] = [
       200: json(z.object({ task: z.string(), cancelled: z.literal(true) }), 'Cancelled'),
       400: problem('Missing change reason'),
       404: problem('No running task with that id'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/member-names',
+    summary:
+      'The full names whose BankID or MinID login gets member rights in the test tier, with who added each and why',
+    description: described(operator, notAudited),
+    responses: {
+      200: json(z.object({ data: z.array(MemberName) }), 'Names'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/member-names',
+    summary: 'Put a full name on the list; the first login with it binds the entry to that person',
+    description: described(operator, audited),
+    request: {
+      headers: operatorWriteHeaders,
+      body: body(z.object({ name: z.string().min(1).max(200) })),
+    },
+    responses: {
+      200: json(MemberName, 'Added'),
+      400: problem('Missing change reason, not a full name, or already on the list'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/operator/member-names/{id}',
+    summary: 'Take a name off the list; its next login gets no rights by name',
+    description: described(operator, audited),
+    request: { params: z.object({ id: z.string() }), headers: operatorWriteHeaders },
+    responses: {
+      200: json(MemberName, 'Removed'),
+      400: problem('Missing change reason'),
+      404: problem('No such name on the list'),
       ...operatorOnly,
     },
   }),
@@ -1475,10 +1538,15 @@ const ServiceEvalRun = z
 
 const FeedbackView = z.object({
   rating: z.enum(['up', 'down']),
-  at: z.string().describe('Only the date while fewer than five share the rating'),
-  task: z.string().optional(),
-  comment: z.string().optional(),
-  reasons: z.array(z.string()).optional(),
+  at: z.string().describe('The day, YYYY-MM-DD, never the time'),
+  question: z
+    .string()
+    .optional()
+    .describe(
+      'What was asked, with names removed and cut at 300 characters; only for callers with manage-services, for runs made in the tenant, never for an erased run',
+    ),
+  comment: z.string().optional().describe('With personal data and names removed'),
+  reasons: z.array(z.string()).optional().describe('With personal data and names removed'),
 });
 
 const evalProblems = {
@@ -1501,7 +1569,7 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/test-sets',
-    summary: "The latest version of each of the tenant's test sets",
+    summary: "The latest version of each of the tenant's test sets. Needs manage-services",
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant }),
@@ -1523,7 +1591,7 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/test-sets/{id}',
-    summary: 'A test set, the latest version or the one asked for',
+    summary: 'A test set, the latest version or the one asked for. Needs manage-services',
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant, id: pathParam('id', 'kudos-spm') }),
@@ -1581,7 +1649,7 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/test-sets/{setId}/cases',
-    summary: 'The cases of a test set in the simple form the builder shows',
+    summary: 'The cases of a test set in the simple form the builder shows. Needs manage-services',
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant, setId: pathParam('setId', 'kudos-spm') }),
@@ -1633,7 +1701,8 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/eval-runs',
-    summary: 'Evaluation runs made through the eval capability, newest first',
+    summary:
+      'Evaluation runs made through the eval capability, newest first. Needs manage-services',
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant }),
@@ -1675,7 +1744,8 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/eval-runs/{runId}',
-    summary: 'An evaluation run of either kind: a service evaluation run or an eval capability run',
+    summary:
+      'An evaluation run of either kind: a service evaluation run or an eval capability run. Needs manage-services',
     description: described(
       member,
       notAudited,
@@ -1716,7 +1786,8 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/eval-runs/compare',
-    summary: 'Paired bootstrap comparison of two evaluation runs, one per metric',
+    summary:
+      'Paired bootstrap comparison of two evaluation runs, one per metric. Needs manage-services',
     description: described('Access to the tenant of both runs', notAudited),
     request: {
       query: z.object({
@@ -1756,7 +1827,7 @@ const evalRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/eval-runs/{id}',
-    summary: 'One evaluation run with provenance and metrics',
+    summary: 'One evaluation run with provenance and metrics. Needs manage-services',
     description: described('Access to the tenant of the run', notAudited),
     request: { params: z.object({ id: pathParam('id', 'run-2026-10-12') }) },
     responses: {
@@ -1776,13 +1847,17 @@ const evalRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/feedback',
     summary:
-      'Feedback on runs, the latest per run and credential; a rating given fewer than five times shows only rating and date',
-    description: described(member, notAudited),
+      'Feedback on runs, the latest per run and credential, never who gave it and with names removed from the text',
+    description: described('manage-services', notAudited),
     request: {
       params: z.object({ tenant }),
       query: z.object({ service: z.string().optional() }),
     },
-    responses: { 200: json(z.object({ data: z.array(FeedbackView) }), 'Feedback'), ...memberRead },
+    responses: {
+      200: json(z.object({ data: z.array(FeedbackView) }), 'Feedback'),
+      ...memberRead,
+      403: problem('Missing right: manage-services'),
+    },
   }),
   createRoute({
     method: 'post',
@@ -2214,8 +2289,11 @@ const diagnosticsRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/diagnostics/tasks/{task}/attribution',
-    summary: 'Which chunks a run found, showed and read, per search',
-    description: described('Operators', notAudited),
+    summary: 'Which chunks a run found, showed, read and cited, per search',
+    description: described(
+      'manage-services in the organisation that owns the run, or an operator',
+      notAudited,
+    ),
     request: { params: z.object({ tenant, task }) },
     responses: {
       200: json(
@@ -2233,10 +2311,16 @@ const diagnosticsRoutes: RouteConfig[] = [
           pool: z.array(Hit),
           displayed: z.array(Hit),
           read: z.array(Hit),
+          cited: z
+            .array(Hit)
+            .optional()
+            .describe('The chunks the answer cites, in the order it first cites them'),
         }),
         'Attribution',
       ),
       ...diagnosticsProblems,
+      403: problem('Lacks manage-services in the organisation'),
+      404: problem('Not found, or the run belongs to another organisation'),
     },
   }),
 ];
@@ -2290,6 +2374,10 @@ const matrixTable = z.object({
       testSet: z.string(),
       kind: z.string(),
       scores: z.array(z.number().int().nullable()),
+      cases: z
+        .array(z.object({ passed: z.number().int(), total: z.number().int() }).nullable())
+        .optional()
+        .describe('Cases passed of the cases run, per column'),
     }),
   ),
 });
@@ -2855,11 +2943,11 @@ const qualityRoutes: RouteConfig[] = [
   createRoute({
     method: 'post',
     path: '/operator/quality/matrix/release',
-    summary: 'Release a candidate model; refused when a test set is more than 3 points worse',
+    summary: 'Release a candidate model; the matrix result is information, not a gate',
     description: described(
       operator,
       audited,
-      'Without a matrix run the reason must have at least 20 characters.',
+      'The reason needs at least 10 characters, with or without a matrix run. A release check can be plugged into the module to refuse on the result; none is on by default.',
     ),
     request: {
       headers: operatorWriteHeaders,
@@ -2879,7 +2967,7 @@ const qualityRoutes: RouteConfig[] = [
       400: problem('Invalid request or too short reason'),
       404: problem('No such candidate model'),
       409: {
-        description: 'Already released, matrix not run, or a test set got worse',
+        description: 'Already released, or refused by a plugged release check',
         content: {
           'application/problem+json': { schema: Problem.extend({ run: z.string().optional() }) },
         },
@@ -3564,7 +3652,11 @@ const operationsRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/overview',
     summary: 'Start page: services, recent runs, usage this month and what needs attention',
-    description: described(member, notAudited),
+    description: described(
+      member,
+      notAudited,
+      'recentTasks is empty for a member without manage-services or view-usage.',
+    ),
     request: { params: z.object({ tenant }) },
     responses: {
       200: json(

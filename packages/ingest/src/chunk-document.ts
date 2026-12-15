@@ -11,7 +11,8 @@ export type ChunkStrategy =
   | { kind: 'header-based'; splitMaxLength?: number; overlap?: number }
   | { kind: 'fixed-width'; width: number; overlap: number }
   | { kind: 'page'; splitMaxLength?: number }
-  | { kind: 'parts-unit'; splitMaxLength: number };
+  | { kind: 'parts-unit'; splitMaxLength: number }
+  | { kind: 'parts-section'; splitMaxLength: number };
 
 /** A strategy that chunks a file's stored conversion parts, not its pages (ADR 0055). */
 export const isPartsStrategy = (strategy: { kind: string }) => strategy.kind.startsWith('parts-');
@@ -21,7 +22,19 @@ export interface ChunkDocumentConfig {
   minimumLength: number;
   maximumLength: number;
   metadataStyle: MetadataStyle;
+  /**
+   * How a parts chunking chunks a file with no stored parts (issue 1275): with the heading split,
+   * at the strategy's `splitMaxLength`, or `maximumLength` when that is smaller. Absent in a recipe kept before it, whose parts chunking
+   * reads no file without parts.
+   */
+  fallback?: 'header-based';
+  /** The parts derivations a kept recipe reads; `markdown-parts` cuts a text without a file (#1524). */
+  reads?: readonly { converter: string; derivation: string; version: number }[];
 }
+
+/** Whether a kept recipe cuts a text without a file from its markdown parts (issue 1524). */
+export const readsMarkdownParts = (config: Pick<ChunkDocumentConfig, 'reads'>) =>
+  (config.reads ?? []).some((read) => read.derivation === 'markdown-parts');
 
 export interface Chunk {
   chunk_id: string;
@@ -98,7 +111,7 @@ const pageChunks = (text: string, max: number): RawChunk[] =>
 
 const raw = (config: ChunkDocumentConfig, text: string): RawChunk[] => {
   // Parts are chunked from the stored parts (`partsUnitChunks`), never from a file's text.
-  if (config.strategy.kind === 'parts-unit')
+  if (config.strategy.kind === 'parts-unit' || config.strategy.kind === 'parts-section')
     throw new Error('a parts chunking reads conversion parts, not text');
   return config.strategy.kind === 'page'
     ? pageChunks(

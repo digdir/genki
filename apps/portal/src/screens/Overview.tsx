@@ -17,6 +17,8 @@ import {
 import { useFormat } from '@genai/i18n/react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../api';
+import { useChristmas } from '../christmas';
+import { ChristmasTree } from '../components/ChristmasDecor';
 import { isOpen, type DatasetView } from '../api/datasets';
 import { Icon } from '../components/Icon';
 import { isTrialService } from '../format';
@@ -24,7 +26,7 @@ import { listedServiceCount } from '../listed-services';
 import { useT, type Format, type T } from '../i18n';
 import { useAsync, type AsyncState } from '../hooks';
 import type { ScreenProps } from '../screen';
-import { useRights } from '../Shell';
+import { runLogRights, useRights } from '../Shell';
 import { failureText, lacksSource, needsFollowUp } from './datasets/live-model';
 import { datasetHref, datasetTabPath } from './datasets/model';
 import { ErrorState, limitOf, refusalOf } from '../states';
@@ -488,13 +490,14 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
   );
   const { started, retry } = useIngestRetry(api, tenant, retryDatasets);
   const hasServices = overview.status === 'ready' && overview.data.services.length > 0;
+  const readsRunLog = rights.hasAny(runLogRights);
   const [failedRuns, retryFailedRuns] = useAsync(
     async (signal) => {
-      if (!hasServices) return undefined;
+      if (!hasServices || !readsRunLog) return undefined;
       const result = await api.tasks(tenant, failedRunsRequest(now), signal);
       return countFailedRuns(result.data, result.total, now);
     },
-    [api, tenant, now, hasServices],
+    [api, tenant, now, hasServices, readsRunLog],
   );
   const failed = failedRuns.status === 'ready' ? failedRuns.data : undefined;
   const canAnswer = rights.has('use-services') || rights.has('manage-services');
@@ -536,6 +539,7 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
   }, [anyRunning, retryDatasets]);
   const followUp = datasets.status === 'ready' ? datasets.data.filter(needsFollowUp) : [];
 
+  const christmas = useChristmas();
   const checkedAt = useMemo(
     () => (datasets.status === 'ready' || usage.status === 'ready' ? new Date() : undefined),
     [datasets, usage],
@@ -547,7 +551,18 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
         <Heading level={1} data-size="lg">
           {t('overview.title')}
         </Heading>
-        <p className="lead">{t('overview.lead', { name: tenantName, month })}</p>
+        <p className="lead">
+          {t('overview.lead', { name: tenantName, month })}
+          {christmas ? (
+            <>
+              {' · '}
+              <span className="christmas-greeting">
+                <ChristmasTree />
+                {t('overview.christmasGreeting')}
+              </span>
+            </>
+          ) : null}
+        </p>
       </div>
       {canCreate ? (
         <a className="ds-button" data-variant="primary" href="#/services/new">

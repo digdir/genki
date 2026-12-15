@@ -89,6 +89,8 @@ export interface EngineSwitchView {
   state: SwitchState;
   reason?: string;
   embedding?: { model: string; dimensions: number };
+  /** A rebuild on the dataset's own engine: the chunking its new generation is filled with. */
+  chunking?: { strategy?: { kind?: string; [setting: string]: unknown } };
   estimate: { costNok: Range; durationMinutes: Range };
   progress: { percent: number; documents: number; total?: number };
   attempt: number;
@@ -180,6 +182,8 @@ export interface EngineSwitch {
   method: SwitchMethod;
   progress: number;
   state: SwitchState;
+  /** A rebuild on the dataset's own engine: the kind of chunking it fills its new generation with. */
+  chunking?: string;
   failure?: { message: string };
   comparison?: SwitchComparison;
   comparisonNote?: string;
@@ -258,6 +262,7 @@ export const toSwitch = (view: EngineSwitchView): EngineSwitch => ({
   method: view.method,
   progress: view.progress.percent,
   state: view.state,
+  ...(view.chunking?.strategy?.kind ? { chunking: view.chunking.strategy.kind } : {}),
   ...(view.error ? { failure: { message: view.error.message } } : {}),
   ...(view.comparison ? { comparison: toComparison(view.comparison) } : {}),
   ...(view.comparisonNote ? { comparisonNote: view.comparisonNote } : {}),

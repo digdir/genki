@@ -404,7 +404,7 @@ describe('Eksporter og importer', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Importer fra fil' }));
     fireEvent.click(screen.getByRole('button', { name: 'Kjør prøvekjøring' }));
     expect(screen.getByText('Velg en fil, eller bruk eksempelfilen.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Bruk eksempelfil fra genki-test' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bruk eksempelfil' }));
     fireEvent.click(screen.getByRole('button', { name: 'Kjør prøvekjøring' }));
     expect(
       screen.getByRole('heading', { name: 'Prøvekjøring: ingenting er endret ennå' }),

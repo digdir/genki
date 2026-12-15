@@ -101,20 +101,19 @@ const answerOf = async (strategy: RagRuntimeConfig['strategy'], modelAnswer: str
 };
 
 describe('rag-single-shot footnotes from the strategy to the drawn answer', () => {
-  it('gives a marker for every [N] in a rag-single-shot excerpt answer, each naming a chunk in its sources', async () => {
+  it('gives a marker for every [N] in a rag-single-shot excerpt answer, one number per excerpt, each naming a chunk in its sources', async () => {
     const { answer, footnotes } = await answerOf(
       { generate: true, citeBy: 'excerpt' },
       'Staten bør eie modellen [1:1] og trene den på norsk [1:2]. Data trengs [2] [3].',
     );
 
     const written = [...answer.text.matchAll(/\[(\d+)\]/g)].map((m) => m[1]);
-    expect(written).toEqual(['1', '2', '3', '4']);
+    expect(written).toEqual(['1', '1', '2', '3']);
     const shown = new Set(answer.sources.flatMap((s) => s.excerpts.map((e) => e.chunkId)));
     expect(answer.markers?.map((m) => [m.marker, m.chunkId])).toEqual([
       ['1', 'c1'],
-      ['2', 'c1'],
-      ['3', 'c2'],
-      ['4', 'c3'],
+      ['2', 'c2'],
+      ['3', 'c3'],
     ]);
     for (const m of answer.markers ?? []) expect(shown.has(m.chunkId)).toBe(true);
     expect(answer.markers?.[0]?.quote?.exact).toBe('Språkmodellen bør eies av staten.');

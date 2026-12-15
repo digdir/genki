@@ -13,6 +13,8 @@
 // - with one variant, no picker.
 import {
   answerCitations,
+  chatModeChoices,
+  withFigureCitations,
   blockSpec,
   documentCount,
   factsFromModels,
@@ -24,6 +26,7 @@ import {
   needMet,
   optionInForce,
   sameSelection,
+  fileType,
   serviceOf,
   settingsOf,
   lookOf,
@@ -34,6 +37,8 @@ import {
   type BlockId,
   type Channel,
   type ColorScheme,
+  type ComposerAttachment,
+  type ComposerAttachments,
   type ConversationScope,
   type ConversationTarget,
   type ConversationTurn,
@@ -47,30 +52,44 @@ import {
   type FilterSelection,
   type ModelRow,
   type Need,
+  type OwnDocument,
+  type ProjectDraft,
+  type ProjectItem,
   type ShellLayout,
   type ShellRequest,
   type SourceTarget,
   type VariantOption,
   type Zone,
 } from '@genai/ui-blocks';
+import type { AnswerPlan, FilterSet, RefineRequest } from '@genai/client';
 import type { Locale } from '@genai/i18n';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   failureOf,
+  figuresField,
+  planField,
   FILTER_VALUES_LIMIT,
   filterSet,
   FilterTooLarge,
+  DocumentUploadError,
   HttpError,
   NotAsked,
+  signedOutError,
   sourceFromWire,
   type AnswerData,
   type AssistantApi,
   type DatasetRef,
+  type KeptDocumentsApi,
+  type ProjectDocumentsApi,
+  type ProjectsApi,
   type ThreadRow,
   type Turn,
+  type AnswerDocumentFormat,
 } from './api.js';
+import { figureOf, type Figure, type FigureText } from '@genai/contracts/figures';
 import { useT } from './i18n.js';
 import type { StepFrame } from './procedure.js';
+import { withOwnNames } from './own-names.js';
 import {
   profileOf,
   technicalDetailsFlag,
@@ -79,8 +98,69 @@ import {
   type FieldSpec,
 } from './profile.js';
 import { blockRegistry } from './registry.js';
-import { useStoredValue, type AssistantStorage } from './storage.js';
+import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
+import { useUserMemory } from './memory.js';
 import { currentYear, withinYears } from './years.js';
+import { droppedOf, filtersFound, useAddedBack } from './screened.js';
+import { lessLeftOut, useLeftOut, type ListedScope } from './documents-in-scope.js';
+
+export const withStepFrame = (frames: readonly StepFrame[], frame: StepFrame): StepFrame[] => {
+  if (typeof frame.items !== 'number' || typeof frame.stage !== 'string') return [...frames, frame];
+  const at = frames.findLastIndex((f) => f.stage === frame.stage && typeof f.items === 'number');
+  return at < 0 ? [...frames, frame] : frames.map((f, i) => (i === at ? frame : f));
+};
+
+export interface FoundRow {
+  at: number;
+  document?: string;
+  values: (string | null)[];
+}
+
+const rowOf = (frame: StepFrame, arrived: number): FoundRow | undefined => {
+  const row = frame.row as { at?: unknown; document?: unknown; values?: unknown } | undefined;
+  if (!row || !Array.isArray(row.values)) return undefined;
+  return {
+    at: typeof row.at === 'number' ? row.at : arrived,
+    ...(typeof row.document === 'string' ? { document: row.document } : {}),
+    values: row.values.map((v) => (typeof v === 'string' && v.trim() ? v : null)),
+  };
+};
+
+const columnOf = (raw: unknown, at: number): FigureText =>
+  typeof raw === 'object' &&
+  raw !== null &&
+  typeof (raw as FigureText).nb === 'string' &&
+  typeof (raw as FigureText).en === 'string'
+    ? { nb: (raw as FigureText).nb, en: (raw as FigureText).en }
+    : { nb: String(at + 1), en: String(at + 1) };
+
+export const figureFromRows = (
+  rows: readonly FoundRow[],
+  columns: readonly unknown[],
+  items: number,
+): Figure | undefined =>
+  figureOf({
+    title: { nb: 'Funn per dokument', en: 'Findings per document' },
+    origin: 'extracted',
+    table: {
+      columns: [
+        { key: 'document', label: { nb: 'Dokument', en: 'Document' } },
+        ...columns.map((c, i) => ({ key: `c${i}`, label: columnOf(c, i) })),
+      ],
+      rows: rows
+        .toSorted((a, b) => a.at - b.at)
+        .map((row) => ({
+          document: row.document ?? null,
+          ...Object.fromEntries(columns.map((_, i) => [`c${i}`, row.values[i] ?? null])),
+        })),
+    },
+    source: {
+      cite: {
+        nb: `Kilde: ${rows.length} av ${items} dokumenter så langt.`,
+        en: `Source: ${rows.length} of ${items} documents so far.`,
+      },
+    },
+  });
 
 export interface AssistantFeedback {
   answerId: string;
@@ -124,6 +204,10 @@ export interface AssistantOptions {
   allThreads?: boolean | undefined;
   /** Where the reader's choices are kept; nothing past the page without it. */
   storage?: AssistantStorage | undefined;
+  /** The host's sign-in has ended: the unsent question is kept in the tab for `draftOwner`. */
+  signedOut?: boolean | undefined;
+  /** Who is signed in: a kept question comes back only to them, and a signed-out question waits unasked. */
+  draftOwner?: string | undefined;
   /** Something the reader should hear about, such as a new thread after a new collection. */
   onNotice?: ((text: string) => void) | undefined;
   /** The reader's colour scheme, kept by the host, which «Innstillinger» changes. */
@@ -136,8 +220,16 @@ export interface AssistantOptions {
   /** A thread renamed or deleted in the list. Without them, neither is offered. */
   onRename?: ((thread: ThreadRow, title: string) => Promise<void>) | undefined;
   onDelete?: ((thread: ThreadRow) => Promise<void>) | undefined;
+  /** The reader's own projects. Without it, «Prosjekter» is not drawn, whatever the layout says. */
+  projects?: ProjectsApi | undefined;
+  /** «Dine dokumenter», where the service keeps documents (`uploads.kept`). Without it, none is drawn. */
+  keptDocuments?: KeptDocumentsApi | undefined;
+  /** False where the goal reaches no answer (a design preview): the project's page says so. */
+  projectGoalInAnswers?: boolean | undefined;
   /** The thread on screen changed: its id, or `undefined` for a new one. */
   onThreadChange?: ((id: string | undefined) => void) | undefined;
+  /** The thread to open first where the address names none, as a preview that loads again keeps it. */
+  openThread?: string | undefined;
   /** An answer asked with steps came back with them, or without any. */
   onStepsReported?: ((reported: boolean) => void) | undefined;
   /** The clock, for the year a year field's values run up to; tests give a fixed one. */
@@ -145,7 +237,20 @@ export interface AssistantOptions {
 }
 
 export type View = 'new' | 'loading' | 'ready' | 'notfound' | 'error';
-export type Page = 'chat' | 'settings';
+
+/** «Dine dokumenter»'s key among the places the page keeps rows for; no project has it. */
+const ownPlace = '@kept';
+
+/** What a file sent with a question offers: it is in «Dine dokumenter», or it can be put there. */
+export type AttachmentKeep = { saved: true } | { save: () => void };
+export type Page = 'chat' | 'settings' | 'project';
+
+/** What the main column shows of the reader's projects: all of them, one's page, or its form. */
+export type ProjectView =
+  | { kind: 'list' }
+  | { kind: 'page'; id: string; created?: boolean | undefined }
+  | { kind: 'new'; thread?: string | undefined }
+  | { kind: 'edit'; id: string };
 
 /** The document open in Dokumentvisning: the answer it is from, where in it, and the way back. */
 export interface OpenDocument {
@@ -165,6 +270,54 @@ interface Asking {
   fromField?: boolean | undefined;
   /** Asked in Dokumentvisning, about this document, as the block hands it over. */
   about?: DocumentQuestion | undefined;
+  /** Files sent with it, from the field's chips (#1170). */
+  files?: readonly File[] | undefined;
+  /** The edited plan it starts. */
+  plan?: AnswerPlan | undefined;
+  /** The earlier answer it rewrites. */
+  refine?: RefineRequest | undefined;
+  mode?: string | undefined;
+}
+
+/** What `/v1/models` says the service takes with a question (`_documents`), when it takes files. */
+interface FileUploads {
+  accepts: readonly string[];
+  maxBytes: number;
+  maxCount: number;
+}
+
+const uploadsOf = (row: ModelRow | undefined): FileUploads | undefined => {
+  const raw = row?._documents;
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { accepts, max_bytes: maxBytes, max_count: maxCount } = raw as Record<string, unknown>;
+  const types = Array.isArray(accepts)
+    ? accepts.filter((type): type is string => typeof type === 'string')
+    : [];
+  if (types.length === 0) return undefined;
+  return {
+    accepts: types,
+    // genki's limits for every file sent with a question (ADR 0077) when the row says none.
+    maxBytes: typeof maxBytes === 'number' ? maxBytes : 10 * 1024 * 1024,
+    maxCount: typeof maxCount === 'number' ? maxCount : 5,
+  };
+};
+
+// A type as a reader knows it: PDF, Word, TXT.
+const typeNames: Record<string, string> = {
+  'application/pdf': 'PDF',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'Word',
+  'text/plain': 'TXT',
+  'text/markdown': 'Markdown',
+  'text/csv': 'CSV',
+  'application/json': 'JSON',
+  'application/xhtml+xml': 'XHTML',
+};
+const typeName = (type: string) => typeNames[type] ?? (type.split('/')[1] ?? type).toUpperCase();
+
+/** A file in the field before it is sent: ready to go with the question, or refused and why. */
+interface PickedFile {
+  item: ComposerAttachment;
+  file?: File | undefined;
 }
 
 /** An answer on its way, with the turns of the thread it was asked in. */
@@ -176,6 +329,10 @@ interface Run {
   /** The collection the thread was read with. */
   corpus: string | undefined;
   ended: boolean;
+  task?: string;
+  stopAsked?: boolean;
+  cancelSent?: boolean;
+  showStopped?: () => void;
 }
 
 // kunnskapsassistenten's threadHeading.ts: the first sentence, cut on a word at 80.
@@ -258,7 +415,47 @@ const RUN_DEADLINE_MS = 300_000;
 /** The last question has no stored answer and was asked within genki's deadline for a run. */
 const mayStillCome = (turns: readonly Turn[], at: Date) => {
   const last = turns.at(-1);
-  return !!last?.question && !last.answer && at.getTime() - last.askedAt < RUN_DEADLINE_MS;
+  if (!last?.question || last.answer) return false;
+  return last.running === true || at.getTime() - last.askedAt < RUN_DEADLINE_MS;
+};
+
+const ANSWER_POLL_MS = 5_000;
+
+const cutOff = (error: unknown) => error instanceof TypeError;
+
+const UNSEEN_LIFE_MS = 7 * 24 * 60 * 60_000;
+
+const UNSEEN_RECHECK_MS = 30_000;
+
+interface Unseen {
+  at: number;
+  done?: true;
+  noticed?: true;
+}
+
+const readUnseen = (stored: unknown): Record<string, Unseen> => {
+  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {};
+  return Object.fromEntries(
+    Object.entries(stored).flatMap(([id, raw]): [string, Unseen][] => {
+      const entry = raw as Partial<Unseen> | null;
+      if (typeof entry?.at !== 'number') return [];
+      return [
+        [
+          id,
+          {
+            at: entry.at,
+            ...(entry.done === true ? { done: true as const } : {}),
+            ...(entry.noticed === true ? { noticed: true as const } : {}),
+          },
+        ],
+      ];
+    }),
+  );
+};
+
+const hasAnswer = (turns: readonly Turn[]) => {
+  const status = turns.at(-1)?.answer?.status;
+  return status === 'complete' || status === 'failed';
 };
 
 export const useAssistant = ({
@@ -273,6 +470,8 @@ export const useAssistant = ({
   paths,
   allThreads = false,
   storage,
+  signedOut = false,
+  draftOwner,
   onNotice,
   colorScheme = 'auto',
   onColorSchemeChange,
@@ -281,12 +480,17 @@ export const useAssistant = ({
   onFeedback,
   onRename,
   onDelete,
+  projects: projectsApi,
+  keptDocuments: keptApi,
+  projectGoalInAnswers = true,
   onThreadChange,
+  openThread,
   onStepsReported,
   now = () => new Date(),
 }: AssistantOptions) => {
   // ── What the service can back, and what the layout holds ──
   const t = useT();
+  const userMemory = useUserMemory(api.memory, service);
   // The host's profile, the layout's filling the rest; the host's own object when the layout has
   // none, so a host that passes one keeps its identity.
   const profile = useMemo(
@@ -349,9 +553,14 @@ export const useAssistant = ({
   const sourcesOn = has('sources');
   const documentOn = has('document-view');
   const chatOn = has('chat');
+  const modeChoices = useMemo(() => (chatOn ? chatModeChoices(layout) : []), [chatOn, layout]);
+  const modesOn = modeChoices.length > 0;
+  const [chosenMode, setChosenMode] = useState<string | undefined>(undefined);
   const chatZone = chatOn ? zoneOf(layout, 'chat') : undefined;
   const approachOn = has('approach');
   const settingsOn = has('settings');
+  // «Prosjekter» lists threads, so it stands only with «Tråder», and only where genki keeps them.
+  const projectsOn = has('projects') && has('threads') && projectsApi !== undefined;
   // A footnote goes to Kilder, or without it to Dokumentvisning; with neither, there are none.
   const footnotes = chatOn && option('chat', 'footnotes') && (sourcesOn || documentOn);
   const urlThreads = threadInUrl && threadsOn;
@@ -492,6 +701,192 @@ export const useAssistant = ({
     });
   }, [api, threadsOn]);
   useEffect(reloadThreads, [reloadThreads]);
+
+  // ── Projects ──
+  const [projectList, setProjectList] = useState<ProjectItem[]>();
+  const [projectsFailed, setProjectsFailed] = useState(false);
+  const reloadProjects = useCallback(() => {
+    if (!projectsOn || !projectsApi) return;
+    setProjectsFailed(false);
+    projectsApi.list().then(setProjectList, (error: Error) => {
+      console.error('[assistant] projects', error.message);
+      setProjectsFailed(true);
+    });
+  }, [projectsApi, projectsOn]);
+  useEffect(reloadProjects, [reloadProjects]);
+  const [projectView, setProjectView] = useState<ProjectView>();
+
+  // ── A project's own documents (#1188), and «Dine dokumenter» (#1171), only where genki keeps them ──
+  const documentsApi = projectsOn ? projectsApi?.documents : undefined;
+  const saveAnswerTo = documentsApi?.saveAnswer?.bind(documentsApi);
+  const answerDocument = api.answerDocument?.bind(api);
+  // «Dine dokumenter» is one more place in the per-place rows below, under a key no project has.
+  const keptPlace = useMemo<ProjectDocumentsApi | undefined>(
+    () =>
+      keptApi && {
+        maxBytes: keptApi.maxBytes,
+        pollMs: keptApi.pollMs,
+        list: () => keptApi.list(),
+        upload: (_place, file) => keptApi.upload(file),
+        remove: (_place, id) => keptApi.remove(id),
+      },
+    [keptApi],
+  );
+  const apiOf = useCallback(
+    (place: string) => (place === ownPlace ? keptPlace : documentsApi),
+    [keptPlace, documentsApi],
+  );
+  // genki's rows per project, and the uploads still on their way or refused before genki kept them.
+  const [keptDocuments, setKeptDocuments] = useState<ReadonlyMap<string, readonly OwnDocument[]>>(
+    new Map(),
+  );
+  const [sentDocuments, setSentDocuments] = useState<ReadonlyMap<string, readonly OwnDocument[]>>(
+    new Map(),
+  );
+  const nextSent = useRef(0);
+  // Rows removed while their file was still on its way: genki's copy is deleted once it lands.
+  const removedSent = useRef(new Set<string>());
+  // Each project's last change to its rows here: a list asked before it answers too late to count.
+  const documentsChanged = useRef(new Map<string, number>());
+  const changeDocuments = useCallback((project: string) => {
+    const next = (documentsChanged.current.get(project) ?? 0) + 1;
+    documentsChanged.current.set(project, next);
+    return next;
+  }, []);
+  // A list that failed while a row is read: the reading rows stay, and the next ask is armed again.
+  const [listFailed, setListFailed] = useState(0);
+  const keepRows = useCallback((project: string, rows: readonly OwnDocument[]) => {
+    setKeptDocuments((all) => new Map(all).set(project, rows));
+    setProjectList((all) =>
+      all?.map((p) => (p.id === project ? { ...p, documents: rows.length } : p)),
+    );
+  }, []);
+  const loadDocuments = useCallback(
+    (project: string) => {
+      const placeApi = apiOf(project);
+      if (!placeApi) return;
+      const asked = changeDocuments(project);
+      const current = () => documentsChanged.current.get(project) === asked;
+      placeApi.list(project).then(
+        (rows) => {
+          if (current()) keepRows(project, rows);
+        },
+        (error: Error) => {
+          console.error('[assistant] project documents', error.message);
+          if (current()) setListFailed((n) => n + 1);
+        },
+      );
+    },
+    [apiOf, keepRows, changeDocuments],
+  );
+  const sentRow = useCallback(
+    (project: string, id: string, row: OwnDocument | undefined) =>
+      setSentDocuments((all) => {
+        const rows = (all.get(project) ?? []).filter((r) => r.id !== id);
+        return new Map(all).set(project, row ? [row, ...rows] : rows);
+      }),
+    [],
+  );
+  /** One file to the project: a row while it goes, then genki's row, or the reason it was refused. */
+  const uploadDocument = useCallback(
+    async (project: string, file: File) => {
+      const placeApi = apiOf(project);
+      if (!placeApi) return;
+      nextSent.current += 1;
+      const id = `sent-${nextSent.current}`;
+      const row: OwnDocument = {
+        id,
+        name: file.name,
+        type: fileType(file.type, file.name),
+        size: file.size,
+        status: 'uploading',
+      };
+      sentRow(project, id, row);
+      try {
+        const kept = await placeApi.upload(project, file);
+        sentRow(project, id, undefined);
+        if (removedSent.current.delete(id)) {
+          await placeApi.remove(project, kept.id).catch((error: Error) => {
+            console.error('[assistant] remove project document', error.message);
+          });
+          return;
+        }
+        changeDocuments(project);
+        setKeptDocuments((all) =>
+          new Map(all).set(project, [
+            kept,
+            ...(all.get(project) ?? []).filter((r) => r.id !== kept.id),
+          ]),
+        );
+        setProjectList((all) =>
+          all?.map((p) => (p.id === project ? { ...p, documents: (p.documents ?? 0) + 1 } : p)),
+        );
+      } catch (error) {
+        console.error('[assistant] project document', (error as Error).message);
+        if (removedSent.current.delete(id)) return;
+        const reason = error instanceof DocumentUploadError ? error.reason : 'failed';
+        sentRow(project, id, { ...row, status: 'failed', error: reason });
+      }
+    },
+    [apiOf, sentRow, changeDocuments],
+  );
+  /** A row still on its way or refused goes at once; genki's row goes, and comes back if it stays. */
+  const removeDocument = useCallback(
+    async (project: string, id: string) => {
+      const placeApi = apiOf(project);
+      if (!placeApi) return;
+      const sent = sentDocuments.get(project)?.find((row) => row.id === id);
+      if (sent) {
+        if (sent.status === 'uploading') removedSent.current.add(id);
+        sentRow(project, id, undefined);
+        return;
+      }
+      changeDocuments(project);
+      const rows = keptDocuments.get(project) ?? [];
+      const name = rows.find((row) => row.id === id)?.name ?? '';
+      keepRows(
+        project,
+        rows.filter((row) => row.id !== id),
+      );
+      try {
+        await placeApi.remove(project, id);
+      } catch (error) {
+        console.error('[assistant] remove document', (error as Error).message);
+        onNotice?.(t('projects.documentRemoveFailed', { name }));
+        loadDocuments(project);
+      }
+    },
+    [
+      apiOf,
+      sentDocuments,
+      keptDocuments,
+      sentRow,
+      changeDocuments,
+      keepRows,
+      loadDocuments,
+      onNotice,
+      t,
+    ],
+  );
+  // «Dine dokumenter» is read once it is drawn, and asked again while a row is being read.
+  const ownKept = keptPlace ? keptDocuments.get(ownPlace) : undefined;
+  useEffect(() => {
+    if (keptPlace) loadDocuments(ownPlace);
+  }, [keptPlace, loadDocuments]);
+  useEffect(() => {
+    if (!keptPlace || !ownKept?.some((row) => row.status === 'reading')) return;
+    const timer = setTimeout(() => loadDocuments(ownPlace), keptPlace.pollMs ?? 3000);
+    return () => clearTimeout(timer);
+  }, [keptPlace, ownKept, loadDocuments, listFailed]);
+  // The files sent with a question in this visit, by thread and name: «Lagre i Dine dokumenter»
+  // sends one again, and only in the thread it was sent in.
+  const sentFiles = useRef(new Map<string, File>());
+  const sentFileKey = (thread: string, name: string) => `${thread}\n${name}`;
+  const keepSentFiles = (thread: string, files: readonly File[] | undefined) => {
+    for (const file of files ?? []) sentFiles.current.set(sentFileKey(thread, file.name), file);
+  };
+  // «Start en tråd i prosjektet»: the next new thread is made in it, before its first question.
+  const startsIn = useRef<string>(undefined);
   const threads = useMemo(
     () =>
       loadedThreads
@@ -534,13 +929,37 @@ export const useAssistant = ({
   );
   // Without Innstillinger, the page is the chat everywhere: in the main column, the tab's title,
   // the thread list's current thread and the skip link.
-  const page: Page = settingsOn ? pageShown : 'chat';
-  const [currentId, setCurrentId] = useState<string | undefined>(() =>
-    urlThreads ? threadInAddress() : undefined,
+  const page: Page =
+    pageShown === 'project'
+      ? projectsOn && projectView
+        ? 'project'
+        : 'chat'
+      : settingsOn
+        ? pageShown
+        : 'chat';
+  const documentsShown =
+    documentsApi && page === 'project' && projectView?.kind === 'page' ? projectView.id : undefined;
+  useEffect(() => {
+    if (documentsShown) loadDocuments(documentsShown);
+  }, [documentsShown, loadDocuments]);
+  // Asked again while a row is being read, every few seconds, until none is.
+  const shownKept = documentsShown ? keptDocuments.get(documentsShown) : undefined;
+  useEffect(() => {
+    if (!documentsShown || !shownKept?.some((row) => row.status === 'reading')) return;
+    const timer = setTimeout(() => loadDocuments(documentsShown), documentsApi?.pollMs ?? 3000);
+    return () => clearTimeout(timer);
+  }, [documentsShown, shownKept, loadDocuments, documentsApi, listFailed]);
+  const [currentId, setCurrentId] = useState<string | undefined>(
+    () => (urlThreads ? threadInAddress() : undefined) ?? openThread,
   );
   // The thread on screen as the reader last chose it, ahead of the render that shows it.
   const showing = useRef(currentId);
   const [turns, setTurns] = useState<Turn[]>([]);
+  // The answers as drawn: a cited own document by its file name, from the page's own lists (#1171 Q9).
+  const namedTurns = useMemo(
+    () => withOwnNames(turns, keptDocuments.values()),
+    [turns, keptDocuments],
+  );
   const [threadCorpus, setThreadCorpus] = useState<string>();
   const [view, setView] = useState<View>(currentId ? 'loading' : 'new');
   // As `modelsFailed`: the status genki answered with, or none when it was not reached.
@@ -594,17 +1013,21 @@ export const useAssistant = ({
     },
     [urlThreads, threadInUrl, hrefOf, home],
   );
+  // Each time another thread, or «Ny tråd», takes the screen: what was taken out of the filter goes with it.
+  const [visit, setVisit] = useState(0);
   // The answer on screen goes on out of sight, and a question waiting to go is dropped.
   const turnAway = () => {
     shown.current = undefined;
     setWorking(false);
     setWaiting(undefined);
+    setVisit((n) => n + 1);
   };
   /** Opening a thread or «Ny tråd» shuts an open drawer, which would cover it. */
   const leave = useCallback(
     (id: string | undefined) => {
       if (id === undefined || id !== showing.current) turnAway();
       if (id === undefined) setFresh((n) => n + 1);
+      startsIn.current = undefined;
       // A thread the reader leaves is opened afresh when they come back, whoever made it.
       ownThread.current = undefined;
       setRequest({ action: 'close-drawers' });
@@ -650,9 +1073,27 @@ export const useAssistant = ({
   const [answerMayCome, setAnswerMayCome] = useState(false);
   // Threads whose last question failed on this page, for which genki stores no answer.
   const failedHere = useRef(new Set<string>());
+  const cutHere = useRef(new Map<string, number>());
+  const [polled, setPolled] = useState(0);
+  const [unseen, setUnseenState] = useState(() => readUnseen(storage?.read('unseen')));
+  const unseenRef = useRef(unseen);
+  const markUnseen = (id: string, entry: Unseen | undefined) => {
+    const next = Object.fromEntries(
+      Object.entries(unseenRef.current).filter(([key]) => key !== id),
+    );
+    if (entry) next[id] = entry;
+    unseenRef.current = next;
+    setUnseenState(next);
+    storage?.write('unseen', next);
+  };
+  const checkedUnseen = useRef(new Map<string, number>());
+  const [unseenTick, setUnseenTick] = useState(0);
   // Each read and question, so a «Hent på nytt» that lands after a newer one is dropped.
   const reads = useRef(0);
   const showThread = (thread: { turns: Turn[]; corpus?: string | undefined }) => {
+    const id = showing.current;
+    if (id !== undefined && unseenRef.current[id] && hasAnswer(thread.turns))
+      markUnseen(id, undefined);
     setTurns(thread.turns);
     setThreadCorpus(thread.corpus);
     setView('ready');
@@ -730,6 +1171,35 @@ export const useAssistant = ({
       },
     );
   };
+
+  useEffect(() => {
+    const id = currentId;
+    const waiting = turns.at(-1);
+    const askedAt =
+      id === undefined
+        ? undefined
+        : (cutHere.current.get(id) ?? (waiting?.answer ? undefined : waiting?.askedAt));
+    if (!answerMayCome || view !== 'ready' || id === undefined || askedAt === undefined) return;
+    const timer = setTimeout(() => {
+      const read = ++reads.current;
+      const still = () => reads.current === read && showing.current === id && !shown.current;
+      api
+        .loadThread(id)
+        .then(
+          (thread) => {
+            if (still()) showThread(thread);
+          },
+          (error: Error) => {
+            if (!still()) return;
+            if (error instanceof HttpError && error.status === 404) setView('notfound');
+            else if (!waiting?.running && now().getTime() - askedAt >= RUN_DEADLINE_MS)
+              setAnswerMayCome(false);
+          },
+        )
+        .finally(() => setPolled((n) => n + 1));
+    }, ANSWER_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [api, answerMayCome, view, currentId, polled]);
 
   // ── Filter fields and facets, only with Filter placed ──
   const [fields, setFields] = useState<readonly FieldSpec[]>();
@@ -851,6 +1321,36 @@ export const useAssistant = ({
     // `selection` is new on every render without Filter; `baseFacets` is set here, not a cause.
   }, [api, filterOn, chosenSelection, facetsKey, dataset, fields]);
 
+  // The filter a question would be asked with now, for the list in «Dokumentene som blir med».
+  const scopeFilter = useMemo((): {
+    ready: boolean;
+    filters?: FilterSet | undefined;
+    failed?: string | undefined;
+  } => {
+    const lists = facets ?? baseFacets;
+    if (!filterOn || !fields || (!lists && !isEmptySelection(chosenSelection)))
+      return { ready: false };
+    try {
+      return { ready: true, filters: filterSet(narrowing(chosenSelection, lists), fields, lists) };
+    } catch (error) {
+      // Too large to ask with: the box says so, as the question would, not the list of another filter.
+      return {
+        ready: false,
+        failed: error instanceof FilterTooLarge ? tooLarge(error) : undefined,
+      };
+    }
+    // `tooLarge` reads only `fields`.
+  }, [filterOn, fields, facets, baseFacets, chosenSelection]);
+  // The documents the reader took out of it, sent with the question as left out (issue 1593).
+  const { leftOut, keptOut, setIncluded, forget, listed, scope, collection } = useLeftOut({
+    api,
+    dataset,
+    thread: String(visit),
+    filters: scopeFilter.filters,
+    ready: scopeFilter.ready,
+    idField: documentField,
+  });
+
   const chooseCorpus = (key: string) => {
     // A new collection starts a new thread with an empty filter (kunnskapsassistenten's useCorpus).
     setChosenCorpus(key);
@@ -863,16 +1363,20 @@ export const useAssistant = ({
   // ── The answer shown in Sources and Fremgangsmåte ──
   const active = useMemo(
     () =>
-      turns.find((t) => t.id === activeId && t.answer) ??
-      [...turns].reverse().find((t) => t.answer && (t.answer.sources?.length ?? 0) > 0) ??
-      [...turns].reverse().find((t) => t.answer),
-    [turns, activeId],
+      namedTurns.find((t) => t.id === activeId && t.answer) ??
+      [...namedTurns].reverse().find((t) => t.answer && (t.answer.sources?.length ?? 0) > 0) ??
+      [...namedTurns].reverse().find((t) => t.answer),
+    [namedTurns, activeId],
   );
   const activeAnswer = active?.answer;
   const citations = useMemo(
     () =>
       activeAnswer && footnotes
-        ? answerCitations(activeAnswer.text, activeAnswer.sources, activeAnswer.markers)
+        ? withFigureCitations(
+            answerCitations(activeAnswer.text, activeAnswer.sources, activeAnswer.markers),
+            activeAnswer.figures,
+            activeAnswer.sources,
+          )
         : undefined,
     [activeAnswer, footnotes],
   );
@@ -919,9 +1423,52 @@ export const useAssistant = ({
   );
 
   // ── Asking ──
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => signedOutDraft.read(service, draftOwner));
+  const addedBack = useAddedBack(currentId);
+  useEffect(() => signedOutDraft.remove(service), [service]);
+  useEffect(() => {
+    if (signedOut && draftOwner) signedOutDraft.write(service, draftOwner, draft);
+  }, [signedOut, draftOwner, draft, service]);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const [focusField, setFocusField] = useState(0);
+
+  // Files for the next question (#1170): sent with it, as the service's `_documents` allows.
+  const uploads = useMemo(
+    () => uploadsOf((models ?? []).find((row) => row.id === model)),
+    [models, model],
+  );
+  const [picked, setPicked] = useState<readonly PickedFile[]>([]);
+  const pickedCount = useRef(0);
+  const addFiles = (files: File[]) => {
+    if (!uploads) return;
+    setPicked((before) => {
+      let ready = before.filter((one) => one.file).length;
+      const added = files.map((file): PickedFile => {
+        pickedCount.current += 1;
+        const id = `file-${pickedCount.current}`;
+        const refused = (error: ComposerAttachment['error']) => ({
+          item: { id, name: file.name, status: 'failed' as const, error },
+        });
+        if (!uploads.accepts.includes(file.type)) return refused('wrong-type');
+        if (file.size > uploads.maxBytes) return refused('too-large');
+        // More than the service takes with one question: the upload is refused as failed.
+        if (ready >= uploads.maxCount) return refused('failed');
+        ready += 1;
+        return { item: { id, name: file.name, status: 'ready' }, file };
+      });
+      return [...before, ...added];
+    });
+  };
+  const attachments: ComposerAttachments | undefined = uploads
+    ? {
+        items: picked.map((one) => one.item),
+        onAdd: addFiles,
+        onRemove: (id) => setPicked((before) => before.filter((one) => one.item.id !== id)),
+        accept: uploads.accepts.join(','),
+        types: uploads.accepts.map(typeName),
+        maxBytes: uploads.maxBytes,
+      }
+    : undefined;
   useEffect(() => {
     if (focusField > 0) fieldRef.current?.focus();
   }, [focusField]);
@@ -936,8 +1483,44 @@ export const useAssistant = ({
    * coming has ended. A failed `/v1/models` or `/api/datasets` is tried again; if it or the thread
    * fails, the question waits in the field, under the failure.
    */
+  const modeOfTurn = (turnId: string) => {
+    if (!modesOn) return undefined;
+    const turn = turns.find((t) => t.id === turnId);
+    const offered = (id: string) => modeChoices.some((choice) => choice.id === id);
+    if (turn?.mode !== undefined) return turn.mode && offered(turn.mode) ? turn.mode : undefined;
+    const research = modeChoices.find((choice) => choice.id === 'research');
+    const sharesTechnique = modeChoices.some(
+      (choice) => choice !== research && choice.technique === research?.technique,
+    );
+    return turn?.answer?.plan?.research !== undefined && research && !sharesTechnique
+      ? 'research'
+      : undefined;
+  };
+
+  const stopOnServer = (run: Run) => {
+    if (!run.task || run.ended || run.cancelSent || !api.cancel) return;
+    run.cancelSent = true;
+    api
+      .cancel(run.task)
+      .catch((error: unknown) => console.error('[assistant] cancel', (error as Error).message));
+  };
   const send = (question: string, options: Omit<Asking, 'question'> = {}) => {
-    const asking = { question, ...options };
+    const offered = (id: string | undefined) =>
+      id !== undefined && modeChoices.some((choice) => choice.id === id);
+    if (options.mode !== undefined && !offered(options.mode)) return;
+    // A question from the field takes the field's files with it, and the field is cleared of them.
+    const files = options.fromField
+      ? picked.flatMap((one) => (one.file ? [one.file] : []))
+      : undefined;
+    if (options.fromField && picked.length) setPicked([]);
+    const chosen = options.mode ?? (offered(chosenMode) ? chosenMode : undefined);
+    if (chosenMode) setChosenMode(undefined);
+    const asking = {
+      question,
+      ...options,
+      ...(files?.length ? { files } : {}),
+      ...(chosen ? { mode: chosen } : {}),
+    };
     if (!working && models && ownerKnown && view !== 'loading') {
       void start(asking);
       return;
@@ -956,9 +1539,21 @@ export const useAssistant = ({
     // `start` is new on every render; what it waits for is what starts it.
   }, [waiting, models, modelsFailed, ownerKnown, ownerLost, working, view]);
 
-  const start = async ({ question: typed, replaces, fromField, about }: Asking) => {
+  const start = async ({
+    question: typed,
+    replaces,
+    fromField,
+    about,
+    files,
+    plan,
+    refine,
+    mode: asMode,
+  }: Asking) => {
     const controller = new AbortController();
     const startedIn = currentId;
+    // Taken once: a new thread is made in the project only by the question that makes it.
+    const inProject = startedIn ? undefined : startsIn.current;
+    startsIn.current = undefined;
     const id = `local-${Date.now()}`;
     reads.current += 1;
     setSourceTarget(undefined);
@@ -986,13 +1581,21 @@ export const useAssistant = ({
           : undefined;
     // What the filter was, and how many documents it read from, for the answer's «Fremgangsmåte».
     const askedWith = toDocument ? undefined : narrowed;
-    const readFrom = askedWith
+    const leaving = askedWith ? leftOut : [];
+    const counted = askedWith
       ? documentCount(facets, askedWith, corpusProfile?.typeField)
       : undefined;
+    const readFrom = lessLeftOut(counted, askedWith ? keptOut : []);
     if (askedWith && startedIn) keepFilter(startedIn, askedWith);
+    if (startedIn) cutHere.current.delete(startedIn);
     let frames = 0;
+    const found: FoundRow[] = [];
+    const keep = addedBack.take();
     let opened = false;
     let heard = false;
+    let answered = false;
+    let cut = false;
+    let refused = false;
     setWorking(true);
     // Only a question sent from the field empties it, and only of what was sent.
     if (fromField) setDraft((draft) => (draft.trim() === typed.trim() ? '' : draft));
@@ -1002,6 +1605,11 @@ export const useAssistant = ({
       id,
       question,
       askedAt: Date.now(),
+      ...(files?.length ? { attachments: files.map((file) => file.name) } : {}),
+      ...(plan || refine
+        ? { steering: { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } }
+        : {}),
+      ...(modesOn ? { mode: asMode ?? false } : {}),
       answer: { text: '', status: 'streaming', created: Date.now() },
       ...(approachOn ? { approach: { frames: [], startedAt: Date.now() } } : {}),
       scope: {
@@ -1011,6 +1619,7 @@ export const useAssistant = ({
         ...(readFrom === undefined ? {} : { documents: readFrom }),
       },
     };
+    if (startedIn) keepSentFiles(startedIn, files);
     const run: Run = {
       controller,
       thread: startedIn,
@@ -1024,6 +1633,7 @@ export const useAssistant = ({
     runs.current.add(run);
     shown.current = run;
     setTurns(run.turns);
+    if (startedIn) markUnseen(startedIn, { at: Date.now() });
     // The run keeps its thread's turns; the screen follows them while the thread is on it.
     const change = (update: (turn: Turn) => Turn) => {
       run.turns = run.turns.map((t) => (t.id === id ? update(t) : t));
@@ -1031,10 +1641,23 @@ export const useAssistant = ({
     };
     const update = (patch: (answer: AnswerData) => AnswerData) =>
       change((t) => (t.answer ? { ...t, answer: patch(t.answer) } : t));
-    const finish = () =>
+    const finish = (ended?: 'stopped' | 'failed') =>
       change((t) =>
-        t.approach ? { ...t, approach: { ...t.approach, finishedAt: Date.now() } } : t,
+        t.approach
+          ? {
+              ...t,
+              approach: { ...t.approach, finishedAt: Date.now(), ...(ended ? { ended } : {}) },
+            }
+          : t,
       );
+    run.showStopped = () => {
+      finish('stopped');
+      update((a) => ({ ...a, reading: undefined, status: 'aborted' }));
+      if (shown.current === run) {
+        shown.current = undefined;
+        setWorking(false);
+      }
+    };
     const offerSources = (found: number) => {
       if (sourcesOn && found > 0 && shown.current === run)
         setRequest({ action: 'offer', side: 'secondary' });
@@ -1046,18 +1669,30 @@ export const useAssistant = ({
         question,
         model,
         conversationId: startedIn,
+        ...(inProject ? { projectId: inProject } : {}),
         filters: filtersOf(),
         dataset: corpusKey ? { tenant: corpusTenant || tenant, key: corpusKey } : undefined,
         steps: approachOn,
+        ...(files?.length ? { files } : {}),
+        ...(plan ? { plan } : {}),
+        ...(refine ? { refine } : {}),
+        ...(option('chat', 'followUps') ? { followUps: true } : {}),
+        ...(asMode ? { mode: asMode } : {}),
+        ...(keep.length ? { keep } : {}),
+        ...(leaving.length ? { leftOut: leaving } : {}),
         signal: controller.signal,
       })) {
         if (!alive.current) break;
+        if (run.stopAsked && event.type !== 'task') continue;
         if (!heard && startedIn) failedHere.current.delete(startedIn);
         heard = true;
+        if (event.type !== 'conversation') answered = true;
         // genki names a new thread twice (POST, then stream): only the first opens it.
         if (event.type === 'conversation' && !startedIn && !opened) {
           opened = true;
           run.thread = event.conversationId;
+          markUnseen(event.conversationId, { at: Date.now() });
+          keepSentFiles(event.conversationId, files);
           if (askedWith) keepFilter(event.conversationId, askedWith);
           // Named while the reader is elsewhere, it waits in the list.
           if (shown.current === run) {
@@ -1065,16 +1700,72 @@ export const useAssistant = ({
             go(event.conversationId, true);
           }
           reloadThreads();
+        } else if (event.type === 'reading')
+          update((a) => ({ ...a, reading: { documents: event.documents, since: Date.now() } }));
+        // The run has started, so its files are read, though no step or word may come for a while.
+        else if (event.type === 'task') {
+          run.task = event.taskId;
+          if (run.stopAsked) {
+            stopOnServer(run);
+            controller.abort();
+            controller.signal.throwIfAborted();
+          }
+          update((a) => (a.reading ? { ...a, reading: undefined } : a));
         } else if (event.type === 'step') {
           frames += 1;
           const frame = event.step as StepFrame;
+          // The run has started: its files are read (#1316).
+          update((a) =>
+            a.reading || (a.text && !a.checking)
+              ? { ...a, reading: undefined, ...(a.text ? { checking: true } : {}) }
+              : a,
+          );
+          // A frame genki sends again under its id, retitled, takes the old one's place (#758).
+          const replaces = (f: StepFrame) => frame.id !== undefined && f.id === frame.id;
           change((t) =>
             t.approach
-              ? { ...t, approach: { ...t.approach, frames: [...t.approach.frames, frame] } }
+              ? {
+                  ...t,
+                  approach: {
+                    ...t.approach,
+                    frames: t.approach.frames.some(replaces)
+                      ? t.approach.frames.map((f) => (replaces(f) ? frame : f))
+                      : withStepFrame(t.approach.frames, frame),
+                  },
+                }
               : t,
           );
-        } else if (event.type === 'text') update((a) => ({ ...a, text: a.text + event.text }));
-        else if (event.type === 'retract') update((a) => ({ ...a, text: '' }));
+          const dropped = droppedOf(frame);
+          if (dropped) update((a) => ({ ...a, dropped }));
+          const narrowedBy = filtersFound(frame, facets);
+          if (narrowedBy)
+            change((t) => ({
+              ...t,
+              scope: {
+                narrowedTo: t.scope?.narrowedTo ?? [],
+                ...t.scope,
+                selection: { ...t.scope?.selection, ...narrowedBy },
+                ...(typeof frame.count === 'number' ? { documents: frame.count } : {}),
+              },
+            }));
+          const row = frame.stage === 'row' ? rowOf(frame, found.length) : undefined;
+          if (row) {
+            found.push(row);
+            const columns = Array.isArray(frame.columns) ? frame.columns : [];
+            const items = typeof frame.items === 'number' ? frame.items : found.length;
+            const figure = figureFromRows(found, columns, items);
+            if (figure) update((a) => ({ ...a, figures: [figure] }));
+          }
+        } else if (event.type === 'text')
+          update((a) => ({
+            ...a,
+            reading: undefined,
+            checking: undefined,
+            text: a.text + event.text,
+          }));
+        else if (event.type === 'retract') update((a) => ({ ...a, checking: undefined, text: '' }));
+        else if (event.type === 'searched') update((a) => ({ ...a, searched: event.documents }));
+        else if (event.type === 'follow-ups') update((a) => ({ ...a, followUps: event.questions }));
         else if (event.type === 'sources') {
           update((a) => withMarkers({ ...a, sources: event.sources.map(fromWire) }, event.markers));
           offerSources(event.sources.length);
@@ -1084,12 +1775,20 @@ export const useAssistant = ({
             withMarkers(
               {
                 ...a,
+                figures: undefined,
+                reading: undefined,
+                checking: undefined,
                 text: event.answer.text || a.text,
                 sources: event.answer.sources.map(fromWire),
                 noAnswer: event.answer.noAnswer,
+                ...figuresField(event.answer.figures),
+                ...planField(event.answer.plan),
                 status: 'complete',
                 created: Date.now(),
                 ...(event.answer.taskId ? { runId: event.answer.taskId } : {}),
+                ...(event.answer.searchedDocuments
+                  ? { searched: event.answer.searchedDocuments }
+                  : {}),
               },
               event.answer.markers,
             ),
@@ -1100,22 +1799,50 @@ export const useAssistant = ({
         }
       }
     } catch (error) {
-      const aborted = controller.signal.aborted;
-      if (error instanceof NotAsked && !heard) {
+      const aborted = controller.signal.aborted || run.stopAsked === true;
+      // No thread was made in the project: asking again makes it there, never one without the goal.
+      if (inProject && !run.thread && shown.current === run) startsIn.current = inProject;
+      if (
+        !run.stopAsked &&
+        ((error instanceof NotAsked && !heard) ||
+          (draftOwner && signedOutError(error) && !answered))
+      ) {
         // Never asked: its thread's turns are as they were, and a typed question is back.
+        refused = true;
+        if (run.thread) markUnseen(run.thread, undefined);
         run.turns = turns;
         if (shown.current === run) {
           setTurns(turns);
           if (!run.thread && turns.length === 0) setView('new');
           if (fromField) setDraft((draft) => (draft.trim() ? draft : typed));
+          // Its files go back in the field too.
+          if (fromField && files?.length)
+            setPicked((now) =>
+              now.length
+                ? now
+                : files.map((file, at) => ({
+                    item: { id: `file-back-${at}`, name: file.name, status: 'ready' as const },
+                    file,
+                  })),
+            );
         }
         return;
       }
       if (!aborted) console.error('[assistant] ask', (error as Error).message);
+      if (!aborted && answered && run.thread && cutOff(error)) {
+        cut = true;
+        cutHere.current.set(run.thread, asked.askedAt);
+        finish();
+        change((t) => ({ ...t, answer: undefined }));
+        if (shown.current === run) setAnswerMayCome(true);
+        reloadThreads();
+        return;
+      }
       if (!aborted && run.thread) failedHere.current.add(run.thread);
-      finish();
+      finish(aborted ? 'stopped' : 'failed');
       update((a) => ({
         ...a,
+        reading: undefined,
         status: aborted ? 'aborted' : 'failed',
         error: (error as Error).message,
         ...(aborted
@@ -1124,14 +1851,21 @@ export const useAssistant = ({
               failure:
                 error instanceof FilterTooLarge
                   ? { kind: 'filter' as const, message: tooLarge(error) }
-                  : failureOf(error),
+                  : failureOf(error, asMode),
             }),
       }));
       if (!aborted) reloadThreads();
     } finally {
       run.ended = true;
+      if (run.thread && cut) checkedUnseen.current.delete(run.thread);
+      else if (run.thread && !refused) {
+        const status = run.turns.at(-1)?.answer?.status;
+        if (status !== 'complete' || shown.current === run) markUnseen(run.thread, undefined);
+        else if (unseenRef.current[run.thread])
+          markUnseen(run.thread, { at: Date.now(), done: true });
+      }
       // Kept for its thread only if it ended out of sight, in a thread genki has named.
-      if (shown.current === run || !run.thread) runs.current.delete(run);
+      if (shown.current === run || !run.thread || cut || run.stopAsked) runs.current.delete(run);
       if (shown.current === run) {
         shown.current = undefined;
         setWorking(false);
@@ -1143,7 +1877,7 @@ export const useAssistant = ({
   const filterInApproach = threadFiltersOn && approachOn;
   const conversation = useMemo<ConversationTurn[]>(
     () =>
-      turns.flatMap((turn): ConversationTurn[] => {
+      namedTurns.flatMap((turn): ConversationTurn[] => {
         const scopeOf = (): { scope?: ConversationScope } => {
           const asked = turn.scope?.corpus ?? threadCorpus;
           const other = asked && asked !== corpusKey ? corpusLabel(asked) : undefined;
@@ -1155,7 +1889,15 @@ export const useAssistant = ({
         const answer = turn.answer;
         return [
           ...(turn.question
-            ? [{ kind: 'question' as const, id: `${turn.id}-q`, text: turn.question }]
+            ? [
+                {
+                  kind: 'question' as const,
+                  id: `${turn.id}-q`,
+                  // A started plan sends its sub-questions, which its card shows; the person pressed «Start».
+                  text: turn.steering?.plan ? t('assembly.planStarted') : turn.question,
+                  ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
+                },
+              ]
             : []),
           ...(answer
             ? [
@@ -1165,9 +1907,26 @@ export const useAssistant = ({
                   // Without footnotes, no `[N]` and no sources: a footnote never points nowhere.
                   text: footnotes ? answer.text : withoutFootnotes(answer.text),
                   status: answer.status,
-                  ...(footnotes ? { sources: answer.sources, markers: answer.markers } : {}),
+                  ...(footnotes && !answer.plan
+                    ? { sources: answer.sources, markers: answer.markers }
+                    : {}),
+                  ...(answer.figures?.length ? { figures: answer.figures } : {}),
+                  ...(answer.plan ? { plan: answer.plan } : {}),
                   noAnswer: answer.noAnswer,
                   failure: answer.failure,
+                  ...(answer.reading ? { reading: answer.reading } : {}),
+                  ...(answer.status === 'streaming' && turn.steering?.plan?.estimateSeconds
+                    ? {
+                        estimate: {
+                          seconds: turn.steering.plan.estimateSeconds,
+                          since: turn.askedAt,
+                        },
+                      }
+                    : {}),
+                  ...(answer.checking &&
+                  (answer.status === 'streaming' || answer.status === 'aborted')
+                    ? { checking: true }
+                    : {}),
                   ...scopeOf(),
                   ...(answer.status === 'complete' ? { createdAt: answer.created } : {}),
                 },
@@ -1176,19 +1935,23 @@ export const useAssistant = ({
         ];
       }),
     // `corpusLabel` reads `corpora` and the profile.
-    [turns, corpusKey, corpora, threadCorpus, footnotes, filterInApproach],
+    [namedTurns, corpusKey, corpora, threadCorpus, footnotes, filterInApproach, t],
   );
 
   const firstQuestion = turns.find((t) => t.question)?.question ?? '';
   const named = ((currentId && threads?.find((t) => t.id === currentId)?.title) || '').trim();
-  const repeatsQuestion = !named || named === firstQuestion.trim().replace(/\s+/g, ' ');
+  const asked = firstQuestion.trim().replace(/\s+/g, ' ');
+  // A name genki cut from the question with «…» is the question too, so it gets its first sentence.
+  const cutName = named.endsWith('…') ? named.slice(0, -1).replace(/\s+/g, ' ').trimEnd() : '';
+  const cutFromQuestion = cutName !== '' && asked.startsWith(cutName);
+  const repeatsQuestion = !named || named === asked || cutFromQuestion;
   // Each thread gives the tab its own title (WCAG 2.4.2), as kunnskapsassistenten's PageTitle.
   const heading =
     view === 'notfound'
       ? t('assembly.threadNotFoundTitle')
       : named || shortTitle(firstQuestion) || t('threads.newThread');
   // The thread's title as the page names it: the tab, and the next look's `h1`.
-  const threadTitle = repeatsQuestion ? shortTitle(heading) : heading;
+  const threadTitle = repeatsQuestion ? shortTitle(cutFromQuestion ? asked : heading) : heading;
   useLayoutEffect(() => {
     if (!threadInUrl) return;
     const name = page === 'settings' ? t('settings.title') : threadTitle;
@@ -1204,6 +1967,60 @@ export const useAssistant = ({
     );
     // `corpusLabel` reads the profile and `corpora`.
   }, [threads, ownDataset, corpora]);
+
+  useEffect(() => {
+    if (!threads) return;
+    const listed = new Set(threads.map((t) => t.id));
+    const at = Date.now();
+    for (const [id, entry] of Object.entries(unseenRef.current)) {
+      if (!listed.has(id) || at - entry.at > UNSEEN_LIFE_MS) {
+        markUnseen(id, undefined);
+        continue;
+      }
+      const running = [...runs.current].some((r) => r.thread === id && !r.ended);
+      const checked = checkedUnseen.current.get(id);
+      if (entry.done || running || id === showing.current) continue;
+      if (checked !== undefined && at - checked < UNSEEN_RECHECK_MS) continue;
+      checkedUnseen.current.set(id, at);
+      api.loadThread(id).then(
+        (thread) => {
+          if (!unseenRef.current[id] || showing.current === id) return;
+          const status = thread.turns.at(-1)?.answer?.status;
+          if (status === 'complete') markUnseen(id, { at: Date.now(), done: true });
+          else if (status === 'failed' || status === 'aborted') markUnseen(id, undefined);
+        },
+        () => undefined,
+      );
+    }
+  }, [api, threads, unseenTick]);
+  const waitingElsewhere = Object.entries(unseen).some(
+    ([id, entry]) => !entry.done && id !== currentId,
+  );
+  useEffect(() => {
+    if (!waitingElsewhere) return;
+    const timer = setInterval(() => setUnseenTick((n) => n + 1), UNSEEN_RECHECK_MS);
+    return () => clearInterval(timer);
+  }, [waitingElsewhere]);
+
+  const finishedRows = useMemo(
+    () =>
+      threadRows?.map((row) =>
+        unseen[row.id]?.done && row.id !== currentId ? { ...row, done: true } : row,
+      ),
+    [threadRows, unseen, currentId],
+  );
+  const finished = useMemo(() => {
+    const [id] =
+      Object.entries(unseen)
+        .filter(([key, entry]) => entry.done && !entry.noticed && key !== currentId)
+        .sort(([, a], [, b]) => b.at - a.at)[0] ?? [];
+    const row = id === undefined ? undefined : threads?.find((t) => t.id === id);
+    return row ? { id: row.id, title: row.title } : undefined;
+  }, [unseen, threads, currentId]);
+  const dismissFinished = () => {
+    const entry = finished && unseenRef.current[finished.id];
+    if (finished && entry) markUnseen(finished.id, { ...entry, noticed: true });
+  };
 
   // The panels as the reader left them.
   const [shellLayout] = useState(() => storage?.read('layout') as ShellLayout | undefined);
@@ -1239,7 +2056,7 @@ export const useAssistant = ({
   const documentZone = documentOn ? zoneOf(layout, 'document-view') : undefined;
   // In the main column beside Chat, an open document stands in the conversation's place.
   const documentOverChat = documentZone === 'main' && where('chat') === 'main';
-  const documentTurn = openDoc ? turns.find((t) => t.id === openDoc.turnId) : undefined;
+  const documentTurn = openDoc ? namedTurns.find((t) => t.id === openDoc.turnId) : undefined;
   const documentAnswer = documentTurn?.answer;
   // The opened document's file from the host, asked once per document while `file` is on.
   const findFile = profile?.documentFile;
@@ -1397,6 +2214,8 @@ export const useAssistant = ({
     // tried again, so a second failure is announced.
     serviceTrouble: !models && (modelsFailed !== undefined || modelsAttempt > 0),
     retryModels,
+    addedBack: addedBack.ids,
+    addBack: addedBack.toggle,
     has,
     where,
     standsIn,
@@ -1408,6 +2227,21 @@ export const useAssistant = ({
     variants,
     model,
     setModel,
+    modes: modeChoices.map((choice) => ({
+      id: choice.id,
+      label: language === 'en' ? choice.label.en : choice.label.nb,
+      on: chosenMode === choice.id,
+      onChange: (on: boolean) =>
+        setChosenMode((current) => (on ? choice.id : current === choice.id ? undefined : current)),
+    })),
+    modeOfTurn,
+    offerMode: (question: string, mode: string) => {
+      if (!modeChoices.some((choice) => choice.id === mode)) return;
+      setDraft(question);
+      setChosenMode(mode);
+    },
+    // The field's files, when the service takes files with a question (#1170).
+    attachments,
     // collection and filter
     corpus,
     corpora,
@@ -1429,13 +2263,36 @@ export const useAssistant = ({
     // How many documents the next question reads from, and the collection in all, exactly from the
     // facets; undefined while a count is missing.
     readFrom: filterOn
-      ? documentCount(facets, narrowing(selection, facets), corpusProfile?.typeField)
+      ? lessLeftOut(
+          documentCount(facets, narrowing(selection, facets), corpusProfile?.typeField),
+          keptOut,
+        )
       : undefined,
     collectionSize: filterOn ? documentCount(baseFacets, {}, corpusProfile?.typeField) : undefined,
+    // genki's list of the filter's documents, where the api lists them (issue 1593).
+    documentsInScope: ((): ListedScope | undefined => {
+      const load = api.loadDocuments?.bind(api);
+      if (!filterOn || !dataset || !load) return undefined;
+      return {
+        key: scope,
+        collection,
+        ready: scopeFilter.ready,
+        failed: scopeFilter.failed,
+        load: (page) => load(dataset, scopeFilter.filters, page),
+        leftOut,
+        setIncluded,
+        forget,
+        listed,
+        fields,
+        profile: corpusProfile,
+      };
+    })(),
     documents,
     // threads
     threads,
-    threadRows,
+    threadRows: finishedRows,
+    finished,
+    dismissFinished,
     // «Logg ut» forgets what this browser kept of the reader's choices, as kunnskapsassistenten's
     // beforeLogout: the next person on a shared machine starts without them. Then the host's own.
     signOut: () => {
@@ -1445,10 +2302,168 @@ export const useAssistant = ({
       storage?.remove('flags');
       storage?.remove('corpus');
       storage?.remove('threadFilters');
+      storage?.remove('unseen');
+      unseenRef.current = {};
+      setUnseenState({});
       profile?.signOut?.onSignOut?.();
     },
     threadsFailed,
     reloadThreads,
+    // projects
+    projectsOn,
+    projectList,
+    projectsFailed,
+    reloadProjects,
+    projectView: page === 'project' ? projectView : undefined,
+    projectGoalInAnswers,
+    /** «Prosjekter»: the projects page, from the side panel. */
+    showProjects: () => {
+      setProjectView({ kind: 'list' });
+      setPage('project');
+      setRequest({ action: 'close-drawers' });
+    },
+    showProject: (id: string, created?: boolean) => {
+      setProjectView({ kind: 'page', id, ...(created ? { created } : {}) });
+      setPage('project');
+      setRequest({ action: 'close-drawers' });
+    },
+    /** «Nytt prosjekt»; with a thread, from «Legg i prosjekt», which the new project takes in. */
+    newProject: (thread?: string) => {
+      setProjectView({ kind: 'new', ...(thread ? { thread } : {}) });
+      setPage('project');
+      setRequest({ action: 'close-drawers' });
+    },
+    editProject: (id: string) => {
+      setProjectView({ kind: 'edit', id });
+      setPage('project');
+    },
+    /** Saves the form: makes the project and moves the picked threads in, or changes it. */
+    saveProject: async (draft: ProjectDraft) => {
+      if (!projectsApi || !projectView) return;
+      if (projectView.kind === 'edit') {
+        const changed = await projectsApi.update(projectView.id, {
+          name: draft.name,
+          goal: draft.goal,
+        });
+        setProjectList((all) => all?.map((p) => (p.id === changed.id ? changed : p)));
+        setProjectView({ kind: 'page', id: changed.id });
+        return;
+      }
+      const made = await projectsApi.create({ name: draft.name, goal: draft.goal });
+      // Listed and opened once it exists: a thread that will not move is told, not saved again.
+      setProjectList((all) => [made, ...(all ?? [])]);
+      // One at a time, as «Last opp» on its page sends them, while the page opens: each is a row
+      // there until genki has it, and a refused one says why.
+      void (async () => {
+        for (const file of draft.files) await uploadDocument(made.id, file);
+      })();
+      const moving = [
+        ...draft.threads,
+        ...(projectView.kind === 'new' && projectView.thread ? [projectView.thread] : []),
+      ];
+      let stuck = false;
+      for (const thread of new Set(moving))
+        await projectsApi.moveThread(thread, made.id).catch((error: unknown) => {
+          console.error('[assistant] move', (error as Error).message);
+          stuck = true;
+        });
+      if (stuck) onNotice?.(t('projects.moveFailed'));
+      if (moving.length > 0) reloadThreads();
+      // Made from «Legg i prosjekt»: back to the thread, now in the project.
+      if (projectView.kind === 'new' && projectView.thread) {
+        if (!stuck) onNotice?.(t('projects.moved', { name: made.name }));
+        go(projectView.thread);
+        return;
+      }
+      setProjectView({ kind: 'page', id: made.id, created: true });
+    },
+    /** «Avbryt»: back to the project, to the thread it was made from, or to the projects page. */
+    cancelProject: () => {
+      if (projectView?.kind === 'edit') setProjectView({ kind: 'page', id: projectView.id });
+      else if (projectView?.kind === 'new' && projectView.thread) go(currentId);
+      else setProjectView({ kind: 'list' });
+    },
+    /** Deletes the project: its threads go back to «Tråder», and the page to a new thread. */
+    deleteProject: async (id: string) => {
+      if (!projectsApi) return;
+      await projectsApi.remove(id);
+      setProjectList((all) => all?.filter((p) => p.id !== id));
+      reloadThreads();
+      leave(undefined);
+    },
+    moveThread: async (thread: string, project: string | null) => {
+      if (!projectsApi) return;
+      try {
+        await projectsApi.moveThread(thread, project);
+      } catch (error) {
+        console.error('[assistant] move', (error as Error).message);
+        onNotice?.(t('projects.moveFailed'));
+        return;
+      }
+      const name = projectList?.find((p) => p.id === project)?.name;
+      onNotice?.(name ? t('projects.moved', { name }) : t('projects.movedOut'));
+      reloadThreads();
+    },
+    /** «Egne dokumenter» on a project's page and in «Nytt prosjekt»; only where genki keeps them. */
+    projectDocuments: documentsApi
+      ? {
+          maxBytes: documentsApi.maxBytes,
+          rowsOf: (project: string): readonly OwnDocument[] => [
+            ...(sentDocuments.get(project) ?? []),
+            ...(keptDocuments.get(project) ?? []),
+          ],
+          /** genki's documents, as the card counts them: not those on their way or refused before. */
+          countOf: (project: string) => keptDocuments.get(project)?.length ?? 0,
+          upload: (project: string, file: File) => uploadDocument(project, file),
+          remove: (project: string, id: string) => removeDocument(project, id),
+        }
+      : undefined,
+    saveAnswer:
+      saveAnswerTo && currentId
+        ? (project: string, runId: string) => saveAnswerTo(project, currentId, runId)
+        : undefined,
+    downloadAnswer:
+      answerDocument && currentId
+        ? (runId: string, format: AnswerDocumentFormat) => answerDocument(currentId, runId, format)
+        : undefined,
+    /** «Dine dokumenter» (#1171), only where the service keeps documents. */
+    ownDocuments: keptPlace
+      ? {
+          maxBytes: keptPlace.maxBytes,
+          rows: [...(sentDocuments.get(ownPlace) ?? []), ...(ownKept ?? [])],
+          upload: (file: File) => uploadDocument(ownPlace, file),
+          remove: (id: string) => removeDocument(ownPlace, id),
+          /**
+           * What a file sent with a question offers: «Lagret» once genki has a file by its name in
+           * «Dine dokumenter», also after a reload (#1171 Q10); nothing while one is on its way or
+           * was refused, since the list shows why; else «Lagre i Dine dokumenter» while this visit
+           * still holds the file sent in this thread; else nothing.
+           */
+          attachment: (name: string): AttachmentKeep | undefined => {
+            const named = [...(sentDocuments.get(ownPlace) ?? []), ...(ownKept ?? [])].filter(
+              (row) => row.name === name,
+            );
+            if (named.some((row) => row.status === 'reading' || row.status === 'ready'))
+              return { saved: true };
+            if (named.length > 0 || !currentId) return undefined;
+            const file = sentFiles.current.get(sentFileKey(currentId, name));
+            return file ? { save: () => void uploadDocument(ownPlace, file) } : undefined;
+          },
+        }
+      : undefined,
+    /** A question from the project's page, asked in a new thread made in the project. */
+    askInProject: (id: string, question: string) => {
+      setSelection({});
+      leave(undefined);
+      setView('new');
+      // Emptied in the same render as the waiting question, which asks with what it finds there.
+      setTurns([]);
+      setThreadCorpus(undefined);
+      startsIn.current = id;
+      if (modelsFailed) retryModels();
+      if (ownerLost) retryCorpora();
+      setWaiting({ question });
+    },
     renameThread: onRename
       ? async (thread: ThreadRow, title: string) => {
           await onRename(thread, title);
@@ -1508,7 +2523,15 @@ export const useAssistant = ({
     // «Avbryt genereringen» stops the answer on screen, not those in other threads.
     cancel: () => {
       setWaiting(undefined);
-      shown.current?.controller.abort();
+      const run = shown.current;
+      if (!run) return;
+      if (run.task || run.ended || !api.cancel) {
+        stopOnServer(run);
+        run.controller.abort();
+      } else {
+        run.stopAsked = true;
+        run.showStopped?.();
+      }
     },
     send,
     draft,
@@ -1581,6 +2604,7 @@ export const useAssistant = ({
     language,
     onLanguageChange,
     onFeedback,
+    memory: userMemory,
   };
 };
 

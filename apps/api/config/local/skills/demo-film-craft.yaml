@@ -68,6 +68,14 @@ spec:
     - Bruk bare navn du vet står på skjermen: lenker og faner i menyen, overskrifter og knapper slik de er skrevet i appen. Er du usikker, la `focus` være ute. En feil ring stopper opptaket.
     - Minst 60 prosent av skjermscenene har en ring på minst ett steg.
 
+    ### Tjenestens app (`service-app`)
+
+    En film av en tjenestes app viser assistenten slik folk møter den på tjenestens egen adresse, logget inn som en demobruker. Opptakeren går aldri utenfor den adressen.
+
+    - Skjermene er `/` (samtalen) og `/innstillinger`. Ringene står i `list_screens` under `targets`. De vanligste: spørsmålsfeltet `["role", "textbox", "Spørsmål til"]`, sendknappen `["role", "button", "Send spørsmålet"]`, svaret `["text", "svarte:"]`, første fotnote `["label", "Utdrag 1"]`, kildene `["role", "heading", "Kilder"]`, figuren `["text", "Figur 1"]` med visningene `["text", "Tre"]`, `["text", "Tabell"]` og `["text", "Diagram"]`, trådene `["role", "button", "Ny tråd"]` og tilbakemeldingen `["role", "group", "Var svaret nyttig?"]`.
+    - Følg ett spørsmål gjennom filmen: still det, vis svaret, pek på en fotnote og kildene, og vis figuren i den visningen replikken nevner. Svaret skrives mens filmen går; la steget etter spørsmålet ha `hold` på 2 til 4 sekunder.
+    - Tjenestens app har ingen eksempeldata. Sett aldri `exampleData` på en slik film; den tas opp mot tjenesten selv i testorganisasjonen.
+
     ## 6. Teksting, forteller og eksempeldata
 
     - Replikkene tekstes automatisk nederst i bildet, i biter. Skriv derfor korte setninger med komma der et naturlig pusterom er.

@@ -166,6 +166,21 @@ export const designConnectorModule =
         });
       });
 
+      app.get('/tenants/:tenant/design-connector/status', studio, async (c) => {
+        const found = await person(c);
+        if ('response' in found) return found.response;
+        const [until, used] = await Promise.all([
+          connector.grants.authorizedUntil(found.principal, found.tenant),
+          connector.grants.lastUsed(found.principal, found.tenant),
+        ]);
+        const iso = (at: number) => new Date(at).toISOString();
+        return c.json({
+          authorized: until !== undefined,
+          ...(until === undefined ? {} : { authorizedUntil: iso(until) }),
+          ...(used === undefined ? {} : { lastUsedAt: iso(used) }),
+        });
+      });
+
       app.get('/tenants/:tenant/design-connector/requests/:request', studio, async (c) => {
         const found = await person(c);
         if ('response' in found) return found.response;
@@ -271,6 +286,9 @@ export const designConnectorModule =
           selection: handoff.selection,
           text: handoff.text,
           createdAt: new Date(handoff.createdAt).toISOString(),
+          ...(handoff.readAt === undefined
+            ? {}
+            : { readAt: new Date(handoff.readAt).toISOString() }),
           ...(handoff.answered
             ? {
                 answered: {

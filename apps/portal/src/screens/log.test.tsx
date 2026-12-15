@@ -558,6 +558,39 @@ describe('opening a run', () => {
     expect(screen.queryByRole('button', { name: 'Avvis' })).toBeNull();
   });
 
+  it('t2: once approved, the waiting approval step no longer says it waits', async () => {
+    await renderAt('#/log/t2');
+    const list = await steps();
+    expect(within(list).getByText('Venter')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Godkjenn' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Begrunnelse'), {
+      target: { value: 'Utkastet er sjekket mot regelverket' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Godkjenn' }));
+
+    await waitFor(() => expect(within(list).queryByText('Venter')).toBeNull());
+    expect(within(list).getByText('Godkjent. Kjøringen fortsetter.')).toBeTruthy();
+    expect(within(list).queryByText('Venter på saksbehandler')).toBeNull();
+  });
+
+  it('t2: a waiting run shows its cost so far, not only that cost is to come', async () => {
+    await renderAt('#/log/t2');
+    expect(await screen.findByText(/^0,29 kr så langt$/)).toBeTruthy();
+    expect(screen.queryByText('kostnad kommer')).toBeNull();
+  });
+
+  it('t2: names a step type the platform does not know as a custom step, with its type inside', async () => {
+    await renderAt('#/log/t2');
+    const list = await steps();
+    const custom = within(list).getByRole('button', {
+      name: /Eget steg \(testetaten\.risikoscore\)/,
+    });
+    expect(within(list).queryByText(/Ukjent steg/)).toBeNull();
+    fireEvent.click(custom);
+    expect(within(list).getAllByText(/testetaten\.risikoscore/).length).toBeGreaterThan(0);
+  });
+
   it('t2: sends nothing until the reason is long enough', async () => {
     const sent: string[] = [];
     const base = mockFetch();
@@ -761,6 +794,41 @@ describe('search notes and links to a run', () => {
     ]);
     expect(within(note).queryByText(/Ukjent steg/)).toBeNull();
     expectAccessible();
+  });
+});
+
+describe('the reading step of a question that waited on its files (#1316)', () => {
+  const readRun: TaskTimeline = {
+    ...playgroundRun,
+    id: 'tp9',
+    steps: [
+      {
+        id: 'tp9-r',
+        type: 'reading',
+        title: 'Leste 1 fil',
+        summary: 'Spørsmålet ventet 9 s på filen',
+        at: 0,
+        durationSeconds: 9,
+        blocks: [{ kind: 'kv', rows: [['rapport.pdf', 'Docling · 7 s · i kø 1 s']] }],
+      },
+      {
+        id: 'tp9-t',
+        type: 'trigger',
+        title: 'Startet',
+        summary: 'Spørsmålet ble mottatt',
+        at: 9,
+        blocks: [],
+      },
+    ],
+  };
+
+  it('Logg names the reading step as a reading, not an unknown step', async () => {
+    await renderAt('#/log?oppgave=tp9', mockFetch(undefined, [...logTimelines, readRun]));
+
+    const step = within(await steps()).getByRole('button', { name: /Leste 1 fil/ });
+    expect(within(step).getByText('Spørsmålet ventet 9 s på filen')).toBeTruthy();
+    expect(within(step).queryByText(/Ukjent steg/)).toBeNull();
+    expect(within(step).getByText('Lesing av filer')).toBeTruthy();
   });
 });
 

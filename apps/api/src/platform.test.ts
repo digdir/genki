@@ -1091,4 +1091,28 @@ describe('the signed-in person', () => {
     expect(await me(true)).toMatchObject({ accessContact: 'Plattformteamet, genki@example.no' });
     expect(await me(false)).not.toHaveProperty('accessContact');
   });
+
+  it('tells a platform operator, and no one else, that they are one', async () => {
+    const { store, admin, settings } = setup();
+    const me = async (principal: Principal) =>
+      body<Record<string, unknown>>(
+        await createApp('test', {
+          platform: {
+            store,
+            plugins,
+            settings,
+            admin,
+            auth: { authenticate: async () => principal },
+            tasks: { task: async () => undefined, events: async () => [] },
+          },
+        }).request('/me', { headers: { authorization: 'Bearer x' } }),
+      );
+
+    expect(
+      await me({ kind: 'operator', issuer: 'test', subject: 'drift', tenant: digdir }),
+    ).toMatchObject({ operator: true });
+    expect(
+      await me({ kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir }),
+    ).not.toHaveProperty('operator');
+  });
 });

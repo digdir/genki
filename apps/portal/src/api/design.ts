@@ -138,7 +138,14 @@ export interface HandoffRequest {
 export interface OpenHandoff extends HandoffRequest {
   id: string;
   createdAt: string;
+  readAt?: string;
   answered?: { edition: number; at: string };
+}
+
+export interface ConnectorStatus {
+  authorized: boolean;
+  authorizedUntil?: string;
+  lastUsedAt?: string;
 }
 
 export interface ElementChange {
@@ -214,6 +221,8 @@ export const designApi = ({ get, request, tenantPath, send }: ApiContext) => {
       ),
     connector: (tenant: string, signal?: AbortSignal) =>
       get<{ url: string; lastUsedAt?: string }>(`${tenantPath(tenant)}/design-connector`, signal),
+    connectorStatus: (tenant: string, signal?: AbortSignal) =>
+      get<ConnectorStatus>(`${connector(tenant)}/status`, signal),
     connectRequest: (tenant: string, pending: string, signal?: AbortSignal) =>
       get<ConnectRequest>(
         `${tenantPath(tenant)}/design-connector/requests/${encodeURIComponent(pending)}`,

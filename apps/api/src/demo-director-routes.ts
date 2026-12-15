@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   demoBriefMaxChars,
   demoVoiceOf,
@@ -55,7 +56,12 @@ import {
 } from './demo-director.js';
 import { fileTooLargeType, recorderKeyType, recorderModeOf } from './demo-routes.js';
 import { connectorCaller } from './design-connector/acting.js';
-import { demoAiPrincipal, demoAiTokensToday, demoWriterModel } from './demo-writer.js';
+import {
+  demoAiPrincipal,
+  demoAiTokensToday,
+  demoFocusTargets,
+  demoWriterModel,
+} from './demo-writer.js';
 import {
   demoKind,
   demoSpec,
@@ -157,7 +163,7 @@ export interface PreviewSpec {
 }
 
 export const previewIdOf = (voice: string, text: string, respell?: Record<string, string>) =>
-  createHash('sha256')
+  hasher('content')
     .update(JSON.stringify([voice, text, respell ?? {}]))
     .digest('hex')
     .slice(0, 16);
@@ -396,6 +402,7 @@ export const createDemoDirectorModule =
                     history,
                     demo: base,
                     screens,
+                    targets: [...(demoFocusTargets[demo.spec.app] ?? [])],
                     voices: demoVoices.map((v) => ({
                       id: v.id,
                       language: v.language,

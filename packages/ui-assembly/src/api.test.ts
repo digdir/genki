@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type AssistantApi,
   createGenkiApi,
+  DocumentUploadError,
   failureOf,
   filterSet,
   FilterTooLarge,
@@ -99,6 +100,528 @@ describe("the host's fetch", () => {
     ]);
     for (const [, init] of own.mock.calls as unknown as [string, RequestInit][])
       expect(new Headers(init.headers).get('authorization')).toBe('Bearer t');
+  });
+});
+
+describe('stopping a run', () => {
+  it('cancels the run at /v1/tasks/{task}/cancel', async () => {
+    const fetch = vi.fn(async () => json({ id: 'task-1', status: 'cancelled' }));
+    vi.stubGlobal('fetch', fetch);
+    await api().cancel?.('task-1');
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/genki/v1/tasks/task-1/cancel');
+    expect(init.method).toBe('POST');
+  });
+
+  it('takes a run that already ended or is gone as stopped', async () => {
+    for (const [status, code] of [
+      [409, 'run_finished'],
+      [404, 'task_not_found'],
+    ] as const) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async () =>
+            new Response(JSON.stringify({ error: { code, message: code } }), {
+              status,
+              headers: { 'content-type': 'application/json' },
+            }),
+        ),
+      );
+      await expect(api().cancel?.('task-1')).resolves.toBeUndefined();
+    }
+  });
+
+  it('passes on any other failure to cancel', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response('{}', { status: 500, headers: { 'content-type': 'application/json' } }),
+      ),
+    );
+    await expect(api().cancel?.('task-1')).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+// «Dokumentene som blir med» (issue 1593): genki's list of what a filter keeps, and what is left out.
+describe('the documents a filter keeps', () => {
+  const filters = {
+    fields: [{ field: 'type', type: 'multiselect' as const, 'selected-options': ['Årsrapport'] }],
+  };
+
+  it('asks /api/documents for a page under the collection’s owner, with the filter and search', async () => {
+    const own = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      json({ documents: [{ id: '1', title: 'Årsrapport 2024', fields: {} }], total: 1 }),
+    );
+    const listed = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    const page = await listed.loadDocuments?.({ key: 'kudos', tenant: 'dfo' }, filters, {
+      query: ' digdir ',
+      limit: 25,
+      offset: 50,
+    });
+    expect(page?.documents.map((document) => document.id)).toEqual(['1']);
+    const [url] = own.mock.calls[0] ?? [];
+    const asked = new URL(String(url), 'http://host');
+    expect(asked.pathname).toBe('/genki/api/documents');
+    expect(Object.fromEntries(asked.searchParams)).toEqual({
+      tenant: 'dfo',
+      'dataset-config-key': 'kudos',
+      filter: JSON.stringify(filters),
+      q: 'digdir',
+      limit: '25',
+      offset: '50',
+    });
+  });
+
+  it('asks nothing for an address too long for genki', async () => {
+    const own = vi.fn(async () => json({ documents: [] }));
+    const listed = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    const wide = {
+      fields: [{ field: 'type', 'selected-options': Array.from({ length: 2000 }, (_, n) => n) }],
+    };
+    await expect(
+      listed.loadDocuments?.({ key: 'kudos' }, wide, { limit: 25, offset: 0 }),
+    ).rejects.toMatchObject({ status: 431 });
+    expect(own).not.toHaveBeenCalled();
+  });
+
+  it('sends the documents the reader left out with the question as genai_left_out, and none for none', async () => {
+    const own = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]'),
+    );
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    for (const leftOut of [['7', '9'], []])
+      for await (const _ of sent.ask({
+        question: 'Hva sier rapportene?',
+        model: 'ka__default',
+        conversationId: 't1',
+        filters,
+        leftOut,
+        steps: false,
+        signal: new AbortController().signal,
+      }))
+        void _;
+    const bodies = own.mock.calls
+      .filter(([url]) => String(url).endsWith('/chat/completions'))
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies.map((body) => body.genai_left_out)).toEqual([['7', '9'], undefined]);
+    expect(bodies[0]).toMatchObject({ filters });
+  });
+});
+
+describe('files sent with a question (#1170)', () => {
+  it('sends the question’s files to genki as genai_documents, in base64', async () => {
+    const own = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
+      String(url).endsWith('/chat/completions')
+        ? stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]')
+        : json({}),
+    );
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    for await (const _ of sent.ask({
+      question: 'Hva sier notatet?',
+      model: 'ka__default',
+      conversationId: 't1',
+      steps: false,
+      files: [new File(['hei'], 'notat.txt', { type: 'text/plain' })],
+      signal: new AbortController().signal,
+    }))
+      void _;
+    const [, init] =
+      own.mock.calls.find(([url]) => String(url).endsWith('/chat/completions')) ?? [];
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      conversation_id: 't1',
+      genai_documents: [{ name: 'notat.txt', media_type: 'text/plain', data: 'aGVp' }],
+    });
+  });
+
+  it('reads the names of the files a stored question was sent with', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Rapporten', tags: [], created: 1 },
+          messages: [
+            {
+              id: 'q',
+              role: 'user',
+              text: 'Hva sier rapporten?',
+              created: 1,
+              chunks: [],
+              attachments: ['rapport.pdf', 7],
+            },
+            { id: 'a', role: 'assistant', text: 'Fristen er 1. mars.', created: 2, chunks: [] },
+          ],
+        }),
+      ),
+    );
+    const { turns } = await api().loadThread('t1');
+    expect(turns[0]?.attachments).toEqual(['rapport.pdf']);
+  });
+
+  it('two refines with the same chip on different answers both stay after reload, each with its answer, a retried one does not', async () => {
+    const message = (id: string, role: 'user' | 'assistant', text: string, extra = {}) => ({
+      id,
+      role,
+      text,
+      created: Number(id.slice(1)),
+      chunks: [],
+      ...extra,
+    });
+    const refine = (of: string) => ({ input: { refine: { of, ask: 'shorter' } } });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Rapporter', tags: [], created: 1 },
+          messages: [
+            message('m1', 'user', 'Hva sier Nav?'),
+            message('m2', 'assistant', 'Nav svar.', { task: 'task-1' }),
+            message('m3', 'user', 'Hva sier Lånekassen?'),
+            message('m4', 'assistant', 'Lånekassen svar.', { task: 'task-2' }),
+            message('m5', 'user', 'Kortere', refine('task-1')),
+            message('m6', 'assistant', 'Nav kort.'),
+            message('m7', 'user', 'Kortere', refine('task-2')),
+            message('m8', 'assistant', 'Lånekassen kort, første forsøk.'),
+            message('m9', 'user', 'Kortere', refine('task-2')),
+            message('m10', 'assistant', 'Lånekassen kort.'),
+          ],
+        }),
+      ),
+    );
+    const { turns } = await api().loadThread('t1');
+    expect(turns.map((t) => [t.question, t.answer?.text])).toEqual([
+      ['Hva sier Nav?', 'Nav svar.'],
+      ['Hva sier Lånekassen?', 'Lånekassen svar.'],
+      ['Kortere', 'Nav kort.'],
+      ['Kortere', 'Lånekassen kort.'],
+    ]);
+    expect(turns.map((t) => t.steering?.refine?.of)).toEqual([
+      undefined,
+      undefined,
+      'task-1',
+      'task-2',
+    ]);
+  });
+});
+
+describe('projects', () => {
+  it('moves a thread made from a project\u2019s page into the project before its first question', async () => {
+    const seen: { method: string; url: string; body?: unknown }[] = [];
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push({
+        method: init?.method ?? 'GET',
+        url: String(url),
+        ...(typeof init?.body === 'string' ? { body: JSON.parse(init.body) as unknown } : {}),
+      });
+      const path = String(url);
+      if (path.endsWith('/api/conversations')) return json({ conversation: { id: 't1' } });
+      if (path.endsWith('/project')) return json({ conversation: { id: 't1', projectId: 'p1' } });
+      return stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]');
+    });
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    const events: StreamEvent[] = [];
+    for await (const event of sent.ask({
+      question: 'Hei?',
+      model: 'ka__default',
+      projectId: 'p1',
+      steps: false,
+      signal: new AbortController().signal,
+    }))
+      events.push(event);
+    expect(events.some((e) => e.type === 'done')).toBe(true);
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([
+      'POST /genki/api/conversations',
+      'PUT /genki/api/conversations/t1/project',
+      'POST /genki/v1/chat/completions',
+    ]);
+    expect(seen[1]?.body).toEqual({ projectId: 'p1' });
+  });
+
+  it('asks nothing in a thread started in a project when the move fails, and leaves no loose thread', async () => {
+    const seen: string[] = [];
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      seen.push(`${init?.method ?? 'GET'} ${path}`);
+      if (path.endsWith('/api/conversations')) return json({ conversation: { id: 't1' } });
+      if (path.endsWith('/project'))
+        return new Response(JSON.stringify({ code: 'internal_error' }), { status: 500 });
+      if (init?.method === 'DELETE') return json({ success: true });
+      return stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]');
+    });
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    const events: StreamEvent[] = [];
+    await expect(async () => {
+      for await (const event of sent.ask({
+        question: 'Hei?',
+        model: 'ka__default',
+        projectId: 'p1',
+        steps: false,
+        signal: new AbortController().signal,
+      }))
+        events.push(event);
+    }).rejects.toThrow();
+    expect(events).toEqual([]);
+    expect(seen).toEqual([
+      'POST /genki/api/conversations',
+      'PUT /genki/api/conversations/t1/project',
+      'DELETE /genki/api/conversations/t1',
+    ]);
+  });
+
+  it('asks nothing in a project when its thread could not be made, so no answer goes without the goal', async () => {
+    const seen: string[] = [];
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      seen.push(`${init?.method ?? 'GET'} ${path}`);
+      if (path.endsWith('/api/conversations'))
+        return new Response(JSON.stringify({ code: 'internal_error' }), { status: 500 });
+      return stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]');
+    });
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    const events: StreamEvent[] = [];
+    await expect(async () => {
+      for await (const event of sent.ask({
+        question: 'Hei?',
+        model: 'ka__default',
+        projectId: 'p1',
+        steps: false,
+        signal: new AbortController().signal,
+      }))
+        events.push(event);
+    }).rejects.toThrow();
+    expect(events).toEqual([]);
+    expect(seen).toEqual(['POST /genki/api/conversations']);
+  });
+
+  it('reads the project a thread is in, and lists, makes, changes and deletes projects', async () => {
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      const method = init?.method ?? 'GET';
+      if (path.endsWith('/api/conversations?page_size=100&page_index=0'))
+        return json({
+          conversations: [
+            { id: 't1', topic: 'Inne', tags: [], created: 1, projectId: 'p1' },
+            { id: 't2', topic: 'Ute', tags: [], created: 2, projectId: null },
+          ],
+        });
+      if (path.endsWith('/api/projects') && method === 'GET')
+        return json({ projects: [{ id: 'p1', name: 'A', goal: 'Mål.', created: 1, updated: 1 }] });
+      if (path.endsWith('/api/projects'))
+        return json({ project: { id: 'p2', name: 'B', goal: 'Mål.', created: 1, updated: 1 } });
+      if (method === 'PUT')
+        return json({ project: { id: 'p1', name: 'C', goal: 'Nytt.', created: 1, updated: 2 } });
+      return json({ success: true, threads: 3 });
+    });
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    expect((await sent.loadThreads()).map((t) => [t.id, t.projectId])).toEqual([
+      ['t1', 'p1'],
+      ['t2', undefined],
+    ]);
+    expect(await sent.projects.list()).toEqual([
+      { id: 'p1', name: 'A', goal: 'Mål.', updatedAt: 1 },
+    ]);
+    expect(await sent.projects.create({ name: 'B', goal: 'Mål.' })).toEqual({
+      id: 'p2',
+      name: 'B',
+      goal: 'Mål.',
+      updatedAt: 1,
+    });
+    expect(await sent.projects.update('p1', { name: 'C', goal: 'Nytt.' })).toMatchObject({
+      name: 'C',
+    });
+    expect(await sent.projects.remove('p1')).toEqual({ threads: 3 });
+  });
+});
+
+describe('a project’s last change', () => {
+  it('is left out when the server sends none', async () => {
+    const own = vi.fn(async () => json({ projects: [{ id: 'p1', name: 'A', goal: 'Mål.' }] }));
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    expect(await sent.projects.list()).toEqual([{ id: 'p1', name: 'A', goal: 'Mål.' }]);
+  });
+});
+
+describe("a project's own documents", () => {
+  const kept = (over: Record<string, unknown> = {}) => ({
+    id: '0b6f3c1e-0000-4000-8000-000000000001',
+    name: 'Notat.pdf',
+    mediaType: 'application/pdf',
+    size: 400_000,
+    status: 'ready',
+    createdAt: '2026-12-01T10:00:00Z',
+    lastUsed: '2026-12-01T10:00:00Z',
+    ...over,
+  });
+  const problem = (status: number, code: string) =>
+    new Response(JSON.stringify({ type: 'about:blank', title: 'x', status, code }), {
+      status,
+      headers: { 'content-type': 'application/problem+json' },
+    });
+
+  it('counts a project’s documents when the server sends the count', async () => {
+    const own = vi.fn(async () =>
+      json({ projects: [{ id: 'p1', name: 'A', goal: 'Mål.', documents: 2 }] }),
+    );
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    expect(await sent.projects.list()).toEqual([
+      { id: 'p1', name: 'A', goal: 'Mål.', documents: 2 },
+    ]);
+  });
+
+  it('lists, uploads and removes a project’s documents as rows, with the limit it was given', async () => {
+    const seen: string[] = [];
+    let body: BodyInit | null | undefined;
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      seen.push(`${method} ${String(url)}`);
+      if (method === 'POST') {
+        body = init?.body;
+        return json(
+          kept({
+            id: 'd9',
+            name: 'Tall.docx',
+            status: 'reading',
+            mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            size: 1_200_000,
+          }),
+        );
+      }
+      if (method === 'DELETE') return new Response(null, { status: 202 });
+      return json({
+        data: [
+          kept({ status: 'reading' }),
+          kept({
+            id: 'd2',
+            name: 'Tom.txt',
+            mediaType: 'text/plain',
+            status: 'refused',
+            reason: 'document_no_text',
+          }),
+          kept({ id: 'd3', status: 'refused', reason: 'document_encrypted' }),
+          kept({ id: 'd4', status: 'refused', reason: 'document_conversion_timeout' }),
+          kept({ id: 'd5', status: 'refused', reason: 'unsupported_document_type' }),
+        ],
+      });
+    });
+    const docs = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      fetch: own,
+    }).projectDocuments({
+      maxBytes: 10 * 1024 * 1024,
+    });
+    expect(docs.maxBytes).toBe(10 * 1024 * 1024);
+    expect(await docs.list('p 1')).toEqual([
+      { id: kept().id, name: 'Notat.pdf', type: 'PDF', size: 400_000, status: 'reading' },
+      { id: 'd2', name: 'Tom.txt', type: 'TXT', size: 400_000, status: 'failed', error: 'no-text' },
+      {
+        id: 'd3',
+        name: 'Notat.pdf',
+        type: 'PDF',
+        size: 400_000,
+        status: 'failed',
+        error: 'encrypted',
+      },
+      {
+        id: 'd4',
+        name: 'Notat.pdf',
+        type: 'PDF',
+        size: 400_000,
+        status: 'failed',
+        error: 'timeout',
+      },
+      {
+        id: 'd5',
+        name: 'Notat.pdf',
+        type: 'PDF',
+        size: 400_000,
+        status: 'failed',
+        error: 'wrong-type',
+      },
+    ]);
+    const file = new File(['b'], 'Tall.docx');
+    expect(await docs.upload('p 1', file)).toEqual({
+      id: 'd9',
+      name: 'Tall.docx',
+      type: 'Word',
+      size: 1_200_000,
+      status: 'reading',
+    });
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get('file')).toBeInstanceOf(File);
+    await docs.remove('p 1', 'd9');
+    expect(seen).toEqual([
+      'GET /genki/api/projects/p%201/documents',
+      'POST /genki/api/projects/p%201/documents',
+      'DELETE /genki/api/projects/p%201/documents/d9',
+    ]);
+  });
+
+  it('«Dine dokumenter» lists, uploads and deletes at /api/kept-documents', async () => {
+    const seen: string[] = [];
+    const own = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      seen.push(`${method} ${String(url)}`);
+      if (method === 'POST') return json(kept({ id: 'd9', status: 'reading' }));
+      if (method === 'DELETE') return new Response(null, { status: 202 });
+      return json({ data: [kept({ id: 'd2', status: 'refused', reason: 'document_encrypted' })] });
+    });
+    const docs = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own }).keptDocuments({
+      maxBytes: 1024,
+    });
+    expect(docs.maxBytes).toBe(1024);
+    expect(await docs.list()).toEqual([
+      {
+        id: 'd2',
+        name: 'Notat.pdf',
+        type: 'PDF',
+        size: 400_000,
+        status: 'failed',
+        error: 'encrypted',
+      },
+    ]);
+    expect((await docs.upload(new File(['a'], 'Notat.pdf'))).status).toBe('reading');
+    await docs.remove('d9');
+    expect(seen).toEqual([
+      'GET /genki/api/kept-documents',
+      'POST /genki/api/kept-documents',
+      'DELETE /genki/api/kept-documents/d9',
+    ]);
+  });
+
+  it('names why an upload was refused, from the status and the code the server gives', async () => {
+    const answers = [
+      problem(413, 'document_too_large'),
+      problem(415, 'unsupported_document_type'),
+      problem(422, 'document_encrypted'),
+      problem(400, 'document_no_text'),
+      problem(503, 'kept_documents_unavailable'),
+      problem(404, 'project_not_found'),
+    ];
+    const own = vi.fn(async () => answers.shift() as Response);
+    const docs = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      fetch: own,
+    }).projectDocuments({
+      maxBytes: 1024,
+    });
+    const reasons: unknown[] = [];
+    for (let i = 0; i < 6; i += 1)
+      await docs
+        .upload('p1', new File(['a'], 'a.pdf'))
+        .catch((error: unknown) =>
+          reasons.push(error instanceof DocumentUploadError ? error.reason : error),
+        );
+    expect(reasons).toEqual([
+      'too-large',
+      'wrong-type',
+      'encrypted',
+      'no-text',
+      'unavailable',
+      'failed',
+    ]);
   });
 });
 
@@ -223,6 +746,149 @@ describe('the excerpt markers a service names', () => {
   };
 
   const reload = (sources: unknown[]) => reloadTurn({ text: 'Ned [1].', sources });
+
+  it('shows a stored failed answer as failed, with the reason its failure code gives', async () => {
+    const answer = await reloadTurn({
+      text: '',
+      task: 'run-1',
+      failure: { code: 'deadline_exceeded' },
+    });
+    expect(answer).toMatchObject({
+      text: '',
+      status: 'failed',
+      runId: 'run-1',
+      failure: { kind: 'timeout' },
+    });
+  });
+
+  it('shows a question whose run genki says failed or was stopped, with no answer stored, as such', async () => {
+    const lastQuestion = async (runState: string) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          json({
+            conversation: { id: 't1', topic: 'Ventetid', tags: [], created: 1 },
+            messages: [
+              { id: 'q', role: 'user', text: 'Ventetid?', created: 1, chunks: [], runState },
+            ],
+          }),
+        ),
+      );
+      return (await api().loadThread('t1')).turns[0]?.answer;
+    };
+    expect(await lastQuestion('failed')).toMatchObject({
+      status: 'failed',
+      failure: { kind: 'unknown' },
+    });
+    expect(await lastQuestion('cancelled')).toMatchObject({ status: 'aborted' });
+    expect(await lastQuestion('running')).toBeUndefined();
+  });
+
+  it('shows a stored answer the reader stopped as stopped, with the text it had come to', async () => {
+    const answer = await reloadTurn({ text: 'Ned', stopped: true, task: 'task-1' });
+    expect(answer).toMatchObject({ text: 'Ned', status: 'aborted', runId: 'task-1' });
+    expect((await reloadTurn({}))?.status).toBe('complete');
+  });
+
+  it('keeps a stored decline a decline after reload, whichever spelling genki stores it under', async () => {
+    expect(
+      (await reloadTurn({ text: 'Kildene dekker ikke dette.', noAnswer: true }))?.noAnswer,
+    ).toBe(true);
+    expect(
+      (await reloadTurn({ text: 'Kildene dekker ikke dette.', no_answer: true }))?.noAnswer,
+    ).toBe(true);
+    expect(await reloadTurn({ text: 'Svar.' })).not.toHaveProperty('noAnswer');
+  });
+
+  it('reads a stored source’s concerned year, and a lookup’s credit', async () => {
+    const answer = await reloadTurn({
+      sources: [
+        { index: 1, title: 'Årsrapport', document_id: 'd1', concerned_year: 2023, excerpts: [] },
+        {
+          index: 2,
+          title: 'Statsregnskapet',
+          document_id: 'tool:1',
+          kind: 'lookup',
+          credit: { text: 'DFØ', licence: 'NLOD', url: 'javascript:alert(1)' },
+          excerpts: [],
+        },
+      ],
+    });
+    expect(answer?.sources?.[0]?.concernedYear).toBe(2023);
+    expect(answer?.sources?.[1]?.credit).toEqual({ text: 'DFØ', licence: 'NLOD' });
+  });
+
+  it('marks the last question running while genki says its run goes on', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Ventetid', tags: [], created: 1 },
+          messages: [
+            {
+              id: 'q',
+              role: 'user',
+              text: 'Ventetid?',
+              created: 1,
+              chunks: [],
+              runState: 'running',
+            },
+          ],
+        }),
+      ),
+    );
+    expect((await api().loadThread('t1')).turns[0]?.running).toBe(true);
+  });
+
+  it('shows the same question asked again later, with other turns between, as two exchanges', async () => {
+    const message = (id: string, role: 'user' | 'assistant', text: string) => ({
+      id,
+      role,
+      text,
+      created: Number(id.slice(1)),
+      chunks: [],
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Ventetid', tags: [], created: 1 },
+          messages: [
+            message('m1', 'user', 'Hva er fristen?'),
+            message('m2', 'assistant', 'Første svar.'),
+            message('m3', 'user', 'Hvem bestemmer?'),
+            message('m4', 'assistant', 'Direktoratet.'),
+            message('m5', 'user', 'Hva er fristen?'),
+            message('m6', 'assistant', 'Andre svar.'),
+          ],
+        }),
+      ),
+    );
+    const { turns } = await api().loadThread('t1');
+    expect(turns.map((t) => t.answer?.text)).toEqual([
+      'Første svar.',
+      'Direktoratet.',
+      'Andre svar.',
+    ]);
+  });
+
+  it('shows a stored answer’s follow-up questions when the thread is opened again', async () => {
+    expect(
+      (await reloadTurn({ followUps: ['Hva med 2024?', 'Hvem har ansvaret?', 7] }))?.followUps,
+    ).toEqual(['Hva med 2024?', 'Hvem har ansvaret?']);
+    expect((await reloadTurn({}))?.followUps).toBeUndefined();
+  });
+
+  it('keeps a stored answer’s figures when the thread is opened again, and drops one that is not', async () => {
+    const figure = {
+      title: { nb: 'Virksomheter', en: 'Units' },
+      table: { columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }], rows: [] },
+      source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+    };
+    const answer = await reloadTurn({ figures: [figure, { title: 'no table' }] });
+
+    expect(answer?.figures).toEqual([figure]);
+  });
 
   it('keeps the words a stored marker rests on when the thread is opened again', async () => {
     const quote = {
@@ -382,6 +1048,18 @@ describe('a source from the wire', () => {
     expect(sourceFromWire(raw).excerpts.map((excerpt) => excerpt.chunkId)).toEqual(ids);
   });
 
+  it("reads whether a source is the person's own file, and nothing else in that field (#1377)", () => {
+    const own = (value: unknown) =>
+      sourceFromWire({ title: 'x', own: value, excerpts: [] } as never).own;
+
+    expect([own('conversation'), own('kept'), own('dataset'), own(undefined)]).toEqual([
+      'conversation',
+      'kept',
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('keeps the minted ids of two sources without a document id apart, by their place', () => {
     const raw = { title: 'Uten nummer', excerpts: [{ text: 'Et utdrag.' }] };
     const first = sourceFromWire(raw, undefined, 0).excerpts[0]?.chunkId;
@@ -473,6 +1151,25 @@ describe('a source from the wire', () => {
     ]);
   });
 
+  it('the client keeps an excerpt url that opens its element and has no page', () => {
+    const page = 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj';
+    const { excerpts } = sourceFromWire({
+      title: 'AI-forordningen',
+      document_id: 'eu:32024R1689',
+      excerpts: [
+        { chunk_id: 'c1', text: 'Artikkel 26.', url: `${page}#art_26` },
+        { chunk_id: 'c2', text: 'Uten anker.', url: page },
+        { chunk_id: 'c3', text: 'Skript.', url: 'javascript:alert(1)//#art_26' },
+      ],
+    });
+    expect(excerpts.map((e) => [e.chunkId, e.page, e.url])).toEqual([
+      ['c1', undefined, `${page}#art_26`],
+      // Without a page, only a link to an element on the page is kept.
+      ['c2', undefined, undefined],
+      ['c3', undefined, undefined],
+    ]);
+  });
+
   it('a stored turn from before this change shows its sources as before', async () => {
     const stored = {
       index: 1,
@@ -521,6 +1218,54 @@ describe('a source from the wire', () => {
       sourceFromWire({ document_id: '7', url: 'https://source.example/7', excerpts: [] }, corpus)
         .url,
     ).toBe('https://source.example/7');
+  });
+
+  it('drops a source’s own link unless it is an http or https address', () => {
+    expect(sourceFromWire({ url: 'javascript:alert(1)', excerpts: [] }).url).toBeUndefined();
+    expect(sourceFromWire({ url: 'https://data.example.no/', excerpts: [] }).url).toBe(
+      'https://data.example.no/',
+    );
+  });
+
+  it('never links a tool’s source from the collection’s templates, only by a link of its own', () => {
+    const corpus = { documentLinks: { any: 'https://example.org/d/{id}' } };
+    expect(sourceFromWire({ document_id: 'tool:run-1:1', excerpts: [] }, corpus).url).toBe(
+      undefined,
+    );
+    expect(
+      sourceFromWire(
+        { document_id: 'tool:run-1:1', url: 'https://data.example.no/', excerpts: [] },
+        corpus,
+      ).url,
+    ).toBe('https://data.example.no/');
+  });
+
+  it('builds no link from the collection’s templates for a tool’s chunk in a stored turn', async () => {
+    const tool = {
+      chunkId: 'tool:run-1:1',
+      docTitle: 'Stortinget',
+      docNum: 'tool:run-1:1',
+      contentMarkdown: 'Sak.',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Sak', tags: ['corpus:kudos'], created: 1 },
+          messages: [
+            { id: 'q', role: 'user', text: 'Sak?', created: 1, chunks: [] },
+            { id: 'a', role: 'assistant', text: 'Saken [1].', created: 2, chunks: [tool] },
+          ],
+        }),
+      ),
+    );
+    const linked = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      profile: { corpora: { kudos: { documentLinks: { any: 'https://example.org/d/{id}' } } } },
+    });
+    const sources = (await linked.loadThread('t1')).turns[0]?.answer?.sources;
+    expect(sources?.map((source) => source.url)).toEqual([undefined]);
   });
 
   it('links each document of a stored turn of chunks from the collection’s templates', async () => {
@@ -777,6 +1522,12 @@ describe('the host’s credentials', () => {
     const locked = new ApiError(403, 'Testmiljøet er låst.', 'locked-environment');
     expect(failureOf(locked)).toEqual({ kind: 'access', message: 'Testmiljøet er låst.' });
     expect(failureOf(new ApiError(403, 'Forbidden', 'other'))).toEqual({ kind: 'access' });
+  });
+
+  it('tells a run that failed in the stream by its failure code', () => {
+    expect(failureOf(new ApiError(500, 'x', 'deadline_exceeded'))).toEqual({ kind: 'timeout' });
+    expect(failureOf(new ApiError(500, 'x', 'model_error'))).toEqual({ kind: 'model' });
+    expect(failureOf(new ApiError(500, 'x', 'strategy_error'))).toEqual({ kind: 'unknown' });
   });
 
   it('stops at a new thread refused with 401, without sending the question', async () => {
@@ -1111,5 +1862,179 @@ describe('a cited document’s file through genki', () => {
   it('fails when genki cannot read the file now', async () => {
     answering({}, 502);
     await expect(files().documentFile('kudos:d1', signal)).rejects.toBeInstanceOf(HttpError);
+  });
+});
+
+describe('a sign-in that has ended', () => {
+  const refusing = (body: unknown) =>
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify(body), {
+          status: 401,
+          headers: { 'content-type': 'application/problem+json' },
+        }),
+    );
+  const ended = { type: 'urn:genai:problem:signed-out', code: 'signed-out', status: 401 };
+  const api = (fetch: typeof globalThis.fetch, onSignedOut: () => void) =>
+    createGenkiApi({
+      baseUrl: '/api',
+      tenant: 'digdir',
+      profile: { corpora: { kudos: {} } },
+      fetch,
+      onSignedOut,
+    });
+  const asking = (genki: ReturnType<typeof api>) =>
+    (async () => {
+      for await (const _ of genki.ask({ question: 'Hva?', model: 'ka__default' })) void _;
+    })();
+
+  it('is told to the host from a question, a document’s file and the thread list, and fails them', async () => {
+    const onSignedOut = vi.fn();
+    const genki = api(refusing(ended), onSignedOut);
+    const question = await asking(genki).catch((error: unknown) => error);
+    const file = await genki
+      .documentFile('kudos::d1', new AbortController().signal)
+      .catch((error: unknown) => error);
+    const threads = await genki.loadThreads().catch((error: unknown) => error);
+    expect(onSignedOut).toHaveBeenCalledTimes(3);
+    for (const error of [question, file, threads])
+      expect(error).toMatchObject({ status: 401, code: 'signed-out' });
+  });
+
+  it('is told for a 401 with no reason, as the API answers once the session is gone', async () => {
+    const onSignedOut = vi.fn();
+    const genki = api(refusing({ type: 'about:blank', status: 401 }), onSignedOut);
+    await expect(genki.loadThreads()).rejects.toBeInstanceOf(HttpError);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not told for a 401 that gives another reason', async () => {
+    const onSignedOut = vi.fn();
+    const genki = api(refusing({ code: 'invalid-token', status: 401 }), onSignedOut);
+    await expect(genki.loadThreads()).rejects.toBeInstanceOf(HttpError);
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('memory from the assistant (ADR 0088)', () => {
+  it('asks genki to learn only from the assistant’s own questions, where «Husket» is shown', async () => {
+    const own = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
+      String(url).endsWith('/chat/completions')
+        ? stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]')
+        : json({ data: [] }),
+    );
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    for await (const _ of sent.ask({
+      question: 'Hei',
+      model: 'ka__default',
+      conversationId: 't1',
+      steps: false,
+      signal: new AbortController().signal,
+    }))
+      void _;
+    await sent.loadModels();
+    for (const [url, init] of own.mock.calls as unknown as [string, RequestInit][])
+      expect(new Headers(init?.headers).get('genai-memory')).toBe(
+        String(url).endsWith('/chat/completions') ? 'learn' : null,
+      );
+  });
+});
+
+describe('the language of the progress labels', () => {
+  it('asks in the app’s language, so the steps genki names follow it, not the browser’s', async () => {
+    const own = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
+      String(url).endsWith('/chat/completions')
+        ? stream({ id: 'a1', choices: [{ delta: { content: 'Yes.' } }] }, '[DONE]')
+        : json({ data: [] }),
+    );
+    const sent = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      language: 'en',
+      fetch: own,
+    });
+    for await (const _ of sent.ask({
+      question: 'Hi',
+      model: 'ka__default',
+      conversationId: 't1',
+      steps: true,
+      signal: new AbortController().signal,
+    }))
+      void _;
+    const [, init] = own.mock.calls.find(([url]) => String(url).endsWith('/chat/completions')) as [
+      string,
+      RequestInit,
+    ];
+    expect(new Headers(init.headers).get('accept-language')).toBe('en');
+  });
+});
+
+describe('a source from a tool with its own data on the wire (#758)', () => {
+  it('keeps a tool source as a lookup, and a document source as a document', () => {
+    const lookup = sourceFromWire({
+      title: 'Statsregnskapet (DFØ), 2022: sum',
+      document_id: 'state-accounts:abc',
+      kind: 'lookup',
+      excerpts: [{ chunk_id: 'state-accounts:abc', text: 'Utgifter: 428 682,00 kr' }],
+    });
+    const document = sourceFromWire({
+      title: 'Årsrapport 2023',
+      document_id: '7',
+      kind: 'something-else',
+      excerpts: [{ chunk_id: 'c9', text: 'Et utdrag.' }],
+    });
+
+    expect(lookup.kind).toBe('lookup');
+    expect(document).not.toHaveProperty('kind');
+  });
+});
+
+describe("a new thread's title (kunnskapsassistenten #289)", () => {
+  const titleSent = async (question: string) => {
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith('/api/conversations') && init?.method === 'POST')
+        return json({ conversation: { id: 't1' } });
+      return stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]');
+    });
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    for await (const _ of sent.ask({
+      question,
+      model: 'ka__default',
+      steps: false,
+      signal: new AbortController().signal,
+    }))
+      void _;
+    const [, init] = own.mock.calls.find(([url]) => String(url).endsWith('/api/conversations')) as [
+      string,
+      RequestInit,
+    ];
+    return (JSON.parse(init.body as string) as { title: string }).title;
+  };
+
+  it('names a thread by its question’s first line, cut at 120 characters with «…», as genki does', async () => {
+    const question = `  Lag en prompt til deg selv ut fra dette:   Vi har fått en bestilling fra departementet om å kartlegge KI-bruken i statlige virksomheter og kommuner
+Delprompt 1: finn eksempler fra staten.
+Delprompt 2: finn eksempler fra kommunene.`;
+
+    const title = await titleSent(question);
+
+    expect(title).toBe(
+      'Lag en prompt til deg selv ut fra dette: Vi har fått en bestilling fra departementet om å kartlegge KI-bruken i statlig…',
+    );
+    expect([...title]).toHaveLength(120);
+  });
+
+  it('keeps a whole question of up to 120 characters as the thread’s name', async () => {
+    const question =
+      'Hvordan har lønnsutgiftene i Digitaliseringsdirektoratet utviklet seg fra 2020 til 2024, fordelt på kvinner og menn?';
+    expect([...question].length).toBeGreaterThan(60);
+    expect([...question].length).toBeLessThanOrEqual(120);
+    expect(await titleSent(question)).toBe(question);
+  });
+
+  it('keeps a short question whole, its spaces as one', async () => {
+    expect(await titleSent('  Hva   tjente kvinner i Helsedirektoratet 2023? ')).toBe(
+      'Hva tjente kvinner i Helsedirektoratet 2023?',
+    );
   });
 });

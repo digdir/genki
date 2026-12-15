@@ -298,10 +298,10 @@ const datasetDeleteRoutes = (deps: ModuleDeps): PlatformModule => ({
       const uploads: string[] = [];
       if (scope !== platformScope) {
         const prefix = uploadPrefix(item.id, tenant);
-        for (const blob of await deps.blobs.list(tenant, prefix)) {
-          await deps.blobs.delete({ tenant, path: blob.path });
+        for (const blob of await deps.blobs.list(tenant, prefix))
           uploads.push(blob.path.slice(prefix.length));
-        }
+        // The whole folder, also what a stopped upload left there with no metadata (#1323).
+        await deps.blobs.deleteFolder(tenant, prefix);
       }
       const pipelines = await deps.ingestion.list(scope, item.id);
       for (const pipeline of pipelines) {

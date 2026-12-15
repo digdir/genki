@@ -7,6 +7,12 @@ import {
   Switch,
   Tag,
 } from '@digdir/designsystemet-react';
+import {
+  keepsOwnDocuments,
+  projectDocumentsOn,
+  strategySearchesFiles,
+  takesConversationFiles,
+} from '@genai/definitions/uploads';
 import { SchemaForm, type UiSchema, type Value } from '@genai/schema-forms';
 import {
   blockSpec,
@@ -107,10 +113,95 @@ const groups: { zone: Zone; legend: PlainKey }[] = [
 
 const reasons = (t: T, needs: readonly Need[]) => needs.map((need) => t(needKey(need))).join(' ');
 
+/** The two switches for documents a person keeps, as the draft has them (#1374). */
+export interface KeptDocumentsChange {
+  own: boolean;
+  projects: boolean;
+}
+
+export interface KeptDocuments extends KeptDocumentsChange {
+  /** Only a strategy that searches can search them (#1374 Q2). */
+  offered: boolean;
+  onChange: (next: KeptDocumentsChange) => void;
+}
+
+/**
+ * Chat's «Filer i samtalen»: the definition's `spec.uploads.conversation`, not a layout setting; and
+ * beside it the documents a person keeps, `spec.uploads.kept` and `spec.uploads.projectDocuments`.
+ */
+export interface ConversationFiles {
+  on: boolean;
+  offered: boolean;
+  searches?: boolean;
+  onChange: (on: boolean) => void;
+  kept?: KeptDocuments | undefined;
+}
+
+export const readsConversationFiles = (strategy: unknown) => strategy !== 'remote-agent';
+
+/** The switch as a draft has it: on with the new field or the old `knowledge.runtimeDocuments`. */
+export const conversationFilesOf = (
+  definition: Record<string, unknown>,
+  onChange: (on: boolean) => void,
+  onKept?: (next: KeptDocumentsChange) => void,
+): ConversationFiles => {
+  const spec = (definition.spec ?? {}) as { strategy?: { id?: unknown } };
+  const searches = strategySearchesFiles(spec.strategy?.id);
+  return {
+    on: takesConversationFiles(spec),
+    offered: readsConversationFiles(spec.strategy?.id),
+    searches,
+    onChange,
+    ...(onKept
+      ? {
+          kept: {
+            own: keepsOwnDocuments(spec),
+            projects: projectDocumentsOn(spec),
+            offered: searches,
+            onChange: onKept,
+          },
+        }
+      : {}),
+  };
+};
+
+/** An option the definition holds, which the layout's settings do not draw. */
+const inDefinition = (id: BlockId, option: string) => {
+  const spec = blockSpec(id).options.find((o) => o.id === option);
+  return spec?.kind === 'switch' && spec.definition !== undefined;
+};
+
 /** The person's choice of a block the draft cannot back yet, let go: it stays off. */
 const release = (state: BuilderState, id: BlockId, zone: Zone): BuilderState => {
   const held = (state.held ?? []).filter((e) => !(e.zone === zone && e.placed.block === id));
   return { ...state, held: held.length > 0 ? held : undefined };
+};
+
+/** «Brukernes egne dokumenter» and «Dokumenter i prosjekter», or why the service cannot have them. */
+export const KeptSwitches = ({ kept }: { kept: KeptDocuments }) => {
+  const t = useT();
+  if (!kept.offered)
+    return (
+      <Paragraph data-size="sm" className="meta">
+        {t('builderBlocks.keptNotSearched')}
+      </Paragraph>
+    );
+  return (
+    <>
+      <Switch
+        label={t('builderBlocks.keptOwn')}
+        description={t('builderBlocks.keptOwnHelp')}
+        checked={kept.own}
+        onChange={() => kept.onChange({ own: !kept.own, projects: kept.projects })}
+      />
+      <Switch
+        label={t('builderBlocks.keptProjects')}
+        description={t('builderBlocks.keptProjectsHelp')}
+        checked={kept.projects}
+        onChange={() => kept.onChange({ own: kept.own, projects: !kept.projects })}
+      />
+    </>
+  );
 };
 
 /** «Valg for …»: the options the draft backs, drawn from their schema; the rest with why not. */
@@ -119,16 +210,21 @@ const BlockOptions = ({
   state,
   facts,
   onChange,
+  conversationFiles,
 }: {
   id: BlockId;
   state: BuilderState;
   facts: ServiceFacts | undefined;
   onChange: (next: BuilderState) => void;
+  conversationFiles: ConversationFiles | undefined;
 }) => {
   const t = useT();
-  const options = blockSpec(id).options;
+  const options = blockSpec(id).options.filter((o) => !inDefinition(id, o.id));
   const offered = options.filter((o) => optionOfferOf(id, o.id, facts).offered);
   const value = settingsOf(state.layout, id);
+  // Where nothing writes the definition, such as the playground, its switches are not drawn.
+  const files = id === 'chat' ? conversationFiles : undefined;
+  const filesLabel = t(optionKey('chat', 'attachments'));
   const notes = options.flatMap((option) => {
     const offer = optionOfferOf(id, option.id, facts);
     const label = t(optionKey(id, option.id));
@@ -165,6 +261,23 @@ const BlockOptions = ({
             }
           />
         ) : null}
+        {files?.offered ? (
+          <Switch
+            label={filesLabel}
+            description={
+              files.searches === false
+                ? t('builderBlocks.filesWhole')
+                : t(`${optionKey('chat', 'attachments')}Help` as BuilderKey)
+            }
+            checked={files.on}
+            onChange={() => files.onChange(!files.on)}
+          />
+        ) : files ? (
+          <Paragraph data-size="sm" className="meta">
+            {`${filesLabel}: ${t('builderBlocks.filesRemote')}`}
+          </Paragraph>
+        ) : null}
+        {files?.kept ? <KeptSwitches kept={files.kept} /> : null}
         {notes.map((note) => (
           <Paragraph key={note} data-size="sm" className="meta">
             {note}
@@ -179,11 +292,14 @@ export const BlocksPanel = ({
   state,
   facts,
   onChange,
+  conversationFiles,
 }: {
   state: BuilderState;
   /** What the draft can back; without it every built block is offered. */
   facts?: ServiceFacts | undefined;
   onChange: (next: BuilderState) => void;
+  /** Chat's files switch, where the builder writes the draft's definition. */
+  conversationFiles?: ConversationFiles | undefined;
 }) => {
   const t = useT();
   return (
@@ -218,6 +334,14 @@ export const BlocksPanel = ({
                   : !offer.offered && !offer.planned
                     ? reasons(t, offer.unmet)
                     : t(spec.both ? placesHelpKey(id) : helpKey(id));
+              // Prosjekter's «Egne dokumenter» need their switch under «Valg for Samtale» (#1374).
+              const keptNote =
+                id === 'projects' &&
+                here &&
+                conversationFiles?.kept?.offered &&
+                !conversationFiles.kept.projects
+                  ? ` ${t('builderBlocks.projectsNeedDocuments')}`
+                  : '';
               const toggled = () =>
                 held
                   ? release(state, id, zone)
@@ -232,13 +356,19 @@ export const BlocksPanel = ({
                     variant="outline"
                     position="end"
                     label={offer.planned ? <ComingName name={name} /> : name}
-                    description={description}
+                    description={`${description}${keptNote}`}
                     checked={here || held}
                     disabled={!offer.offered && !here && !held}
                     onChange={() => onChange(toggled())}
                   />
                   {here && at[0] === zone && spec.options.length > 0 ? (
-                    <BlockOptions id={id} state={state} facts={facts} onChange={onChange} />
+                    <BlockOptions
+                      id={id}
+                      state={state}
+                      facts={facts}
+                      onChange={onChange}
+                      conversationFiles={conversationFiles}
+                    />
                   ) : null}
                 </Fragment>
               );

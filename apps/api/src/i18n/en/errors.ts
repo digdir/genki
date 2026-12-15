@@ -16,11 +16,13 @@ export const catalogErrors = {
   generationOfAnother: '{generation} is the generation of another dataset',
   knowledgeWrittenByWorker: 'knowledge data is written by the worker',
   knowledgePhrases:
-    'search phrases cannot fill a dataset on the knowledge database until recipes hold them',
+    'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them',
   knowledgeOnePipeline:
     'a dataset on the knowledge database is filled by one pipeline until co-owners are built; it has {pipelines}',
   knowledgeChunking:
     "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with",
+  partsChunkingOffKnowledge:
+    'a parts chunking needs a dataset on the knowledge database, where conversion parts are stored',
   knowledgeSourceKind:
     'a source of kind {kind} cannot fill a dataset on the knowledge database yet',
   knowledgeBusy: 'the knowledge server is busy, try again',
@@ -132,6 +134,8 @@ export const catalogErrors = {
   blockRefSettingNumber: 'setting {key} of {ref} must be a number',
   blockRefSettingMin: 'setting {key} of {ref} must be at least {minimum}',
   blockRefSettingMax: 'setting {key} of {ref} must be at most {maximum}',
+  blockRefNoText: '{ref} has no text {key}',
+  blockRefSettingAddress: 'setting {key} of {ref} must be an https address or a path on the site',
   hostedServiceOwnBlock:
     "the service's interface has a host's own block ({block}), which genki's assistant host does not draw",
   riskConfirm:
@@ -182,6 +186,8 @@ export const catalogErrors = {
   tracingNoConnection: 'no connection {id}',
   tracingNotCovered: 'no trace connection covers the service {service}',
   tracingCoveredTwice: 'two trace connections cover the service {service}: {ids}',
+  tracingOtherServiceSet:
+    "the test set belongs to {owner}, so its cases stay out of {service}'s trace connection",
   tracingResidencyForbids:
     "the service's residency {residency} does not allow the connection's {connection}",
   gateOnSinkJudge:
@@ -427,6 +433,7 @@ export const projectErrors = {
   datasetRequired: 'a dataset is required',
   filtersFieldValues: 'filters must be field values',
   documentsList: 'documents is a list of document ids',
+  leftOutList: 'leftOut is a list of at most {max} document ids of 1 to {length} characters',
   inputObject: 'input is an object of field values',
   estimateFirst: 'Estimate the cost before you start',
   estimateRequired: 'an estimate id is required',
@@ -479,7 +486,7 @@ export const qualityErrors = {
   writeQuestion: 'Write a question.',
   serviceNotPublished: 'The service is not published',
   noInstructionSuggestions:
-    'The service does not allow suggestions to its instructions. Turn it on under Setup › Way of working.',
+    'The service does not allow suggestions to its instructions. Turn it on under Setup › Technique.',
   noInstructions: 'The service has no instructions',
   testSetNotFound: 'Could not find the test set',
   variantNotFound: 'Could not find the variant',
@@ -579,11 +586,16 @@ export const qualityErrors = {
   skillIncomplete: 'the skill is not complete',
   invalidAttachment: 'Invalid attachment',
   fileNeedsName: 'the file needs a name',
+  attachmentOutsideSkills: 'an attachment is a file in skills/<id>/',
   fileLarge: 'the file is too large',
   onlyOperatorsShares: 'only operators decide skill shares',
-  onlyOperatorsShareRecipes: 'only operators share recipes',
-  noRecipeToShare: 'no published recipe {flow} to share',
+  onlyOperatorsShareRecipes: 'only operators share techniques',
+  noRecipeToShare: 'no published technique {flow} to share',
   noPendingShare: 'no pending share of {skill}',
+  noSuchVariant: 'No such variant',
+  recipeStepReadsReference:
+    'a technique step would read {{ }} in the agent settings as a reference',
+  cannotSaveAsRecipe: 'a {id} service cannot be saved as a technique',
 } satisfies Translation<typeof source.qualityErrors>;
 
 export const operationErrors = {
@@ -669,6 +681,10 @@ export const adapterErrors = {
   invocationFailed: 'Agent invocation failed.',
   tooManyRequests: 'Too many requests',
   discoveryLimited: 'Public agent discovery is rate limited per address.',
+  researchOff: 'This service has no deep research.',
+  researchLimitReached: "This month's deep research allowance for this service is used up.",
+  modeOff: 'This service has no such mode.',
+  modeLimitReached: "This month's allowance for this mode of the service is used up.",
 } satisfies Translation<typeof source.adapterErrors>;
 
 export const definitionErrors = {
@@ -695,6 +711,19 @@ export const routeErrors = {
   requestValidationFailed: 'Request validation failed',
   noAgentsAvailable: 'No agents are available',
   conversationNotFound: 'Conversation not found',
+  projectNotFound: 'Project not found',
+  projectNameOrGoal: 'Give a name or a goal',
+  memoryServiceMissing: 'Give the service',
+  memoryOff: 'Memory is off for this service',
+  memoryNotFound: 'Memory not found',
+  memoryRefused: 'The service does not accept this text',
+  memoryReadFailed: 'Failed to read memory',
+  aboutSaveFailed: 'Failed to save about you',
+  memorySettingFailed: 'Failed to save the setting',
+  memoryChangeFailed: 'Failed to change the memory',
+  memoryForgetFailed: 'Failed to forget the memory',
+  memoryForgetAllFailed: 'Failed to forget everything',
+  memoryClearOwnTenant: 'only the tenant clears its services',
   unknownResidency: 'unknown residency {residency}',
   runNotStoppable: 'only a run started through an API entry point is stopped here',
   runFinished: 'the run has already finished',
@@ -757,6 +786,7 @@ export const demoErrors = {
   demoStillTrue: 'still is true or left out',
   demoUnknownScreen: 'not a known screen of the demo app',
   demoCueUnsaid: 'a cue word is a word the step says',
+  demoCueUnsaidNamed: 'a cue word is a word the step says, and {cue} is not',
   demoClaimSource: 'a claim needs a source',
   directorNotAScene: 'not a scene of the demo',
   directorNotSetUp: 'the demo director is not set up',
@@ -829,6 +859,15 @@ export const demoErrors = {
   samplesByRecorder: 'samples are made by the demo recorder',
   statusQueuedOrMissing: 'status must be queued or missing',
   sampleTooLarge: 'a sample is at most {maxBytes} bytes',
+  serviceAppSignInOff: "the recorder signs in to a service's app only on the test tier",
+  appSessionOnlyServiceApp: "only a recording of a service's app signs in to one",
+  hostRefusedRecorder: '{hostname} refused the recorder',
+  serviceAppDraftInStudio: "a demo of a service's app starts in the studio with its service",
+  serviceAppNamesService: "a demo of a service's app names the service",
+  onlyServiceAppNamesService: "only a demo of a service's app names a service",
+  serviceAppNoExampleData:
+    "a service's app has no example data mode; it is recorded against the service itself",
+  serviceAppDraftService: "a draft of a service's app names the service, and only it does",
 } satisfies Translation<typeof source.demoErrors>;
 
 export const hostnameErrors = {
@@ -865,6 +904,22 @@ export const hostnameErrors = {
   binderStepMismatch: 'step_mismatch: the claim is at another step',
 } satisfies Translation<typeof source.hostnameErrors>;
 
+export const serviceRequestErrors = {
+  serviceRequestWaiting: 'a request is already waiting for a decision',
+  serviceRequestNotNeeded: 'give the address directly instead',
+  serviceRequestOwnServices: 'the organisation has its own services already',
+  serviceRequestAlreadyShared: 'the service is shared so already',
+  serviceRequestServiceGone: 'the service is gone',
+} satisfies Translation<typeof source.serviceRequestErrors>;
+
+export const memberNameErrors = {
+  memberNameOperatorsOnly: 'only operators change the name list',
+  memberNameNoList: 'no name list',
+  memberNameNotFullName: 'a full name, at least two words',
+  memberNameAlreadyListed: 'the name is already on the list',
+  memberNameNotFound: 'no such name on the list',
+} satisfies Translation<typeof source.memberNameErrors>;
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -877,4 +932,6 @@ export const errors = {
   definitionErrors,
   routeErrors,
   demoErrors,
+  serviceRequestErrors,
+  memberNameErrors,
 };

@@ -5,6 +5,7 @@ const nbT = translator('nb');
 
 const actionKeys: Record<string, PlainKey> = {
   'platform.service.publish': 'changes.publish',
+  'platform.service.publish.earlier-run': 'changes.publishEarlierRun',
   'platform.setting.set': 'changes.settingSet',
   'platform.setting.unset': 'changes.settingUnset',
   'platform.setting.pin': 'changes.settingPin',
@@ -14,6 +15,9 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.support.open': 'changes.supportOpen',
   'platform.content.read': 'changes.contentRead',
   'platform.content.reason': 'changes.contentReason',
+  'platform.login.member-name': 'changes.loginMemberName',
+  'platform.member-name.add': 'changes.memberNameAdd',
+  'platform.member-name.remove': 'changes.memberNameRemove',
   'platform.apikeys.create': 'changes.apikeyCreate',
   'platform.apikeys.revoke': 'changes.apikeyRevoke',
   'platform.hook.save': 'changes.hookSave',
@@ -60,7 +64,9 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.demo.save': 'changes.demoSave',
   'platform.demo.recording.start': 'changes.demoRecordingStart',
   'platform.demo.draft': 'changes.demoDraft',
+  'platform.demo.delete': 'changes.demoDelete',
   'platform.demo.recording.finish': 'changes.demoRecordingFinish',
+  'platform.demo.app-session': 'changes.demoAppSession',
   'platform.operations.processor-record': 'changes.processorRecord',
   'platform.operations.descriptor-upload': 'changes.descriptorUpload',
   'platform.operations.descriptor-status': 'changes.descriptorStatus',
@@ -70,6 +76,12 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.task.review.edit': 'changes.taskReviewEdit',
   'platform.clients.remove': 'changes.clientsRemove',
   'platform.client.hosted': 'changes.clientHosted',
+  'platform.client.login': 'changes.clientLogin',
+  'platform.client.invite': 'changes.clientInvite',
+  'platform.client.invite.revoke': 'changes.clientInviteRevoke',
+  'platform.client.guest.join': 'changes.clientGuestJoin',
+  'platform.client.guest.update': 'changes.clientGuestUpdate',
+  'platform.client.guest.remove': 'changes.clientGuestRemove',
   'platform.client.hostnames.add': 'changes.clientHostnameAdd',
   'platform.client.hostnames.remove': 'changes.clientHostnameRemove',
   'platform.client.hostnames.bind': 'changes.clientHostnameBind',
@@ -77,11 +89,17 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.client.hostnames.expire': 'changes.clientHostnameExpire',
   'platform.client.hostnames.lapse': 'changes.clientHostnameLapse',
   'platform.service.address': 'changes.serviceAddress',
+  'platform.service.address.request': 'changes.serviceAddressRequest',
+  'platform.service.share.request': 'changes.serviceShareRequest',
+  'platform.service.request.decide': 'changes.serviceRequestDecide',
   'platform.clients.save': 'changes.clientsSave',
   'platform.dataset.enrichment.apply': 'changes.datasetEnrichmentApply',
   'platform.dataset.enrichment.revert': 'changes.datasetEnrichmentRevert',
   'platform.dataset.upload': 'changes.datasetUpload',
   'platform.dataset.upload.delete': 'changes.datasetUploadDelete',
+  'platform.kept-document.add': 'changes.keptDocumentAdd',
+  'platform.kept-document.delete': 'changes.keptDocumentDelete',
+  'platform.kept-document.erase': 'changes.keptDocumentErase',
   'platform.dataset.delete': 'changes.datasetDelete',
   'platform.default.set': 'changes.defaultSet',
   'platform.engine-switch.cancel': 'changes.engineSwitchCancel',
@@ -147,6 +165,7 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.service.draft.save': 'changes.serviceDraftSave',
   'platform.service.lifecycle': 'changes.serviceLifecycle',
   'platform.service.delete': 'changes.serviceDelete',
+  'platform.service.memory-cleared': 'changes.serviceMemoryCleared',
   'platform.step-flow.archive': 'changes.stepFlowArchive',
   'platform.service.access': 'changes.serviceAccess',
   'platform.service.environments.add': 'changes.environmentAdd',
@@ -154,6 +173,8 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.service.environments.promote': 'changes.environmentPromote',
   'platform.service.environments.rollback': 'changes.environmentRollback',
   'platform.service.environments.describe': 'changes.environmentDescribe',
+  'platform.service.cost-cap': 'changes.serviceCostCap',
+  'platform.service.cost-cap.refused': 'changes.serviceCostCapRefused',
   'platform.service.risk.confirm': 'changes.serviceRiskConfirm',
   'platform.service.share': 'changes.serviceShare',
   'platform.skill.attachment.upload': 'changes.skillAttachmentUpload',
@@ -192,6 +213,11 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.run.approve': 'changes.runApprove',
   'platform.run.reject': 'changes.runReject',
   'platform.service.copy': 'logChanges.serviceCopy',
+  'platform.technique.archive': 'changes.techniqueArchive',
+  'platform.technique.copy': 'changes.techniqueCopy',
+  'platform.technique.publish': 'changes.techniquePublish',
+  'platform.technique.rollback': 'changes.techniqueRollback',
+  'platform.technique.update': 'changes.techniqueUpdate',
   'platform.tools.revoke': 'logChanges.toolsRevoke',
 };
 
@@ -318,7 +344,12 @@ const targetOf = (
   };
 };
 
-const flagNameKeys: Record<string, PlainKey> = { blockStudio: 'profile.flagBlockStudio' };
+const flagNameKeys: Record<string, PlainKey> = {
+  blockStudio: 'profile.flagBlockStudio',
+  serviceV3: 'profile.flagServiceV3',
+  serviceV4: 'profile.flagServiceV4',
+  techniques: 'profile.flagTechniques',
+};
 
 const flagTarget = /^flag:([^:]+)(?::person:.+)?$/;
 

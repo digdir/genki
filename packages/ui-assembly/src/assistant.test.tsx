@@ -14,6 +14,7 @@ import {
   fromTemplate,
   placeIn,
   turnOff,
+  Tooltip,
   turnOn,
   withSetting,
   type AssistantLayout,
@@ -33,12 +34,20 @@ import {
   NotAsked,
   type AskParams,
   type AssistantApi,
+  type Turn,
   type DatasetRef,
 } from './api.js';
 import { Assistant, type ShellSizes } from './Assistant.js';
+import { useUserMemory, type MemoryApi, type MemoryView } from './memory.js';
 import type { AssistantProfile, FieldSpec } from './profile.js';
 import { browserStorage, type AssistantStorage } from './storage.js';
 import { useAssistant, type AssistantFeedback } from './useAssistant.js';
+
+// The blocks' tooltip as it is, watched to see which of the assistant's own tooltips use it.
+vi.mock('@genai/ui-blocks', async (importOriginal) => {
+  const blocks = await importOriginal<typeof import('@genai/ui-blocks')>();
+  return { ...blocks, Tooltip: vi.fn(blocks.Tooltip) };
+});
 
 // A fake genki: two variants of nothing, one service with a collection that has filter fields,
 // one stored thread, and an answer that cites one excerpt and reports two steps.
@@ -253,6 +262,49 @@ describe('the assistant a layout describes', () => {
     expect(drawn.textContent).toContain('Rapporteringen er fast');
   });
 
+  it('says the written answer is being checked, and why the sources wait, until they come', async () => {
+    const { api } = fakeApi();
+    let release!: () => void;
+    const checked = new Promise<void>((resolve) => (release = resolve));
+    api.ask = async function* (): AsyncGenerator<StreamEvent, void> {
+      yield { type: 'conversation', conversationId: 't-new' };
+      yield { type: 'text', text: answer };
+      yield { type: 'step', step: { stage: 'answer-written' } };
+      await checked;
+      yield {
+        type: 'done',
+        answer: { id: 'a1', text: answer, sources: [source], citations: [], noAnswer: false },
+      };
+    };
+    draw(state('knowledge-assistant').layout, api);
+    await send();
+    expect(await screen.findByText('Kontrollerer svaret mot kildene …')).toBeTruthy();
+    expect(screen.queryByText('Skriver svar …')).toBeNull();
+    expect(document.body.textContent).toContain('Kildene vises her når kontrollen er ferdig.');
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryByText('Kontrollerer svaret mot kildene …')).toBeNull());
+    expect(document.body.textContent).not.toContain('Kildene vises her når kontrollen er ferdig.');
+  });
+
+  it('retitles a step genki names again by its id, rather than adding one (#758)', async () => {
+    const { api } = fakeApi();
+    const ask0 = api.ask;
+    api.ask = async function* (params): AsyncGenerator<StreamEvent, void> {
+      yield { type: 'step', step: { event: 'step', id: 'e16', label: 'Verktøy «state-accounts»' } };
+      yield {
+        type: 'step',
+        step: { event: 'step', id: 'e16', label: 'Slo opp i Statsregnskapet (DFØ)' },
+      };
+      yield* ask0({ ...params, steps: false });
+    };
+    draw(state('knowledge-assistant').layout, api);
+    await ask();
+    const card = document.querySelector('.uib-approach-card');
+
+    expect(card?.textContent).toContain('Slo opp i Statsregnskapet (DFØ)');
+    expect(card?.textContent).not.toContain('Verktøy');
+  });
+
   it('asks for no steps without Fremgangsmåte, and draws none', async () => {
     const { api, asked } = fakeApi();
     draw(state('sources-only').layout, api);
@@ -310,6 +362,17 @@ describe('the assistant a layout describes', () => {
     } finally {
       finish();
     }
+  });
+
+  it('shows a signed-out refusal as no access where the host keeps no question for a person', async () => {
+    const { api } = fakeApi();
+    // eslint-disable-next-line require-yield
+    api.ask = async function* (): AsyncGenerator<StreamEvent, void> {
+      throw new HttpError(401, '401 Du er logget ut.', 'signed-out');
+    };
+    draw(state('sources-only').layout, api);
+    await send();
+    expect(await screen.findByText(/Ingen tilgang/)).toBeTruthy();
   });
 
   it('keeps no markers from earlier sources once the finished answer names none', async () => {
@@ -688,6 +751,7 @@ describe('the assistant a layout describes', () => {
     api.loadModels = vi.fn(async (): Promise<ModelRow[]> => [
       { ...rows[0], id: 'ka__default', _variant_title: 'Svar med kilder' },
       { ...rows[0], id: 'ka__fast', _variant_title: 'Rask' },
+      { ...rows[0], id: 'ka__deep', _variant_title: 'Dyp' },
     ]);
     draw(state('knowledge-assistant').layout, api);
     const list = await screen.findByRole('list', { name: 'KA', hidden: true });
@@ -695,7 +759,7 @@ describe('the assistant a layout describes', () => {
       within(list)
         .getAllByRole('button', { hidden: true })
         .map((button) => button.textContent),
-    ).toEqual(['Svar med kilder', 'Rask']);
+    ).toEqual(['Svar med kilder', 'Rask', 'Dyp']);
   });
 
   it('lists the threads only with Tråder, and only the service’s own', async () => {
@@ -1340,6 +1404,27 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     ).toEqual(['Vis tråder og filter']);
   });
 
+  it("closes the folded panel's «Ny tråd» tooltip when the window loses focus", async () => {
+    drawNext();
+    await opened();
+    fireEvent.click(screen.getByRole('button', { name: 'Skjul tråder og filter' }));
+    const rail = document.querySelector<HTMLElement>('.uib-shell-rail');
+    act(() =>
+      within(rail as HTMLElement)
+        .getByRole('link', { name: 'Ny tråd' })
+        .focus(),
+    );
+    const tooltip = document.querySelector<HTMLElement>('.ds-tooltip');
+    expect(tooltip?.textContent).toBe('Ny tråd');
+    expect(tooltip?.matches(':popover-open')).toBe(true);
+    act(() => {
+      window.dispatchEvent(new FocusEvent('blur'));
+    });
+    expect(tooltip?.matches(':popover-open')).toBe(false);
+    // The shell's toggle holds the window too, so only this tells Designsystemet's own apart.
+    expect(vi.mocked(Tooltip).mock.calls.some(([props]) => props.content === 'Ny tråd')).toBe(true);
+  });
+
   it('starts a new thread from «Ny tråd» on the folded threads’ panel', async () => {
     drawNext();
     fireEvent.click(await screen.findByRole('link', { name: 'En gammel tråd' }));
@@ -1350,6 +1435,77 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     expect(await screen.findByRole('heading', { level: 1, name: 'Ny tråd' })).toBeTruthy();
     expect(location.search).toBe('');
   });
+
+  it('titles a thread named by its whole question with its first sentence, cut on a word at 80', async () => {
+    const question =
+      'Hvordan har lønnsutgiftene i Digitaliseringsdirektoratet utviklet seg fra 2020 til 2024, fordelt på kvinner og menn?';
+    const { api } = fakeApi();
+    api.loadThreads = vi.fn(async () => [
+      { id: 't-long', title: question, updatedAt: Date.now(), service: 'ka' },
+    ]);
+    const stored = await api.loadThread('t-old');
+    api.loadThread = vi.fn(async () => ({
+      ...stored,
+      title: question,
+      turns: stored.turns.map((turn) => ({ ...turn, question })),
+    }));
+    render(
+      <Assistant
+        api={api}
+        layout={nextLayout}
+        service="ka"
+        tenant="digdir"
+        profile={reader}
+        threadInUrl
+      />,
+    );
+    fireEvent.click(await screen.findByRole('link', { name: question }));
+    const heading = await screen.findByRole('heading', {
+      level: 1,
+      name: 'Hvordan har lønnsutgiftene i Digitaliseringsdirektoratet utviklet seg fra 2020 …',
+    });
+    expect(heading).toBeTruthy();
+  });
+
+  it.each([
+    [
+      120,
+      'Hvilke erfaringer har statlige virksomheter gjort med å innføre digitale selvbetjeningsløsninger for innbyggere, og hvo…',
+    ],
+    [60, 'Hvilke erfaringer har statlige virksomheter gjort med å inn…'],
+  ])(
+    'titles a thread named by its question cut at %i with «…» with the question’s first sentence, cut on a word at 80',
+    async (_, title) => {
+      const question =
+        'Hvilke erfaringer har statlige virksomheter gjort med å innføre digitale selvbetjeningsløsninger for innbyggere, og hvordan måler de nytten når de bruker kunstig intelligens i saksbehandlingen?';
+      const { api } = fakeApi();
+      api.loadThreads = vi.fn(async () => [
+        { id: 't-long', title, updatedAt: Date.now(), service: 'ka' },
+      ]);
+      const stored = await api.loadThread('t-old');
+      api.loadThread = vi.fn(async () => ({
+        ...stored,
+        title,
+        turns: stored.turns.map((turn) => ({ ...turn, question })),
+      }));
+      render(
+        <Assistant
+          api={api}
+          layout={nextLayout}
+          service="ka"
+          tenant="digdir"
+          profile={reader}
+          threadInUrl
+        />,
+      );
+      fireEvent.click(await screen.findByRole('link', { name: title }));
+      const heading = await screen.findByRole('heading', {
+        level: 1,
+        name: 'Hvilke erfaringer har statlige virksomheter gjort med å innføre digitale …',
+      });
+      expect(heading).toBeTruthy();
+    },
+  );
 
   it('leaves a click for a new tab on the rail’s «Ny tråd» to the browser', async () => {
     drawNext();
@@ -1616,8 +1772,8 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
         document
           .querySelector<HTMLElement>('.uib-shell')
           ?.style.getPropertyValue('--uib-shell-primary-width');
-      // The threads with the filter's panel in their card, 252 + 280 (kunnskapsassistenten#263).
-      expect(width()).toBe('532px');
+      // The threads with the filter's panel in their card, 252 + 312 (kunnskapsassistenten#263).
+      expect(width()).toBe('564px');
       fireEvent.click(
         within(menu() as HTMLElement).getByRole('link', { name: 'Innstillinger', hidden: true }),
       );
@@ -1743,7 +1899,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       expect(screen.queryByText('Rammene')).toBeNull();
     });
 
-    it('ends each page with something to choose with the profile’s note, as the current look’s settings do', async () => {
+    it('ends «Generelt» and «Beta-funksjoner» with the profile’s note, not the pages kept outside the browser', async () => {
       const settingsNote = 'Valgene huskes i denne nettleseren.';
       history.replaceState(null, '', '/#innstillinger');
       render(
@@ -1765,7 +1921,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       expect(pageEnd()).toBe(settingsNote);
       go(/^Om deg/);
       await screen.findByRole('heading', { level: 1, name: 'Om deg' });
-      expect(pageEnd()).toBe(settingsNote);
+      expect(screen.queryByText(settingsNote)).toBeNull();
       go(/^Beta-funksjoner/);
       await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
       expect(pageEnd()).toBe(settingsNote);
@@ -1848,11 +2004,12 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     expect(followUp.getAttribute('placeholder')).toBe('Spør videre …');
   });
 
-  it('draws the dev-chat boards’ field, one row with send as an arrow, one line high in a conversation', async () => {
+  it('draws the big field on the start page, and in a conversation one row with send as an arrow, one line high', async () => {
     drawNext();
     await opened();
     const frame = () => document.querySelector('.uib-composer-frame');
-    expect(frame()?.getAttribute('data-variant')).toBe('inline');
+    // #1170 Q13: the start page's field is the stacked one, with «+» and send under it.
+    expect(frame()?.getAttribute('data-variant')).toBe('stacked');
     const chat = () => document.querySelector<HTMLElement>('.uia-chat');
     expect(chat()?.style.getPropertyValue('--genai-composer-field-min-block-size')).toBe('');
     await ask();
@@ -1872,14 +2029,20 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     );
   });
 
-  it('offers no follow-up questions under an answer, which «Kunnskapsassistenten» still offers', async () => {
+  it('draws the profile’s fixed follow-ups over the field only in the current look, once the owner turns follow-ups on', async () => {
     const followUps = { ...reader, followUps: ['Kan du utdype?'] };
-    const { unmount } = drawNext(followUps, fromTemplate('knowledge-assistant').layout);
+    const { unmount } = drawNext(
+      followUps,
+      withSetting(fromTemplate('knowledge-assistant'), 'chat', 'followUps', true).layout,
+    );
     await ask();
     expect(await screen.findByRole('button', { name: 'Kan du utdype?' })).toBeTruthy();
     unmount();
     history.replaceState(null, '', '/');
-    drawNext(followUps);
+    drawNext(
+      followUps,
+      withSetting(fromTemplate('knowledge-assistant-next'), 'chat', 'followUps', true).layout,
+    );
     await ask();
     await screen.findByRole('button', { name: 'Kopier' });
     expect(screen.queryByRole('button', { name: 'Kan du utdype?' })).toBeNull();
@@ -2144,6 +2307,31 @@ describe('the filter in the next look (dev-filter-panel)', () => {
     expect(screen.queryByText(/Avgrenset til/)).toBeNull();
   });
 
+  it('shows the filters a research run searched by in the filter the answer built on, not «Alle»', async () => {
+    const fake = counted();
+    const ask = fake.api.ask;
+    fake.api.ask = async function* (params) {
+      yield {
+        type: 'step',
+        step: {
+          stage: 'documents',
+          label: 'Fant 2 dokumenter',
+          count: 2,
+          filters: { type: ['Årsrapport'], concerned_years: ['2023'] },
+        },
+      };
+      yield* ask(params);
+    };
+    drawNext(fake.api);
+    await screen.findByRole('textbox', { name: questionField });
+    await askMore('Hva sier årsrapportene?');
+
+    expect(bases()).toEqual([['Dokumenttype: Årsrapport']]);
+    expect(document.querySelector('.uib-filter-basis-lead')?.textContent).toMatch(
+      /^Leste fra 2 dokumenter/,
+    );
+  });
+
   it('says what changed in the filter since the answer before, and nothing when it did not', async () => {
     const { api, asked } = counted();
     drawNext(api);
@@ -2309,7 +2497,7 @@ describe('the filter in the next look (dev-filter-panel)', () => {
     ).toBeTruthy();
   });
 
-  // kunnskapsassistenten#263 and #264: the filter 280 wide by standard, the threads 252 to 400.
+  // kunnskapsassistenten#263 and #264: the filter 312 wide by standard, the threads 252 to 400.
   describe('the threads’ and the filter’s widths', () => {
     const drawWidths = (flags: string[] = [], layout = nextLayout) => {
       const kept = new Map<string, unknown>([['flags', flags]]);
@@ -2344,33 +2532,61 @@ describe('the filter in the next look (dev-filter-panel)', () => {
         .querySelector<HTMLElement>('[style*="--genai-filter-checkboxes-columns"]')
         ?.style.getPropertyValue('--genai-filter-checkboxes-columns');
     const shown = () => within(filterPanel()).findByRole('checkbox', { name: /^Årsrapport/ });
+    // The filter 312 beside the rest; under the card's 564 it gives way first, down to 280.
+    const threadsBesideFilter = 'calc(100% - clamp(280px, calc(100% - 252px), 312px))';
 
-    it('draws the filter 280 wide with its ticks in one column, and the threads 252 beside it', async () => {
+    it('draws the filter 312 wide with its ticks in one column, and the threads 252 beside it', async () => {
       drawWidths();
       await shown();
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
       expect(columns()).toBe('1');
-      expect(edge().getAttribute('aria-valuenow')).toBe('532');
+      expect(edge().getAttribute('aria-valuenow')).toBe('564');
     });
 
-    it('lets the reader widen the threads from 252 to 400, the filter staying 280', async () => {
+    it('lets the reader widen the threads from 252 to 400, and narrow the card to 532 by the filter', async () => {
       drawWidths();
       await shown();
       expect(edge().getAttribute('aria-valuemin')).toBe('532');
       fireEvent.keyDown(edge(), { key: 'End' });
-      expect(edge().getAttribute('aria-valuenow')).toBe('680');
+      expect(edge().getAttribute('aria-valuenow')).toBe('712');
       fireEvent.keyDown(edge(), { key: 'ArrowRight', shiftKey: true });
-      expect(edge().getAttribute('aria-valuenow')).toBe('680');
+      expect(edge().getAttribute('aria-valuenow')).toBe('712');
       fireEvent.keyDown(edge(), { key: 'Home' });
       expect(edge().getAttribute('aria-valuenow')).toBe('532');
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
+    });
+
+    it('docks the threads and filter at a 1280 px window, as before the wider filter', async () => {
+      const window1280 = 1280;
+      window.matchMedia = ((media: string) => {
+        const below = /\(width < (\d+(?:\.\d+)?)px\)/.exec(media);
+        return {
+          media,
+          matches: below ? window1280 < Number(below[1]) : false,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        };
+      }) as unknown as typeof window.matchMedia;
+      Object.defineProperty(document.documentElement, 'clientWidth', {
+        configurable: true,
+        get: () => window1280,
+      });
+      drawWidths();
+      await shown();
+      const nav = screen.getByRole('navigation', { name: 'Tråder og filter' });
+      expect(nav.hasAttribute('data-drawer')).toBe(false);
+      expect(nav.hasAttribute('data-collapsed')).toBe(false);
+      // 1280 less the frame's 2 × 16, a 12 gap, the conversation's 600 and the tools' rail and gap.
+      expect(edge().getAttribute('aria-valuenow')).toBe('548');
+      // So the filter is 296, the threads keeping their 252.
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
     });
 
     it('draws the same for a reader who had turned on the old trial «compact-filter»', async () => {
       drawWidths(['compact-filter']);
       await shown();
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
-      expect(edge().getAttribute('aria-valuenow')).toBe('532');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
+      expect(edge().getAttribute('aria-valuenow')).toBe('564');
     });
 
     it('keeps the threads alone between 252 and 400 where there is no filter beside them', async () => {
@@ -2646,6 +2862,57 @@ describe('Dokumentvisning in the assistant', () => {
     expect(hint()).not.toContain('kildene');
   });
 
+  // A stored answer that cites a data tool's lookup, as stortinget@1 gives one.
+  const lookupApi = () => {
+    const made = fakeApi();
+    made.api.loadThread = vi.fn(async () => ({
+      title: 'En gammel tråd',
+      turns: [
+        {
+          id: 'm1',
+          question: 'Hva skjedde med saken?',
+          askedAt: 1,
+          answer: {
+            text: 'Forslaget ble ikke vedtatt [1].',
+            status: 'complete' as const,
+            sources: [
+              {
+                index: 1,
+                title: 'Stortinget, sak 100032: Grunnlovsforslag',
+                url: 'https://www.stortinget.no/no/Saker-og-publikasjoner/Saker/Sak/?p=100032',
+                documentId: 'tool:run-1:1',
+                kind: 'lookup' as const,
+                credit: { text: 'NLOD' },
+                excerpts: [{ chunkId: 'tool:run-1:1', text: '- **Status:** ferdigbehandlet' }],
+              },
+            ],
+            markers: [{ marker: '1', chunkId: 'tool:run-1:1', documentId: 'tool:run-1:1' }],
+            created: 2,
+          },
+        },
+      ],
+    }));
+    return made.api;
+  };
+  const lookupTitle = () =>
+    screen.findByRole('heading', { name: 'Stortinget, sak 100032: Grunnlovsforslag' });
+
+  it('opens a lookup in Dokumentvisning from «Vis i dokumentet» in Kilder, like a document', async () => {
+    const footnote = await stored(withView().layout, lookupApi());
+    fireEvent.click(footnote);
+    fireEvent.click(await screen.findByRole('button', { name: /Vis i dokumentet/ }));
+    await waitFor(() => expect(tab('Dokumentvisning').getAttribute('aria-selected')).toBe('true'));
+    expect(await lookupTitle()).toBeTruthy();
+    expect(await screen.findByText('Her er det som ble slått opp i dataene.')).toBeTruthy();
+  });
+
+  it('opens a lookup from its footnote in Dokumentvisning without Kilder, like a document', async () => {
+    const footnote = await stored(withoutSources().layout, lookupApi());
+    fireEvent.click(footnote);
+    expect(await lookupTitle()).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Åpne dataene hos kilden/ })).toBeTruthy();
+  });
+
   it('gives the focus back to «Vis i dokumentet» on «Tilbake til kildene», with Kilder shown', async () => {
     const footnote = await stored(withView().layout);
     fireEvent.click(footnote);
@@ -2810,7 +3077,11 @@ describe('Dokumentvisning in the assistant', () => {
     try {
       draw(withView().layout, fakeApi().api);
       await waitFor(() => expect(tools()?.dataset.mode).toBe('tabs'));
-      const view = document.querySelector<HTMLElement>('.uib-document-view');
+      const view = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>('.uib-document-view');
+        expect(found).not.toBeNull();
+        return found;
+      });
       const region = view?.closest<HTMLElement>('.uib-shell-content');
       expect(region?.style.getPropertyValue('--uib-shell-pinned-block-size')).toBe('52px');
       expect(view?.parentElement?.style.getPropertyValue('--genai-document-view-jumps-inset')).toBe(
@@ -3563,6 +3834,23 @@ describe('leaving a thread while its answer streams', () => {
   const region = () =>
     document.querySelector('.uib-conversation > [aria-live="polite"]')?.textContent;
 
+  it('draws the figures an answer ends with, right after the paragraph that names them', async () => {
+    const { api, streams } = streaming();
+    draw(state('without-filter').layout, api, true);
+    await send('Hva ligger under DFD?');
+    const text = 'Det er 17 virksomheter (figur 1).\n\nDigdir samordner.';
+    const figure = {
+      title: { nb: 'Virksomheter under DFD', en: 'Units under DFD' },
+      table: { columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }], rows: [] },
+      source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+    };
+    const end = done(text);
+    if (end.type === 'done') end.answer.figures = [figure];
+    await streams[0]?.send(named, { type: 'text', text }, end);
+    const drawn = await screen.findByRole('figure', { name: 'Virksomheter under DFD' });
+    expect(drawn.previousElementSibling?.textContent).toContain('(figur 1)');
+  });
+
   it('keeps reading an answer while the reader is in another thread, and shows it as far as it has come on the way back, not the thread genki has stored without it', async () => {
     const { api, streams } = streaming();
     draw(state('without-filter').layout, api, true);
@@ -3738,6 +4026,76 @@ describe('leaving a thread while its answer streams', () => {
     });
     expect(streams[1]?.params.signal.aborted).toBe(true);
     expect(streams[0]?.params.signal.aborted).toBe(false);
+  });
+
+  it('stopping an answer cancels its run on the server once', async () => {
+    const { api, streams } = streaming();
+    const cancel = vi.fn(async () => {});
+    api.cancel = cancel;
+    draw(state('without-filter').layout, api, true);
+    await send('Hva er nytt?');
+    await streams[0]?.send(
+      named,
+      { type: 'task', taskId: 'task-1' },
+      { type: 'text', text: 'Det' },
+    );
+    await act(async () => {
+      fireEvent.click(stop());
+    });
+    expect(streams[0]?.params.signal.aborted).toBe(true);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Avbryt genereringen' })).toBeNull(),
+    );
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledWith('task-1');
+  });
+
+  it('stopping before genki names the run shows the answer as stopped at once', async () => {
+    const { api, streams } = streaming();
+    const cancel = vi.fn(async () => {});
+    api.cancel = cancel;
+    draw(state('without-filter').layout, api, true);
+    await send('Hva er nytt?');
+    await streams[0]?.send(named);
+    await act(async () => {
+      fireEvent.click(stop());
+    });
+    expect(screen.queryByRole('button', { name: 'Avbryt genereringen' })).toBeNull();
+    expect(screen.getByText('Du stoppet søket før svaret begynte.')).toBeTruthy();
+    expect(streams[0]?.params.signal.aborted).toBe(false);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('stopping before genki names the run cancels the run once genki names it, and shows nothing more of it', async () => {
+    const { api, streams } = streaming();
+    const cancel = vi.fn(async () => {});
+    api.cancel = cancel;
+    draw(state('without-filter').layout, api, true);
+    await send('Hva er nytt?');
+    await streams[0]?.send(named);
+    await act(async () => {
+      fireEvent.click(stop());
+    });
+    await streams[0]?.send({ type: 'task', taskId: 'task-2' }, { type: 'text', text: 'Mer' });
+    expect(streams[0]?.params.signal.aborted).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledWith('task-2');
+    expect(answerText()).not.toContain('Mer');
+    expect(screen.getByText('Du stoppet søket før svaret begynte.')).toBeTruthy();
+  });
+
+  it('an answer stopped before genki names its run stays stopped when genki refuses it', async () => {
+    const { api, streams } = streaming();
+    api.cancel = vi.fn(async () => {});
+    draw(state('without-filter').layout, api, true);
+    await send('Hva er nytt?');
+    await streams[0]?.send(named);
+    await act(async () => {
+      fireEvent.click(stop());
+    });
+    await streams[0]?.send(new Error('429 quota_exceeded'));
+    expect(screen.getByText('Du stoppet søket før svaret begynte.')).toBeTruthy();
+    expect(api.cancel).not.toHaveBeenCalled();
   });
 
   it('keeps following the answer on screen when the reader opens its thread from the list', async () => {
@@ -4215,6 +4573,75 @@ describe('a thread whose last question genki has stored no answer for yet', () =
     expect(await screen.findByText(failed)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Hent på nytt' })).toBeNull();
   });
+
+  const cutStream = (fake: ReturnType<typeof fakeApi>) => {
+    fake.api.ask = async function* (): AsyncGenerator<StreamEvent, void> {
+      yield { type: 'conversation', conversationId: 't-new' };
+      yield { type: 'task', taskId: 'run-1' };
+      yield {
+        type: 'step',
+        step: { stage: 'row', row: { at: 0, document: 'Rapport', values: ['Ja'] }, items: 3 },
+      };
+      throw new TypeError('network error');
+    };
+  };
+
+  it('shows the stored answer when the stream is cut after genki took the question, not that it failed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      let reads = 0;
+      const fake = open(
+        async (id) => (id === 't-old' ? oldThread : ++reads > 1 ? answered : questionAlone),
+        () => minutes(1),
+        '/',
+      );
+      cutStream(fake);
+      await send('Hva er nytt?');
+      expect(await screen.findByText(stillComing)).toBeTruthy();
+      expect(screen.queryByText('Svaret kom ikke fram.')).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(screen.getByText(stillComing)).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(await screen.findByText('Det nye svaret.')).toBeTruthy();
+      expect(screen.queryByText(stillComing)).toBeNull();
+      expect(screen.queryByText(failed)).toBeNull();
+      expect(fake.asked).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says the question got no answer when a cut stream’s answer is still not stored at genki’s deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      let at = minutes(1);
+      const fake = open(
+        async (id) => (id === 't-old' ? oldThread : questionAlone),
+        () => at,
+        '/',
+      );
+      cutStream(fake);
+      await send('Hva er nytt?');
+      expect(await screen.findByText(stillComing)).toBeTruthy();
+      at = minutes(6);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(await screen.findByText(failed)).toBeTruthy();
+      expect(screen.queryByText(stillComing)).toBeNull();
+      const reads = vi.mocked(fake.api.loadThread).mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(vi.mocked(fake.api.loadThread).mock.calls.length).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the way back to the answer', () => {
@@ -4580,7 +5007,7 @@ describe('Kilder in the next look', () => {
     });
     await showKilder();
     const shell = document.querySelector<HTMLElement>('.uib-shell');
-    expect(shell?.style.getPropertyValue('--uib-shell-primary-width')).toBe(`${300 + 280}px`);
+    expect(shell?.style.getPropertyValue('--uib-shell-primary-width')).toBe(`${300 + 312}px`);
     expect(shell?.style.getPropertyValue('--uib-shell-main-max-width')).toBe('960px');
     const edge = screen.getByRole('separator', { name: 'Endre bredde på verktøypanelet' });
     expect(edge.getAttribute('aria-valuenow')).toBe('320');
@@ -4628,6 +5055,13 @@ describe('Kilder in the next look', () => {
 
 // genki takes feedback on a run, so the host is handed the run behind the answer it is on.
 describe('feedback on an answer', () => {
+  // The next look asks for more in a dialog.
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
   const withFeedback = withSetting(state('knowledge-assistant'), 'chat', 'feedback', true).layout;
   const drawWith = (api: AssistantApi, onFeedback: (feedback: AssistantFeedback) => void) =>
     render(
@@ -4642,10 +5076,10 @@ describe('feedback on an answer', () => {
       />,
     );
   // The thumbs stand in the actions' row; the form and the status come under it, in the block.
-  const rate = async () => {
+  const rate = async (name = 'Svaret var nyttig') => {
     const thumbs = await screen.findByRole('group', { name: 'Var svaret nyttig?' });
     await act(async () => {
-      fireEvent.click(within(thumbs).getByRole('button', { name: 'Nyttig' }));
+      fireEvent.click(within(thumbs).getByRole('button', { name }));
     });
     return thumbs.closest('.uib-answer-actions') as HTMLElement;
   };
@@ -4687,8 +5121,6 @@ describe('feedback on an answer', () => {
     expect(given).toEqual([
       { answerId: expect.any(String), runId: 'task-1', rating: 'up', reasons: [], comment: '' },
     ]);
-    await within(group).findByText('Takk!');
-
     fireEvent.change(within(group).getByRole('textbox', { name: 'Kommentar (valgfritt)' }), {
       target: { value: 'Godt svar' },
     });
@@ -4703,9 +5135,25 @@ describe('feedback on an answer', () => {
       reasons: [],
       comment: 'Godt svar',
     });
-    await within(group).findByText(
-      'Takk! Tilbakemeldingen lagres for tjenesten, ikke for deg som person.',
-    );
+  });
+
+  it('thanks no one while the form under the row is still open for a comment', async () => {
+    drawWith(withRun('task-1'), () => {});
+    await ask();
+    const group = await rate();
+    expect(within(group).getByRole('textbox', { name: 'Kommentar (valgfritt)' })).toBeTruthy();
+    expect(within(group).getByRole('status').textContent).toBe('');
+  });
+
+  it('names the service the host draws in the thanks after «Send»', async () => {
+    drawWith(withRun('task-1'), () => {});
+    await ask();
+    const group = await rate();
+    await act(async () => {
+      fireEvent.click(within(group).getByRole('button', { name: 'Send' }));
+    });
+    const thanks = await within(group).findByText('Takk! Tilbakemeldingen din gjør KA bedre.');
+    expect(thanks.closest('.ds-validation-message')?.getAttribute('data-color')).toBe('success');
   });
 
   it('hands the host the run id of a stored answer in a thread opened again', async () => {
@@ -4754,6 +5202,43 @@ describe('feedback on an answer', () => {
     await ask();
     await rate();
     expect(given).toEqual([expect.objectContaining({ runId: 'task-1', rating: 'up' })]);
+  });
+
+  it('asks for more in a «Tilbakemelding» dialog in the next look, and sends the reasons and the comment with the rating', async () => {
+    const given: AssistantFeedback[] = [];
+    render(
+      <Assistant
+        api={withRun('task-1')}
+        layout={fromTemplate('knowledge-assistant-next').layout}
+        service="ka"
+        tenant="digdir"
+        profile={{ assistantName: 'KA' }}
+        threadInUrl
+        onFeedback={(feedback) => void given.push(feedback)}
+      />,
+    );
+    await ask();
+    const group = await rate('Svaret var ikke nyttig');
+    expect(group.getAttribute('data-feedback-form')).toBe('dialog');
+    expect(group.querySelector('.uib-answer-actions-form')).toBeNull();
+    const dialog = within(screen.getByRole('dialog', { name: 'Tilbakemelding' }));
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Mangler kilde' }));
+    fireEvent.change(dialog.getByRole('textbox', { name: /^Fortell oss mer/ }), {
+      target: { value: 'Mangler årstall' },
+    });
+    await act(async () => {
+      fireEvent.click(dialog.getByRole('button', { name: 'Send' }));
+    });
+    expect(given.at(-1)).toEqual(
+      expect.objectContaining({
+        runId: 'task-1',
+        rating: 'down',
+        reasons: ['Mangler kilde'],
+        comment: 'Mangler årstall',
+      }),
+    );
+    await within(group).findByText('Takk for tilbakemeldingen!');
+    expect(screen.queryByRole('dialog', { name: 'Tilbakemelding' })).toBeNull();
   });
 });
 
@@ -5424,6 +5909,38 @@ describe('a year field’s values', () => {
 });
 
 describe('in a host’s preview', () => {
+  it('hangs the Christmas lights but lets no snow fall over the host’s page', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 10, 12));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    onTestFinished(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+    const drawn = async (frameWidth: number | undefined) => {
+      render(
+        <Assistant
+          api={fakeApi().api}
+          layout={fromTemplate('knowledge-assistant-next').layout}
+          service="ka"
+          tenant="digdir"
+          decorations={{ christmas: true }}
+          frameWidth={frameWidth}
+        />,
+      );
+      await screen.findByRole('textbox', { name: questionField });
+      const found = {
+        lights: document.querySelector('.christmas-lights') !== null,
+        snow: document.querySelector('.christmas-snow') !== null,
+      };
+      cleanup();
+      return found;
+    };
+
+    expect(await drawn(1280)).toEqual({ lights: true, snow: false });
+    expect(await drawn(undefined)).toEqual({ lights: true, snow: true });
+  });
+
   it('draws no `h1` and no main landmark of its own, since the page is the host’s', async () => {
     const { api } = fakeApi();
     render(
@@ -5519,5 +6036,428 @@ describe('the profile a layout carries', () => {
     expect(hostOnly.current.profile).toBe(host);
     expect(both.current.profile).toEqual({ ...data, assistantName: 'KA', family });
     expect(both.current.assistantName).toBe('KA');
+  });
+});
+
+describe('an answer that came while the reader was away', () => {
+  const asked = Date.now();
+  const stored = (unseen: Record<string, unknown>) => {
+    const kept = new Map<string, unknown>([['unseen', unseen]]);
+    const storage: AssistantStorage = {
+      read: (key) => kept.get(key),
+      write: (key, value) => void kept.set(key, value),
+      remove: (key) => void kept.delete(key),
+    };
+    return { kept, storage };
+  };
+  const draw = (storage: AssistantStorage, read: AssistantApi['loadThread']) => {
+    const fake = fakeApi();
+    fake.api.loadThread = vi.fn(read);
+    history.replaceState(null, '', '/');
+    render(
+      <Assistant
+        api={fake.api}
+        layout={fromTemplate('knowledge-assistant-next').layout}
+        service="ka"
+        tenant="digdir"
+        profile={{ assistantName: 'KA' }}
+        storage={storage}
+        threadInUrl
+      />,
+    );
+    return fake;
+  };
+  const question = { id: 'o1', question: 'Hva var gammelt?', askedAt: asked };
+  const done = {
+    title: 'En gammel tråd',
+    turns: [
+      {
+        ...question,
+        answer: { text: 'Det gamle svaret.', status: 'complete' as const, created: asked + 1 },
+      },
+    ],
+  };
+  const notice = 'Svaret i «En gammel tråd» er klart.';
+
+  it('marks its thread «Ferdig» and says so until the reader opens it', async () => {
+    const { kept, storage } = stored({ 't-old': { at: asked } });
+    draw(storage, async () => done);
+
+    expect(await screen.findByText(notice)).toBeTruthy();
+    const row = await screen.findByRole('link', { name: 'En gammel tråd' });
+    expect(within(row).getByText('Ferdig')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Åpne' }));
+
+    expect(await screen.findByText('Det gamle svaret.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+    expect(
+      within(screen.getByRole('link', { name: 'En gammel tråd' })).queryByText('Ferdig'),
+    ).toBeNull();
+    expect(kept.get('unseen')).toEqual({});
+  });
+
+  it('keeps the «Ferdig» mark but not the notice once the reader closes it', async () => {
+    const { kept, storage } = stored({ 't-old': { at: asked } });
+    draw(storage, async () => done);
+
+    await screen.findByText(notice);
+    fireEvent.click(screen.getByRole('button', { name: 'Lukk' }));
+
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+    const row = screen.getByRole('link', { name: 'En gammel tråd' });
+    expect(within(row).getByText('Ferdig')).toBeTruthy();
+    expect(kept.get('unseen')).toEqual({
+      't-old': expect.objectContaining({ done: true, noticed: true }),
+    });
+  });
+
+  it('marks nothing while the question still has no answer', async () => {
+    const { kept, storage } = stored({ 't-old': { at: asked } });
+    const fake = draw(storage, async () => ({ title: 'En gammel tråd', turns: [question] }));
+
+    await waitFor(() => expect(fake.api.loadThread).toHaveBeenCalledWith('t-old'));
+    const row = await screen.findByRole('link', { name: 'En gammel tråd' });
+    expect(within(row).queryByText('Ferdig')).toBeNull();
+    expect(screen.queryByText(notice)).toBeNull();
+    expect(kept.get('unseen')).toEqual({ 't-old': { at: asked } });
+  });
+
+  it('marks a thread «Ferdig» when its answer ends while the reader is in another thread', async () => {
+    const { kept, storage } = stored({});
+    const fake = draw(storage, async () => done);
+    fake.api.loadThreads = vi.fn(async () => [
+      { id: 't-old', title: 'En gammel tråd', updatedAt: Date.now(), service: 'ka' },
+      { id: 't-new', title: 'Hva er nytt?', updatedAt: Date.now(), service: 'ka' },
+    ]);
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    fake.api.ask = async function* (): AsyncGenerator<StreamEvent, void> {
+      yield { type: 'conversation', conversationId: 't-new' };
+      await gate;
+      yield { type: 'text', text: 'Det nye svaret.' };
+      yield {
+        type: 'done',
+        answer: { id: 'a', text: 'Det nye svaret.', sources: [], citations: [], noAnswer: false },
+      };
+    };
+
+    await send('Hva er nytt?');
+    expect(kept.get('unseen')).toEqual({
+      't-new': expect.objectContaining({ at: expect.any(Number) }),
+    });
+    fireEvent.click(await screen.findByRole('link', { name: 'En gammel tråd' }));
+    await screen.findByText('Det gamle svaret.');
+    await act(async () => {
+      open();
+      await gate;
+    });
+
+    expect(await screen.findByText('Svaret i «Hva er nytt?» er klart.')).toBeTruthy();
+    expect(
+      within(screen.getByRole('link', { name: 'Hva er nytt?' })).getByText('Ferdig'),
+    ).toBeTruthy();
+  });
+
+  it('clears the mark when the answer ends with the reader in its thread', async () => {
+    const { kept, storage } = stored({});
+    draw(storage, async () => done);
+
+    await send('Hva er nytt?');
+
+    await waitFor(() => expect(kept.get('unseen')).toEqual({}));
+    expect(screen.queryByText(/er klart\./)).toBeNull();
+  });
+
+  it('forgets a thread that is no longer in the list, or waited more than a week', async () => {
+    const { kept, storage } = stored({
+      gone: { at: asked },
+      't-old': { at: asked - 8 * 24 * 60 * 60_000 },
+    });
+    const fake = draw(storage, async () => done);
+
+    await screen.findByRole('link', { name: 'En gammel tråd' });
+    await waitFor(() => expect(kept.get('unseen')).toEqual({}));
+    expect(fake.api.loadThread).not.toHaveBeenCalled();
+  });
+});
+
+describe('honest answer states', () => {
+  const stateRows: ModelRow[] = [
+    {
+      id: 'ka__default',
+      _service: 'ka',
+      _service_title: 'KA',
+      _variant_title: 'Svar med kilder',
+      _pickable: true,
+      _chat: true,
+      _datasets: [{ tenant: 'digdir', 'dataset-config-key': 'kudos', filters: [] }],
+    },
+  ];
+
+  const sources = [
+    {
+      index: 1,
+      title: 'Årsrapport 2023',
+      documentId: '1',
+      document_type: 'Årsrapport',
+      excerpts: [{ chunkId: 'c1', text: 'Data deles lite.' }],
+    },
+    {
+      index: 2,
+      title: 'Tildelingsbrev 2023',
+      documentId: '2',
+      document_type: 'Tildelingsbrev',
+      excerpts: [{ chunkId: 'c2', text: 'Del mer data.' }],
+    },
+  ];
+
+  const figure = {
+    title: { nb: 'Ansatte', en: 'Staff' },
+    table: { columns: [{ key: 'n', label: { nb: 'Antall', en: 'Count' } }], rows: [{ n: 1000 }] },
+    source: { cite: { nb: 'Kilde: årsrapporten.', en: 'Source: the annual report.' } },
+  };
+
+  type Script = (params: AskParams) => AsyncGenerator<StreamEvent, void>;
+
+  const fake = (script: Script, thread?: () => Promise<{ title: string; turns: Turn[] }>) => {
+    const api: AssistantApi = {
+      loadModels: vi.fn(async () => stateRows),
+      loadThreads: vi.fn(async () => []),
+      loadThread: vi.fn(thread ?? (async () => ({ title: 'Tråd', turns: [] }))),
+      loadCorpora: vi.fn(async () => [{ key: 'kudos', label: 'Kudos' }]),
+      loadFields: vi.fn(async () => []),
+      loadFacets: vi.fn(async () => []),
+      loadAbout: vi.fn(async () => undefined),
+      ask: script,
+    };
+    return api;
+  };
+
+  const done = (
+    answer: Partial<Extract<StreamEvent, { type: 'done' }>['answer']>,
+  ): StreamEvent => ({
+    type: 'done',
+    answer: {
+      id: 'a',
+      text: 'Svar [1].',
+      sources: [],
+      citations: [],
+      noAnswer: false,
+      taskId: 'task-1',
+      ...answer,
+    },
+  });
+
+  const layout = withSetting(fromTemplate('knowledge-assistant'), 'chat', 'refine', true).layout;
+
+  const draw = (api: AssistantApi, now?: () => Date) =>
+    render(
+      <Assistant
+        api={api}
+        layout={layout}
+        service="ka"
+        tenant="digdir"
+        threadInUrl
+        {...(now ? { now } : {})}
+      />,
+    );
+
+  const ask = async (question: string) => {
+    const field = await screen.findByRole('textbox', { name: /^(Spørsmål til|Still et spørsmål)/ });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Send spørsmålet' })).toBeTruthy(),
+    );
+    fireEvent.change(field, { target: { value: question } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send spørsmålet' }));
+    });
+  };
+
+  const answered = () =>
+    waitFor(() => expect(document.querySelector('.uib-answer-text')).toBeTruthy());
+  const noSourcesNote = /Svaret har ingen kilder/;
+
+  describe('the answer states a reader can meet', () => {
+    it('a decline genki flags as no_answer gets no «no sources» note and no refine chips', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield done({ text: 'Kildene i Kudos dekker ikke dette.', noAnswer: true });
+        }),
+      );
+      await ask('Hva koster kantina?');
+      await answered();
+      expect(screen.getByText('Kildene i Kudos dekker ikke dette.')).toBeTruthy();
+      expect(screen.queryByText(noSourcesNote)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Kortere' })).toBeNull();
+    });
+
+    it('a decline genki does not flag yet still reads as an answer without sources', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield done({ text: 'Kildene i Kudos dekker ikke dette.' });
+        }),
+      );
+      await ask('Hva koster kantina?');
+      await answered();
+      expect(screen.getAllByText(noSourcesNote).length).toBeGreaterThan(0);
+    });
+
+    it('an answer with figures gets no refine chips, so a rewrite cannot drop its table', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield done({
+            text: 'Digdir hadde 1000 ansatte [1] (figur 1).',
+            sources,
+            figures: [figure],
+          });
+        }),
+      );
+      await ask('Hvor mange ansatte?');
+      await screen.findByRole('figure', { name: 'Ansatte' });
+      expect(screen.queryByRole('button', { name: 'Kortere' })).toBeNull();
+    });
+
+    it('an answer with sources and no figures keeps its refine chips, the type chip in the plural the profile gives', async () => {
+      const api = fake(async function* () {
+        yield { type: 'conversation', conversationId: 't-new' };
+        yield done({ sources: [...sources, { ...sources[0], index: 3, documentId: '3' }] });
+      });
+      render(
+        <Assistant
+          api={api}
+          layout={layout}
+          service="ka"
+          tenant="digdir"
+          profile={{ corpora: { kudos: { typePlurals: { Årsrapport: 'Årsrapporter' } } } }}
+        />,
+      );
+      await ask('Hva hindrer datadeling?');
+      expect(await screen.findByRole('button', { name: 'Kortere' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Bare årsrapporter' })).toBeTruthy();
+    });
+
+    it('stopping during the check keeps the draft, says it was not checked, and marks the step stopped', async () => {
+      draw(
+        fake(async function* (params) {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield { type: 'step', step: { tool: 'generate_response' } };
+          yield { type: 'text', text: 'Utkastet sier 1000 ansatte [1].' };
+          yield { type: 'step', step: { stage: 'answer-written' } };
+          yield { type: 'task', taskId: 'task-1' };
+          await new Promise<void>((_, reject) => {
+            const stop = () => reject(new DOMException('aborted', 'AbortError'));
+            if (params.signal.aborted) stop();
+            params.signal.addEventListener('abort', stop);
+          });
+        }),
+      );
+      await ask('Hvor mange ansatte?');
+      await screen.findByText('Kontrollerer svaret mot kildene …');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Avbryt genereringen' }));
+      });
+      expect(
+        await screen.findByText('Du stoppet kontrollen, så svaret er ikke sjekket mot kildene.'),
+      ).toBeTruthy();
+      expect(document.querySelector('.uib-answer-text')?.textContent).toContain('1000 ansatte');
+      expect(document.querySelector('.uib-approach-card')?.textContent).toContain('stoppet');
+    });
+
+    it('a run that fails marks the step it failed on as failed in Fremgangsmåte', async () => {
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield { type: 'step', step: { tool: 'search' } };
+          throw new Error('model_error');
+        }),
+      );
+      await ask('Hva er nytt?');
+      await waitFor(() =>
+        expect(document.querySelector('.uib-approach-card')?.textContent).toContain('feilet'),
+      );
+      quiet.mockRestore();
+    });
+
+    it('a check skipped for time shows in Fremgangsmåte', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield { type: 'step', step: { tool: 'generate_response' } };
+          yield { type: 'step', step: { stage: 'time-budget', reason: 'finalize' } };
+          yield done({ sources });
+        }),
+      );
+      await ask('Hva er nytt?');
+      await answered();
+      expect(document.querySelector('.uib-approach-card')?.textContent).toContain(
+        'Hoppet over kontrollen, tiden var ute',
+      );
+    });
+
+    it('keeps fetching a reloaded question genki says is still running past the default deadline', async () => {
+      const asked = Date.UTC(2026, 11, 9, 12);
+      let reads = 0;
+      const api = fake(
+        async function* () {},
+        async () => {
+          reads += 1;
+          return {
+            title: 'Tråd',
+            turns: [{ id: 'q', question: 'Lang analyse?', askedAt: asked, running: true }],
+          };
+        },
+      );
+      history.replaceState(null, '', '/?t=t-1');
+      draw(api, () => new Date(asked + 20 * 60_000));
+      expect(await screen.findByRole('button', { name: 'Hent på nytt' })).toBeTruthy();
+      await waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 7_000 });
+    }, 10_000);
+  });
+
+  describe('«Om deg» when genki does not answer', () => {
+    const view = (): MemoryView => ({
+      offers: { about: true, learn: true },
+      about: { role: 'Rådgiver' },
+      remember: true,
+      memories: [],
+    });
+    const memoryApi = (over: Partial<MemoryApi> = {}): MemoryApi => ({
+      load: vi.fn(async () => view()),
+      saveAbout: vi.fn(async () => {}),
+      setRemember: vi.fn(async () => {}),
+      edit: vi.fn(async () => {}),
+      forget: vi.fn(async () => {}),
+      forgetAll: vi.fn(async () => {}),
+      ...over,
+    });
+
+    it('says a rejected save was not saved, and keeps what the reader typed', async () => {
+      const api = memoryApi({ saveAbout: vi.fn(async () => Promise.reject(new Error('500'))) });
+      const { result } = renderHook(() => useUserMemory(api, 'ka'));
+      await waitFor(() => expect(result.current).toBeDefined());
+      act(() => result.current?.changeAbout({ role: 'Seniorrådgiver' }, 0));
+      await waitFor(() => expect(result.current?.failed).toBe('save'));
+      expect(result.current?.about.role).toBe('Seniorrådgiver');
+    });
+
+    it('keeps the last good view when a later load fails, and says so', async () => {
+      const load = vi.fn(async () => view());
+      const api = memoryApi({ load });
+      const { result } = renderHook(() => useUserMemory(api, 'ka'));
+      await waitFor(() => expect(result.current).toBeDefined());
+      load.mockRejectedValueOnce(new Error('401'));
+      await act(async () => {
+        await result.current?.refresh();
+      });
+      expect(result.current?.about.role).toBe('Rådgiver');
+      expect(result.current?.failed).toBe('load');
+    });
   });
 });

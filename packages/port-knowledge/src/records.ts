@@ -188,8 +188,9 @@ export interface DocumentRecords {
   /** Whether the generation already holds the record's current change. */
   held(record: IndexRecord, generation: string): Promise<boolean>;
   /**
-   * The vectors the generation holds for the record's document, by chunk and phrase text: an index
-   * job embeds only the texts not among them (issue 749). Empty when the generation holds none.
+   * The vectors the generation holds for the record's document, by what was embedded: a chunk's
+   * `embeddedText` (its context line and text) and a phrase's text. An index job embeds only the
+   * inputs not among them (issues 749 and 636). Empty when the generation holds none.
    */
   heldVectors(record: IndexRecord, generation: string): Promise<Map<string, number[]>>;
   /** Marks a held record as checked now, without writing it, so its next re-check waits again. */
@@ -230,6 +231,14 @@ export interface DocumentRecords {
     sha256: string,
     from: FetchedFrom,
   ): Promise<void>;
+  /**
+   * The sha256 an HTML page had at the record's first index fetch since its last change, when one
+   * was kept (issue 1306): an index job reads the parts of those bytes, so a page that changes
+   * between fetches does not wait for ever. A record written again since has none.
+   */
+  firstFetch?(record: IndexRecord): Promise<string | undefined>;
+  /** Keeps a page's sha256 as the record's first fetch at its current change. */
+  keepFirstFetch?(record: IndexRecord, sha256: string): Promise<void>;
   /** New fields per document from `fill`, batch by batch, nothing embedded; see ADR 0042. */
   refreshFields(
     dataset: string,

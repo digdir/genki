@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 const root = join(import.meta.dirname, '..');
-const read = (path: string) => readFileSync(join(root, path), 'utf8');
 
 const hasAz = (() => {
   try {
@@ -87,7 +86,7 @@ describe.skipIf(!hasAz && !process.env.CI)('the demo recorder job in the templat
         ?.identityEnv,
     );
 
-  it('is off unless an environment turns it on, and prod sets nothing of it', () => {
+  it('is off unless the parameter file turns it on, and there is one parameter file', () => {
     expect(built().main.parameters.demoRecorderEnabled?.defaultValue).toBe(false);
     expect(recorder().condition).toBe(
       "[and(variables('recorderJobOn'), not(parameters('candidate')))]",
@@ -95,7 +94,9 @@ describe.skipIf(!hasAz && !process.env.CI)('the demo recorder job in the templat
     expect(built().main.variables?.recorderJobOn).toBe(
       "[and(variables('recorderOn'), not(empty(parameters('demoRecorderAudience'))))]",
     );
-    expect(read('infra/env/prod.bicepparam')).not.toMatch(/demoRecorder|DEMO_RECORDER/);
+    expect(readdirSync(join(root, 'infra/env')).filter((f) => f.endsWith('.bicepparam'))).toEqual([
+      'test.bicepparam',
+    ]);
   });
 
   it('is on in test only with DEMO_RECORDER_JOB_ENABLED=true, and takes recordings only with DEMO_RECORDER_MODE=job', () => {

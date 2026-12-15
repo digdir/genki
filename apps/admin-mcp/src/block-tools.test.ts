@@ -479,3 +479,19 @@ describe('the design element tools against the API', () => {
     expect(output.text).toContain('Proposed a design element without code.');
   });
 });
+
+describe('the portal names the tools this server has', () => {
+  it('names only real tools in the Utforming import help, in both languages', () => {
+    const real = new Set(adminTools.map((tool) => tool.name));
+    for (const language of ['nb', 'en']) {
+      const text = readFileSync(
+        new URL(`../../portal/src/i18n/${language}/build-designUi.ts`, import.meta.url),
+        'utf8',
+      );
+      const hint = /claudeDesignHint:\s*'([^']*)'/.exec(text)?.[1] ?? '';
+      const named = hint.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
+      expect(named.length, language).toBeGreaterThan(0);
+      for (const tool of named) expect(real.has(tool), `${language}: ${tool}`).toBe(true);
+    }
+  });
+});

@@ -2,6 +2,9 @@ import {
   blankEndOf,
   blankPage,
   conversionKey,
+  docxConverter,
+  htmlConverter,
+  htmlPartsDerivation,
   isPartsDerivation,
   isPartsKey,
   partsDerivations,
@@ -15,6 +18,13 @@ import {
   type StoredConversions,
 } from '@genai/port-knowledge';
 import type { Pool } from 'pg';
+import {
+  acceptedKinds,
+  convertedFile,
+  replaceableFile,
+  replacedRecord,
+  shortFile,
+} from './conversion-sql.js';
 import { transaction } from './transaction.js';
 
 /**
@@ -47,6 +57,8 @@ const acceptedJson = (accepted: readonly AcceptedConverter[]) =>
       derivation: a.derivation.name,
       derivation_version: a.derivation.version,
       kept: a.kept,
+      missing_if: a.missingIf ?? null,
+      empty_missing: a.emptyMissing ?? false,
     })),
   );
 
@@ -130,6 +142,16 @@ const unitBatch = 200;
 
 const partsNames = [...new Set(partsDerivations.map((d) => d.name))];
 
+/**
+ * The parts a wait on parts is over with: an HTML page's only with `html-parts`, which its index job
+ * reads, and another file's with any parts but those (issue 1306), so a refusal of the same bytes
+ * by another converter never ends a wait its index job would only start again.
+ */
+const partsEnding = (converter: string) =>
+  converter === htmlConverter.converter
+    ? [htmlPartsDerivation.name]
+    : partsNames.filter((name) => name !== htmlPartsDerivation.name);
+
 /** Stored conversions on the knowledge server, as the worker's writer role reaches them (ADR 0042). */
 export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
   find: async (sha256, accepted) => {
@@ -138,10 +160,16 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
               c.derivation_version, c.pages, c.output_path, c.failure
          from src_conversions c
          join jsonb_to_recordset($2::jsonb)
-           as a(rank integer, converter text, derivation text, derivation_version integer)
+           as a(rank integer, converter text, derivation text, derivation_version integer,
+                missing_if text, empty_missing boolean)
            on a.converter = c.converter and a.derivation = c.derivation
           and a.derivation_version = c.derivation_version
         where c.sha256 = $1
+          -- A refusal or an empty parts conversion the accepted converter counts as missing is not
+          -- read (issue 1277).
+          and (a.missing_if is null or c.failure is distinct from a.missing_if)
+          and (not a.empty_missing or c.failure is not null
+               or exists (select 1 from src_conversion_units u where u.conversion = c.id))
         -- Pages before refusals, then the accepted order, then the newest.
         order by c.failure is not null, a.rank, c.created_at desc
         limit 1`,
@@ -168,11 +196,17 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
           and not exists (
             select 1 from src_conversions c
               join jsonb_to_recordset($2::jsonb)
-                as a(rank integer, converter text, derivation text, derivation_version integer)
+                as a(rank integer, converter text, derivation text, derivation_version integer,
+                     missing_if text, empty_missing boolean)
                 on a.converter = c.converter and a.derivation = c.derivation
                and a.derivation_version = c.derivation_version
-             -- A file its convert job could not fetch is fetched again (issue 597).
-             where c.sha256 = f.sha256 and c.failure is distinct from 'unreachable')
+             -- A file its convert job could not fetch is fetched again (issue 597), and a refusal
+             -- or an empty parts conversion the accepted converter counts as missing gets its
+             -- conversion (issue 1277).
+             where c.sha256 = f.sha256 and c.failure is distinct from 'unreachable'
+               and (a.missing_if is null or c.failure is distinct from a.missing_if)
+               and (not a.empty_missing or c.failure is not null
+                    or exists (select 1 from src_conversion_units u where u.conversion = c.id)))
         order by f.file`,
       [record, acceptedJson(accepted)],
     );
@@ -184,14 +218,21 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
     const run = async (client: RecordTransaction) => {
       await lock(client, key);
       // A wait on parts is over once the file has parts of any converter, as a parts pipeline
-      // accepts them; a wait on pages, once it has this converter's pages (issue 635).
+      // accepts them, but an HTML page's only with html-parts (issue 1306); a wait on pages, once
+      // it has this converter's pages (issue 635). A Word file's `unsupported_type` from a parts job
+      // before it had parts of its own ends none, nor do parts with no units, Docling's of a Word
+      // file: a generation that reads docx-parts counts them as missing (issue 1277), and a
+      // generation of before reads them without waiting.
       const { rows } = target.parts
         ? await client.query(
-            `select 1 from src_conversions
+            `select 1 from src_conversions c
               where sha256 = $1 and failure is distinct from 'unreachable'
                 and derivation = any($2::text[])
+                and (failure is distinct from 'unsupported_type' or converter = $3)
+                and (failure is not null
+                     or exists (select 1 from src_conversion_units u where u.conversion = c.id))
               limit 1`,
-            [target.sha256, partsNames],
+            [target.sha256, partsEnding(target.converter), docxConverter.converter],
           )
         : await client.query(
             `select 1 from src_conversions
@@ -415,28 +456,14 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
 
   replaceable: async (dataset, pipeline, accepted, after, limit) => {
     const { rows } = await writer.query<{ record: string; name: string; sha256: string }>(
-      `with files as (
+      `with kinds as (${acceptedKinds('$3::jsonb')}),
+       files as (
          select d.number, f.file as name, f.sha256
            from src_documents d
            join src_files f on f.dataset = d.dataset and f.document = d.id
           where d.dataset = $1 and d.number > $2::bigint and $5 = any(d.owners)
-            and (d.state = 'stored' or (d.state = 'skipped' and d.reason in ('no_text', 'no_chunks')))
-            and f.converts and f.sha256 is not null
-            -- By the accepted derivation too: a file's parts never count as its pages (ADR 0055).
-            and exists (
-              select 1 from src_conversions c
-                join jsonb_to_recordset($3::jsonb)
-                  as a(converter text, derivation text, derivation_version integer, kept boolean)
-                  on a.converter = c.converter and a.derivation = c.derivation
-                 and a.derivation_version = c.derivation_version
-               where c.sha256 = f.sha256 and c.failure is null and not a.kept)
-            and not exists (
-              select 1 from src_conversions c
-                join jsonb_to_recordset($3::jsonb)
-                  as a(converter text, derivation text, derivation_version integer, kept boolean)
-                  on a.converter = c.converter and a.derivation = c.derivation
-                 and a.derivation_version = c.derivation_version
-               where c.sha256 = f.sha256 and a.kept)
+            and ${replacedRecord('d')} and ${convertedFile('f')}
+            and ${replaceableFile('f', 'kinds')}
        ),
        records as (select distinct number from files order by number limit $4)
        select f.number::text as record, f.name, f.sha256
@@ -469,33 +496,29 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
   },
 
   short: async (dataset, pipeline, accepted, after, limit, current) => {
-    const shortFile = `(select count(*) = 1 and bool_and(c.failure is null and c.page_count > 0
-          and c.blank_end > $6::numeric * c.page_count
-          and not (c.converter = $7 and c.version = $8 and c.settings_hash = $9))
-        from src_conversions c
-        join kinds a on a.converter = c.converter and a.derivation = c.derivation
-         and a.derivation_version = c.derivation_version
-       where c.sha256 = f.sha256 and a.kept) is true`;
+    const short = shortFile('f', 'kinds', {
+      end: '$6',
+      converter: '$7',
+      version: '$8',
+      settingsHash: '$9',
+    });
     const { rows } = await writer.query<{ record: string; name: string; sha256: string }>(
-      `with kinds as (
-         select * from jsonb_to_recordset($3::jsonb)
-           as a(converter text, derivation text, derivation_version integer, kept boolean)
-       ),
+      `with kinds as (${acceptedKinds('$3::jsonb')}),
        records as (
          select d.dataset, d.id, d.number
            from src_documents d
           where d.dataset = $1 and d.number > $2::bigint and $5 = any(d.owners)
-            and (d.state = 'stored' or (d.state = 'skipped' and d.reason in ('no_text', 'no_chunks')))
+            and ${replacedRecord('d')}
             and exists (
               select 1 from src_files f
                where f.dataset = d.dataset and f.document = d.id
-                 and f.converts and f.sha256 is not null and ${shortFile})
+                 and ${convertedFile('f')} and ${short})
           order by d.number limit $4
        )
        select r.number::text as record, f.file as name, f.sha256
          from records r
          join src_files f on f.dataset = r.dataset and f.document = r.id
-        where f.converts and f.sha256 is not null and ${shortFile}
+        where ${convertedFile('f')} and ${short}
         order by r.number, f.file`,
       [
         dataset,

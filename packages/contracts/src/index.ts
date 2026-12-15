@@ -8,11 +8,18 @@ export * from './blocks.js';
 export * from './demo-scenes.js';
 export * from './demo-secrets.js';
 export * from './demo-voices.js';
+export * from './document-list.js';
+export * from './figures.js';
+export * from './follow-ups.js';
 export * from './input-fields.js';
 export * from './kudos-earlier-ids.js';
+export * from './left-out.js';
+export * from './phases.js';
+export * from './plan.js';
 export * from './right-names.js';
 export * from './run-errors.js';
 export * from './schema-meta.js';
+export * from './scope.js';
 export * from './source-links.js';
 
 export type JSONSchema = Record<string, unknown>;
@@ -42,7 +49,7 @@ export interface Input {
 }
 
 export type PrincipalKind =
-  'employee' | 'agency-system' | 'vendor-system' | 'workload' | 'operator' | 'citizen';
+  'employee' | 'agency-system' | 'vendor-system' | 'workload' | 'operator' | 'citizen' | 'guest';
 
 export type Assurance = 'low' | 'substantial' | 'substantial-limited' | 'high' | 'entraid';
 
@@ -135,6 +142,51 @@ export const kernelOwnedEventTypes = [
 ] as const;
 
 export const kernelEventTypes = [...strategyEventTypes, ...kernelOwnedEventTypes] as const;
+
+/** The `kernel.notice` kind for what an answer call was given: for the audit log and trace only. */
+export const modelContextKind = 'model-context';
+
+export const modelContextTypes = [
+  /** The goal of the project the thread is in. */
+  'project-goal',
+  /** An excerpt of a document in one of the service's datasets. */
+  'dataset',
+  /** An excerpt of a document the user put in the project. */
+  'project-document',
+  /** An excerpt of one of the user's own kept documents. */
+  'own-document',
+  /** An excerpt of a file sent in this conversation. */
+  'conversation-document',
+] as const;
+
+export type ModelContextType = (typeof modelContextTypes)[number];
+
+export interface ModelContextItem {
+  type: ModelContextType;
+  /** The dataset an excerpt came from, where the run knows it. */
+  dataset?: string;
+  document?: string;
+  chunk?: string;
+  page?: number;
+  /** The length of the text as the model got it, before any redaction for the log. */
+  chars: number;
+  /** The project goal as the model got it, masked, only when the platform keeps it; an excerpt never. */
+  text?: string;
+}
+
+export interface ModelContextNotice {
+  kind: typeof modelContextKind;
+  items: ModelContextItem[];
+}
+
+export const isModelContextNotice = (
+  event: Pick<Event, 'type' | 'data'>,
+): event is Pick<Event<ModelContextNotice>, 'type' | 'data'> =>
+  event.type === 'kernel.notice' &&
+  typeof event.data === 'object' &&
+  event.data !== null &&
+  (event.data as { kind?: unknown }).kind === modelContextKind &&
+  Array.isArray((event.data as { items?: unknown }).items);
 
 export const envelopeEventTypes = [
   'kernel.task.status',
@@ -306,6 +358,26 @@ export interface ServiceProvenance {
   frontend?: string;
   models?: ModelProvenance[];
   indexes?: IndexProvenance[];
+}
+
+/**
+ * The files a question waited on before its run started (#1316), recorded beside the run's input,
+ * never in it: the run's timeline shows them as its reading step, counted from the question.
+ */
+export interface QuestionReading {
+  /** From the question until the run started. */
+  waitedMs: number;
+  files: {
+    name: string;
+    /** Who read the file, when the worker said: Docling, the PDF's text layer, mammoth for Word, or the HTML reader. */
+    by?: 'docling' | 'text-layer' | 'mammoth' | 'html';
+    /** From the upload until the worker had the file to read: a retried job counts its earlier tries. */
+    queuedMs?: number;
+    /** From then until the text was read, before the worker wrote its parts and reading. */
+    readMs?: number;
+    /** Busy answers and unanswered submits while Docling was asked for a replica, a try given up too. */
+    busyWaits?: number;
+  }[];
 }
 
 /** Which eval run, case and repeat a task answers, and where its trace goes. Audit only. */

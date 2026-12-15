@@ -24,6 +24,12 @@ export const operations = {
   switchSameEngine: 'The dataset already uses this search engine.',
   switchCannotWrite: 'The platform cannot write to this search engine.',
   switchSharedStorage: 'The search engines share storage. Choose another search engine.',
+  switchChunkingOwnEngine:
+    "A new chunking is rebuilt on the dataset's own search engine on the knowledge database.",
+  switchRechunkFailed:
+    'The pipelines could not be saved with the earlier chunking. The search engine is not switched back. Try again.',
+  switchSameChunking: 'The dataset is already chunked this way.',
+  switchChunkingByPipeline: "A new chunking is built by the dataset's pipeline, not by a copy.",
   switchMissingModel: 'The embedding model {model} is not set up on the platform.',
   switchCopyNeedsSameModel:
     'Copying needs the same embedding model. Now {current} is used, the new search engine uses {wanted}. Ingest again from the source.',
@@ -45,8 +51,12 @@ export const operations = {
   switchKnowledgeOnePipeline:
     'A dataset on the knowledge database is filled by one pipeline until co-owners are built; this one has {pipelines}.',
   switchKnowledgePhrases:
-    'Search phrases cannot fill a dataset on the knowledge database until recipes hold them ({pipeline}).',
+    'Search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them ({pipeline}).',
   switchPartsPipeline:
     'The ingestion {pipeline} chunks by its conversion parts, which only the knowledge database has.',
+  switchCellarPipeline:
+    'The ingestion {pipeline} reads from CELLAR, which only the knowledge database can be filled from.',
+  switchStortingetPipeline:
+    'The ingestion {pipeline} reads from Stortinget, which only the knowledge database can be filled from.',
   switchRunCancelled: 'The run {run} was cancelled.',
 } satisfies Translation<typeof source>;

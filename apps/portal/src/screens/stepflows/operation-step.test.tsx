@@ -116,7 +116,7 @@ describe('a step that calls an operation', () => {
     const model = screen.getByRole('combobox', { name: 'Modell' }) as HTMLSelectElement;
     expect([...model.options].map((o) => o.textContent)).toEqual([
       'Modellen tjenesten har valgt for Generate image, ellers hovedmodellen',
-      'Borealis-27B (Norge)',
+      'Borealis 27B (Norge)',
       'GPT-4.1 (EU/EØS, mangler databehandleropplysninger)',
     ]);
     expect(screen.getByText('Stedet for behandling følger modellen.')).toBeTruthy();

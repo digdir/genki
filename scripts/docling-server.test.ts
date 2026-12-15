@@ -120,21 +120,13 @@ describe('the deploy and infra workflows', () => {
     );
   });
 
-  it('deploys the Docling image by digest, and copies the same digest to prod', () => {
+  it('deploys the Docling image by digest', () => {
     expect(workflow('images.yml').jobs.build?.outputs?.docling).toBe(
       '${{ steps.image.outputs.docling }}',
     );
     expect(deploy.jobs.build?.uses).toBe('./.github/workflows/images.yml');
-    const prodImport = deploy.jobs['deploy-prod']?.steps?.find((s) => s.id === 'image');
-    expect(prodImport?.run).toContain(
-      'copy_image genai-docling "${{ needs.build.outputs.docling }}" docling',
-    );
-    for (const job of ['deploy-test', 'deploy-prod']) {
-      const step = deploy.jobs[job]?.steps?.find((s) => s.id === 'deploy');
-      expect(step?.run, job).toMatch(
-        /doclingImage="\$\{\{ (needs\.build|steps\.image)\.outputs\.docling \}\}"/,
-      );
-    }
+    const step = deploy.jobs['deploy-test']?.steps?.find((s) => s.id === 'deploy');
+    expect(step?.run).toMatch(/doclingImage="\$\{\{ needs\.build\.outputs\.docling \}\}"/);
   });
 
   it('keeps the running Docling image when infra runs alone', () => {
@@ -229,8 +221,7 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
     expect(env()).toContain(
       `{"name":"DOCLING_SERVE_API_KEY","secretRef":"[variables('doclingKeySecret').name]"}`,
     );
-    for (const file of ['test', 'prod'])
-      expect(read(`infra/env/${file}.bicepparam`), file).not.toContain('docling-api-key');
+    expect(read('infra/env/test.bicepparam')).not.toContain('docling-api-key');
   });
 
   it('the template keeps 2 Docling replicas from ingestion for uploads', () => {
@@ -257,9 +248,62 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
       scale: { minReplicas: number; rules: { tcp?: { metadata: Record<string, string> } }[] };
     };
     expect(scale.minReplicas).toBe(0);
-    expect(scale.rules).toEqual([
-      { name: 'connections', tcp: { metadata: { concurrentConnections: '1' } } },
-    ]);
+    expect(scale.rules).toContainEqual({
+      name: 'connections',
+      tcp: { metadata: { concurrentConnections: '1' } },
+    });
+  });
+
+  it('Docling keeps one replica warm on weekdays 07-17 Oslo time and none outside them, in every environment', () => {
+    const { scale } = docling().properties.template as {
+      scale: { minReplicas: number; rules: Record<string, unknown>[] };
+    };
+    // A file sent with a question in working hours finds Docling up, not 70 s from zero (#1316).
+    expect(scale.rules).toContainEqual({
+      name: 'working-hours',
+      custom: {
+        type: 'cron',
+        metadata: {
+          timezone: 'Europe/Oslo',
+          start: '0 7 * * 1-5',
+          end: '0 17 * * 1-5',
+          desiredReplicas: '1',
+        },
+      },
+    });
+    // Outside those hours none waits: the rule is in the module, not a parameter an environment sets.
+    expect(scale.minReplicas).toBe(0);
+    expect(JSON.stringify(scale.rules)).not.toContain('parameters(');
+  });
+
+  it("Docling's start-up and readiness probes run every 2 s within the same 300 s budget", () => {
+    const [container] = (
+      docling().properties.template as {
+        containers: {
+          probes: { type: string; periodSeconds: number; failureThreshold?: number }[];
+        }[];
+      }
+    ).containers;
+    const probe = (type: string) => container?.probes.find((p) => p.type === type);
+    // A replica that is ready is used within 2 s, not up to 10 (#1316).
+    expect(probe('Startup')).toMatchObject({ periodSeconds: 2, failureThreshold: 150 });
+    expect(probe('Readiness')).toMatchObject({ periodSeconds: 2 });
+    const startup = probe('Startup');
+    expect((startup?.periodSeconds ?? 0) * (startup?.failureThreshold ?? 0)).toBe(300);
+  });
+
+  it("Docling's readiness probe still allows 30 s of failed checks before a replica is taken out", () => {
+    const [container] = (
+      docling().properties.template as {
+        containers: {
+          probes: { type: string; periodSeconds: number; failureThreshold?: number }[];
+        }[];
+      }
+    ).containers;
+    const readiness = container?.probes.find((p) => p.type === 'Readiness');
+    // A replica busy converting answers /ready slowly: checks every 2 s must not take it out sooner
+    // than the 10 s checks did, three failures in a row (#1316).
+    expect((readiness?.periodSeconds ?? 0) * (readiness?.failureThreshold ?? 3)).toBe(30);
   });
 
   it("sets DOCLING_URL on the worker to the Docling app's name, which reaches its TCP ingress", () => {
@@ -268,9 +312,8 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
     expect(worker).toContain(`{"name":"DOCLING_URL","value":"[variables('doclingUrl')]"}`);
     expect(url).toBe("[format('http://{0}-docling:5001', parameters('name'))]");
     expect(read('infra/modules/containerapps.bicep')).toContain(`name: '\${name}-docling'`);
-    // No switch: the same template gives both environments the server.
-    for (const file of ['test', 'prod'])
-      expect(read(`infra/env/${file}.bicepparam`), file).not.toMatch(/docling/i);
+    // No switch: the template itself gives the environment the server.
+    expect(read('infra/env/test.bicepparam')).not.toMatch(/docling/i);
     // Only the deploy's candidate step leaves it out, so it keeps the image and settings it runs (issue 947).
     expect(docling().condition).toBe("[not(parameters('candidate'))]");
   });

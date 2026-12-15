@@ -177,11 +177,15 @@ const locks = (route: string) =>
   changesConfiguration(route);
 
 export const refuseLockedRoutes =
-  (caller: (request: Request) => Promise<Principal | undefined>): MiddlewareHandler =>
+  (
+    caller: (request: Request) => Promise<Principal | undefined>,
+    only?: (principal: Principal) => boolean,
+  ): MiddlewareHandler =>
   async (c, next) => {
     const route = routeOf(c);
     if (!route || selfAuthenticatedWrites.has(route) || !locks(route)) return next();
     const principal = await caller(c.req.raw);
+    if (only && (!principal || !only(principal))) return next();
     if (!principal) {
       if (!presentsCredential(c.req.raw)) return next();
       return c.json(

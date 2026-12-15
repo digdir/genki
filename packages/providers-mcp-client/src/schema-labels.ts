@@ -29,6 +29,10 @@ const nb = {
   documentUrl: { label: 'Adresse til OpenAPI-beskrivelsen' },
   operations: { label: 'Operasjoner som kan brukes' },
   writes: { label: 'Tillat operasjoner som endrer data' },
+  citable: {
+    label: 'Svar kan brukes som kilde',
+    help: 'Et svar kan sitere det denne koblingen returnerte. Skru bare på for tjenester du stoler på.',
+  },
 } satisfies Record<string, LabelText>;
 
 const en: Record<keyof typeof nb, LabelText> = {
@@ -60,6 +64,10 @@ const en: Record<keyof typeof nb, LabelText> = {
   documentUrl: { label: 'Address of the OpenAPI description' },
   operations: { label: 'Operations that may be used' },
   writes: { label: 'Allow operations that change data' },
+  citable: {
+    label: 'Results can be cited as sources',
+    help: 'An answer may cite what this connection returned. Turn on only for services you trust.',
+  },
 };
 
 export const toolConnectionSchemaLabels: SchemaLabels = {
@@ -69,5 +77,6 @@ export const toolConnectionSchemaLabels: SchemaLabels = {
     secret: { 'x-widget': 'secret', 'x-sensitive': true },
     document: { 'x-widget': 'code', 'x-advanced': true },
     tenant: { 'x-readOnly': true },
+    citable: { 'x-advanced': true },
   },
 };

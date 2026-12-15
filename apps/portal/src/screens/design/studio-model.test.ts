@@ -575,15 +575,15 @@ describe('small helpers', () => {
       'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Høyre panel. Det skal: forslag til spørsmål.',
     );
     expect(newElementPrompt(t, 'main', '', { shot: true })).toBe(
-      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Innhold. Bruk skjermbildet jeg legger ved.',
+      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Midten. Bruk skjermbildet jeg legger ved.',
     );
     expect(newElementPrompt(t, 'main', '', { html: '<div class="kort">Hei</div>' })).toBe(
-      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Innhold. Bruk dette designet:\n<div class="kort">Hei</div>',
+      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Midten. Bruk dette designet:\n<div class="kort">Hei</div>',
     );
     expect(
       newElementPrompt(t, 'main', '', { html: ' https://claude.ai/public/artifacts/abc ' }),
     ).toBe(
-      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Innhold. Bruk Claude-artefakten https://claude.ai/public/artifacts/abc.',
+      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Midten. Bruk Claude-artefakten https://claude.ai/public/artifacts/abc.',
     );
   });
 

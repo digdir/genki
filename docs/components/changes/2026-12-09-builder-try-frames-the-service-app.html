@@ -1,0 +1,12 @@
+<strong>9 December 2026:</strong> <a href="builder.html">App builder catalogue</a>: «Prøv» in
+Utforming frames the service's own app, the hosted assistant's build at <code>/preview/</code> on
+the portal's origin, and hands it the draft, so the preview draws the theme, the looks, the shell
+and the app's stylesheet as the service's address does. A change redraws the same frame, and the
+thread on screen stays when the preview is shown larger or the reader goes to «Plasser» and back
+(ADR 0092). The <a href="ui-assembly.html">UI assembly</a> exports the bridge,
+<code>createAppPreviewBridge</code>, <code>appPreviewOf</code> and <code>inOwnRealm</code>, and
+takes <code>openThread</code>, the thread a frame that loads again opens. The framed app names its
+<code>&lt;main&gt;</code> («Tjenesten i forhåndsvisningen», through the shell's new
+<code>mainLabel</code>), so it stands apart from the portal's. The frame says when it shows the
+edition in use rather than the draft, and «Vis større» and «Vis mindre» hand the focus to each
+other.

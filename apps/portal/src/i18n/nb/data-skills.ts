@@ -150,6 +150,7 @@ export const skills = defineNamespace({
   filesHelp: 'Maler og referansefiler instruksjonene viser til. De følger med i pakken.',
   filesNone: 'Ingen vedlegg.',
   fileRemove: 'Fjern {name}',
+  fileMissing: 'Mangler',
   fileAdd: 'Legg til vedlegg',
 
   cardUndone: 'Angret',

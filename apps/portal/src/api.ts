@@ -1,14 +1,16 @@
 import { assistantApi } from './api/assistant';
 import type { StepBlockSchema } from './data/step-blocks';
 import type { StepOperation } from './data/step-operations';
+import type { PlatformToolEntry } from './data/platform-tools';
 import type { StrategyEntry } from './data/strategies';
 import { buildingBlocksApi } from './api/building-blocks';
 import { blockDraftsApi } from './api/block-drafts';
-import { blocksApi } from './api/blocks';
+import { blocksApi, type QuestionFiles } from './api/blocks';
 import { designApi } from './api/design';
 import { themesApi } from './api/themes';
 import { datasetsApi } from './api/datasets';
 import { environmentsApi } from './api/environments';
+import { serviceMemoryApi } from './api/service-memory';
 import { keyPoliciesApi } from './api/key-policies';
 import { maskinportenApi } from './api/maskinporten';
 import { serviceTabsApi } from './api/service-tabs';
@@ -26,9 +28,13 @@ import { recipesApi } from './api/recipes';
 import { batchRunsApi } from './api/batch-runs';
 import { platformStatusApi } from './api/platform-status';
 import { quotaRequestsApi } from './api/quota-requests';
+import { serviceRequestsApi } from './api/service-requests';
+import { costCapApi } from './api/cost-cap';
 import { accessApi } from './api/access';
+import { appLoginApi } from './api/app-login';
 import { searchEnginesApi } from './api/search-engines';
 import { skillsApi } from './api/skills';
+import { techniquesApi } from './api/techniques';
 import type {
   DatasetSummary,
   EffectiveSetting,
@@ -202,6 +208,8 @@ const featureClients = (ctx: ApiContext) => ({
   assistant: assistantApi(ctx),
   datasets: datasetsApi(ctx),
   environments: environmentsApi(ctx),
+  serviceMemory: serviceMemoryApi(ctx),
+  costCap: costCapApi(ctx),
   quality: qualityApi(ctx),
   batchRuns: batchRunsApi(ctx),
   onboarding: onboardingApi(ctx),
@@ -215,13 +223,16 @@ const featureClients = (ctx: ApiContext) => ({
   recipes: recipesApi(ctx),
   platformStatus: platformStatusApi(ctx),
   quotaRequests: quotaRequestsApi(ctx),
+  serviceRequests: serviceRequestsApi(ctx),
   accessPeople: accessApi(ctx),
+  appLogin: appLoginApi(ctx),
   blocks: blocksApi(ctx),
   blockDrafts: blockDraftsApi(ctx),
   design: designApi(ctx),
   themes: themesApi(ctx),
   models: modelsApi(ctx),
   serviceTabs: serviceTabsApi(ctx),
+  techniques: techniquesApi(ctx),
 });
 
 const kindPaths: Record<PublishedDefinition['kind'], string> = {
@@ -376,7 +387,12 @@ export const createApiClient = ({
     isReadOnlyInLockdown: async (signal?: AbortSignal) =>
       (await get<{ lockdownReadOnly?: boolean }>('/me', signal)).lockdownReadOnly === true,
     me: (signal?: AbortSignal) =>
-      get<{ email?: string; rightsFrom?: 'entra-groups'; accessContact?: string }>('/me', signal),
+      get<{
+        email?: string;
+        rightsFrom?: 'entra-groups';
+        accessContact?: string;
+        operator?: boolean;
+      }>('/me', signal),
     ...featureClients({
       get,
       request,
@@ -388,22 +404,38 @@ export const createApiClient = ({
     stepOperations: async (tenant: string, signal?: AbortSignal) =>
       (await get<{ data: StepOperation[] }>(`${tenantPath(tenant)}/step-flows/operations`, signal))
         .data,
-    runPublished: async (service: string, text: string): Promise<PublishedRunResult> => {
+    /** Runs the published service once, with the files as the frontend contract says (#1311). */
+    runPublished: async (
+      service: string,
+      text: string,
+      files?: QuestionFiles,
+    ): Promise<PublishedRunResult> => {
+      const parts = files?.parts ?? [];
+      const content = parts.length
+        ? [...(text ? [{ type: 'text' as const, text }] : []), ...parts]
+        : text;
       const response = await sendRaw('POST', '/v1/chat/completions', {
         model: service,
-        messages: [{ role: 'user', content: text }],
+        messages: [{ role: 'user', content }],
+        ...(files?.documents.length ? { genai_documents: files.documents } : {}),
       });
       const body = (await response.json().catch(() => undefined)) as
         | {
             choices?: { message?: { content?: string } }[];
             attachments?: Attachment[];
-            error?: { message?: string };
+            error?: { message?: string; code?: string };
           }
         | undefined;
       if (!response.ok) {
         const title = body?.error?.message;
+        const code = body?.error?.code;
         const problem = title
-          ? { type: 'about:blank', title, status: response.status }
+          ? {
+              type: 'about:blank',
+              title,
+              status: response.status,
+              ...(code ? { error: code } : {}),
+            }
           : (body as Problem | undefined);
         throw new ApiError(response.status, problem, retryAfterOf(response));
       }
@@ -425,6 +457,9 @@ export const createApiClient = ({
     listStepBlocks: async (tenant: string, signal?: AbortSignal) =>
       (await get<{ blocks: StepBlockSchema[] }>(`${tenantPath(tenant)}/step-flows/blocks`, signal))
         .blocks,
+    platformTools: async (tenant: string, signal?: AbortSignal) =>
+      (await get<{ data: PlatformToolEntry[] }>(`${tenantPath(tenant)}/definitions/tools`, signal))
+        .data,
     listStrategies: async (tenant: string, signal?: AbortSignal) =>
       (await get<{ data: StrategyEntry[] }>(`${tenantPath(tenant)}/definitions/strategies`, signal))
         .data,
@@ -611,6 +646,7 @@ export const createApiClient = ({
       reason: string,
       draftRevision?: number,
       newService = false,
+      expectedLatest?: number,
     ) =>
       request<PublishResult>(
         'POST',
@@ -620,6 +656,7 @@ export const createApiClient = ({
           files,
           ...(draftRevision === undefined ? {} : { draftRevision }),
           ...(newService ? { newService } : {}),
+          ...(expectedLatest === undefined ? {} : { expectedLatest }),
         },
         { 'change-reason': reason },
       ),

@@ -219,7 +219,8 @@ describe('a draft with options drawn from dataset facets', () => {
       const res = await post(app, '/definitions/input-fields', { definition });
       expect((await res.json()).files).toEqual({
         documents: {
-          accepts: ['text/plain', 'text/markdown'],
+          // Every text type genki reads; PDF and Word need a worker (#1312).
+          accepts: ['text/plain', 'text/markdown', 'text/csv', 'application/json'],
           maxBytes: documentLimits.maxBytes,
           maxCount: documentLimits.maxCount,
         },
@@ -233,13 +234,12 @@ describe('a draft with options drawn from dataset facets', () => {
     }
   });
 
-  it('offers PDF and Word in the file types only where a worker reads them', async () => {
+  it('offers PDF, Word and HTML in the file types only where a worker reads them', async () => {
     const withPdf = {
       ...withForm,
       spec: {
         ...withForm.spec,
         knowledge: { ...withForm.spec.knowledge, runtimeDocuments: true },
-        input: { ...withForm.spec.input, accepts: ['text/plain', 'application/pdf'] },
       },
     };
     const accepts = async (worker: boolean) => {
@@ -249,8 +249,15 @@ describe('a draft with options drawn from dataset facets', () => {
         .accepts;
     };
 
-    expect(await accepts(false)).toEqual(['text/plain']);
-    expect(await accepts(true)).toEqual(['text/plain', 'application/pdf']);
+    const text = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+    expect(await accepts(false)).toEqual(text);
+    expect(await accepts(true)).toEqual([
+      ...text,
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'text/html',
+      'application/xhtml+xml',
+    ]);
   });
 
   it('gives no file limits for a definition that takes only text', async () => {

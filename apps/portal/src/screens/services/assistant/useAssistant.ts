@@ -83,6 +83,7 @@ interface Options {
   definition: () => Record<string, unknown>;
   onMessage: (message: ChatMessage) => void;
   onApply: (entry: TurnEntry, proposal: AssistantProposal) => void;
+  applyOnArrival?: boolean;
 }
 
 const statusOf = (error: unknown) =>
@@ -112,7 +113,15 @@ export const unavailableOf = (turn: AssistantTurn): Availability => {
 let counter = 0;
 const nextId = () => `turn-${++counter}`;
 
-export const useAssistant = ({ api, tenant, service, definition, onMessage, onApply }: Options) => {
+export const useAssistant = ({
+  api,
+  tenant,
+  service,
+  definition,
+  onMessage,
+  onApply,
+  applyOnArrival = true,
+}: Options) => {
   const translate = useT();
   const tRef = useRef(translate);
   tRef.current = translate;
@@ -165,11 +174,7 @@ export const useAssistant = ({ api, tenant, service, definition, onMessage, onAp
     );
   };
 
-  const begin = (
-    message: string,
-    request: TurnEntry['request'],
-    draft: Record<string, unknown>,
-  ) => {
+  const open = (message: string, request: TurnEntry['request'], draft: Record<string, unknown>) => {
     const entry: TurnEntry = {
       id: nextId(),
       message,
@@ -183,8 +188,24 @@ export const useAssistant = ({ api, tenant, service, definition, onMessage, onAp
     };
     entriesRef.current = { ...entriesRef.current, [entry.id]: entry };
     setEntries(entriesRef.current);
-    callbacks.current.onMessage({ role: 'assistant', text: '', turn: entry.id });
     return entry.id;
+  };
+
+  const begin = (
+    message: string,
+    request: TurnEntry['request'],
+    draft: Record<string, unknown>,
+  ) => {
+    const id = open(message, request, draft);
+    callbacks.current.onMessage({ role: 'assistant', text: '', turn: id });
+    return id;
+  };
+
+  const drop = (id: string) => {
+    entriesRef.current = Object.fromEntries(
+      Object.entries(entriesRef.current).filter(([key]) => key !== id),
+    );
+    setEntries(entriesRef.current);
   };
 
   const finish = (id: string, turn: AssistantTurn) => {
@@ -198,7 +219,7 @@ export const useAssistant = ({ api, tenant, service, definition, onMessage, onAp
       ...(turn.policy ? { policy: turn.policy } : {}),
     });
     const entry = entriesRef.current[id];
-    if (!entry) return;
+    if (!entry || !applyOnArrival) return;
     entry.proposals
       .filter((p) => appliesDirectly(entry, p))
       .forEach((p) => {
@@ -270,18 +291,25 @@ export const useAssistant = ({ api, tenant, service, definition, onMessage, onAp
       ...(lastTurn.current ? { previousTurn: lastTurn.current } : {}),
     };
     setPending(true);
-    let streamed: string | undefined;
+    const id = open(display ?? message, request, draft);
+    let shown = false;
+    const show = () => {
+      if (shown) return;
+      shown = true;
+      callbacks.current.onMessage({ role: 'assistant', text: '', turn: id });
+    };
     const onEvent = (event: AssistantEvent) => {
       if (event.type === 'done') return;
-      streamed ??= begin(message, request, draft);
-      const entry = entriesRef.current[streamed];
+      show();
+      const entry = entriesRef.current[id];
       if (!entry) return;
-      if (event.type === 'delta') update(entry.id, { text: entry.text + event.text });
+      if (event.type === 'delta') update(id, { text: entry.text + event.text });
       if (event.type === 'paragraph') setAnnounce(event.text);
       if (event.type === 'question')
-        update(entry.id, { questions: [...entry.questions, event.question] });
-      if (event.type === 'rejected')
-        update(entry.id, { rejected: [...entry.rejected, event.rejected] });
+        update(id, { questions: [...entry.questions, event.question] });
+      if (event.type === 'proposal' && !entry.proposals.some((p) => p.id === event.proposal.id))
+        update(id, { proposals: [...entry.proposals, event.proposal] });
+      if (event.type === 'rejected') update(id, { rejected: [...entry.rejected, event.rejected] });
     };
     try {
       const result = await api.assistant.turn(
@@ -291,10 +319,15 @@ export const useAssistant = ({ api, tenant, service, definition, onMessage, onAp
         api.assistant.streams ? onEvent : undefined,
       );
       if (result.turn?.turnId) lastTurn.current = result.turn.turnId;
-      if (streamed) {
-        if (!statusTurn(result.turn)) finish(streamed, result.turn);
-      } else receive(message, request, draft, result.turn);
+      if (statusTurn(result.turn)) drop(id);
+      else {
+        show();
+        if (result.streamed) finish(id, result.turn);
+        else play(id, result.turn);
+      }
     } catch (error) {
+      if (shown) update(id, { streaming: false });
+      else drop(id);
       failed(error);
     } finally {
       setPending(false);
@@ -449,6 +482,7 @@ export const useAssistant = ({ api, tenant, service, definition, onMessage, onAp
     retry,
     answer,
     applyAlternative,
+    publishFlows,
     startImprove,
     suggestTests,
     decideTest,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { playgroundRun, publishedVersionOf } from './browser.ts';
+import { playgroundPath, playgroundRun } from './browser.ts';
 import {
   assessCompletion,
   assessFacets,
@@ -1224,58 +1224,70 @@ describe('the key in lockdown', () => {
 });
 
 describe('the playground version', () => {
-  it('picks the newest published version, never the draft', () => {
-    expect(publishedVersionOf(['draft', '2', '10', '3'])).toBe('10');
+  it('opens the playground on the in-use edition of the smoke service', () => {
+    expect(playgroundPath('smoke')).toBe('#/playground?service=smoke&edition=live');
   });
 
-  it('picks nothing when only a draft exists', () => {
-    expect(publishedVersionOf(['draft'])).toBeUndefined();
-  });
-
-  const playgroundPage = (versions: string[]) => {
+  const playgroundPage = (edition: { shown: boolean; published: boolean; checked: boolean }) => {
     const calls: string[] = [];
-    let open = false;
-    const picker = {
+    let loaded = false;
+    const inUse = {
+      first: () => inUse,
       waitFor: async () => {
-        if (!open) throw new Error('timeout waiting for the version select');
+        if (!edition.shown) throw new Error('timeout waiting for the edition radio');
       },
-      locator: () => ({ evaluateAll: async () => (open ? versions : []) }),
-      selectOption: async (v: string) => void calls.push(`select ${v}`),
+      isDisabled: async () => !edition.published,
+      isChecked: async () => edition.checked,
+      check: async () => {
+        calls.push('in use');
+        loaded = true;
+      },
+    };
+    const send = {
+      waitFor: async () => {
+        if (!loaded) throw new Error('timeout waiting for Send');
+      },
+      click: async () => void calls.push('send'),
     };
     const form = {
-      locator: () => ({ fill: async () => void calls.push('fill') }),
-      getByRole: () => ({ click: async () => void calls.push('send') }),
-    };
-    const button = (name: string) => ({
-      first: () => button(name),
-      click: async () => {
-        if (name === 'edit') open = true;
-        if (name === 'apply') open = false;
-        calls.push(name);
-      },
-    });
-    const page = {
-      getByRole: (_: string, o: { name: RegExp }) =>
-        button(
-          o.name.test('Endre oppsett') ? 'edit' : o.name.test('Bruk oppsettet') ? 'apply' : '',
-        ),
       locator: (q: string) =>
-        q.startsWith('select') ? { first: () => picker } : { filter: () => ({ last: () => form }) },
+        q.startsWith('button') ? send : { fill: async () => void calls.push('fill') },
+    };
+    const page = {
+      getByRole: (role: string, o: { name: RegExp }) => {
+        expect(role).toBe('radio');
+        expect(o.name.test('I bruk')).toBe(true);
+        return inUse;
+      },
+      locator: () => ({ filter: () => ({ last: () => form }) }),
       waitForResponse: async () => undefined,
       waitForTimeout: async () => undefined,
     };
+    if (edition.checked && edition.published) loaded = true;
     return { page: page as never, calls };
   };
 
-  it('opens the setup, selects the published version and applies it before sending', async () => {
-    const { page, calls } = playgroundPage(['draft', '4']);
+  it('sends the question on the in-use edition the playground opened with', async () => {
+    const { page, calls } = playgroundPage({ shown: true, published: true, checked: true });
     await playgroundRun('q')(page);
-    expect(calls).toEqual(['edit', 'select 4', 'apply', 'fill', 'send']);
+    expect(calls).toEqual(['fill', 'send']);
+  });
+
+  it('switches to the in-use edition before sending when the playground opened on the test edition', async () => {
+    const { page, calls } = playgroundPage({ shown: true, published: true, checked: false });
+    await playgroundRun('q')(page);
+    expect(calls).toEqual(['in use', 'fill', 'send']);
   });
 
   it('sends nothing when the service has no published version', async () => {
-    const { page, calls } = playgroundPage(['draft']);
+    const { page, calls } = playgroundPage({ shown: true, published: false, checked: false });
     await expect(playgroundRun('q')(page)).rejects.toThrow('no published version');
+    expect(calls).not.toContain('send');
+  });
+
+  it('sends nothing when the smoke service is not in the playground', async () => {
+    const { page, calls } = playgroundPage({ shown: false, published: false, checked: false });
+    await expect(playgroundRun('q')(page)).rejects.toThrow('not in it');
     expect(calls).not.toContain('send');
   });
 });

@@ -1,3 +1,4 @@
+import type { FlagKey } from '@genai/contracts/flags';
 import { Paragraph } from '@digdir/designsystemet-react';
 import type { Format } from '@genai/i18n';
 import { intlLocale } from '@genai/i18n';
@@ -15,7 +16,10 @@ import './platform.css';
 
 type Row = OperatorFlag['rows'][number];
 
-const flagNames: Record<string, PlainKey> = { blockStudio: 'flags.nameBlockStudio' };
+const flagNames: Record<string, PlainKey> = {
+  blockStudio: 'flags.nameBlockStudio',
+  techniques: 'flags.nameTechniques',
+} satisfies Record<FlagKey, PlainKey>;
 
 const failedText = (error: unknown, fallback: string) =>
   error instanceof ApiError && error.problem?.title ? error.problem.title : fallback;

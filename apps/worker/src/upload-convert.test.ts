@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { DocumentConverter } from '@genai/ingest';
 import {
@@ -7,12 +8,32 @@ import {
   uploadFolder,
   uploadReading,
   uploadReadingName,
+  uploadTook,
+  uploadTookName,
   type UploadConvertJob,
 } from '@genai/jobs';
-import { docxBytes, InMemoryBlobStore, storeZip, type BlobStore } from '@genai/port-blob';
+import {
+  docxBodyBytes,
+  docxBytes,
+  InMemoryBlobStore,
+  storeZip,
+  type BlobStore,
+} from '@genai/port-blob';
+import { documentPiecesOf } from '@genai/ingest';
+import type { ConversionUnit } from '@genai/port-knowledge';
+import { doclingBusyWaitMs } from '@genai/ingest';
 import { createLocalConverter, pdfNeedsPassword } from '@genai/providers-documents';
 import { encryptedPdf, pdfWithBrokenPages } from '@genai/providers-documents/testing';
-import { uploadConvertConcurrencyOf, uploadConvertWork } from './upload-convert.js';
+import {
+  ingestionDoclingOptions,
+  uploadConvertConcurrencyOf,
+  uploadConvertWork,
+  uploadDoclingOptions,
+  uploadPartsName,
+  type UploadConvertDeps,
+} from './upload-convert.js';
+import { pdfTitle } from '@genai/providers-documents';
+import { uploadTitleName } from '@genai/jobs';
 
 const tenant = '991825827';
 const word = () => randomBytes(6).toString('hex');
@@ -22,6 +43,8 @@ const setup = (
     docling?: DocumentConverter;
     /** Told whether the worker gave the Docling try up, as the worker's own client is. */
     onDocling?: (gaveUp: () => boolean) => void;
+    /** Busy waits the Docling client tells as it waits for a replica, as the worker's own client does. */
+    busyWaits?: number;
     concurrency?: number;
     now?: () => number;
     pdfNeedsPassword?: (bytes: Uint8Array) => Promise<boolean>;
@@ -30,6 +53,10 @@ const setup = (
     waitMs?: number;
     textLayerMs?: number;
     signal?: AbortSignal;
+    parts?: UploadConvertDeps['parts'];
+    partsLimits?: UploadConvertDeps['partsLimits'];
+    log?: UploadConvertDeps['log'];
+    pdfTitle?: UploadConvertDeps['pdfTitle'];
   } = {},
 ) => {
   const blobs = options.blobs ?? new InMemoryBlobStore();
@@ -41,17 +68,29 @@ const setup = (
     ...(options.now ? { now: options.now } : {}),
     ...(options.docling
       ? {
-          docling: (gaveUp: () => boolean) => {
+          docling: (gaveUp: () => boolean, busy?: () => void) => {
             options.onDocling?.(gaveUp);
-            return options.docling as DocumentConverter;
+            const docling = options.docling as DocumentConverter;
+            return {
+              ...docling,
+              // Busy answers come before a replica takes the file, as the worker's own client tells them.
+              convert: async (file) => {
+                for (let i = 0; i < (options.busyWaits ?? 0); i += 1) busy?.();
+                return docling.convert(file);
+              },
+            };
           },
         }
       : {}),
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.textLayerMs === undefined ? {} : { textLayerMs: options.textLayerMs }),
+    ...(options.parts ? { parts: options.parts } : {}),
+    ...(options.partsLimits ? { partsLimits: options.partsLimits } : {}),
+    ...(options.log ? { log: options.log } : {}),
+    ...(options.pdfTitle ? { pdfTitle: options.pdfTitle } : {}),
   });
   /** Puts the upload and runs the job on it; the reading is undefined when none was written. */
-  const run = async (name: string, bytes: Uint8Array) => {
+  const run = async (name: string, bytes: Uint8Array, mediaType = 'application/octet-stream') => {
     const job: UploadConvertJob = {
       tenant,
       folder: '991825827.klarsprak.default',
@@ -59,7 +98,7 @@ const setup = (
       upload: randomUUID(),
     };
     const folder = uploadFolder(job);
-    await blobs.put({ tenant, path: `${folder}/${name}` }, bytes, 'application/octet-stream');
+    await blobs.put({ tenant, path: `${folder}/${name}` }, bytes, mediaType);
     await work.handler({
       id: 'j1',
       queue: uploadConvertQueue.name,
@@ -212,8 +251,14 @@ describe('upload.convert reads a file sent with a question', () => {
     const { paths, folder } = await convert('brev.pdf', pdfWithBrokenPages(['x'], []));
 
     expect(asked).toEqual([]);
-    // Only the upload and its reading, in the upload's own folder: nothing kept by the file's sha256.
-    expect(paths.sort()).toEqual([`${folder}/${uploadReadingName}`, `${folder}/brev.pdf`].sort());
+    // Only the upload, its reading and how it was read, in the upload's own folder: nothing kept by the file's sha256.
+    expect(paths.sort()).toEqual(
+      [
+        `${folder}/${uploadReadingName}`,
+        `${folder}/${uploadTookName}`,
+        `${folder}/brev.pdf`,
+      ].sort(),
+    );
   });
 
   it('a file that is neither PDF nor Word is not read', async () => {
@@ -375,6 +420,493 @@ describe('upload.convert reads a file sent with a question', () => {
     expect((await convert('brev.docx', withPictures)).reading).toEqual({
       pages: [{ text: 'Fristen er 1. mars.' }],
       skipped: { pages: [], images: 2 },
+    });
+  });
+});
+
+describe('the parts of a conversation file', () => {
+  it("a conversation file's parts are kept beside it and deleted with the conversation", async () => {
+    const output = new TextEncoder().encode('{"docling":"output"}');
+    const docling: DocumentConverter = {
+      extensions: ['.pdf'],
+      convert: async () => ({
+        pages: ['## Resultat', 'Driftsresultatet var 42 millioner.'],
+        output,
+        converter: { name: 'docling', version: '1', settings: {} },
+      }),
+    };
+    const seen: Uint8Array[] = [];
+    const units = [{ unit: 1, kind: 'page', parts: [] }];
+    const { run, blobs } = setup({
+      docling,
+      parts: async (doclingOutput) => {
+        seen.push(doclingOutput);
+        return units as never;
+      },
+    });
+
+    const { folder } = await run('arsrapport.pdf', pdfWithBrokenPages(['x'], []));
+
+    expect(seen).toEqual([output]);
+    const kept = await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` });
+    expect(JSON.parse(new TextDecoder().decode(kept?.body))).toEqual({
+      derivation: 'docling-parts',
+      version: 3,
+      units,
+    });
+    // In the upload's folder, so the conversation's delete removes it with the file.
+    expect(`${folder}/${uploadPartsName}`.startsWith(`${folder}/`)).toBe(true);
+  });
+
+  it('a conversation deleted while its upload is read keeps none of its parts', async () => {
+    const blobs = new InMemoryBlobStore();
+    const docling: DocumentConverter = {
+      extensions: ['.pdf'],
+      convert: async () => {
+        for (const b of await blobs.list(tenant)) await blobs.delete(b);
+        return {
+          pages: ['Driftsresultatet var 42 millioner.'],
+          output: new TextEncoder().encode('{"docling":"output"}'),
+          converter: { name: 'docling', version: '1', settings: {} },
+        };
+      },
+    };
+    const { run } = setup({
+      docling,
+      blobs,
+      parts: async () => [{ unit: 1, kind: 'page', parts: [] }] as never,
+    });
+
+    const { paths } = await run('arsrapport.pdf', pdfWithBrokenPages(['x'], []));
+
+    expect(paths).toEqual([]);
+  });
+
+  it('a file read by the text layer keeps no parts', async () => {
+    let asked = 0;
+    const { run, blobs } = setup({
+      parts: async () => {
+        asked += 1;
+        return [];
+      },
+    });
+    const { folder } = await run('arsrapport.pdf', pdfWithBrokenPages(['Tekst'], []));
+
+    expect(asked).toBe(0);
+    expect(await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` })).toBeUndefined();
+  });
+});
+
+describe('how a file sent with a question was read (#1316)', () => {
+  const doclingReads: DocumentConverter = {
+    extensions: ['.pdf'],
+    convert: async () => ({
+      pages: ['Mål'],
+      converter: { name: 'docling', version: '1', settings: {} },
+    }),
+  };
+  const tookOf = async (blobs: BlobStore, folder: string) => {
+    const found = await blobs.get({ tenant, path: `${folder}/${uploadTookName}` });
+    return found ? uploadTook.parse(JSON.parse(new TextDecoder().decode(found.body))) : undefined;
+  };
+
+  it('the worker writes how a file was read to reading/took.json: by Docling or the text layer, its seconds and busy waits', async () => {
+    const byDocling = setup({ docling: doclingReads, busyWaits: 2 });
+    const { folder } = await byDocling.convert('rapport.pdf', pdfWithBrokenPages(['x'], []));
+    const took = await tookOf(byDocling.blobs, folder);
+    expect(took).toMatchObject({ by: 'docling', busyWaits: 2 });
+    expect(took?.queuedMs).toBeGreaterThanOrEqual(0);
+    expect(took?.readMs).toBeGreaterThanOrEqual(0);
+
+    const failing: DocumentConverter = {
+      convert: async () => {
+        throw new Error('docling is down');
+      },
+    };
+    const byText = setup({ docling: failing });
+    const read = await byText.convert('brev.pdf', pdfWithBrokenPages(['Fristen'], []));
+    expect(await tookOf(byText.blobs, read.folder)).toMatchObject({
+      by: 'text-layer',
+      busyWaits: 0,
+    });
+
+    const wordFile = setup();
+    const docx = await wordFile.convert('notat.docx', docxBytes(['Avsnitt']));
+    expect(await tookOf(wordFile.blobs, docx.folder)).toMatchObject({
+      by: 'mammoth',
+      busyWaits: 0,
+    });
+  });
+
+  it('a Docling try given up for the text layer still records its busy waits', async () => {
+    // No replica took the file before the text layer's turn, so Docling tells of no task.
+    const { convert, blobs } = setup({
+      docling: never,
+      busyWaits: 3,
+      waitMs: 600,
+      textLayerMs: 300,
+    });
+
+    const { folder } = await convert('brev.pdf', pdfWithBrokenPages(['Fristen'], []));
+
+    expect(await tookOf(blobs, folder)).toMatchObject({ by: 'text-layer', busyWaits: 3 });
+  });
+
+  it('the worker logs how a file was read with its upload read line, for the after-deploy check in Log Analytics', async () => {
+    const lines: [string, Record<string, unknown> | undefined][] = [];
+    const { convert } = setup({
+      docling: doclingReads,
+      busyWaits: 1,
+      log: (msg, extra) => lines.push([msg, extra]),
+    });
+
+    await convert('rapport.pdf', pdfWithBrokenPages(['x'], []));
+
+    const read = lines.find(([msg]) => msg === 'upload read')?.[1];
+    expect(read).toMatchObject({ by: 'docling', busyWaits: 1 });
+    expect(read?.queuedMs).toEqual(expect.any(Number));
+    expect(read?.readMs).toEqual(expect.any(Number));
+    expect(JSON.stringify(lines)).not.toContain('rapport.pdf');
+  });
+
+  it('the worker writes took.json before the reading, so the API finds both once the reading is there', async () => {
+    const inner = new InMemoryBlobStore();
+    const written: string[] = [];
+    const blobs: BlobStore = {
+      list: (...args) => inner.list(...args),
+      get: (...args) => inner.get(...args),
+      head: (...args) => inner.head(...args),
+      delete: (...args) => inner.delete(...args),
+      put: (...args) => {
+        written.push(args[0].path.split('/').slice(-2).join('/'));
+        return inner.put(...args);
+      },
+    } as BlobStore;
+    const { convert } = setup({ docling: doclingReads, blobs });
+
+    await convert('rapport.pdf', pdfWithBrokenPages(['x'], []));
+
+    expect(written.indexOf(uploadTookName)).toBeGreaterThanOrEqual(0);
+    expect(written.indexOf(uploadTookName)).toBeLessThan(written.indexOf(uploadReadingName));
+  });
+
+  it('a refused file writes no took.json', async () => {
+    const { run, blobs } = setup();
+    const { folder } = await run('notat.txt', new TextEncoder().encode('tekst'));
+    expect(await tookOf(blobs, folder)).toBeUndefined();
+  });
+
+  it('the upload client asks a busy Docling again after 3 s', () => {
+    const options = uploadDoclingOptions({
+      url: 'http://docling.test:5001',
+      key: async () => word(),
+      gaveUp: () => false,
+      log: () => undefined,
+      busy: () => undefined,
+    });
+    expect(options.busyWaitMs).toBe(3_000);
+    // The question's own limits stay: the server stops a task at 100 s, and the client polls every 3.
+    expect(options.documentTimeoutSeconds).toBe(100);
+    expect(options.pollIntervalMs).toBe(3_000);
+  });
+
+  it('the upload client tells each busy wait as it happens, before any task ends', () => {
+    let busy = 0;
+    const options = uploadDoclingOptions({
+      url: 'http://docling.test:5001',
+      key: async () => word(),
+      gaveUp: () => false,
+      log: () => undefined,
+      busy: () => (busy += 1),
+    });
+
+    options.onBusyWait?.();
+    options.onBusyWait?.();
+
+    expect(busy).toBe(2);
+  });
+
+  it('dataset ingestion still waits 15 s on a busy Docling', () => {
+    const options = ingestionDoclingOptions({
+      url: 'http://docling.test:5001',
+      key: async () => word(),
+      log: () => undefined,
+    });
+    // The client's default, which the ingestion client keeps.
+    expect(options.busyWaitMs ?? doclingBusyWaitMs).toBe(15_000);
+  });
+});
+
+describe("an upload's own title (#1377)", () => {
+  it("a PDF's own Title is kept beside its upload, for the intake to name the file by", async () => {
+    const title = `Innspill ${word()}`;
+    const { convert, blobs } = setup({ pdfTitle });
+
+    const { folder } = await convert('svar.pdf', pdfWithBrokenPages(['x'], [], { title }));
+
+    const kept = await blobs.get({ tenant, path: `${folder}/${uploadTitleName}` });
+    expect(JSON.parse(new TextDecoder().decode(kept?.body))).toEqual({ title });
+  });
+
+  it('a PDF with no Title, or a Word file, keeps no title', async () => {
+    const { convert } = setup({ pdfTitle });
+
+    const { paths } = await convert('svar.pdf', pdfWithBrokenPages(['x'], []));
+    // A reader that finds a title in any bytes: only the PDF check keeps it off a Word file.
+    const anyTitle = setup({ pdfTitle: async () => 'Innspill' });
+    const fromWord = await anyTitle.convert('svar.docx', docxBytes(['Fristen er 1. mars.']));
+
+    expect(paths.some((p) => p.endsWith(uploadTitleName))).toBe(false);
+    expect(fromWord.paths.some((p) => p.endsWith(uploadTitleName))).toBe(false);
+  });
+
+  it('a conversation deleted while its upload is read keeps no title', async () => {
+    const blobs = new InMemoryBlobStore();
+    const { run } = setup({
+      blobs,
+      pdfTitle: async () => {
+        for (const b of await blobs.list(tenant)) await blobs.delete(b);
+        return 'Innspill';
+      },
+    });
+
+    const { paths } = await run('svar.pdf', pdfWithBrokenPages(['x'], [], { title: 'Innspill' }));
+
+    expect(paths).toEqual([]);
+  });
+
+  it("a file's name and title are never logged", async () => {
+    const lines: unknown[] = [];
+    const name = `Kari_${word()}.pdf`;
+    const title = `Klage fra ${word()}`;
+    const { convert } = setup({ pdfTitle, log: (msg, extra) => lines.push([msg, extra]) });
+
+    await convert(name, pdfWithBrokenPages(['x'], [], { title }));
+
+    expect(lines.length).toBeGreaterThan(0);
+    expect(JSON.stringify(lines)).not.toContain(name.slice(0, -4));
+    expect(JSON.stringify(lines)).not.toContain(title);
+  });
+});
+
+/** A Word file whose headings carry their outline level, as Word's heading styles give it. */
+const wordWithHeadings = (blocks: ({ heading: number; text: string } | string)[]) =>
+  docxBodyBytes(
+    blocks
+      .map((block) =>
+        typeof block === 'string'
+          ? `<w:p><w:r><w:t>${block}</w:t></w:r></w:p>`
+          : `<w:p><w:pPr><w:outlineLvl w:val="${block.heading - 1}"/></w:pPr><w:r><w:t>${block.text}</w:t></w:r></w:p>`,
+      )
+      .join(''),
+  );
+
+const veileder = wordWithHeadings([
+  { heading: 1, text: 'Ansvar' },
+  'Den behandlingsansvarlige svarer for behandlingen.',
+  { heading: 2, text: 'Behandling' },
+  'Behandlingen skal ha et formål.',
+  { heading: 1, text: 'Kontakt' },
+  'Skriv til personvernombudet.',
+]);
+
+/** The parts `upload.convert` kept beside an upload, as the API reads them. */
+const keptParts = async (blobs: BlobStore, folder: string) => {
+  const kept = await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` });
+  return kept
+    ? (JSON.parse(new TextDecoder().decode(kept.body)) as {
+        derivation: string;
+        version: number;
+        units: ConversionUnit[];
+      })
+    : undefined;
+};
+
+describe('the parts of a Word file sent with a question (#1524)', () => {
+  it('a Word file uploaded in a chat is cut by section from docx-parts', async () => {
+    const { run, blobs } = setup();
+
+    const { folder, reading } = await run('veileder.docx', veileder);
+
+    const kept = await keptParts(blobs, folder);
+    expect(kept?.derivation).toBe('docx-parts');
+    // The cut the API gives a too-big conversation file from the kept parts.
+    const pieces = documentPiecesOf(
+      reading && 'pages' in reading ? reading.pages : [],
+      kept ? { units: kept.units, label: 'veileder.docx' } : { label: 'veileder.docx' },
+    );
+    expect(pieces.map((p) => p.headingPath)).toEqual([
+      ['Ansvar'],
+      ['Ansvar', 'Behandling'],
+      ['Kontakt'],
+    ]);
+    expect(pieces[1]?.text).toContain('Behandlingen skal ha et formål.');
+    // A Word file's units are sections, not pages: no piece names a page.
+    expect(pieces.map((p) => p.page)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("a chat file's kept parts name the derivation that made them", async () => {
+    const { run, blobs } = setup();
+    const { folder } = await run('veileder.docx', veileder);
+    expect(await keptParts(blobs, folder)).toMatchObject({ derivation: 'docx-parts', version: 1 });
+  });
+
+  it('an upload whose parts fail is cut as before and logged by reason only', async () => {
+    const logged: [string, Record<string, unknown> | undefined][] = [];
+    const docling: DocumentConverter = {
+      extensions: ['.pdf'],
+      convert: async () => ({
+        pages: ['Driftsresultatet var 42 millioner.'],
+        output: new TextEncoder().encode('{"docling":"output"}'),
+        converter: { name: 'docling', version: '1', settings: {} },
+      }),
+    };
+    const { run, blobs } = setup({
+      docling,
+      parts: async () => {
+        throw new SyntaxError('Unexpected token in "Kari Nordmann sitt budsjett"');
+      },
+      log: (msg, extra) => void logged.push([msg, extra]),
+    });
+
+    const { folder, reading } = await run('arsrapport.pdf', pdfWithBrokenPages(['x'], []));
+
+    expect(reading).toMatchObject({
+      pages: [{ page: 1, text: 'Driftsresultatet var 42 millioner.' }],
+    });
+    expect(await keptParts(blobs, folder)).toBeUndefined();
+    expect(logged).toContainEqual([
+      'an upload is cut without its parts',
+      { tenant, reason: 'SyntaxError' },
+    ]);
+    expect(JSON.stringify(logged)).not.toContain('Kari Nordmann');
+  });
+
+  it('a Word upload past docxPartsMaxBytes is cut as before', async () => {
+    const logged: [string, Record<string, unknown> | undefined][] = [];
+    const { run, blobs } = setup({
+      partsLimits: { docxMaxBytes: veileder.byteLength - 1 },
+      log: (msg, extra) => void logged.push([msg, extra]),
+    });
+
+    const { folder, reading } = await run('veileder.docx', veileder);
+
+    expect(reading && 'pages' in reading ? reading.pages.length : 0).toBe(1);
+    expect(await keptParts(blobs, folder)).toBeUndefined();
+    expect(logged).toContainEqual([
+      'an upload is cut without its parts',
+      { tenant, reason: 'too_large' },
+    ]);
+  });
+});
+
+/** A digdir.no page as www.digdir.no served it, with its form and verification tokens blanked (#1527). */
+const rammeverk = new Uint8Array(
+  readFileSync(
+    new URL(
+      '../../../packages/ingest/src/fixtures/digdir/rammeverk-digital-samhandling.html',
+      import.meta.url,
+    ),
+  ),
+);
+
+describe('an HTML file sent with a question (#1527)', () => {
+  const piecesOf = async (blobs: BlobStore, folder: string, reading: unknown) => {
+    const kept = await keptParts(blobs, folder);
+    const pages =
+      reading && typeof reading === 'object' && 'pages' in reading
+        ? (reading as { pages: { text: string }[] }).pages
+        : [];
+    return {
+      kept,
+      pieces: documentPiecesOf(
+        pages,
+        kept ? { units: kept.units, label: 'rammeverk.html' } : { label: 'rammeverk.html' },
+      ),
+    };
+  };
+
+  it('an HTML file uploaded in a chat is cut by section from html-parts', async () => {
+    const { run, blobs } = setup();
+
+    const { folder, reading } = await run('rammeverk.html', rammeverk, 'text/html');
+
+    const { kept, pieces } = await piecesOf(blobs, folder, reading);
+    expect(kept).toMatchObject({ derivation: 'html-parts', version: 1 });
+    expect(pieces.map((p) => p.headingPath)).toContainEqual([
+      'Rammeverk for digital samhandling',
+      'Rammeverkets hoveddeler',
+      'Kapabiltetskart for nasjonal arikitektur',
+    ]);
+    expect(pieces.map((p) => p.page)).not.toContain(1);
+  });
+
+  it("an HTML file's text leaves out its scripts, menus and cookie banner", async () => {
+    const { run, blobs } = setup();
+
+    const { folder, reading } = await run('rammeverk.html', rammeverk, 'text/html');
+
+    const { pieces } = await piecesOf(blobs, folder, reading);
+    const text = pieces.map((p) => p.text).join('\n');
+    expect(text).toContain('Norge forpliktet seg til å implementere EIF');
+    for (const left of [
+      'Godta alle',
+      'informasjonskapsler',
+      'Temaoversikt',
+      'Hopp til hovedinnhold',
+      'function(',
+    ])
+      expect(text).not.toContain(left);
+  });
+
+  it('an HTML page past htmlPartsMaxBytes is cut as before', async () => {
+    const logged: [string, Record<string, unknown> | undefined][] = [];
+    const { run, blobs } = setup({
+      partsLimits: { htmlMaxBytes: rammeverk.byteLength - 1 },
+      log: (msg, extra) => void logged.push([msg, extra]),
+    });
+
+    const { folder, reading } = await run('rammeverk.html', rammeverk, 'text/html');
+
+    expect(reading && 'pages' in reading ? reading.pages[0]?.text : '').toContain(
+      'Rammeverkets hoveddeler',
+    );
+    expect(await keptParts(blobs, folder)).toBeUndefined();
+    expect(logged).toContainEqual([
+      'an upload is cut without its parts',
+      { tenant, reason: 'too_large' },
+    ]);
+  });
+});
+
+describe('an HTML file is told by its type, not its bytes (#1527)', () => {
+  const tookOf = async (blobs: BlobStore, folder: string) => {
+    const found = await blobs.get({ tenant, path: `${folder}/${uploadTookName}` });
+    return found ? uploadTook.parse(JSON.parse(new TextDecoder().decode(found.body))) : undefined;
+  };
+
+  it('a page kept as text/html is read as HTML even when %PDF- stands near its top', async () => {
+    const { run } = setup();
+    const page = new TextEncoder().encode(
+      '<!DOCTYPE html><html><head><title>%PDF-1.7 forklart</title></head><body><h1>PDF</h1><p>Tekst om formatet.</p></body></html>',
+    );
+
+    const { reading } = await run('pdf.html', page, 'text/html');
+
+    expect(reading && 'pages' in reading ? reading.pages[0]?.text : reading).toContain(
+      'Tekst om formatet.',
+    );
+  });
+
+  it('the run steps name the HTML reader, not the Word reader', async () => {
+    const { run, blobs } = setup();
+
+    const { folder, reading } = await run('rammeverk.html', rammeverk, 'text/html');
+
+    expect(await tookOf(blobs, folder)).toMatchObject({ by: 'html', busyWaits: 0 });
+    expect(reading && 'skipped' in reading ? reading.skipped : reading).toEqual({
+      pages: [],
+      images: 0,
     });
   });
 });

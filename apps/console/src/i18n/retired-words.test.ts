@@ -22,6 +22,8 @@ const retiredNb: Record<string, RegExp> = {
   Fellestjenester: /fellestjenest/iu,
   Datasett: /datasett/iu,
   Tråder: word('tråd(?:er|ene)'),
+  Arbeidsmåte: /arbeidsmåt/iu,
+  Oppskrift: /oppskrift/iu,
   Organisasjonsnummer: /organisasjonsnummer/iu,
   Dreiebok: /dreiebok/iu,
   Revisjon: word('revisjon'),
@@ -43,6 +45,8 @@ const retiredEn: Record<string, RegExp> = {
   Skills: word('skills?'),
   Datasets: word('datasets?'),
   Threads: word('threads'),
+  'Way of working': /ways? of working/iu,
+  Recipe: word('recipe', 's'),
 };
 
 interface Exception {
@@ -84,6 +88,26 @@ const offenders = (catalogue: object, retired: Record<string, RegExp>) =>
   );
 
 describe('console naming', () => {
+  it('names how a service answers only teknikk, so arbeidsmåte and oppskrift in any form fail', () => {
+    const nbTexts = [
+      'Arbeidsmåte',
+      'arbeidsmåten',
+      'Arbeidsmåtene',
+      'oppskrift',
+      'Oppskriftene',
+      'egne oppskrifter',
+    ];
+    const enTexts = ['Way of working', 'ways of working', 'Recipe', 'recipes'];
+    expect(nbTexts.flatMap((text) => offenders({ a: text }, retiredNb))).toHaveLength(
+      nbTexts.length,
+    );
+    expect(enTexts.flatMap((text) => offenders({ a: text }, retiredEn))).toHaveLength(
+      enTexts.length,
+    );
+    expect(offenders({ a: 'Bytt teknikk' }, retiredNb)).toEqual([]);
+    expect(offenders({ a: 'Change technique' }, retiredEn)).toEqual([]);
+  });
+
   it('never uses a retired word in the bokmål catalogue', () => {
     expect(offenders(nb, retiredNb)).toEqual([]);
   });

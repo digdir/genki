@@ -47,6 +47,23 @@ describe('access to a service limited to selected people', () => {
     expect(decision.allow).toBe(true);
   });
 
+  it('lets a person through a limit saved under an older version of the person key', async () => {
+    const rotated = personKeys([
+      { version: 1, secret: 'test-secret' },
+      { version: 2, secret: 'newer-secret' },
+    ]);
+    const limited = serviceAccessPolicy(
+      { decide: async () => ({ allow: true }) },
+      {
+        identities,
+        key: rotated,
+        selectedFor: async () => [key(pids.kari as string)],
+      },
+    );
+    expect((await limited.decide(kari, 'invoke', service('rapport'))).allow).toBe(true);
+    expect((await limited.decide(per, 'invoke', service('rapport'))).allow).toBe(false);
+  });
+
   it('lets a selected person invoke the service', async () => {
     const decision = await policy({ rapport: [key(pids.kari as string)] }).decide(
       kari,

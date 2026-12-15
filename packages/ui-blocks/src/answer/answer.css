@@ -152,7 +152,9 @@
   .uib-answer-skeleton-line {
     margin: 0;
   }
-  .uib-answer-writing {
+  /* While the files sent with the question are read, as the line while it writes (#1316). */
+  .uib-answer-writing,
+  .uib-answer-reading {
     display: flex;
     align-items: center;
     gap: var(--genai-answer-writing-gap, var(--ds-size-2));
@@ -258,7 +260,14 @@
   }
 
   .uib-answer-references-card {
+    --dsc-card-border-radius: var(--genai-answer-references-radius, var(--ds-border-radius-xl));
     margin-block: var(--genai-answer-references-spacing, var(--ds-size-8));
+  }
+  .uib-answer-references-copy {
+    --dsc-button-border-radius: var(
+      --genai-answer-references-copy-radius,
+      var(--ds-border-radius-xl)
+    );
   }
   /* As dev-kildeliste: font-size-3 is 14 px under data-size="sm". */
   .uib-answer-references > summary {
@@ -308,6 +317,12 @@
   /* An address is one long word. */
   .uib-answer-references-reference {
     overflow-wrap: anywhere;
+  }
+  .uib-answer-references-group {
+    margin-block: 0 var(--genai-answer-references-group-gap, var(--ds-size-3));
+  }
+  .uib-answer-references-list + .uib-answer-references-group {
+    margin-block-start: var(--genai-answer-references-group-spacing, var(--ds-size-5));
   }
   .uib-answer-references-divider {
     margin-block: var(--genai-answer-references-divider-spacing, var(--ds-size-6))

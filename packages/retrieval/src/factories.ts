@@ -50,6 +50,8 @@ export interface RetrievedSummary {
   pageEnd?: number;
   /** The chunk's PDF as its document's record names it, for a link to `#page=N`. */
   fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in, for a link to `#id` (issue 1351). */
+  elementId?: string;
   score?: number;
   rerankScore?: number;
   rank?: number;
@@ -59,8 +61,15 @@ export interface RetrievedSummary {
   publisher?: string;
   /** The document's type, «Årsrapport», as its fields name it. */
   documentType?: string;
+  concernedYear?: number;
   /** Hits on the same page of other records of this report, left out for this one (issue 677). */
   copies?: { chunkId: string; document?: string }[];
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
+  /** The dataset the hit came from, where the search knows it: tagged by a combined port, or the service's only one. */
+  dataset?: string;
+  /** For a kept document: the project's, or the person's own. */
+  keptIn?: 'project' | 'user';
 }
 
 export interface SearchHitSummary extends RetrievedSummary {
@@ -119,6 +128,10 @@ export interface RetrievalFactoryOptions {
   now?: () => number;
   filters?: Record<string, FilterInput>;
   detectionUse?: 'boost' | 'hint';
+  /** The service's only dataset, which every hit without a dataset tag of its own came from. */
+  dataset?: string;
+  /** The knowledge searching only `ids`, with the ids `knowledge` gives; undefined if one is unknown. */
+  narrow?: (ids: readonly string[]) => KnowledgePort | undefined;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -159,9 +172,21 @@ const publisherOf = (fields: Record<string, unknown>) => {
 };
 
 /** The document's type, «Årsrapport», from `document_type`; a loader's `type` is not one. */
-const documentTypeOf = (fields: Record<string, unknown>) => {
-  const value = joined(fields, 'document_type');
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+const documentTypeOf = (fields: Record<string, unknown>, typeField?: string) =>
+  ['document_type', typeField]
+    .flatMap((name) => {
+      const value = name === undefined ? undefined : joined(fields, name);
+      const first = Array.isArray(value) ? value[0] : value;
+      return typeof first === 'string' && first.trim() ? [first.trim()] : [];
+    })
+    .at(0);
+
+const concernedYearOf = (fields: Record<string, unknown>) => {
+  const raw = joined(fields, 'concerned_years');
+  const years = (Array.isArray(raw) ? raw : [raw])
+    .map((v) => (typeof v === 'number' ? v : typeof v === 'string' ? Number(v.trim()) : Number.NaN))
+    .filter((v) => Number.isInteger(v) && v >= 1000 && v <= 9999);
+  return years.length ? Math.max(...years) : undefined;
 };
 
 const versionOf = (fields: Record<string, unknown>) => {
@@ -182,6 +207,20 @@ const headingPathOf = (value: unknown) =>
     ? (value as string[])
     : undefined;
 
+const ownOf = (value: unknown): 'conversation' | 'kept' | undefined =>
+  value === 'conversation' || value === 'kept' ? value : undefined;
+
+const keptInOf = (value: unknown): 'project' | 'user' | undefined =>
+  value === 'project' || value === 'user' ? value : undefined;
+
+/** The dataset a hit came from: its own tag, else the service's only dataset; never for a person's file. */
+const datasetOf = (fields: Record<string, unknown>, only: string | undefined) =>
+  ownOf(fields.own) !== undefined
+    ? undefined
+    : typeof fields.dataset === 'string' && fields.dataset !== ''
+      ? fields.dataset
+      : only;
+
 const describe = (
   id: string,
   base: {
@@ -191,6 +230,8 @@ const describe = (
     url?: string;
     fields: Record<string, unknown>;
   },
+  typeField?: string,
+  only?: string,
 ): RetrievedSummary => {
   const headers = headingPathOf(base.fields.headingPath) ?? metadataHeaders(base.fields.metadata);
   const page = pageOf(base.fields.page);
@@ -213,15 +254,25 @@ const describe = (
       'fileUrl',
       typeof base.fields.fileUrl === 'string' ? base.fields.fileUrl : undefined,
     ),
+    ...optional(
+      'elementId',
+      typeof base.fields.element_id === 'string' && base.fields.element_id !== ''
+        ? base.fields.element_id
+        : undefined,
+    ),
     ...optional('version', versionOf(base.fields)),
     ...optional('publishedAt', publishedAtOf(base.fields)),
     ...optional('publisher', publisherOf(base.fields)),
-    ...optional('documentType', documentTypeOf(base.fields)),
+    ...optional('documentType', documentTypeOf(base.fields, typeField)),
+    ...optional('concernedYear', concernedYearOf(base.fields)),
+    ...optional('own', ownOf(base.fields.own)),
+    ...optional('dataset', datasetOf(base.fields, only)),
+    ...optional('keptIn', keptInOf(base.fields.keptScope)),
   };
 };
 
-const summarize = (c: Chunk): RetrievedSummary => ({
-  ...describe(c.id, c),
+const summarizeOf = (c: Chunk, typeField?: string, only?: string): RetrievedSummary => ({
+  ...describe(c.id, c, typeField, only),
   ...(c.copies?.length
     ? {
         copies: c.copies.map((copy) => ({
@@ -235,7 +286,10 @@ const summarize = (c: Chunk): RetrievedSummary => ({
   rank: c.originalRank,
 });
 
-const fromHit = (h: Hit): RetrievedChunk => ({ ...describe(h.id, h), content: h.text });
+const fromHitOf = (h: Hit, typeField?: string, only?: string): RetrievedChunk => ({
+  ...describe(h.id, h, typeField, only),
+  content: h.text,
+});
 
 const attributionOf = (
   trace: PassTrace,
@@ -296,6 +350,8 @@ const textFieldsOf = (knowledge: KnowledgePort) =>
 
 export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
   const config = retrievalConfig.parse(options.config ?? {});
+  const only = options.dataset;
+  const typed = (h: Hit) => fromHitOf(h, config.documentTypeField, only);
   const facetCache = options.facetCache ?? new FacetCache();
   const metadata = new Map<string, unknown>();
   const remember = (id: string, fields: Record<string, unknown>) => {
@@ -306,10 +362,11 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
     userIntent: string | undefined,
     filters: Record<string, FilterInput> | undefined,
     signal: AbortSignal,
+    knowledge: KnowledgePort = options.knowledge,
   ) => {
     signal.throwIfAborted();
     const result = await retrieve({
-      knowledge: options.knowledge,
+      knowledge,
       ...optional('rerank', options.rerank),
       ...optional('model', options.model),
       queries,
@@ -327,7 +384,7 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
     signal.throwIfAborted();
     const hits = await options.knowledge.fetch(ids);
     for (const h of hits) remember(h.id, h.fields);
-    return hits.map(fromHit);
+    return hits.map(typed);
   };
 
   return {
@@ -346,7 +403,7 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
       signal.throwIfAborted();
       const hits = await options.knowledge.range(document, from, to);
       for (const h of hits) remember(h.id, h.fields);
-      return hits.map(fromHit);
+      return hits.map(typed);
     },
     rerank: async <C extends RetrievedChunk>(
       query: string,
@@ -381,9 +438,9 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
       });
     },
     attribution: (trace: PassTrace) => attributionOf(trace, options.filters),
-    summarize,
+    summarize: (c: Chunk) => summarizeOf(c, config.documentTypeField, only),
     toFilters,
-    fromHit,
+    fromHit: typed,
   };
 };
 
@@ -415,6 +472,13 @@ const partsReader = (knowledge: KnowledgePort) => {
   };
 };
 
+const facetsOf = async (options: RetrievalFactoryOptions, fields: string[]) => {
+  const declared = options.knowledge.info().filters;
+  const known = fields.filter((f) => f in declared);
+  if (known.length === 0) return {};
+  return options.knowledge.facets(known, portFilters(options.filters));
+};
+
 export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
   const backend = createRetrievalBackend({
     ...options,
@@ -424,14 +488,18 @@ export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
   return {
     search: async (
       queries: string[],
-      opts: { filters?: FilterSelection[]; userIntent?: string },
+      opts: { filters?: FilterSelection[]; userIntent?: string; sources?: readonly string[] },
       signal: AbortSignal,
     ): Promise<{ chunks: SearchHitSummary[]; attribution?: RetrievalAttribution }> => {
+      const narrowed = opts.sources?.length ? options.narrow?.(opts.sources) : undefined;
+      if (opts.sources?.length && !narrowed)
+        throw new Error(`no such source: ${opts.sources.join(', ')}`);
       const result = await backend.run(
         queries,
         opts.userIntent,
         backend.toFilters(opts.filters, textFieldsOf(options.knowledge)),
         signal,
+        narrowed,
       );
       const snippetQuery = opts.userIntent ?? queries.join(' ');
       return {
@@ -467,10 +535,7 @@ export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
     },
     facets: async (fields: string[], maxOptions: number, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const declared = options.knowledge.info().filters;
-      const known = fields.filter((f) => f in declared);
-      if (known.length === 0) return {};
-      const values = await options.knowledge.facets(known, portFilters(options.filters));
+      const values = await facetsOf(options, fields);
       return Object.fromEntries(
         Object.entries(values).map(([f, list]) => [f, list.slice(0, maxOptions)]),
       );
@@ -585,6 +650,10 @@ export const createRagRetrieval = (options: RetrievalFactoryOptions) => {
     reranks: options.rerank !== undefined,
     documents: (query: DocumentQuery, signal: AbortSignal) =>
       listDocuments(options.knowledge, query, options.filters, signal),
+    facets: async (fields: string[], signal: AbortSignal) => {
+      signal.throwIfAborted();
+      return facetsOf(options, fields);
+    },
     readDocument: async (document: string, maxChunks: number, signal: AbortSignal) => {
       const chunks: RetrievedChunk[] = [];
       for (let from = 0; from < maxChunks; from += rangeWindow) {

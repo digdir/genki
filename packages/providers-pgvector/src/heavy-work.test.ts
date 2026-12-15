@@ -13,6 +13,7 @@ import {
   generationsToFreeze,
   heavyApplication,
   lockHolder,
+  missingChunksTable,
   migrateKnowledgeServer,
   terminateBackend,
   openKnowledgePools,
@@ -243,6 +244,14 @@ describe('the VACUUM workaround for pgvector 0.8.2', () => {
     await vacuumGeneration(owner, generation, { freeze: true, throttled: false });
     expect(await generationsToFreeze(owner)).not.toContain(generation);
   }, 120_000);
+
+  it('tells a generation with a table from one without', async () => {
+    const { generation } = await loaded(5);
+    expect(await missingChunksTable(owner, generation)).toBeUndefined();
+    expect(await missingChunksTable(owner, 'g-never-filled')).toBe(
+      partitionOf('kn_chunks', 'g-never-filled'),
+    );
+  });
 
   it('counts the chunks a generation holds', async () => {
     const { generation } = await loaded(4);

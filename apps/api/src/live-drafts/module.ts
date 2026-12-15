@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   liveLimits,
   nodeIdPattern,
@@ -72,7 +73,7 @@ const shownName = (person: Principal) =>
   person.name && person.kind !== 'operator' ? { name: person.name } : {};
 
 export const ownerOf = (tenant: string, principal: Principal) =>
-  createHash('sha256')
+  hasher('content')
     .update(`${tenant}\u0000${actorOf(personOf(principal))}`)
     .digest('base64url')
     .slice(0, 16);

@@ -80,7 +80,7 @@ const recorded = async () => {
 };
 
 describe('an agent-loop service without strict answers', () => {
-  it('streams, answers, cites and prompts exactly as before strict answers existed, over a conversation with uncited and cut answers', async () => {
+  it('streams, answers, cites and prompts exactly as before strict answers existed, except that a cut answer is flagged', async () => {
     await expect(JSON.stringify(await recorded(), timeless, 1)).toMatchFileSnapshot(
       './__snapshots__/default-output.json',
     );

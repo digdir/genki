@@ -141,6 +141,71 @@ describe('a declarative block through the API', () => {
     expect(published.status).toBe(422);
   });
 
+  it('refuses a new edition with a fixed link address on validate and publish alike, naming the node, in bokmål', async () => {
+    const { publish, send } = await boot();
+    const fixed = card('organisation', {
+      template: {
+        version: 1,
+        root: { type: 'link', id: 'mer', href: 'https://www.digdir.no', text: { t: 'label' } },
+      },
+    });
+
+    const validated = await send('/definitions/validate', 'kari', {
+      body: fixed,
+      headers: { 'accept-language': 'nb' },
+    });
+    const published = await publish('kari', fixed);
+
+    expect(validated.status).toBe(422);
+    expect(await validated.json()).toMatchObject({
+      errors: [
+        {
+          path: 'spec.template.root.href',
+          message:
+            'link mer har en fast adresse i href; bind den til en adresseprop, som props.link, så en tjeneste kan endre den',
+        },
+      ],
+    });
+    expect(published.status).toBe(422);
+  });
+
+  it('lets a service pin an edition stored before the rule, and its publisher change its sharing', async () => {
+    const { platform, publish, send } = await boot();
+    const stored = await platform.definitions.publish(
+      card('everyone', {
+        template: {
+          version: 1,
+          root: { type: 'link', href: 'https://www.digdir.no', text: { t: 'label' } },
+        },
+      }),
+      'platform:seed',
+      'lagret før regelen',
+    );
+    expect(stored.ok).toBe(true);
+    expect((await publish('ola', withLayout())).status).toBe(201);
+
+    const pinned = await send(
+      `/tenants/${other}/services/klarsprak/draft/blocks/${digdir}/sporsmal-kort`,
+      'ola',
+      { method: 'PUT', body: { version: 1, zone: 'main' }, reason: 'La kortet i testutgaven' },
+    );
+
+    expect(pinned.status).toBe(200);
+    const draft = (await pinned.json()) as { checks: { problems?: unknown[] } };
+    expect(draft.checks.problems ?? []).toEqual([]);
+    const narrowed = await publish(
+      'kari',
+      card('private', {
+        template: {
+          version: 1,
+          root: { type: 'link', href: 'https://www.digdir.no', text: { t: 'label' } },
+        },
+      }),
+      'bare for oss',
+    );
+    expect(narrowed.status).toBe(201);
+  });
+
   it('refuses a template nested 10,000 deep on validate, publish and preview alike, not with a crash', async () => {
     const { app, platform } = await boot();
     const deep =

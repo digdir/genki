@@ -1,5 +1,5 @@
 import { lookStylesheet, type BuiltInLooks } from '@genai/contracts/block-looks';
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   appendVersion,
   platformScope,
@@ -43,7 +43,7 @@ export const lookStylesheetsOf = (entries: ConfigEntryStore): LookStylesheets =>
   const made: LookStylesheets = {
     css: stored,
     ensure: async (css) => {
-      const hash = createHash('sha256').update(css, 'utf8').digest('hex');
+      const hash = hasher('content').update(css, 'utf8').digest('hex');
       if (await stored(hash)) return hash;
       return writes(async () => {
         if (await stored(hash)) return hash;

@@ -4,6 +4,7 @@ import { draftServiceOf, originOf, trialOrigins } from './draft-runner.js';
 import { isInternalService } from '@genai/definitions';
 import type { Principal } from '@genai/contracts';
 import {
+  candidateData,
   caseExpectation,
   caseFrom,
   caseView,
@@ -19,7 +20,8 @@ import { enterTenant, refusedRight } from './access.js';
 import { actorNames } from './actor-names.js';
 import { actorOf, AdminRefused, refusedBy, routeOnly } from './admin.js';
 import type { LeaseOptions } from './background-lease.js';
-import { VersionConflict, type ConfigEntry } from './config-store.js';
+import { platformScope, VersionConflict, type ConfigEntry } from './config-store.js';
+import { withGenerationRead, type GenerationRead } from '@genai/composition';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { storedSystemReason } from './system-reasons.js';
 import { runFinishedType } from './tenant-run-cancel.js';
@@ -101,12 +103,19 @@ const setSummary = (set: TestSet) => {
 };
 
 const costless = <
-  T extends { cost?: unknown; tokens?: unknown; usdNok?: unknown; sinkJudges?: object[] },
+  T extends {
+    cost?: unknown;
+    answerCost?: unknown;
+    tokens?: unknown;
+    usdNok?: unknown;
+    sinkJudges?: object[];
+  },
 >(
   view: T,
 ) => {
   const shown: Partial<T> = { ...view };
   delete shown.cost;
+  delete shown.answerCost;
   delete shown.tokens;
   delete shown.usdNok;
   delete (shown as { sinkOthers?: unknown }).sinkOthers;
@@ -344,7 +353,7 @@ export const createQualityModule =
 
         // 200 with a JSON null body when the service has no draft
         app.get('/tenants/:tenant/services/:id/draft', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const service = param(c, 'id');
           const draft = await evals.draftOf(guard.tenant, service);
@@ -359,7 +368,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/draft/checks', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const service = param(c, 'id');
           const draft = await evals.draftOf(guard.tenant, service);
@@ -374,6 +383,7 @@ export const createQualityModule =
               : await deps.publishCheck(
                   definition,
                   actorOf(guard.principal.actor ?? guard.principal),
+                  draft.spec.files,
                 );
           const hooks = deps.hookRuntime
             ? await deps.hookRuntime.directory.forTenant(guard.tenant)
@@ -528,7 +538,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/test-sets', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const service = param(c, 'id');
           const sets = await deps.evalStores.testSets.list(guard.tenant, service);
@@ -554,7 +564,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/test-sets/:setId/cases', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const set = await deps.evalStores.testSets.get(guard.tenant, param(c, 'setId'));
           if (!set) return problem(c, 404, 'Fant ikke');
@@ -638,12 +648,86 @@ export const createQualityModule =
           return c.json(caseView(testCase.parse(added)), 201);
         });
 
+        /** A ready engine switch's generation, for a manager of the dataset's datasets (ADR 0042). */
+        const switchRead = async (
+          c: Context,
+          named: string,
+        ): Promise<{ read: GenerationRead } | { response: Response }> => {
+          const at = named.lastIndexOf(':');
+          const item = at > 0 ? deps.catalog.get('dataset', named.slice(0, at)) : undefined;
+          const n = named.slice(at + 1);
+          const notFound = () =>
+            problem(c, 404, t('problems.evalSwitchNotFound', { named }), [
+              { path: 'engineSwitch', message: t('problems.evalSwitchNotFound', { named }) },
+            ]);
+          if (!item || !/^\d+$/.test(n)) return { response: notFound() };
+          const owner = item.scope === platformScope ? deps.platformTenant : item.scope;
+          const principal = await mountDeps.authenticate(c.req.raw);
+          const acting = principal && mountDeps.access(principal, owner, c.req.raw);
+          // Someone outside the owning organisation learns no more than for a dataset that is not there.
+          const lacking = acting ? refusedRight(c, acting, owner, 'manage-datasets') : notFound();
+          if (lacking) return { response: lacking };
+          const short = item.id.startsWith(`${item.scope}/`)
+            ? item.id.slice(item.scope.length + 1)
+            : item.id;
+          const entry = (
+            await deps.configEntries.history('engine-switch', item.scope, `${short}:${n}`)
+          ).at(-1);
+          const spec = (entry && !entry.deleted ? entry.spec : undefined) as
+            | {
+                dataset?: string;
+                to?: string;
+                state?: string;
+                generation?: string;
+                embedding?: GenerationRead['embedding'];
+                options?: Record<string, unknown>;
+              }
+            | undefined;
+          if (!spec || spec.dataset !== item.id || !spec.generation || !spec.to)
+            return { response: notFound() };
+          if (spec.state !== 'ready')
+            return {
+              response: problem(
+                c,
+                409,
+                t('problems.evalSwitchNotReady', { state: String(spec.state) }),
+                [
+                  {
+                    path: 'engineSwitch',
+                    message: t('problems.evalSwitchNotReady', { state: String(spec.state) }),
+                  },
+                ],
+              ),
+            };
+          const embedding = spec.embedding ?? (item.spec.embedding as GenerationRead['embedding']);
+          return {
+            read: {
+              dataset: item.id,
+              endpoint: spec.to,
+              generation: spec.generation,
+              ...(embedding ? { embedding } : {}),
+              ...(spec.options ? { options: spec.options } : {}),
+            },
+          };
+        };
+
         app.post('/tenants/:tenant/services/:id/eval-runs', async (c) => {
           const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const { tenant, principal } = guard;
           const service = param(c, 'id');
           const data = await body(c);
+          if (data.engineSwitch !== undefined && !text(data.engineSwitch))
+            return problem(c, 400, 'Ugyldig forespørsel', [
+              {
+                path: 'engineSwitch',
+                message: t('problems.evalSwitchInvalid'),
+              },
+            ]);
+          const switched = data.engineSwitch
+            ? await switchRead(c, text(data.engineSwitch) as string)
+            : undefined;
+          if (switched && 'response' in switched) return switched.response;
           const setId = text(data.testSet);
           if (!setId)
             return problem(c, 400, 'Ugyldig forespørsel', [
@@ -663,10 +747,35 @@ export const createQualityModule =
             return problem(c, 400, 'Ugyldig forespørsel', [
               { path: 'cases', message: 'cases is a non-empty list of case ids' },
             ]);
+          // Repeats answer each case more than once, so a compare reads their mean (issue 1237).
+          if (
+            data.repeats !== undefined &&
+            !(
+              Number.isInteger(data.repeats) &&
+              Number(data.repeats) >= 1 &&
+              Number(data.repeats) <= 20
+            )
+          )
+            return problem(c, 400, 'Ugyldig forespørsel', [
+              { path: 'repeats', message: t('problems.evalRepeatsInvalid') },
+            ]);
           const set = await deps.evalStores.testSets.get(tenant, setId);
-          if (!set || (set.spec.service !== undefined && set.spec.service !== service))
+          const owner = set?.spec.service;
+          const ownerShown =
+            owner === undefined ||
+            owner === service ||
+            ((await deps.definitions.get('Service', tenant, owner)) !== undefined &&
+              !(await isHiddenService(deps.definitions, tenant, owner)));
+          if (!set || !ownerShown)
             return problem(c, 404, 'Fant ikke testsettet', [
               { path: 'testSet', message: `no test set ${setId} for ${service}` },
+            ]);
+          if (data.trace === true && owner !== undefined && owner !== service)
+            return problem(c, 409, 'Testkjøringen kan ikke sendes til sporing', [
+              {
+                path: 'trace',
+                message: `the test set belongs to ${owner}, so its cases stay out of ${service}'s trace connection`,
+              },
             ]);
           const unknown = (only ?? []).filter((id) => !set.spec.cases.some((x) => x.id === id));
           if (unknown.length > 0)
@@ -702,15 +811,23 @@ export const createQualityModule =
               { path: 'testSet', message: 'no cases to run' },
             ]);
           try {
+            const runner = trial ? withCandidateTrial(principal) : principal;
             const started = await evals.startRun(
-              trial ? withCandidateTrial(principal) : principal,
+              switched ? withGenerationRead(runner, switched.read) : runner,
               tenant,
               service,
               set,
               subject,
               split,
               only,
-              { trace: data.trace === true },
+              {
+                trace: data.trace === true,
+                ...(data.repeats !== undefined ? { repeats: Number(data.repeats) } : {}),
+                // The data it read, so a compare with a run of the active generation says so.
+                ...(switched
+                  ? { data: candidateData(switched.read.dataset, switched.read.generation) }
+                  : {}),
+              },
             );
             background(started.done);
             return c.json({ id: started.run.id }, 202);
@@ -806,7 +923,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/eval-runs/sending', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const service = param(c, 'id');
           const version = c.req.query('version');
@@ -834,7 +951,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/eval-runs', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const runs = await evals.runsOf(guard.tenant, param(c, 'id'));
           const usage = seesUsage(guard.principal, guard.tenant);
@@ -871,7 +988,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/eval-runs/compare', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const { tenant } = guard;
           const service = param(c, 'id');
@@ -947,7 +1064,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/eval-runs/:runId', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const stored = await evals.runOf(guard.tenant, param(c, 'runId'));
           if (
@@ -1001,7 +1118,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/improvements', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const data = await improving.list(guard.tenant, param(c, 'id'));
           return c.json({ data: data.map(improvementView) });

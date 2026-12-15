@@ -25,7 +25,7 @@ import type { Bundle } from './run.ts';
 
 export { statusContext };
 export const issueLabel = 'smoke';
-export const issueTitle = 'Smoke test fails on genki-test';
+export const issueTitle = 'Smoke test fails on genki';
 
 const marks: Record<CheckResult['outcome'], string> = {
   pass: 'pass',
@@ -180,7 +180,7 @@ export const issueBody = (
   reviewNote?: string,
 ) =>
   [
-    `The smoke test of ${report.sha ? `\`${short(report.sha)}\`` : 'an unknown version'} on genki-test ${report.outcome === 'fail' ? 'failed' : 'raised findings'}${report.runUrl ? ` ([run](${report.runUrl}))` : ''}.`,
+    `The smoke test of ${report.sha ? `\`${short(report.sha)}\`` : 'an unknown version'} on genki ${report.outcome === 'fail' ? 'failed' : 'raised findings'}${report.runUrl ? ` ([run](${report.runUrl}))` : ''}.`,
     '',
     '**Findings**',
     '',
@@ -318,7 +318,7 @@ export const main = async () => {
         body: {
           name: issueLabel,
           color: 'D93F0B',
-          description: 'The post-deploy smoke test on genki-test failed',
+          description: 'The post-deploy smoke test on genki failed',
         },
         allow: [422],
       });

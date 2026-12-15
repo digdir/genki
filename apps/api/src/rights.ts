@@ -48,6 +48,31 @@ export const requireRight = (principal: Principal, tenant: string, right: Right)
 export const seesUsage = (principal: Principal, tenant: string) =>
   rightsOf(principal, tenant).has('view-usage');
 
+export const definitionReaders: readonly Right[] = ['manage-services'];
+export const runLogReaders: readonly Right[] = ['manage-services', 'view-usage'];
+export const datasetContentReaders: readonly Right[] = ['manage-datasets', 'manage-services'];
+
+export const holdsAnyRight = (principal: Principal, tenant: string, wanted: readonly Right[]) => {
+  const held = rightsOf(principal, tenant);
+  return wanted.some((right) => held.has(right));
+};
+
+const anyRightProblem = (wanted: readonly Right[]): RightProblem => ({
+  type: 'about:blank',
+  title: `Du trenger rettigheten «${wanted.map((r) => rightLabels[r]).join('» eller «')}»`,
+  status: 403,
+  errors: wanted.map((right) => ({ path: 'right', message: right })),
+});
+
+export const requireAnyRight = (
+  principal: Principal,
+  tenant: string,
+  wanted: readonly Right[],
+): RightCheck =>
+  holdsAnyRight(principal, tenant, wanted)
+    ? { ok: true }
+    : { ok: false, problem: anyRightProblem(wanted) };
+
 export const rightRefused = (c: Context, problem: RightProblem) =>
   c.json(problem, 403, { 'content-type': 'application/problem+json' });
 
@@ -93,7 +118,13 @@ export const adminActionRights: Readonly<
   'platform.service.publish': 'manage-services',
   'platform.service.lifecycle': 'manage-services',
   'platform.service.delete': 'manage-services',
+  'platform.service.memory-cleared': 'manage-services',
   'platform.step-flow.archive': 'manage-services',
+  'platform.technique.copy': 'manage-services',
+  'platform.technique.publish': 'manage-services',
+  'platform.technique.update': 'manage-services',
+  'platform.technique.rollback': 'manage-services',
+  'platform.technique.archive': 'manage-services',
   'platform.block.archive': 'manage-services',
   'platform.block.draft.start': 'manage-services',
   'platform.block.draft.edit': 'manage-services',
@@ -112,6 +143,7 @@ export const adminActionRights: Readonly<
   'platform.service.environments.promote': 'manage-services',
   'platform.service.environments.rollback': 'manage-services',
   'platform.service.environments.describe': 'manage-services',
+  'platform.service.cost-cap': 'manage-services',
   'platform.setting.set': 'manage-services',
   'platform.setting.pin': 'manage-services',
   'platform.tenant.import': 'manage-services',
@@ -134,10 +166,18 @@ export const adminActionRights: Readonly<
   'platform.clients.save': 'manage-services',
   'platform.clients.remove': 'manage-services',
   'platform.client.hosted': 'operator',
+  'platform.client.login': 'manage-services',
+  'platform.client.invite': 'manage-services',
+  'platform.client.invite.revoke': 'manage-services',
+  'platform.client.guest.update': 'manage-services',
+  'platform.client.guest.remove': 'manage-services',
   'platform.client.hostnames.add': 'manage-services',
   'platform.client.hostnames.remove': 'manage-services',
   'platform.client.hostnames.bind': 'operator',
   'platform.service.address': 'manage-services',
+  'platform.service.address.request': 'manage-services',
+  'platform.service.share.request': 'manage-services',
+  'platform.service.request.decide': 'operator',
   'platform.maskinporten-client.save': 'manage-services',
   'platform.maskinporten-client.remove': 'manage-services',
   'platform.trigger.pause': 'manage-services',
@@ -161,6 +201,8 @@ export const adminActionRights: Readonly<
   'platform.knowledge.fields': 'manage-datasets',
   'platform.dataset.upload': 'manage-datasets',
   'platform.dataset.upload.delete': 'manage-datasets',
+  // An admin's delete of one person's kept documents (ADR 0077).
+  'platform.kept-document.erase': 'manage-services',
   'platform.dataset.delete': datasetWrite,
   'platform.dataset.enrichment.apply': 'manage-datasets',
   'platform.dataset.enrichment.revert': 'manage-datasets',
@@ -243,6 +285,8 @@ export const adminActionRights: Readonly<
   'platform.judge.label.reject': 'operator',
   'platform.task.cancel': 'operator',
   'platform.audit.export': 'operator',
+  'platform.member-name.add': 'operator',
+  'platform.member-name.remove': 'operator',
   'platform.task.export': 'manage-services',
   'platform.task.review.edit': 'use-services',
   'platform.task.review.approve': 'use-services',
@@ -264,6 +308,8 @@ export const adminActionRights: Readonly<
   'platform.demo.recording.start': 'operator',
   'platform.demo.recording.finish': 'operator',
   'platform.demo.draft': 'operator',
+  'platform.demo.delete': 'operator',
+  'platform.demo.app-session': 'operator',
   'platform.operations.maturity': 'operator',
   'platform.operations.processor-record': 'operator',
   'platform.operations.descriptor-upload': 'operator',

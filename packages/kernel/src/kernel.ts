@@ -46,6 +46,8 @@ import {
   type Run,
   type StateScope,
   type Strategy,
+  type TurnSteering,
+  type UserContext,
 } from './spi.js';
 
 export interface KernelLimits {
@@ -68,6 +70,8 @@ export interface KernelOptions {
   ports: Record<string, PortProvider>;
   policy: PolicyDecisionPoint;
   quota?: QuotaCheck;
+  /** Gives back what `quota` held for a run that then failed to start. */
+  quotaReturned?: (run: { tenant: string; task: string; principal: Principal }) => void;
   log?: EventLog;
   tasks?: TaskStore;
   state?: StateStore;
@@ -201,6 +205,10 @@ interface Live {
   budget: BudgetNode;
   maxOutputTokens?: number;
   entryPoint?: string;
+  userInstructions?: string;
+  userContext?: UserContext;
+  steering?: TurnSteering;
+  project?: string;
   checkpoint?: unknown;
   responder?: Principal;
   lastSeq: number;
@@ -697,6 +705,10 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       task: l.task.id,
       ...(l.task.thread === undefined ? {} : { thread: l.task.thread }),
       ...(l.entryPoint === undefined ? {} : { entryPoint: l.entryPoint }),
+      ...(l.userInstructions === undefined ? {} : { userInstructions: l.userInstructions }),
+      ...(l.userContext === undefined ? {} : { userContext: l.userContext }),
+      ...(l.steering === undefined ? {} : { steering: l.steering }),
+      ...(l.project === undefined ? {} : { project: l.project }),
       signal: l.controller.signal,
       budget,
       state: {
@@ -739,7 +751,9 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
           principal: l.principal,
           task: l.task.id,
           capability: l.capability.descriptor.id,
-          signal: l.controller.signal,
+          signal: useOptions.signal
+            ? AbortSignal.any([l.controller.signal, useOptions.signal])
+            : l.controller.signal,
           meter: (usage, model, end) =>
             chargeLive(l, usage, { port, ref, ...(model ? { model } : {}), ...end }),
           outputLimit: () => outputLimit(l),
@@ -789,10 +803,6 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     );
     if (!decision.allow) throw new KernelError('forbidden', decision.reason);
     if (!parent && stopping) throw new KernelError('server_stopped', 'the server is stopping');
-    if (!parent) {
-      const spent = await options.quota?.({ tenant, capability: capability.descriptor.id });
-      if (spent) throw new KernelError('quota_exhausted', spent);
-    }
     const depth = parent ? parent.depth + 1 : 0;
     if (depth > limits.maxDepth)
       throw new KernelError('limit_exceeded', `invocation depth over ${limits.maxDepth}`);
@@ -801,6 +811,17 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     );
     if (running.length >= limits.maxConcurrentPerTenant) {
       throw new KernelError('limit_exceeded', `tenant ${tenant} has too many running tasks`);
+    }
+    const taskId = newId();
+    if (!parent) {
+      const spent = await options.quota?.({
+        tenant,
+        capability: capability.descriptor.id,
+        principal,
+        run: true,
+        task: taskId,
+      });
+      if (spent) throw new KernelError('quota_exhausted', spent);
     }
 
     const thread = invokeOptions.thread ?? parent?.task.thread;
@@ -822,7 +843,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     const controller = new AbortController();
     const l: Live = {
       task: {
-        id: newId(),
+        id: taskId,
         service: {
           capability: { id: capability.descriptor.id, version: capability.descriptor.version },
           strategy: { id: strategy.id, version: strategy.version },
@@ -854,6 +875,14 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
         ? {}
         : { maxOutputTokens: invokeOptions.maxOutputTokens }),
       ...(invokeOptions.entryPoint === undefined ? {} : { entryPoint: invokeOptions.entryPoint }),
+      ...(invokeOptions.userInstructions === undefined
+        ? {}
+        : { userInstructions: invokeOptions.userInstructions }),
+      ...(invokeOptions.userContext === undefined
+        ? {}
+        : { userContext: invokeOptions.userContext }),
+      ...(invokeOptions.steering === undefined ? {} : { steering: invokeOptions.steering }),
+      ...(invokeOptions.project === undefined ? {} : { project: invokeOptions.project }),
       lastSeq: -1,
       chain: Promise.resolve(),
       eventCount: 0,
@@ -878,21 +907,28 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       );
     }
     live.set(l.task.id, l);
-    await persist(l);
-    await emit(l, { type: 'kernel.task.status', data: { status: 'queued' } }, 'kernel');
-    await emit(
-      l,
-      {
-        type: 'kernel.task.input',
-        data: {
-          input,
-          ...(invokeOptions.evaluation ? { evaluation: invokeOptions.evaluation } : {}),
+    try {
+      await persist(l);
+      await emit(l, { type: 'kernel.task.status', data: { status: 'queued' } }, 'kernel');
+      await emit(
+        l,
+        {
+          type: 'kernel.task.input',
+          data: {
+            input,
+            ...(invokeOptions.evaluation ? { evaluation: invokeOptions.evaluation } : {}),
+            ...(invokeOptions.reading ? { reading: invokeOptions.reading } : {}),
+          },
+          audience: 'audit',
         },
-        audience: 'audit',
-      },
-      principalRef(principal),
-    );
-    await persist(l);
+        principalRef(principal),
+      );
+      await persist(l);
+    } catch (error) {
+      live.delete(l.task.id);
+      if (!parent) options.quotaReturned?.({ tenant, task: taskId, principal });
+      throw error;
+    }
 
     const run = runFor(l, 0);
     runInBackground(l, () => strategy.run(contextFor(l), input, capability.config));

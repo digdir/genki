@@ -16,7 +16,11 @@ export const actorText = (actor: TaskActor | undefined, t: T) =>
       : t('logRuns.actorApiKeyUnnamed')
     : actor?.kind === 'system'
       ? t('logRuns.actorSystem')
-      : (actor?.name ?? t('common.actorEmployee'));
+      : actor?.kind === 'guest'
+        ? actor.name
+          ? t('logRuns.actorGuest', { name: actor.name })
+          : t('logRuns.actorGuestUnnamed')
+        : (actor?.name ?? t('common.actorEmployee'));
 
 export const dateKey = (d: Date) => osloDate.format(d);
 

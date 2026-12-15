@@ -1,5 +1,6 @@
 import {
   Button,
+  Details,
   Field,
   Heading,
   Input,
@@ -15,6 +16,7 @@ import { useT, type PlainKey, type T } from '../../i18n';
 import { CancelRequest, OpenClaude } from './ClaudeHandoff';
 import { CodeBundle } from './CodeBundle';
 import { ConnectClaude } from './ConnectClaude';
+import { WaitingTag } from './ConnectorStatus';
 import { axesOf, lookTokens, lookValue, propSettings, textOf, type LookManifest } from './look';
 import { nameOf, nodeLabel, partLabel, variableLabel } from './labels';
 import { zoneKey } from './naming';
@@ -74,10 +76,12 @@ const Head = ({ title, onDone, aside }: { title: string; onDone?: () => void; as
   const t = useT();
   return (
     <div className="studio-ph">
-      <Heading level={2} data-size="2xs" id="studio-panel-h">
-        {title}
-      </Heading>
-      {aside ? <span className="studio-sub">{aside}</span> : null}
+      <div className="studio-ph-title">
+        <Heading level={2} data-size="2xs" id="studio-panel-h">
+          {title}
+        </Heading>
+        {aside ? <span className="studio-sub">{aside}</span> : null}
+      </div>
       {onDone ? (
         <Button variant="tertiary" data-size="sm" onClick={onDone}>
           {t('studio.done')}
@@ -433,9 +437,7 @@ const Waiting = ({
         <Heading level={2} data-size="2xs" id="studio-panel-h">
           {t('studio.requestTitle')}
         </Heading>
-        <Tag data-size="sm" data-color="warning">
-          {t('studio.stateWaiting')}
-        </Tag>
+        <WaitingTag picked={claude.picked} />
       </div>
       <div className="studio-sec">
         <div className="studio-cmsg">«{claude.text}»</div>
@@ -705,7 +707,13 @@ export const AdjustPanel = ({
       <>
         <Head title={t('studio.claudeCode')} onDone={() => onClaude(null)} />
         <div className="studio-sec">
-          <ConnectClaude api={ctx.api} tenant={ctx.tenant} tenantName={ctx.tenantName} />
+          <ConnectClaude
+            api={ctx.api}
+            tenant={ctx.tenant}
+            tenantName={ctx.tenantName}
+            connection={ctx.connection}
+            onEnded={ctx.connectionEnded}
+          />
         </div>
       </>
     );
@@ -769,9 +777,9 @@ export const AdjustPanel = ({
           <span className="studio-sub">{t('studio.oneHistory')}</span>
         </div>
       ) : null}
-      <div className="studio-sec">
-        <details className="studio-more">
-          <summary>{t('studio.more')}</summary>
+      <Details data-size="sm" className="studio-more-ds">
+        <Details.Summary>{t('studio.more')}</Details.Summary>
+        <Details.Content>
           <div className="studio-pop-col studio-more-body">
             {ctx.kind === 'code' && ctx.detail.origin === 'own' && onCodeSaved ? (
               <CodeBundle onSaved={onCodeSaved} />
@@ -798,8 +806,8 @@ export const AdjustPanel = ({
               </>
             ) : null}
           </div>
-        </details>
-      </div>
+        </Details.Content>
+      </Details>
     </aside>
   );
 };

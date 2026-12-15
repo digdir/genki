@@ -97,6 +97,7 @@ export const batchUi = {
     failRestarted: 'The run was interrupted when the service restarted.',
     failQuota: 'Stopped because the monthly token quota is used up.',
     failCap: 'Stopped because the cost reached the limit.',
+    failServiceCap: 'Stopped because the service used its cost cap for the month.',
     leavePage: 'You can leave this page. The job keeps running.',
     cancelJob: 'Cancel the job',
     cancelFlash: 'The job will stop once the documents running now have finished.',

@@ -4,7 +4,12 @@ const encoder = new TextEncoder();
  * A PDF with one text page per entry; the pages in `broken` (counted from 1) carry a stray `)` in
  * their dictionary, which pdf.js reads as `Illegal character: 41`, as some KUDOS files do.
  */
-export const pdfWithBrokenPages = (texts: string[], broken: number[]) => {
+export const pdfWithBrokenPages = (
+  texts: string[],
+  broken: number[],
+  /** The document's Info dictionary, its Title written as UTF-16 so any letter fits. */
+  info: { title?: string } = {},
+) => {
   const objects: string[] = [];
   const add = (body: string) => objects.push(body) + 1;
   const font = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
@@ -22,6 +27,18 @@ export const pdfWithBrokenPages = (texts: string[], broken: number[]) => {
   });
   add(`<< /Type /Pages /Kids [${ids.map((id) => `${id} 0 R`).join(' ')}] /Count ${ids.length} >>`);
   const all = [`<< /Type /Catalog /Pages ${pagesId} 0 R >>`, ...objects];
+  const utf16 = (text: string) =>
+    `<FEFF${[...text]
+      .flatMap((c) => {
+        const code = c.codePointAt(0) ?? 0;
+        return code > 0xffff
+          ? [0xd800 + ((code - 0x10000) >> 10), 0xdc00 + ((code - 0x10000) & 0x3ff)]
+          : [code];
+      })
+      .map((u) => u.toString(16).padStart(4, '0'))
+      .join('')}>`;
+  const infoId =
+    info.title === undefined ? undefined : all.push(`<< /Title ${utf16(info.title)} >>`);
   let out = '%PDF-1.4\n';
   const offsets = all.map((body, i) => {
     const offset = out.length;
@@ -31,7 +48,8 @@ export const pdfWithBrokenPages = (texts: string[], broken: number[]) => {
   const xref = out.length;
   out += `xref\n0 ${all.length + 1}\n0000000000 65535 f \n`;
   out += offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
-  out += `trailer\n<< /Size ${all.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const infoRef = infoId === undefined ? '' : ` /Info ${infoId} 0 R`;
+  out += `trailer\n<< /Size ${all.length + 1} /Root 1 0 R${infoRef} >>\nstartxref\n${xref}\n%%EOF\n`;
   return encoder.encode(out);
 };
 

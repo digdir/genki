@@ -1,4 +1,5 @@
-import type { PartKind, PartRegion } from './parts.js';
+import type { ConversionState, ConverterKey } from './conversions.js';
+import type { PartKind, PartRegion, UnitKind } from './parts.js';
 import type { IndexDocument } from './writer.js';
 export const residencies = ['norway', 'eu', 'global'] as const;
 export type Residency = (typeof residencies)[number];
@@ -97,13 +98,14 @@ export interface DocumentListing {
   sort: DocumentSortKey[];
 }
 
-export const maxDocumentQueryLength = 200;
+export { maxDocumentQueryLength } from '@genai/contracts';
 
 export interface DocumentsRequest {
   ids?: string[];
   filters?: Record<string, FilterValue>;
   limit?: number;
   offset?: number;
+  /** Keeps the documents whose title, or a value of a declared filter field but `doc_num`, holds it, ignoring case. */
   query?: string;
   sort?: DocumentSort;
 }
@@ -159,8 +161,11 @@ export interface ReadPart {
 export interface PartsRead {
   /** In reading order, cut on a part boundary at the budget. */
   parts: ReadPart[];
-  /** The units the parts cover, in order, with the label a reader cites each by. */
-  units: { unit: number; label: string | null }[];
+  /**
+   * The units the parts cover, in order, with the label a reader cites each by and their kind: only a
+   * `page` unit names a page (issue 1277). An engine that does not give the kind reads as pages.
+   */
+  units: { unit: number; label: string | null; kind?: UnitKind }[];
   /** True when parts were left out to keep the text within the budget. */
   cut: boolean;
 }
@@ -198,6 +203,8 @@ export interface KnowledgePort {
   ): Promise<Record<string, FacetValue[]>>;
   documents?(request: DocumentsRequest): Promise<DocumentPage>;
   resolveCitations?(ids: string[]): Promise<CitationResolution[]>;
+  /** The dataset's conversion state, with `current` as the worker's own Docling (issue 921). */
+  conversionState?(current: ConverterKey): Promise<ConversionState>;
   export?: DatasetExport;
 }
 

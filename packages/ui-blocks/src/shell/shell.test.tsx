@@ -190,6 +190,19 @@ describe('the button that folds a panel', () => {
     expect(row(primary())).toEqual(['Tråder', 'Skjul']);
     expect(row(secondary())[0]).toBe('');
   });
+
+  it("closes the panel toggle's tooltip when the window loses focus", () => {
+    draw();
+    act(() => button('Skjul tråder og filter').focus());
+    const tooltip = document.querySelector<HTMLElement>('.ds-tooltip');
+    expect(tooltip?.textContent).toBe('Skjul tråder og filter');
+    expect(tooltip?.matches(':popover-open')).toBe(true);
+    // The page around a frame takes the focus: the frame's window, not its button, hears it.
+    act(() => {
+      window.dispatchEvent(new FocusEvent('blur'));
+    });
+    expect(tooltip?.matches(':popover-open')).toBe(false);
+  });
 });
 
 describe('the edge between a panel and the main column', () => {
@@ -407,7 +420,7 @@ describe('one open panel where both do not fit, below 1440', () => {
   });
 });
 
-describe('a panel that fills the shell, below 1139', () => {
+describe('a panel as a sheet over the shell, below 1139', () => {
   it('lands with both panels on their rails, and is not drawn above the breakpoint', () => {
     draw({}, 1920);
     expect(document.querySelector('.uib-shell-fill')).toBeNull();
@@ -429,6 +442,46 @@ describe('a panel that fills the shell, below 1139', () => {
     expect(within(fill).getByRole('button', { name: 'Tråder' })).toBeTruthy();
     expect(within(fill).getByRole('link', { name: 'Innstillinger' })).toBeTruthy();
     expect(within(fill).getByRole('link', { name: 'En tråd' })).toBeTruthy();
+  });
+
+  it('stands as a sheet at the panel’s own width, from its own edge', () => {
+    draw({ initialLayout: { widths: { secondary: 500 } } }, 1000);
+    fireEvent.click(button('Vis tråder og filter'));
+    const fill = fillOf(primary()) as HTMLElement;
+    expect([fill.dataset.side, fill.style.getPropertyValue('--uib-shell-sheet-width')]).toEqual([
+      'primary',
+      '400px',
+    ]);
+    fireEvent.click(button('Vis kilder'));
+    const sheet = fillOf(secondary()) as HTMLElement;
+    expect([sheet.dataset.side, sheet.style.getPropertyValue('--uib-shell-sheet-width')]).toEqual([
+      'secondary',
+      '500px',
+    ]);
+  });
+
+  it('closes on a click on the dimmed main column beside it, and gives the focus back to the rail’s button', () => {
+    draw({}, 1000);
+    fireEvent.click(button('Vis tråder og filter'));
+    const fill = fillOf(primary()) as HTMLElement;
+    fireEvent.pointerDown(fill);
+    fireEvent.click(fill);
+    expect(fills(primary())).toBe(false);
+    expect(document.activeElement).toBe(button('Vis tråder og filter'));
+  });
+
+  it('stays open on a click in the sheet, and on a text selection dragged out of it onto the dimmed column', () => {
+    draw({}, 1000);
+    fireEvent.click(button('Vis tråder og filter'));
+    const fill = fillOf(primary()) as HTMLElement;
+    const link = within(fill).getByRole('link', { name: 'En tråd' });
+    fireEvent.pointerDown(link);
+    fireEvent.click(link);
+    expect(fills(primary())).toBe(true);
+    // Pressed in the sheet, let go beside it: the click lands on what holds both.
+    fireEvent.pointerDown(link);
+    fireEvent.click(fill);
+    expect(fills(primary())).toBe(true);
   });
 
   it('is no dialog, modal or not: nothing goes to the top layer, so nothing dims the page', () => {
@@ -1139,6 +1192,14 @@ describe('in a host’s preview of a fixed width', () => {
     expect(screen.getByRole('link', { name: 'Hopp til hovedinnhold' })).toBeTruthy();
   });
 
+  it('names its main landmark when the host gives a name, and a host’s preview draws none to name', () => {
+    draw({ mainLabel: 'Tjenesten i forhåndsvisningen' });
+    expect(screen.getByRole('main', { name: 'Tjenesten i forhåndsvisningen' })).toBeTruthy();
+    cleanup();
+    const { container } = draw({ frameWidth: 1280, mainLabel: 'Tjenesten i forhåndsvisningen' });
+    expect(container.querySelector('.uib-shell-main')?.hasAttribute('aria-label')).toBe(false);
+  });
+
   it('titles the main column below the host’s own `h1`', () => {
     draw({ frameWidth: 1280, frame: 'cards', mainTitle: 'Ny tråd' });
     expect(screen.getByRole('heading', { level: 2, name: 'Ny tråd' })).toBeTruthy();
@@ -1175,5 +1236,33 @@ describe('a wide window', () => {
     expect(container.querySelector('.uib-shell')?.hasAttribute('data-drawer')).toBe(false);
     escape(within(secondary()).getByRole('link', { name: 'Kilde 1' }));
     expect(folded(secondary())).toBe(false);
+  });
+});
+
+describe('the ornament', () => {
+  const ornament = <i className="ornament" aria-hidden="true" />;
+  const inBox = (panel: HTMLElement) =>
+    panel.querySelectorAll(':scope > .uib-shell-box > .ornament').length;
+
+  it('stands at the top of the main column and every open panel, never on a rail', () => {
+    draw({ ornament });
+    expect(document.querySelectorAll('.uib-shell-main > .ornament')).toHaveLength(1);
+    expect([inBox(primary()), inBox(secondary())]).toEqual([1, 0]);
+
+    fireEvent.click(button('Vis kilder'));
+    expect([inBox(primary()), inBox(secondary())]).toEqual([1, 1]);
+  });
+
+  it('stands at the top of a panel that fills a narrow window', () => {
+    draw({ ornament }, 600);
+    fireEvent.click(button('Vis tråder og filter'));
+    expect(fillOf(primary())?.querySelectorAll(':scope > .uib-shell-box > .ornament')).toHaveLength(
+      1,
+    );
+  });
+
+  it('draws nothing when the host gives none', () => {
+    draw();
+    expect(document.querySelector('.ornament')).toBeNull();
   });
 });

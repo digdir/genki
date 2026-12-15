@@ -87,6 +87,8 @@ export interface ThreadCutoff {
   tenant: string;
   agent: string;
   before: Date;
+  /** Called with the ids of the conversations purged, so what belongs to them goes too (#1170). */
+  onRemoved?(ids: string[]): Promise<void>;
 }
 
 export interface ThreadRetentionStore {
@@ -96,6 +98,24 @@ export interface ThreadRetentionStore {
 
 export interface ThreadErasure {
   erase(tenant: string, thread: string): Promise<number>;
+}
+
+export interface TaskContentErasure {
+  erase(tenant: string, task: string): Promise<void>;
+}
+
+export class InMemoryTaskContentErasure implements TaskContentErasure {
+  constructor(
+    private readonly log: InMemoryEventLog,
+    private readonly tasks: InMemoryTaskStore,
+  ) {}
+
+  async erase(tenant: string, task: string): Promise<void> {
+    if (this.tasks.all().some((t) => t.task.id === task && t.task.tenant === tenant)) {
+      this.log.dropPayloads(task);
+      this.tasks.dropContent(task, 'erased');
+    }
+  }
 }
 
 export class InMemoryThreadErasure implements ThreadErasure {

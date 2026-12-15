@@ -17,7 +17,7 @@ import {
   type BffDeps,
   type ClientSecrets,
 } from './bff.js';
-import { InMemoryBffSessions, type BffSessionStore } from './sessions.js';
+import { InMemoryBffSessions, sessionIdHash, type BffSessionStore } from './sessions.js';
 
 const ISSUER = 'https://login.test';
 const KEY = 'k'.repeat(48);
@@ -68,8 +68,8 @@ const setup = async (options: { secretHosts?: string[]; personName?: string } = 
     ['nynorsk-host', 'nynorsk.example.no'],
     ['ola-host', 'ola.example.no'],
     ['twin-host', 'twin-a.example.no'],
-    ['apps-host', 'kunnskap.apps.genki-test.digdir.cloud'],
-    ['zone-host', 'annen.genki-test.digdir.cloud'],
+    ['apps-host', 'kunnskap.apps.genki.digdir.cloud'],
+    ['zone-host', 'annen.genki.digdir.cloud'],
   ] as const)
     mock.clients.register({
       clientId: id,
@@ -85,8 +85,8 @@ const setup = async (options: { secretHosts?: string[]; personName?: string } = 
     hosted(ORG_A, 'nynorsk-host', 'nynorsk.example.no'),
     hosted(ORG_B, 'ola-host', 'ola.example.no'),
     hosted(ORG_A, 'twin-host', 'twin-a.example.no', ['twin-b.example.no']),
-    hosted(ORG_A, 'apps-host', 'kunnskap.apps.genki-test.digdir.cloud'),
-    hosted(ORG_A, 'zone-host', 'annen.genki-test.digdir.cloud'),
+    hosted(ORG_A, 'apps-host', 'kunnskap.apps.genki.digdir.cloud'),
+    hosted(ORG_A, 'zone-host', 'annen.genki.digdir.cloud'),
   ])
     await clients.save({ definition, version: 1, updatedAt: '', updatedBy: 'test' });
   const secrets: ClientSecrets = {
@@ -125,8 +125,8 @@ const setup = async (options: { secretHosts?: string[]; personName?: string } = 
         ['ola.example.no', ORG_B],
         ['twin-a.example.no', ORG_A],
         ['twin-b.example.no', ORG_A],
-        ['kunnskap.apps.genki-test.digdir.cloud', ORG_A],
-        ['annen.genki-test.digdir.cloud', ORG_A],
+        ['kunnskap.apps.genki.digdir.cloud', ORG_A],
+        ['annen.genki.digdir.cloud', ORG_A],
       ]),
       reservedDomains: defaultReservedDomains,
     },
@@ -378,13 +378,13 @@ describe('the BFF in front of the API', () => {
 
   it('signs in on a hostname by the same rule the host lookup uses: an assigned apps. name, never another name in genki’s zones', async () => {
     const assigned = await s.bff.handle(
-      s.via('/bff/auth/login', { host: 'kunnskap.apps.genki-test.digdir.cloud' }),
+      s.via('/bff/auth/login', { host: 'kunnskap.apps.genki.digdir.cloud' }),
       s.api,
     );
     expect(assigned.status).toBe(302);
     expect(assigned.headers.get('location')).toMatch(/^https?:\/\/[^/]+\/authorize\?/);
     const reserved = await s.bff.handle(
-      s.via('/bff/auth/login', { host: 'annen.genki-test.digdir.cloud' }),
+      s.via('/bff/auth/login', { host: 'annen.genki.digdir.cloud' }),
       s.api,
     );
     expect(reserved.status).not.toBe(302);
@@ -432,6 +432,82 @@ describe('the BFF in front of the API', () => {
     expect(s.seen).toEqual([]);
     const me = await s.bff.handle(s.via('/bff/auth/me', { cookie: session(id) }), s.api);
     expect(me.status).toBe(401);
+  });
+
+  it('answers signed-out at /auth/me and deletes the session when the refresh is refused', async () => {
+    const { id } = await s.signIn();
+    const refreshToken = s.issued.at(-1)?.refresh_token ?? '';
+    await s.mock.app.request('/revoke', {
+      method: 'POST',
+      headers: { authorization: `Basic ${Buffer.from(`ka-host:${SECRET}`).toString('base64')}` },
+      body: new URLSearchParams({ token: refreshToken }),
+    });
+    s.advance(300_000);
+    const me = await s.bff.handle(s.via('/bff/auth/me', { cookie: session(id) }), s.api);
+    expect(me.status).toBe(401);
+    expect(((await me.json()) as { type: string }).type).toContain('signed-out');
+    expect(s.setCookies(me).join()).toContain(`${sessionCookie}=;`);
+    expect(await s.sessions.get(ORG_A, sessionIdHash(id))).toBeUndefined();
+  });
+
+  it('answers 503 at /auth/me and keeps the session when the issuer does not answer', async () => {
+    const deps = s.deps();
+    const bff = createBff({
+      ...deps,
+      fetch: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname === '/token' && down) throw new TypeError('fetch failed');
+        return (deps.fetch ?? fetch)(input, init);
+      },
+    });
+    let down = false;
+    const { id } = await s.signIn(bff);
+    down = true;
+    s.advance(300_000);
+    const me = await bff.handle(s.via('/bff/auth/me', { cookie: session(id) }), s.api);
+    expect(me.status).toBe(503);
+    expect(s.setCookies(me)).toEqual([]);
+    expect(await s.sessions.get(ORG_A, sessionIdHash(id))).toBeDefined();
+  });
+
+  it('names the person at /auth/me by a keyed hash of the subject that stays the same across logins', async () => {
+    const person = async () => {
+      const { id } = await s.signIn();
+      const me = await s.bff.handle(s.via('/bff/auth/me', { cookie: session(id) }), s.api);
+      return ((await me.json()) as { person?: string }).person ?? '';
+    };
+    const first = await person();
+    expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(first).not.toContain(PID);
+    expect(await person()).toBe(first);
+  });
+
+  it('refreshes an expiring session at /auth/me, and leaves a valid one alone', async () => {
+    let updates = 0;
+    const counted = new Proxy(s.sessions, {
+      get: (target, name: keyof BffSessionStore) => {
+        const value = target[name];
+        return typeof value === 'function'
+          ? (...args: unknown[]) => {
+              if (name === 'update') updates += 1;
+              return (value as (...a: unknown[]) => unknown).apply(target, args);
+            }
+          : value;
+      },
+    });
+    const bff = createBff(s.deps(counted));
+    const { id } = await s.signIn(bff);
+    const refreshes = () =>
+      s.calls.filter((c) => new URLSearchParams(c.body).get('grant_type') === 'refresh_token');
+    const valid = await bff.handle(s.via('/bff/auth/me', { cookie: session(id) }), s.api);
+    expect(valid.status).toBe(200);
+    expect(refreshes()).toHaveLength(0);
+    expect(updates).toBe(0);
+    s.advance(300_000);
+    const expiring = await bff.handle(s.via('/bff/auth/me', { cookie: session(id) }), s.api);
+    expect(expiring.status).toBe(200);
+    expect(refreshes()).toHaveLength(1);
+    expect(updates).toBe(1);
   });
 });
 

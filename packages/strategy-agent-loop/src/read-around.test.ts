@@ -96,6 +96,46 @@ describe('read_chunks around a hit', () => {
     expect(source?.text).not.toMatch(/page=/);
   });
 
+  it('a read around a hit in a file whose units are sections gives no page, nor a page heading', async () => {
+    const sections: PartsAround = {
+      parts: [
+        { seq: 3, text: 'Høringsfrist', regions: [{ unit: 2 }] },
+        { seq: 4, text: 'Fristen er 1. mars.', regions: [{ unit: 2 }] },
+        { seq: 6, text: 'Om tiltaket', regions: [{ unit: 3 }] },
+      ],
+      units: [
+        { unit: 2, label: null, kind: 'section' },
+        { unit: 3, label: null, kind: 'section' },
+      ],
+      cut: false,
+    };
+    const fake = retrieval(
+      { readParts: async () => sections },
+      new Map([['c1', chunk(1, { content: 'Fristen er 1. mars.' })]]),
+    );
+    const out = await run({
+      retrieval: fake.impl,
+      config: { ...baseConfig, strategy: { ...baseConfig.strategy, sources: 'read' } },
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['frist'] })]),
+            () =>
+              result('', [call('read_chunks', { around: { chunk_id: 'c1', read: 'section' } })]),
+            () => result('Ferdig.'),
+          ],
+          read: [() => readSignal('support-found')],
+        },
+      },
+    });
+    const text = toolMessages(out.loops[2])[1] ?? '';
+    expect(text).toContain('Fristen er 1. mars.');
+    expect(text).not.toMatch(/page=/);
+    const source = out.sources.find((s) => s.chunkId === 'c1');
+    expect(source?.page).toBeUndefined();
+    expect(source?.pageEnd).toBeUndefined();
+  });
+
   it('a read around a hit charges the read budget for the text the agent sees, headings included', async () => {
     const { out } = readAround(async () => around);
     const text = toolMessages((await out).loops[2])[1] ?? '';

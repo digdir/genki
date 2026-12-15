@@ -147,14 +147,14 @@ export const expectAccessible = (root: HTMLElement = document.body) => {
 export const renderLive = async (
   hash: string,
   extras: Parameters<typeof mockFetch>[4] = {},
-  override?: (url: string, method: string) => Response | undefined,
+  override?: (url: string, method: string, init?: RequestInit) => Response | undefined,
 ) => {
   const urls: string[] = [];
   const base = mockFetch(undefined, undefined, undefined, undefined, extras);
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     urls.push(url);
-    return override?.(url, init?.method ?? 'GET') ?? base(input, init);
+    return override?.(url, init?.method ?? 'GET', init) ?? base(input, init);
   };
   const auth = mockAnsattporten(kari);
   await auth.login();

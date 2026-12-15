@@ -1,7 +1,14 @@
 import { defineNamespace } from '@genai/i18n';
 
 export const studio = defineNamespace({
+  deleteDemo: 'Slett demo',
+  deleteFailed: 'Kunne ikke slette demoen.',
+  deleteRecordingOpen:
+    'Demoen har et opptak som ikke er ferdig. Avbryt opptaket før du sletter demoen.',
+  deleteText: 'Filmene og opptakene av demoen blir også fjernet.',
+  deleteTitle: 'Slette «{title}»?',
   newFilm: 'Ny film',
+  reasonDelete: 'Slettet demoen i studioet',
   stateDraft: 'Utkast',
   sort: 'Sorter',
   sortRecent: 'Sist tatt opp',
@@ -80,6 +87,7 @@ export const studio = defineNamespace({
   advanced: 'Avansert',
   appConsole: 'Konsollen',
   appPortal: 'Portalen',
+  appServiceApp: 'Tjenestens app',
   askPlaceholder: 'Si hva som skal endres',
   askScene: 'Hva skal endres i scene {n}?',
   cancel: 'Avbryt',
@@ -119,6 +127,17 @@ export const studio = defineNamespace({
   briefRefusedPlain: 'Regissøren kunne ikke ta imot meldingen. Se over den og send på nytt.',
   draftInvalid:
     'Utkastet brøt reglene for en film, så ingenting ble lagret. Prøv igjen, eller gjør beskrivelsen kortere.',
+  draftInvalidRules: 'Utkastet brøt disse reglene, så ingenting ble lagret. Prøv igjen.',
+  draftRuleScene: 'Scene {n}: {rule}',
+  draftRuleFilm: 'Filmen: {rule}',
+  draftRuleCue: 'et punkt vises på «{cue}», et ord replikken ikke sier',
+  draftRuleScreen: 'viser en skjerm appen ikke har',
+  draftRuleKeep: 'bygger på en scene filmen ikke har',
+  draftRuleLink: 'har en lenke',
+  draftRuleFocus: 'peker på skjermen på en måte opptakeren ikke kan følge',
+  draftRuleTooLong: 'har en tekst som er for lang',
+  draftRuleOther: 'følger ikke formatet for en film',
+  draftRulesMore: 'og {count} til',
   lineOfScene: 'Replikk, scene {n}',
   listenFailed: 'Kunne ikke spille av replikken.',
   messageToDirector: 'Melding til regissøren',

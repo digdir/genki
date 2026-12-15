@@ -102,3 +102,35 @@ describe('a gate in report mode', () => {
     ]);
   });
 });
+
+describe('the runs a publish gate counts', () => {
+  it('counts neither a run of one split nor a run of one variant, only a run of the whole test set', async () => {
+    const g = noDecrease('report');
+    const runs = new InMemoryEvalRunStore();
+    const saved = (id: string, tested?: EvalRun['tested']) =>
+      runs.save({
+        tenant: '991825827',
+        task: id,
+        service: 'ka',
+        subject: 'subject-b',
+        run: { ...runOf([0.9], id), ...(tested ? { tested } : {}) },
+      });
+    const decide = () =>
+      publishGate({
+        tenant: '991825827',
+        service: 'ka',
+        candidate: 'subject-b',
+        evaluation: { testSets: ['gullsett'], gates: [g.id] },
+        runs,
+        registry: new Map([[g.id, g]]),
+      });
+    await saved('split', { version: 1, split: 'open' });
+    await saved('variant', { version: 1, variant: 'kort' });
+    const partial = await decide();
+    await saved('whole');
+    const whole = await decide();
+
+    expect(partial.runs).toEqual([]);
+    expect(whole.runs).toEqual([{ testSet: 'gullsett', run: 'whole' }]);
+  });
+});

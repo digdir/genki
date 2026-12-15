@@ -102,10 +102,23 @@ export interface ServiceSpec {
   strategy: StrategyRef;
   knowledge?: {
     datasets?: DatasetRef[];
+    /** Read as `uploads.conversation`, which replaces it (#1170); never written on. */
     runtimeDocuments?: boolean;
     retrieval?: Record<string, unknown>;
     reranker?: string;
   };
+  /** Where a person's uploads go (ADR 0077). */
+  uploads?: {
+    /** Takes files sent with a question, kept for the conversation (#1170). */
+    conversation?: boolean;
+    /** Each person keeps their own documents, «Dine dokumenter». */
+    kept?: boolean;
+    /** Documents in a person's projects; left out, it follows `kept` (#1374). */
+    projectDocuments?: boolean;
+    keptTurns?: 'hidden' | 'visible';
+  };
+  /** Memory across conversations (ADR 0088); absent means off. */
+  memory?: { about?: boolean; learn?: boolean; retentionDays?: number; model?: string };
   tools?: ToolRef[];
   skills?: string[];
   model: {

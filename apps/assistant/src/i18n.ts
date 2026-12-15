@@ -15,9 +15,16 @@ export const nb = defineCatalogue({
     signInUnavailable: 'Innlogging er ikke satt opp her.',
     signOut: 'Logg ut',
     signedIn: 'Innlogget',
+    signedOutTitle: 'Du er logget ut',
+    signInAgain: 'Logg inn igjen',
     noLayout: 'Tjenesten har ikke noe oppsett for assistenten.',
     pageMissing: 'Siden finnes ikke.',
     backTo: 'Tilbake til {name}',
+    guestLine: 'Du er gjest. Tjenesten tilhører {owner}.',
+    guestLineNoOwner: 'Du er gjest i denne tjenesten.',
+    previewOnlyFramed: 'Forhåndsvisningen vises bare i portalen.',
+    previewOnlyFramedDetail: 'Åpne tjenesten i portalen, og velg «Prøv» i Utforming.',
+    previewMain: 'Tjenesten i forhåndsvisningen',
   },
 });
 
@@ -35,9 +42,16 @@ export const en = {
     signInUnavailable: 'Logging in is not set up here.',
     signOut: 'Log out',
     signedIn: 'Signed in',
+    signedOutTitle: 'You are logged out',
+    signInAgain: 'Log in again',
     noLayout: 'The service has no layout for the assistant.',
     pageMissing: 'The page does not exist.',
     backTo: 'Back to {name}',
+    guestLine: 'You are a guest. The service belongs to {owner}.',
+    guestLineNoOwner: 'You are a guest in this service.',
+    previewOnlyFramed: 'The preview is shown only in the portal.',
+    previewOnlyFramedDetail: 'Open the service in the portal, and choose «Try» in Design.',
+    previewMain: 'The service in the preview',
   },
 } satisfies Translation<typeof nb>;
 

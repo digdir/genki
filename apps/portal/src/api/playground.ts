@@ -1,3 +1,4 @@
+import type { Figure } from '@genai/contracts/figures';
 import type { ApiContext } from '../api';
 import type { Problem, Residency, TimelineStep } from '../types';
 import { ApiError } from './error';
@@ -137,8 +138,15 @@ export interface PlaygroundOptions {
 export type PlaygroundFile =
   string | { name: string; mediaType?: string; data: string } | { name?: string; sample: true };
 
+/** A file sent with a question in the builder's preview, as `genai_documents` takes one (#1170). */
+export interface PlaygroundQuestionFile {
+  name: string;
+  mediaType: string;
+  data: string;
+}
+
 export type PlaygroundInput =
-  | { text: string }
+  | { text: string; files?: PlaygroundQuestionFile[] }
   | { file: PlaygroundFile }
   | { fields: Record<string, string | number | string[]>; text?: string };
 
@@ -164,6 +172,8 @@ export interface PlaygroundRunRequest {
   input: PlaygroundInput;
   history?: PlaygroundHistoryTurn[];
   answerLanguage?: 'nb' | 'nn' | 'en';
+  /** Documents of the reader's filter the person took out, left out of every search. */
+  leftOut?: string[];
 }
 
 export interface PlaygroundSource {
@@ -176,12 +186,19 @@ export interface PlaygroundSource {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in (issue 1351). */
+  elementId?: string;
   document?: string;
   position?: number;
   excerpt?: string;
   version?: string | number;
   publishedAt?: string;
+  tool?: string;
   score?: number;
+  /** `lookup` for a source from a tool's own data, «Oppslag» in «Kilder» (#758). */
+  kind?: 'lookup';
+  /** Whose data a lookup is and under which licence, as `/v1` gives it. */
+  credit?: { text: string; licence?: string; url?: string };
 }
 
 export interface PlaygroundSearchNote {
@@ -206,6 +223,7 @@ export interface PlaygroundResult {
   citations?: PlaygroundCitation[];
   /** The excerpt each `[N]` cites; left out when no `[N]` names an excerpt among the sources. */
   markers?: PlaygroundMarker[];
+  figures?: Figure[];
   byModel?: PlaygroundModelUsage[];
   clarification?: PlaygroundClarification;
   steps?: TimelineStep[];

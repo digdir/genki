@@ -54,11 +54,17 @@ const convertFields = {
  */
 const docling = { converter: z.literal('docling') };
 const parts = { parts: z.literal(true) };
+/**
+ * An HTML file's parts, derived from the page's bytes the index job kept in Blob storage (issue
+ * 1306): only ever a parts job.
+ */
+const html = { converter: z.literal('html') };
 const convertPayload = z.union([
   z.strictObject(convertFields),
   z.strictObject({ ...convertFields, ...docling }),
   z.strictObject({ ...convertFields, ...parts }),
   z.strictObject({ ...convertFields, ...docling, ...parts }),
+  z.strictObject({ ...convertFields, ...html, ...parts }),
 ]);
 const documentPayload = z.strictObject({ run: id, tenant, generation: id, record: id });
 /**
@@ -108,11 +114,12 @@ export interface SeedTarget {
 
 const retried = { retryLimit: 2, retryDelaySeconds: 30, retryBackoff: true } as const;
 
+/** Six hours: a full CELLAR listing took about 110 minutes on 5 December 2026 (issue 1404). */
 export const knowledgeIngestQueue = defineQueue({
   name: 'knowledge.ingest',
   policy: 'exclusive',
   payload: runPayload,
-  expireInSeconds: 2 * hour,
+  expireInSeconds: 6 * hour,
   heartbeatSeconds: minute,
   ...retried,
   deadLetter: true,

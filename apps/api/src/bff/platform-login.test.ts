@@ -40,7 +40,7 @@ const PID = '12345678901';
 const PLATFORM_CLIENT = 'genki-platform-login';
 const PLATFORM_SECRET = 'platform-secret-value';
 const OWN_SECRET = 'own-secret-value';
-const LOGIN_HOST = 'login.apps.genki-test.digdir.cloud';
+const LOGIN_HOST = 'login.apps.genki.digdir.cloud';
 const start = Date.parse('2026-11-19T10:00:00Z');
 const SUBJECT_KEY = new Uint8Array(32).fill(7);
 const MEMBER_GROUP = '789b5488-39ec-47b3-9217-840e5cd957fd';
@@ -695,6 +695,18 @@ describe('the subject of a platform login', () => {
     const first = await principalOn('ka.example.no');
     const again = await principalOn('ka.example.no');
     expect(again.subject).toBe(first.subject);
+  });
+
+  it('a person gets a different `person` at /auth/me on each hosted Client of the platform login', async () => {
+    const personOn = async (host: string) => {
+      const { id } = await s.signIn(host);
+      const me = await s.via('/bff/auth/me', host, `${sessionCookie}=${id}`);
+      return ((await me.json()) as { person?: string }).person;
+    };
+    const onKa = await personOn('ka.example.no');
+    expect(onKa).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await personOn('nynorsk.example.no')).not.toBe(onKa);
+    expect(await personOn('ka.example.no')).toBe(onKa);
   });
 
   it('a remote backend never receives the Ansattporten subject of a platform login', async () => {

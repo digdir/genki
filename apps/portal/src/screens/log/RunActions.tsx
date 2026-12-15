@@ -7,15 +7,15 @@ import { useT, type PlainKey } from '../../i18n';
 import { useRights } from '../../Shell';
 import type { TaskRow } from '../../types';
 
-type Action = 'approve' | 'reject' | 'stop';
+export type RunAction = 'approve' | 'reject' | 'stop';
 
-const titles: Record<Action, PlainKey> = {
+const titles: Record<RunAction, PlainKey> = {
   approve: 'runActions.approveTitle',
   reject: 'runActions.rejectTitle',
   stop: 'runActions.stopTitle',
 };
 
-const done: Record<Action, PlainKey> = {
+const done: Record<RunAction, PlainKey> = {
   approve: 'runActions.approved',
   reject: 'runActions.rejected',
   stop: 'runActions.stopped',
@@ -57,11 +57,11 @@ export const RunActions = ({
   api: ApiClient;
   tenant: string;
   row: TaskRow;
-  onChanged: () => void;
+  onChanged: (action: RunAction) => void;
 }) => {
   const t = useT();
   const rights = useRights();
-  const [action, setAction] = useState<Action>();
+  const [action, setAction] = useState<RunAction>();
   const [reason, setReason] = useState('');
   const [showError, setShowError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -78,7 +78,7 @@ export const RunActions = ({
   if (message) return <Done text={t(message)} />;
   if (!canAct || (!waiting && !stoppable)) return null;
 
-  const open = (next: Action) => {
+  const open = (next: RunAction) => {
     setAction(next);
     setReason('');
     setShowError(false);
@@ -105,7 +105,7 @@ export const RunActions = ({
         );
       setMessage(done[action]);
       setAction(undefined);
-      onChanged();
+      onChanged(action);
     } catch (error) {
       setFailure(failureOf(error));
     } finally {

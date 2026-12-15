@@ -13,12 +13,12 @@ import {
   type TriggerRunTally,
 } from '@genai/jobs';
 import type { Context } from 'hono';
-import { enterTenant } from './access.js';
+import { enterTenant, refusedAnyRight } from './access.js';
 import { actorOf, type AdminHandler, type AdminOutcome } from './admin.js';
 import { appendVersion, serialized, type ConfigEntryStore } from './config-store.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
-import { rightRefused, seesUsage, type Right } from './rights.js';
+import { rightRefused, runLogReaders, seesUsage, type Right } from './rights.js';
 import { documentTriggerRoutes } from './triggers-openapi.js';
 
 export type TriggerStatus = 'active' | 'failing' | 'paused';
@@ -201,7 +201,7 @@ export const triggersModule: PlatformModuleFactory = (deps) => {
     handlers,
     mount: (app, mounted) => {
       documentTriggerRoutes(app);
-      const entered = async (c: Context, right: Right) => {
+      const entered = async (c: Context, right?: Right) => {
         const principal = await mounted.authenticate(c.req.raw);
         if (!principal) return { response: problem(c, 401, 'Unauthorized') };
         const tenant = c.req.param('tenant') ?? '';
@@ -217,8 +217,10 @@ export const triggersModule: PlatformModuleFactory = (deps) => {
       });
 
       app.get('/tenants/:tenant/triggers/:id/runs', async (c) => {
-        const guard = await entered(c, 'use-services');
+        const guard = await entered(c);
         if ('response' in guard) return guard.response;
+        const lacking = refusedAnyRight(c, guard.principal, guard.tenant, runLogReaders);
+        if (lacking) return lacking;
         const id = c.req.param('id') ?? '';
         const trigger = (await list(guard.tenant)).find((t) => t.id === id);
         if (!trigger) return problem(c, 404, 'Not found');

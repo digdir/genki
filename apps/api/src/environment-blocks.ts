@@ -19,6 +19,7 @@ import { blockSpecOf, mayUseEdition } from './interface-blocks.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 import { rightRefused } from './rights.js';
 import { serviceDrafts } from './service-drafts.js';
+import { serviceLock } from './service-lock.js';
 import {
   environmentsOf,
   environmentViews,
@@ -121,6 +122,7 @@ export const environmentBlocksModule: PlatformModuleFactory = (deps) => {
   const entries = deps.configEntries;
   const store = deps.definitions;
   const writes = environmentWrites(entries);
+  const lock = serviceLock(entries);
   const drafts = serviceDrafts(entries, store);
 
   const usableEdition = async (
@@ -384,22 +386,24 @@ export const environmentBlocksModule: PlatformModuleFactory = (deps) => {
               action,
               { tenant, reason, id, environment, block: name },
               async () => {
-                await appendVersion(entries, {
-                  kind: serviceEnvironmentsKind,
-                  scope: tenant,
-                  id,
-                  spec: {
-                    environments: after,
-                    change: {
-                      action: mode === 'promote' ? 'promoted' : 'rolled-back',
-                      environment,
-                      block,
+                await lock(tenant, id, () =>
+                  appendVersion(entries, {
+                    kind: serviceEnvironmentsKind,
+                    scope: tenant,
+                    id,
+                    spec: {
+                      environments: after,
+                      change: {
+                        action: mode === 'promote' ? 'promoted' : 'rolled-back',
+                        environment,
+                        block,
+                      },
                     },
-                  },
-                  deleted: onlyProd,
-                  by: actorOf(acting.actor ?? acting),
-                  reason,
-                });
+                    deleted: onlyProd,
+                    by: actorOf(acting.actor ?? acting),
+                    reason,
+                  }),
+                );
                 return {
                   value: null,
                   target: `service:${tenant}/${id}`,

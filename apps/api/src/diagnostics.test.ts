@@ -16,6 +16,15 @@ const signal = new AbortController().signal;
 const people: Record<string, Principal> = {
   operator: { kind: 'operator', issuer: 'test', subject: 'drift' },
   kari: { kind: 'employee', issuer: 'test', subject: 'kari', tenant },
+  ola: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'ola',
+    tenant,
+    authorizedFor: [{ org: tenant, actions: ['use-services'] }],
+  },
+  per: { kind: 'employee', issuer: 'test', subject: 'per', tenant: other },
+  ingrid: { kind: 'employee', issuer: 'test', subject: 'ingrid', tenant },
 };
 
 const compiled = (
@@ -23,6 +32,7 @@ const compiled = (
   id: string,
   knowledge: Record<string, unknown>,
   strategy: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {},
 ): CompiledCapability =>
   ({
     capability: {
@@ -33,6 +43,7 @@ const compiled = (
         settings: {},
         model: { primary: 'test/model', tenant: owner },
         knowledge,
+        ...extra,
       },
       grants: [],
     },
@@ -52,7 +63,7 @@ const noticeEvent = (seq: number, data: Record<string, unknown>): Event => ({
   actor: { kind: 'strategy', id: 'agent-loop' } as Event['actor'],
 });
 
-const boot = async () => {
+const boot = async (kept: string[] = [], keptTurns: 'hidden' | 'visible' = 'hidden') => {
   const engine = memoryEngine();
   const knowledge = new KnowledgeRouter({
     catalog: {
@@ -93,6 +104,7 @@ const boot = async () => {
       id: 't1',
       tenant,
       service: { capability: { id: `${tenant}/svar/default`, version: '3' } },
+      principal: { kind: 'employee', id: JSON.stringify(['test', 'ingrid']) },
     } as Task,
     t2: {
       id: 't2',
@@ -125,6 +137,22 @@ const boot = async () => {
       ],
     }),
     noticeEvent(4, { kind: 'read', chunks: [{ id: 'e', document: 'd4', position: 0 }] }),
+    {
+      ...noticeEvent(5, {}),
+      type: 'kernel.result',
+      data: [
+        {
+          mime: 'text/plain',
+          body: { kind: 'text', text: 'Svar [1][2].' },
+          meta: {
+            citations: [
+              { index: 1, chunkId: 'e' },
+              { index: 2, chunkId: 'a' },
+            ],
+          },
+        },
+      ],
+    },
   ];
   const app = new Hono();
   mountDiagnostics(app, {
@@ -138,6 +166,7 @@ const boot = async () => {
             retrieval: { maxPerDocument: 2, autoFilter: { enabled: false } },
           },
           { search: { displayLimit: 2 } },
+          { uploads: { kept: true, keptTurns } },
         ),
         compiled(other, 'hemmelig-svar', { datasets: [{ dataset: `${other}/hemmelig` }] }),
       ],
@@ -152,6 +181,8 @@ const boot = async () => {
     authenticate: async (request) =>
       people[request.headers.get('authorization')?.replace('Bearer ', '') ?? ''],
     access: tenantAccess,
+    keptTurns: async (_tenant, tasks) =>
+      new Set(tasks.map((t) => t.id).filter((id) => kept.includes(id))),
   });
   const send = async (
     method: string,
@@ -289,6 +320,61 @@ describe('operator diagnostics', () => {
     ]);
   });
 
+  it('attribution gives the chunks the answer cites as the last stage of the funnel', async () => {
+    const { send } = await boot();
+    const res = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t1/attribution`);
+    expect(res.body.cited).toEqual([
+      { chunkId: 'e', document: 'd4', position: 0 },
+      { chunkId: 'a', document: 'd1', position: 0 },
+    ]);
+  });
+
+  it('attribution is open to someone who manages services in the organisation that owns the run', async () => {
+    const { send } = await boot();
+    const res = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t1/attribution`, {
+      who: 'kari',
+    });
+    expect(res.status).toBe(200);
+    expect((res.body.read as { chunkId: string }[]).map((h) => h.chunkId)).toEqual(['a', 'e']);
+  });
+
+  it('attribution refuses a member without manage-services', async () => {
+    const { send } = await boot();
+    const res = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t1/attribution`, {
+      who: 'ola',
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it('attribution refuses someone from another organisation, by its path or by a run id', async () => {
+    const { send } = await boot();
+    const ours = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t1/attribution`, {
+      who: 'per',
+    });
+    const throughOwn = await send('GET', `/tenants/${other}/diagnostics/tasks/t1/attribution`, {
+      who: 'per',
+    });
+    expect(ours.status).toBe(404);
+    expect(throughOwn.status).toBe(404);
+    expect(throughOwn.body).not.toHaveProperty('read');
+  });
+
+  it('attribution never shows an operator a run that read a kept document', async () => {
+    const { send } = await boot(['t1'], 'visible');
+    const res = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t1/attribution`);
+    expect(res.status).toBe(404);
+  });
+
+  it('attribution shows a run that read a kept document to its starter, and to a colleague only when the service shows kept turns', async () => {
+    const path = `/tenants/${tenant}/diagnostics/tasks/t1/attribution`;
+    const hidden = await boot(['t1']);
+    const visible = await boot(['t1'], 'visible');
+
+    expect((await hidden.send('GET', path, { who: 'ingrid' })).status).toBe(200);
+    expect((await hidden.send('GET', path, { who: 'kari' })).status).toBe(404);
+    expect((await visible.send('GET', path, { who: 'kari' })).status).toBe(200);
+  });
+
   it('attribution refuses a task from another tenant', async () => {
     const { send } = await boot();
     const res = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t2/attribution`);
@@ -307,5 +393,27 @@ describe('stage attribution', () => {
     );
 
     expect(attribution.displayed.map((h) => h.chunkId)).toEqual(['d3-c']);
+  });
+
+  it('counts the chunks a read-document step read as read, not as found by a search', () => {
+    const notice = (data: Record<string, unknown>) => ({ type: 'kernel.notice', data }) as Event;
+
+    const attribution = stageAttribution(
+      [
+        notice({ kind: 'retrieval', queries: ['x'], hits: [{ id: 'd1-c', document: 'd1' }] }),
+        notice({
+          kind: 'retrieval',
+          hits: [
+            { id: 'd1-a', document: 'd1', position: 0 },
+            { id: 'd1-c', document: 'd1', position: 2 },
+          ],
+        }),
+      ],
+      10,
+    );
+
+    expect(attribution.searches).toHaveLength(1);
+    expect(attribution.pool.map((h) => h.chunkId)).toEqual(['d1-c']);
+    expect(attribution.read.map((h) => h.chunkId)).toEqual(['d1-a', 'd1-c']);
   });
 });

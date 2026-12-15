@@ -143,6 +143,18 @@ export const datasetsOfDefinition = (definition: unknown): string[] => {
   });
 };
 
+/** The file types a question's files may have: `runtimeDocumentTypes` in the API reads the same. */
+export const documentTypes: readonly string[] = [
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'application/json',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/html',
+  'application/xhtml+xml',
+];
+
 /** A draft's `/v1/models` rows as genki would list them; the datasets' fields from `filtersOf`. */
 export const modelRowsFromDefinition = (
   definition: unknown,
@@ -170,6 +182,10 @@ export const modelRowsFromDefinition = (
       })),
     };
   });
+  // `takesConversationFiles`, read the same way; every type genki reads, not `input.accepts` (#1312).
+  const takesFiles =
+    knowledge.runtimeDocuments === true || record(spec.uploads).conversation === true;
+  const documents = takesFiles ? [...documentTypes] : [];
   const variants =
     Array.isArray(spec.variants) && spec.variants.length > 0 ? spec.variants : ['default'];
   return variants.flatMap((variant, at) => {
@@ -183,7 +199,9 @@ export const modelRowsFromDefinition = (
         _service_title: text(metadata.name) ?? service,
         _pickable: chat && record(variant).chat !== false,
         ...(at === 0 && chat ? { _chat: true } : {}),
-        ...(knowledge.runtimeDocuments === true ? { _documents: {} } : {}),
+        // `takesConversationFiles` in @genai/definitions, read the same way: the new field or the
+        // old one it replaces (#1170).
+        ...(takesFiles ? { _documents: { accepts: documents } } : {}),
         ...(datasets.length > 0 ? { _datasets: datasets } : {}),
       },
     ];
@@ -211,8 +229,6 @@ export const needMet = (facts: ServiceFacts, need: Need): boolean => {
       return facts.chat;
     case 'service:datasets|documents':
       return facts.datasets.length > 0 || facts.documents;
-    case 'service:documents':
-      return facts.documents;
     case 'service:filter-fields':
       return facts.datasets.some((dataset) => dataset.filterFields.length > 0);
     case 'service:steps':
@@ -227,8 +243,6 @@ export const needMet = (facts: ServiceFacts, need: Need): boolean => {
       return facts.channels.includes('feedback');
     case 'component:sources|document-view':
       return true;
-    case 'genki:projects':
-      return false;
   }
 };
 

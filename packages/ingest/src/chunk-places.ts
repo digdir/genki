@@ -1,5 +1,10 @@
 import { shortHash } from '@genai/valuehash';
-import type { IndexChunk, IndexDocument } from '@genai/port-knowledge';
+import type {
+  ConversionPart,
+  ConversionUnit,
+  IndexChunk,
+  IndexDocument,
+} from '@genai/port-knowledge';
 import { markerPageSeparator } from './converter.js';
 import type { PartsChunk } from './parts-unit.js';
 import type { SourceDocument, SourceFile } from './pipeline.js';
@@ -103,17 +108,19 @@ interface Place {
  * Gives each chunk of a document its file, the pages it spans, its heading path and its id in the
  * knowledge database. Chunks are cut from each file's joined pages as before; a chunk is found in
  * its text by all its lines in order, so a running header on every page does not place it on an
- * earlier page, and one that cannot be found takes the place of the chunk before it.
+ * earlier page, and one that cannot be found takes the place of the chunk before it, or the start of
+ * text `firstText` when it is the first.
  */
 export const placeChunks = (
   doc: IndexDocument,
   source: Pick<SourceDocument, 'texts' | 'files'>,
+  firstText = 0,
 ): IndexDocument => {
   const texts = source.texts;
   const starts = texts.map((text, i) => pageStarts(source.files?.[i]?.pages ?? [text]));
   const sourceLines = texts.map(linesAt);
-  let cursor = { text: 0, line: 0 };
-  let last: Place = { text: 0, from: 1, to: 1 };
+  let cursor = { text: firstText, line: 0 };
+  let last: Place = { text: firstText, from: 1, to: 1 };
   const place = (chunk: IndexChunk): Place => {
     const own = lines(chunk.text);
     const first = own[0];
@@ -166,6 +173,59 @@ export const placeChunks = (
   return { ...doc, chunks, phrases };
 };
 
+/** A chunk's metadata key for its element's id; no document field may use it (issue 1351). */
+export const elementIdKey = 'element_id';
+
+/** The id a `CssSelector` starts from, CSS-unescaped, when its first step is `#id`. */
+export const selectorId = (selector: string): string | undefined => {
+  if (!selector.startsWith('#')) return undefined;
+  const chars = [...selector];
+  let id = '';
+  for (let i = 1; i < chars.length; i++) {
+    const char = chars[i] as string;
+    if (char === ' ' || char === '>') break;
+    if (char !== '\\') {
+      id += char;
+      continue;
+    }
+    let hex = '';
+    while (hex.length < 6 && /^[0-9a-fA-F]$/.test(chars[i + 1] ?? '')) hex += chars[++i];
+    if (hex === '') {
+      if (i + 1 < chars.length) id += chars[++i];
+      continue;
+    }
+    if (/^[ \t\n]$/.test(chars[i + 1] ?? '')) i++;
+    const code = Number.parseInt(hex, 16);
+    id +=
+      code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)
+        ? '\uFFFD'
+        : String.fromCodePoint(code);
+  }
+  return id === '' ? undefined : id;
+};
+
+const selectorOfPart = (part: ConversionPart) =>
+  part.regions.find((region) => region.locator?.type === 'CssSelector')?.locator?.value;
+
+/** A chunk's element id: its first part's selector's, else its section heading's own (ADR 0055). */
+export const chunkElementId = (
+  units: readonly ConversionUnit[],
+  seqFrom: number,
+): string | undefined => {
+  const parts = units.flatMap((unit) => unit.parts).filter((p) => p.seq <= seqFrom);
+  const first = parts.find((part) => part.seq === seqFrom);
+  const own = first && selectorOfPart(first);
+  const fromFirst = own === undefined ? undefined : selectorId(own);
+  if (fromFirst !== undefined) return fromFirst;
+  const heading = parts
+    .filter((part) => part.layer === 'body' && part.kind === 'section_header')
+    .sort((a, b) => b.seq - a.seq)[0];
+  const selector = heading && selectorOfPart(heading);
+  if (selector === undefined || !selector.startsWith('#')) return undefined;
+  const id = selectorId(selector);
+  return id !== undefined && selector.indexOf(' > ') === -1 ? id : undefined;
+};
+
 /** A chunk made from a file's parts, by the file's place in its document. */
 export interface PlacedPartsChunk {
   file: number;
@@ -174,8 +234,10 @@ export interface PlacedPartsChunk {
 
 /**
  * Gives each chunk made from parts its file, pages, heading path, conversion, parts and span, which
- * its parts give, and its id with its first page (ADR 0055, "Chunks and reads"). `placed` holds the
- * document's chunks in their order.
+ * its parts give, and its id with its first unit (ADR 0055, "Chunks and reads"). Only a file whose
+ * units are pages gives its chunks a page: a section, a Word file's or a web page's, is cited by its
+ * heading (issue 1277), and its number stays in the id only. `placed` holds the document's chunks in
+ * their order.
  */
 export const placePartsChunks = (
   doc: IndexDocument,
@@ -189,19 +251,26 @@ export const placePartsChunks = (
     const parts = file?.parts;
     if (!at || !file || !parts) throw new Error('a chunk from parts has no file with parts');
     const { pageFrom, pageTo, headingPath, seqFrom, seqTo, textStart, textEnd } = at.chunk;
+    const elementId = chunkElementId(parts.units, seqFrom);
+    const contextLine = at.chunk.contextLine
+      ? [doc.title?.trim(), ...headingPath].filter((t) => t !== undefined && t !== '').join(' > ')
+      : '';
     return {
       ...chunk,
       id: knowledgeChunkId(doc.id, file.sha256 ?? file.name, pageFrom, chunk.position),
       file: file.name,
       ...(file.sha256 ? { fileSha256: file.sha256 } : {}),
-      pageFrom,
-      pageTo,
+      ...(parts.units.some((unit) => unit.kind === 'page') ? { pageFrom, pageTo } : {}),
       ...(headingPath.length > 0 ? { headingPath } : {}),
       conversion: parts.conversion,
       seqFrom,
       seqTo,
       textStart,
       textEnd,
+      ...(contextLine ? { contextLine } : {}),
+      ...(elementId === undefined
+        ? {}
+        : { metadata: { ...chunk.metadata, [elementIdKey]: elementId } }),
     };
   }),
 });

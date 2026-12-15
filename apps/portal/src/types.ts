@@ -120,6 +120,9 @@ export interface TimelineStep {
   finishReason?: string;
   refusalCategory?: string;
   iteration?: number;
+  phase?: string;
+  phaseTitle?: string;
+  role?: 'planner' | 'checker';
   warning?: true;
   raw?: unknown;
 }
@@ -165,6 +168,8 @@ export interface ModelOption {
   parameters?: {
     temperature?: { mode: 'unsupported' } | { mode: 'fixed'; value: number | string };
   };
+  available?: boolean;
+  reason?: 'not_allowed' | 'requires_approval';
 }
 
 export interface DatasetSummary {
@@ -268,9 +273,11 @@ export interface EvalRunSummary {
 }
 
 export interface FeedbackItem {
-  task?: string;
+  service?: string;
+  question?: string;
   rating: 'up' | 'down';
   comment?: string;
+  reasons?: string[];
   at: string;
 }
 
@@ -320,7 +327,7 @@ export interface UsageTotals {
 export type UsageSourceId = 'genki' | 'gateway';
 
 export interface TaskActor {
-  kind: 'person' | 'api-key' | 'system';
+  kind: 'person' | 'api-key' | 'system' | 'guest';
   id?: string;
   name?: string;
 }

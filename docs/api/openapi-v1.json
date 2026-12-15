@@ -206,7 +206,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`spec.interface`: the layout, the menu and the pages; `theme`: the effective theme of that version in the environment, `{ css: \"/v1/themes/{hash}.css\", colorScheme, shell }`, or `null` for Digdir's default; `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`; and `looks`, null when no built-in edition the layout pins has a look: `css`, the public stylesheet `/v1/looks/{sha256}.css` of their variables (null when they only change words), and `blocks`, the variables and own words keyed by the built-in block they draw, as `BuiltInLooks`; and `assembly`: this deploy's `version`, its `script` and its `styles`, each at `/v1/assembly/{sha256}.{js|css}`, for a frontend that draws the assistant with genki's own code",
+            "description": "`spec.interface`: the layout, the menu and the pages; `theme`: the effective theme of that version in the environment, `{ css: \"/v1/themes/{hash}.css\", colorScheme, shell }` and `decorations: { christmas, until }` when the service turns them on, or `null` for Digdir's default; `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`; and `looks`, null when no built-in edition the layout pins has a look: `css`, the public stylesheet `/v1/looks/{sha256}.css` of their variables (null when they only change words), and `blocks`, the variables and own words keyed by the built-in block they draw, as `BuiltInLooks`; and `assembly`: this deploy's `version`, its `script` and its `styles`, each at `/v1/assembly/{sha256}.{js|css}`, for a frontend that draws the assistant with genki's own code; and `ownDocuments`: `{ maxBytes }`, only when the service has `uploads.kept` on, its technique searches (not single-call or remote-agent) and this genki keeps documents, for «Dine dokumenter»; and `projectDocuments`: `{ maxBytes }`, only when the service has `uploads.projectDocuments` on (left out, it follows `uploads.kept`), its technique searches and this genki keeps documents, for «Egne dokumenter» in projects",
             "content": {
               "application/json": {
                 "schema": {
@@ -274,7 +274,7 @@
     },
     "/v1/sessions": {
       "get": {
-        "summary": "Open a live session on a service whose way of working is live-session@1",
+        "summary": "Open a live session on a service whose strategy is live-session@1",
         "parameters": [
           {
             "schema": {
@@ -385,7 +385,7 @@
             }
           },
           "400": {
-            "description": "invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable",
+            "description": "invalid_input, invalid_filters, invalid_version, invalid_environment, invalid_documents, documents_not_accepted, missing_model, missing_messages, invalid_messages, invalid_conversation_id, invalid_overrides, no_dataset_scope, conversations_unavailable, live_only, invalid_plan, invalid_refine, invalid_keep, invalid_left_out, invalid_research, research_off, invalid_mode, mode_off",
             "content": {
               "application/json": {
                 "schema": {
@@ -405,7 +405,7 @@
             }
           },
           "403": {
-            "description": "The credential may not reach the service or dataset",
+            "description": "agent_disabled, agent_not_authorized, mode_not_authorized, dataset_not_authorized, environment_not_authorized",
             "content": {
               "application/json": {
                 "schema": {
@@ -415,7 +415,7 @@
             }
           },
           "404": {
-            "description": "model_not_found, agent_not_found, conversation_not_found",
+            "description": "model_not_found, agent_not_found, mode_not_allowed, conversation_not_found, answer_not_found",
             "content": {
               "application/json": {
                 "schema": {
@@ -425,7 +425,7 @@
             }
           },
           "409": {
-            "description": "version_not_found",
+            "description": "version_not_found, environment_not_found",
             "content": {
               "application/json": {
                 "schema": {
@@ -460,6 +460,31 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/V1Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "mode_limit_reached, research_limit_reached as V1Error; the monthly token quota as application/problem+json with a `retry-after` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1Error"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrontendProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A run that failed without streaming (`invoke_failed`, with `failure_code`), or a question that could not be stored (`internal_error`). A streamed run that fails ends its stream with `finish_reason: \"error\"` and the same `error` object instead.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1RunError"
                 }
               }
             }
@@ -602,6 +627,112 @@
         ]
       }
     },
+    "/v1/tasks/{task}/stream": {
+      "get": {
+        "summary": "Pick up a dropped answer stream where it stopped",
+        "description": "The same `chat.completion.chunk` frames as a streamed `POST /v1/chat/completions`, for a run the caller started there in a conversation. Every frame after the opening one carries its number in the answer as its SSE `id`; send the last one you got as `Last-Event-ID` (or `after`), and the numbered frames up to it are left out. Follows a run on another instance until it ends or 330 s pass, then ends with `failure_code: \"still_running\"`: the run goes on, so read the conversation again later.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "task",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "41"
+            },
+            "required": false,
+            "name": "after",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "As `genai_stream: \"live\"`."
+            },
+            "required": false,
+            "description": "As `genai_stream: \"live\"`.",
+            "name": "live",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "As `genai_steps`."
+            },
+            "required": false,
+            "description": "As `genai_steps`.",
+            "name": "steps",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "last-event-id",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-sent events, ending with `data: [DONE]`.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_event_id: the last event id is not a whole number from 0",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "task_not_found: no such run, another caller or organisation started it, it was not started through /v1, it has no conversation, or its conversation belongs to another `X-User-Id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Frontend"
+        ]
+      }
+    },
     "/v1/tasks/{task}/media/{id}": {
       "get": {
         "summary": "Fetch media an answer returned in `attachments`",
@@ -646,7 +777,7 @@
             }
           },
           "404": {
-            "description": "not_found: no such media, or the caller may not read the run",
+            "description": "not_found: no such media, or the caller may not read the run: another caller or organisation started it, it was not started through /v1, its conversation belongs to another `X-User-Id`, or it has no conversation and the request names an `X-User-Id`",
             "content": {
               "application/json": {
                 "schema": {
@@ -792,6 +923,22 @@
                                 }
                               },
                               "description": "The assistant shell's sizes in CSS pixels a layer sets: the side panels' widths and the main column's floor and reading width, which move where the shell folds its panels"
+                            },
+                            "decorations": {
+                              "type": "object",
+                              "properties": {
+                                "christmas": {
+                                  "type": "boolean"
+                                },
+                                "until": {
+                                  "type": "string",
+                                  "format": "date"
+                                }
+                              },
+                              "required": [
+                                "christmas"
+                              ],
+                              "description": "Only when the service's own layer turns on seasonal decorations: christmas is shown from 1 December to 6 January, and never after until"
                             }
                           },
                           "required": [
@@ -928,6 +1075,196 @@
   },
   "components": {
     "schemas": {
+      "AnswerFigure": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "object",
+            "properties": {
+              "nb": {
+                "type": "string"
+              },
+              "en": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "nb",
+              "en"
+            ]
+          },
+          "table": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "object",
+                      "properties": {
+                        "nb": {
+                          "type": "string"
+                        },
+                        "en": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "nb",
+                        "en"
+                      ]
+                    },
+                    "numeric": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "label"
+                  ]
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "description": "Each row by column key."
+              }
+            },
+            "required": [
+              "columns",
+              "rows"
+            ]
+          },
+          "tree": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "root",
+              "items"
+            ],
+            "description": "When the data is a unit and the units under it."
+          },
+          "chart": {
+            "type": "object",
+            "properties": {
+              "bars": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ]
+                }
+              },
+              "note": {
+                "type": "object",
+                "properties": {
+                  "nb": {
+                    "type": "string"
+                  },
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "nb",
+                  "en"
+                ]
+              }
+            },
+            "required": [
+              "bars"
+            ],
+            "description": "When the data is one number per row, as horizontal bars."
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "cite": {
+                "type": "object",
+                "properties": {
+                  "nb": {
+                    "type": "string"
+                  },
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "nb",
+                  "en"
+                ]
+              },
+              "credit": {
+                "type": "object",
+                "properties": {
+                  "nb": {
+                    "type": "string"
+                  },
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "nb",
+                  "en"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cite"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "table",
+          "source"
+        ],
+        "description": "A figure drawn from a tool's own data, not written by the model, in bokmål and English. Its number is its place in `figures`, from 1; the answer refers to it as «(figur N)» (ADR 0085)."
+      },
       "Attachment": {
         "type": "object",
         "properties": {
@@ -1036,6 +1373,50 @@
           },
           "genai_steps": {
             "type": "boolean"
+          },
+          "genai_plan": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResearchPlan"
+              },
+              {
+                "description": "A plan a service shows before a long run: sub-questions, scope and format. The user edits it and sends it back as `genai_plan` to start (ADR 0089)."
+              }
+            ]
+          },
+          "genai_refine": {
+            "$ref": "#/components/schemas/RefineRequest"
+          },
+          "genai_follow_ups": {
+            "type": "boolean",
+            "description": "Ask for two or three follow-up questions under the answer, when the service offers them (ADR 0090)."
+          },
+          "genai_research": {
+            "type": "boolean",
+            "description": "Alias for `genai_mode: \"research\"`, kept for callers from before modes (ADR 0091). Refused with `research_off` when the service has no research mode, and with 429 `research_limit_reached` once the login has spent its monthly kroner cap. Sent together with a `genai_mode` that names another mode, refused with `invalid_mode`."
+          },
+          "genai_mode": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "description": "Run this one question in a mode the service's owner listed on the chat block (`modes` in `spec.interface.layout`), such as `research`. The server takes the mode's technique and preset from the service definition only. Refused with `invalid_mode` when it is not a well-formed mode id, with `mode_off` when a well-formed id names no mode the service offers, and with 429 `mode_limit_reached` once the login has spent the mode's monthly kroner cap (ADR 0091)."
+          },
+          "genai_keep": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxItems": 60,
+            "description": "Ids of documents a `screen` step frame listed as dropped that the user added back, at most 60; `screen@1` keeps them without asking its model, and an id that is not among its candidates changes nothing. Else 400 `invalid_keep` (ADR 0089)."
+          },
+          "genai_left_out": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "description": "Ids of documents of the filter's selection the person took out: at most 500 different ids, each 1 to 200 characters once trimmed and not blank; an id given twice counts once. Retrieval leaves them out of every search, as a `not-in-set` filter on the document id would, in the dataset named by `tenant` and `dataset_config_key`, or in every dataset of the service when the question names none. Sent beside `filters`, not inside it. Else 400 `invalid_left_out`."
           },
           "genai_documents": {
             "type": "array",
@@ -1187,6 +1568,37 @@
                     "suffix"
                   ],
                   "description": "The words the marker rests on, found word for word in its excerpt text (W3C TextQuoteSelector). Present only when the model cited sentences of the excerpt."
+                },
+                "quotes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "TextQuoteSelector"
+                        ]
+                      },
+                      "exact": {
+                        "type": "string"
+                      },
+                      "prefix": {
+                        "type": "string"
+                      },
+                      "suffix": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "exact",
+                      "prefix",
+                      "suffix"
+                    ],
+                    "description": "The words the marker rests on, found word for word in its excerpt text (W3C TextQuoteSelector). Present only when the model cited sentences of the excerpt."
+                  },
+                  "description": "Every place the answer cites this excerpt with its own words, when there are two or more; `quote` is the first."
                 }
               },
               "required": [
@@ -1230,11 +1642,72 @@
             },
             "description": "Pages of an attached PDF with no text, such as scanned ones, and pictures, which the answer did not read (ADR 0077)."
           },
+          "searched_documents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "searched",
+                    "reading"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "state"
+              ]
+            },
+            "description": "The conversation's files too big to read whole, which the run searched instead: `searched` once its text could be searched, `reading` when it was still being read and the answer was made without it; a later question then searches it (ADR 0077, #1170). A stream sends it in a chunk just before the one with `finish_reason: stop`."
+          },
+          "figures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnswerFigure"
+            },
+            "description": "Figures under the answer from the tools it used, at most 5. A stream sends them in a chunk of their own before the one with `finish_reason: stop`."
+          },
+          "follow_ups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Follow-up questions the reader can ask next, in the language of the answer, when `genai_follow_ups` was sent. A stream sends them in a chunk of their own before the one with `finish_reason: stop` (ADR 0090)."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ResearchPlan"
+          },
           "no_answer": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when the run found no answer: the text is empty, or it is the service's own words for declining. Show no sources warning, refine choices or follow-ups for it."
           },
           "notice": {
-            "type": "string"
+            "type": "string",
+            "description": "With `no_answer`: the text to show, the service's own decline when it wrote one, else «Fant ikke noe svar.»."
+          },
+          "clarification": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "question",
+              "options"
+            ],
+            "description": "A clarifying question instead of an answer: `question` is also the text, and `options` the choices to offer as buttons, empty when the person should write. A stream sends it in a chunk of its own before the one with `finish_reason: stop`."
           },
           "table": {
             "type": "object",
@@ -1310,6 +1783,53 @@
           "model",
           "choices",
           "ai_generated"
+        ]
+      },
+      "FrontendProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "description": "Same text as `title`; kept for headless-rag clients."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "message"
+              ]
+            }
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status"
         ]
       },
       "InputField": {
@@ -1632,6 +2152,216 @@
           "status"
         ]
       },
+      "RefineRequest": {
+        "type": "object",
+        "properties": {
+          "of": {
+            "type": "string",
+            "description": "The task id of the earlier answer in this conversation."
+          },
+          "ask": {
+            "type": "string",
+            "enum": [
+              "shorter",
+              "longer",
+              "bullets",
+              "table",
+              "scope"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The document type to keep, for `scope`."
+          }
+        },
+        "required": [
+          "of",
+          "ask"
+        ],
+        "description": "Rewrite an earlier answer of this conversation from the excerpts it cited, without a new search; needs `conversation_id` (ADR 0089)."
+      },
+      "ResearchPlan": {
+        "type": "object",
+        "properties": {
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 10
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bodies": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "years": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "answer",
+              "bullets",
+              "table"
+            ]
+          },
+          "depth": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "thorough"
+            ]
+          },
+          "estimateSeconds": {
+            "type": "integer"
+          },
+          "research": {
+            "$ref": "#/components/schemas/ResearchScope"
+          }
+        },
+        "required": [
+          "questions",
+          "scope",
+          "format",
+          "depth"
+        ],
+        "description": "A plan instead of an answer: the text is one lead line. A stream sends it in a chunk of its own before the one with `finish_reason: stop`."
+      },
+      "ResearchScope": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "brief": {
+            "type": "string"
+          },
+          "term": {
+            "type": "string"
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subQuestions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "years": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "integer"
+                  },
+                  "to": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "orgs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "answer-table",
+              "report",
+              "answer"
+            ]
+          },
+          "estimate": {
+            "type": "object",
+            "properties": {
+              "kr": {
+                "type": "number"
+              },
+              "seconds": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kr",
+              "seconds"
+            ]
+          },
+          "ambiguity": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "question",
+              "options"
+            ]
+          }
+        },
+        "required": [
+          "brief",
+          "include",
+          "exclude",
+          "subQuestions",
+          "filters",
+          "format",
+          "estimate"
+        ],
+        "description": "The scope of a deep research run (`scope@1`): the question asked, what it means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting."
+      },
       "ServiceDataset": {
         "type": "object",
         "properties": {
@@ -1641,11 +2371,11 @@
           },
           "tenant": {
             "type": "string",
-            "description": "The owner tenant: `tenant` for `/api/facets` and the ask body."
+            "description": "The owner tenant: `tenant` for `/api/facets`, `/api/documents` and the ask body."
           },
           "dataset-config-key": {
             "type": "string",
-            "description": "`dataset-config-key` for `/api/facets`, `dataset_config_key` in the ask body."
+            "description": "`dataset-config-key` for `/api/facets` and `/api/documents`, `dataset_config_key` in the ask body."
           },
           "filters": {
             "type": "array",
@@ -1730,7 +2460,7 @@
                 },
                 "url": {
                   "type": "string",
-                  "description": "The excerpt's PDF opened at its page, `…#page=N`: the address the document's own record gives the excerpt's file. Present only for an http or https PDF; the source's `url` stays the document's page."
+                  "description": "Where the excerpt opens. For a PDF excerpt with a `page`: its PDF opened at that page, `…#page=N`, the address the document's own record gives the excerpt's file, present only for an http or https PDF. For an excerpt of a web page with no `page`: the document's http or https page opened at the element the excerpt starts in, `…#<id>`, present only when the index knows that element's id. The source's `url` stays the document's page."
                 },
                 "markers": {
                   "type": "array",
@@ -1768,6 +2498,42 @@
           "document_type": {
             "type": "string",
             "description": "The document's type, such as «Årsrapport»: its `document_type` field. Present only when the document's fields name one; on Kudos stored in the knowledge database, the type Kudos gives."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "lookup"
+            ],
+            "description": "`lookup` for a source from a tool's own data rather than a document, such as a sum in the state accounts or a lookup in Enhetsregisteret. Its one excerpt is Markdown in the answer's language (a line, a table or a list) that ends with the data's cite line and credit. The answer cites it `[N]` like a document when it uses its figures; uncited, it has no `index` and is listed after the answer's other sources."
+          },
+          "credit": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The credit the data's licence asks for, in the answer's language."
+              },
+              "licence": {
+                "type": "string",
+                "description": "The licence's address."
+              },
+              "url": {
+                "type": "string",
+                "description": "The data's own address."
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "description": "On a `lookup`: whom the data is credited to and under which licence, such as NLOD 2.0. The excerpt's text already ends with `text`, so a client that shows the excerpt need not show it again."
+          },
+          "own": {
+            "type": "string",
+            "enum": [
+              "conversation",
+              "kept"
+            ],
+            "description": "Present only on the person's own file: `conversation` for a file sent in this conversation, `kept` for a kept document or a project's document. Absent on answers stored before it was added."
           }
         },
         "required": [
@@ -1822,6 +2588,51 @@
                 "message"
               ]
             }
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "V1RunError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "param": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "description": "`invoke_failed` for a run that failed, `internal_error` otherwise."
+              },
+              "failure_code": {
+                "type": "string",
+                "description": "Why the run failed: `model_error`, `deadline_exceeded`, `cancelled`, `strategy_error` or a code the run reported."
+              },
+              "model_failed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "message",
+              "type",
+              "param",
+              "code"
+            ]
+          },
+          "conversation_id": {
+            "type": "string"
           }
         },
         "required": [

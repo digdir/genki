@@ -2,12 +2,18 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { demoBriefMaxChars } from '@genai/contracts';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ApiError, createApiClient, type DirectorMessage, type DirectorReply } from './api';
+import {
+  ApiError,
+  createApiClient,
+  type ApiClient,
+  type DirectorMessage,
+  type DirectorReply,
+} from './api';
 import { Demos } from './screens/Demos';
 import { commandLine, describeCommand, parseCommands } from './screens/demos/commands';
 import { demosMock, exampleDemoData } from './screens/demos/mock';
-import { failureText, queueing, specOnly } from './screens/demos/shared';
-import { briefProblem } from './screens/demos/Studio';
+import { failureText, queueing, ServiceAppPicker, specOnly } from './screens/demos/shared';
+import { briefProblem, draftErrorLines } from './screens/demos/Studio';
 import { DialogError } from './ui';
 import { translator } from './i18n';
 
@@ -483,6 +489,59 @@ describe('the demo settings', () => {
       (screen.getByRole('button', { name: 'Lagre innstillingene' }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
+
+  it('says an org number has 9 digits and how many it got, not the help text again', async () => {
+    const { api } = studio();
+    render(<Demos api={api} params={new URLSearchParams('settings=1')} />);
+    const field = await screen.findByLabelText(/Testvirksomhet/);
+
+    fireEvent.change(field, { target: { value: '12345678' } });
+    expect(screen.getByText('Et org.nr. har 9 sifre, dette har 8.')).toBeTruthy();
+
+    fireEvent.change(field, { target: { value: '12345678a' } });
+    expect(screen.getByText('Et org.nr. har bare sifre.')).toBeTruthy();
+
+    fireEvent.change(field, { target: { value: '991 825 827' } });
+    expect((field as HTMLInputElement).value).toBe('991825827');
+    expect(screen.queryByText(/Et org\.nr\. har/)).toBeNull();
+  });
+});
+
+describe('the service picker', () => {
+  const picker = (apps: Awaited<ReturnType<ApiClient['demoServiceApps']>>) => {
+    const api = { demoServiceApps: () => Promise.resolve(apps) } as unknown as ApiClient;
+    render(
+      <ServiceAppPicker api={api} id="service" value={undefined} onChange={() => undefined} />,
+    );
+  };
+
+  it('links to the demo settings when no test organisation is chosen', async () => {
+    picker({ tenant: null, signIn: true, data: [] });
+
+    const link = await screen.findByRole('link', {
+      name: 'Velg testvirksomheten i innstillingene først.',
+    });
+    expect(link.getAttribute('href')).toBe('#/demos?settings=1');
+  });
+
+  it('tells two services with the same name apart by their id', async () => {
+    const app = {
+      name: 'Kunnskapsassistenten',
+      origin: 'https://x.apps.genki.digdir.cloud',
+      environment: 'prod',
+    };
+    picker({
+      tenant: '991825827',
+      signIn: true,
+      data: [
+        { ...app, service: 'ka', hostname: 'ka.apps.genki.digdir.cloud' },
+        { ...app, service: 'ka-test', hostname: 'ka-test.apps.genki.digdir.cloud' },
+      ],
+    });
+
+    expect(await screen.findByRole('option', { name: 'Kunnskapsassistenten (ka)' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Kunnskapsassistenten (ka-test)' })).toBeTruthy();
+  });
 });
 
 describe('the scheduled recorder', () => {
@@ -660,7 +719,7 @@ describe('recorder commands', () => {
       ['wait', '--text', 'Hva vil du prøve?', '--timeout', '30000'],
       ['select', 'select[id$="-svc"]', 'smoke'],
       ['fill', '#q', 'Navn: Kari, # 2'],
-      ['open', 'https://portal.genki-test.digdir.cloud/#/playground'],
+      ['open', 'https://portal.genki.digdir.cloud/#/playground'],
     ])
       expect(parseCommands(commandLine(command))).toEqual({ ok: true, commands: [command] });
   });
@@ -884,6 +943,32 @@ describe('a new film from an idea', () => {
     });
   });
 
+  it("films a service's app on the hostname it shows, for the service picked", async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} params={new URLSearchParams('new=1')} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Tjenestens app' }));
+    fireEvent.change(await screen.findByLabelText('Tjeneste'), {
+      target: { value: 'kunnskapsassistenten' },
+    });
+    expect(
+      (await screen.findAllByText('Tas opp på kunnskap.apps.genki.digdir.cloud')).length,
+    ).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Melding til regissøren'), {
+      target: { value: 'Vis hvordan assistenten svarer med kilder' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/demos\?demo=/));
+    const [draft, save] = writes();
+    expect(draft?.body).toMatchObject({ app: 'service-app', service: 'kunnskapsassistenten' });
+    expect(save?.body).toMatchObject({
+      app: 'service-app',
+      service: 'kunnskapsassistenten',
+      path: '/',
+    });
+  });
+
   it('offers 3 and 5 minute films and asks the writer for that many minutes', async () => {
     const { api, writes } = studio();
     render(<Demos api={api} params={new URLSearchParams('new=1')} />);
@@ -990,6 +1075,61 @@ describe('a new film from an idea', () => {
     expect(briefProblem(t, String, new Error('x'), 'kort', 'studio.draftFailed')).toBe(
       'Kunne ikke lage steg. Prøv igjen.',
     );
+  });
+
+  it('names the scene and the rule of each error when the draft broke the rules, never the API English', () => {
+    const t = translator('nb');
+
+    expect(
+      draftErrorLines(t, [
+        {
+          path: 'steps.2.scene.columns.0.items.1.cue',
+          message: 'a cue word is a word the step says, and "avtaler" is not',
+        },
+        { path: 'steps.0.page', message: 'not a screen of the demo app' },
+        { path: 'steps.0.page', message: 'not a screen of the demo app' },
+        { path: 'intro', message: 'a draft has no links' },
+        { path: 'steps.11.say', message: 'Too big: expected string to have <=1000 characters' },
+        { path: 'steps.4.scene', message: 'Invalid input' },
+      ]),
+    ).toEqual([
+      'Scene 3: et punkt vises på «avtaler», et ord replikken ikke sier',
+      'Scene 1: viser en skjerm appen ikke har',
+      'Filmen: har en lenke',
+      'Scene 12: har en tekst som er for lang',
+      'Scene 5: følger ikke formatet for en film',
+    ]);
+  });
+
+  it('reads the rules of a draft from the bokmål errors the API sends a Norwegian console', () => {
+    expect(
+      draftErrorLines(translator('nb'), [
+        {
+          path: 'steps.1.scene.items.0.cue',
+          message: 'et stikkord er et ord steget sier, og "avtaler" er ikke det',
+        },
+        { path: 'steps.0.page', message: 'ikke en skjerm i demoappen' },
+        { path: 'steps.0.keep', message: 'ikke et steg i den lagrede demoen' },
+        { path: 'outro', message: 'et utkast har ingen lenker' },
+      ]),
+    ).toEqual([
+      'Scene 2: et punkt vises på «avtaler», et ord replikken ikke sier',
+      'Scene 1: viser en skjerm appen ikke har',
+      'Scene 1: bygger på en scene filmen ikke har',
+      'Filmen: har en lenke',
+    ]);
+  });
+
+  it('shows at most six lines of draft errors, the last saying how many more', () => {
+    const errors = Array.from({ length: 9 }, (_, i) => ({
+      path: `steps.${i}.page`,
+      message: 'not a screen of the demo app',
+    }));
+
+    const lines = draftErrorLines(translator('en'), errors);
+
+    expect(lines).toHaveLength(6);
+    expect(lines.at(-1)).toBe('and 4 more');
   });
 
   it('shows the plain catalogue text for an unrecognised refusal, never the API English message', () => {
@@ -1632,5 +1772,56 @@ describe('the finished film', () => {
     expect(screen.getByRole('link', { name: 'Avansert', hidden: true }).getAttribute('href')).toBe(
       '#/demos?edit=portal-tour',
     );
+  });
+});
+
+describe('deleting a demo', () => {
+  it('deletes a demo after a confirmation that names it and says its recordings go too, and returns to the library', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} demo="portal-tour" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Slett demo' }));
+    const dialog = await screen.findByRole('dialog');
+    const title = (await api.demo('portal-tour')).title;
+    expect(within(dialog).getByRole('heading').textContent).toBe(`Slette «${title}»?`);
+    expect(within(dialog).getByText(/opptakene av demoen blir også fjernet/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Slett demo' }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/demos'));
+    expect(writes()).toMatchObject([
+      {
+        method: 'DELETE',
+        path: '/operator/demos/portal-tour',
+        reason: 'Slettet demoen i studioet',
+      },
+    ]);
+    expect((await api.demos()).data.map((d) => d.id)).not.toContain('portal-tour');
+  });
+
+  it('says plainly that a demo with a recording in progress cannot be deleted until the recording is cancelled', async () => {
+    const { api } = studio();
+    render(<Demos api={api} demo="klarsprak" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Slett demo' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Slett demo' }));
+
+    expect(
+      await within(dialog).findByText(
+        'Demoen har et opptak som ikke er ferdig. Avbryt opptaket før du sletter demoen.',
+      ),
+    ).toBeTruthy();
+    expect((await api.demos()).data.map((d) => d.id)).toContain('klarsprak');
+  });
+
+  it('keeps the demo when the confirmation is cancelled', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} demo="portal-tour" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Slett demo' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Avbryt' }));
+
+    expect(writes()).toEqual([]);
   });
 });

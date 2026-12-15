@@ -1,4 +1,4 @@
-import { Button, Heading, SkipLink, Tooltip } from '@digdir/designsystemet-react';
+import { Button, Heading, SkipLink } from '@digdir/designsystemet-react';
 import { SidebarLeftIcon, SidebarRightIcon, XMarkIcon } from '@navikt/aksel-icons';
 import {
   useCallback,
@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { classes } from '../dom.js';
+import { Tooltip } from '../tooltip/Tooltip.js';
 import { useMedia, useScrollPadding, useScrollTabStop, useViewportWidth } from './hooks.js';
 import { useT } from './i18n.js';
 import {
@@ -31,6 +32,7 @@ import {
   layoutStyle,
   narrowerThan,
   otherSide,
+  sheetWidth,
   shellSides,
   storedLayout,
   widthRange,
@@ -106,6 +108,8 @@ export interface ShellCompanion {
   width: number;
   /** Keeps `width` whatever the panel's width, so the panel's own column takes every change. */
   keepWidth?: boolean | undefined;
+  /** With `keepWidth`: under the panel's design width it gives way first, down to this. */
+  minWidth?: number | undefined;
 }
 
 /** Something the host asks of a panel, once per object: `open`, `offer` or `close-drawers`. */
@@ -126,6 +130,8 @@ export interface ShellProps {
    * as the thread's title. It looks like the panels' titles and stands on one line with them.
    */
   mainTitle?: string | undefined;
+  /** Controls on the title's line, after the title, such as «Legg i prosjekt». Only with `mainTitle`. */
+  mainActions?: ReactNode;
   /**
    * `flush`, the default: the panels meet the window's edges and the main column, divided by lines.
    * `cards`: each panel and the main column is a card on the page's ground, `inset` from the
@@ -138,6 +144,8 @@ export interface ShellProps {
   mainSize?: Partial<ShellMainSize> | undefined;
   /** The `id` of `<main>`, the target of «Hopp til hovedinnhold». */
   mainId?: string | undefined;
+  /** Names `<main>`, for a page that holds another `<main>` around the frame it is drawn in. */
+  mainLabel?: string | undefined;
   /** The layout to start from, as stored from `onLayoutChange`. Read once. */
   initialLayout?: ShellLayout | undefined;
   /** The reader changed the layout. The host stores it, and passes it back as `initialLayout`. */
@@ -156,6 +164,7 @@ export interface ShellProps {
   /** Designsystemet's `data-color` for the shell, set only when given. */
   color?: string | undefined;
   className?: string | undefined;
+  ornament?: ReactNode;
 }
 
 const colored = (color: string | undefined) => (color ? { 'data-color': color } : {});
@@ -173,8 +182,10 @@ export const Shell = ({
   children,
   mainPinned,
   mainTitle,
+  mainActions,
   mainSize,
   mainId = 'main-content',
+  mainLabel,
   initialLayout,
   onLayoutChange,
   request,
@@ -187,6 +198,7 @@ export const Shell = ({
   rail: givenRail,
   color,
   className,
+  ornament,
 }: ShellProps) => {
   const t = useT();
   const cards = frame === 'cards';
@@ -366,6 +378,7 @@ export const Shell = ({
     filled,
     framed: frameWidth !== undefined,
     cards,
+    ornament,
     onToggle: (side: ShellSide) => byReader(side, (current) => !current.collapsed[side]),
     onCollapse: (side: ShellSide, collapsed: boolean) => byReader(side, () => collapsed),
     onWidth: (side: ShellSide, width: number) =>
@@ -377,13 +390,16 @@ export const Shell = ({
   const mainHeadRegion = (
     <div className="uib-shell-pinned" ref={setMainHead}>
       {mainTitle ? (
-        <Heading
-          className="uib-shell-title"
-          data-size="xs"
-          level={frameWidth === undefined ? 1 : 2}
-        >
-          {mainTitle}
-        </Heading>
+        <div className="uib-shell-title-row">
+          <Heading
+            className="uib-shell-title"
+            data-size="xs"
+            level={frameWidth === undefined ? 1 : 2}
+          >
+            {mainTitle}
+          </Heading>
+          {mainActions}
+        </div>
       ) : null}
       {mainPinned}
     </div>
@@ -413,6 +429,7 @@ export const Shell = ({
         <Main
           className={classes('uib-shell-main', mainFocusable && 'ds-focus--inset')}
           id={mainId}
+          aria-label={Main === 'main' ? mainLabel : undefined}
           inert={filled !== undefined}
           // Observes only whether the focus is on the region itself.
           onBlur={(event) => {
@@ -424,6 +441,7 @@ export const Shell = ({
           ref={setMain}
           tabIndex={mainFocusable ? 0 : undefined}
         >
+          {ornament}
           {cards ? mainHeadRegion : null}
           <div className="uib-shell-column">
             {cards ? null : mainHeadRegion}
@@ -451,6 +469,7 @@ interface SideProps {
   framed: boolean;
   /** The cards frame: the panel is a card, its button an icon. */
   cards: boolean;
+  ornament: ReactNode;
   onToggle: (side: ShellSide) => void;
   onCollapse: (side: ShellSide, collapsed: boolean) => void;
   onWidth: (side: ShellSide, width: number) => void;
@@ -467,6 +486,7 @@ const Side = ({
   filled: filledSide,
   framed,
   cards,
+  ornament,
   onToggle,
   onCollapse,
   onWidth,
@@ -483,6 +503,7 @@ const Side = ({
   const toggle = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const fill = useRef<HTMLDivElement>(null);
+  const pressedBeside = useRef(false);
   const element = useRef<HTMLElement>(null);
   const filled = filledSide === side;
   const covered = filledSide !== undefined && !filled;
@@ -515,7 +536,7 @@ const Side = ({
   const [resizing, setResizing] = useState(false);
   if (resizing && drawer) setResizing(false);
 
-  // Ahead of the repair below: focus in as it fills the shell, and back to what opened it after.
+  // Ahead of the repair below: focus in as the sheet opens, and back to what opened it after.
   const wasFilled = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -703,10 +724,13 @@ const Side = ({
         <div className="uib-shell-content">{companion.children}</div>
       </section>
     ) : null;
+  const designLead = (geometry.panels[side]?.width ?? width) - (companion?.width ?? 0);
   const leadWidth = companion?.keepWidth
-    ? `calc(100% - ${companion.width}px)`
+    ? companion.minWidth !== undefined && companion.minWidth < companion.width
+      ? `calc(100% - clamp(${companion.minWidth}px, calc(100% - ${designLead}px), ${companion.width}px))`
+      : `calc(100% - ${companion.width}px)`
     : companion
-      ? `${Math.max((geometry.panels[side]?.width ?? width) - companion.width, 0)}px`
+      ? `${Math.max(designLead, 0)}px`
       : undefined;
   const withCompanion = companion !== undefined && !railed;
 
@@ -738,6 +762,7 @@ const Side = ({
           withCompanion ? ({ '--uib-shell-lead-width': leadWidth } as CSSProperties) : undefined
         }
       >
+        {railed ? null : ornament}
         {/* Outside the scroller, so the button never scrolls out of sight. */}
         <div className="uib-shell-header">
           {toggleLast || withCompanion ? null : toggleButton}
@@ -761,11 +786,24 @@ const Side = ({
           className="uib-shell-fill"
           data-side={side}
           hidden={!filled}
+          // Closes on a click beside the sheet that began there, not on a selection dragged out.
+          onClick={(event) => {
+            const beside = event.target === event.currentTarget;
+            if (beside && pressedBeside.current) onCollapse(side, true);
+            pressedBeside.current = false;
+          }}
+          onPointerDown={(event) => {
+            pressedBeside.current = event.target === event.currentTarget;
+          }}
           ref={fill}
+          style={
+            { '--uib-shell-sheet-width': `${sheetWidth(geometry, state, side)}px` } as CSSProperties
+          }
           // A click on its text keeps the focus, and so Escape, in the panel.
           tabIndex={-1}
         >
           <div className="uib-shell-box">
+            {ornament}
             <div className="uib-shell-header">
               {title}
               <div className="uib-shell-head">{panel.head}</div>

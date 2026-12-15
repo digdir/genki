@@ -34,6 +34,20 @@ describe('expressions', () => {
     expect(resolvePath('missing.field', scope)).toBeUndefined();
   });
 
+  it('gathers a field from every item of a list with *, leaving out items without it', () => {
+    const read: Scope = {
+      ...scope,
+      steps: {
+        reading: {
+          status: 'done',
+          output: [{ chunks: ['a', 'b'] }, { skipped: true }, { chunks: ['c'] }],
+        },
+      },
+    };
+    expect(resolvePath('reading.*.chunks', read)).toEqual(['a', 'b', 'c']);
+    expect(resolvePath('classify.*.label', scope)).toBeUndefined();
+  });
+
   it('falls back with ?? past empty values', () => {
     expect(resolvePath('input.claim ?? input.query', scope)).toBe('Hva?');
     expect(resolvePath("skipped.text ?? 'standard'", scope)).toBe('standard');
@@ -121,7 +135,7 @@ describe('context and evidence', () => {
 describe('prompts', () => {
   it('dates the system prompt in Norwegian time', () => {
     expect(systemPromptWithDate(new Date('2026-12-31T23:30:00Z'))).toBe(
-      'You are a helpful assistant. The date this conversation was created at is 1. januar 2027 (Norwegian time).',
+      'Answer the question from the sources you are given. The date this conversation was created at is 1. januar 2027 (Norwegian time).',
     );
   });
 
@@ -182,5 +196,10 @@ describe("a step flow's answer sources", () => {
 
     expect(named.publisher).toBe('Justis- og beredskapsdepartementet');
     expect(sourceRecord({ chunkId: 'c2', content: 'Tekst' })).not.toHaveProperty('publisher');
+  });
+
+  it("a step flow's answer source says it is the person's own file (#1377)", () => {
+    expect(sourceRecord({ chunkId: 'k1#0', content: 'Tekst', own: 'kept' }).own).toBe('kept');
+    expect(sourceRecord({ chunkId: 'c2', content: 'Tekst' })).not.toHaveProperty('own');
   });
 });

@@ -91,6 +91,7 @@ export const services = defineNamespace({
   environmentNotPublished: 'Tjenesten er ikke publisert.',
   environmentOnlyProd:
     'Tjenesten har bare utgaven i bruk. Publiser en tidligere utgave på nytt i stedet for å publisere fra testutgaven eller angre publisering.',
+  notForGuests: 'Gjester kan ikke bruke denne tjenesten.',
   environmentPinNotAllowed:
     'Versjon {version} kjører ikke i noe miljø denne nøkkelen eller frontenden kan bruke.',
   environmentBlockUnknown:
@@ -101,6 +102,7 @@ export const services = defineNamespace({
   environmentBlockNoEarlier:
     'Miljøet {environment} har ingen tidligere utgave av {block} å rulle tilbake til.',
   environmentBlockEdition: 'Oppgi utgaven av designelementet som et positivt heltall.',
+  publishNeedsReason: 'Skriv hva som er endret, og hvorfor, før du publiserer.',
   environmentBlockKeepsLatest:
     'Samme som versjon {version}, siden {block} bare ble byttet i miljøet {environment}: {reason}',
   environmentBlockRollbackLive: 'Bare utgaven i bruk kan gå tilbake. Testutgaven blir der den er.',

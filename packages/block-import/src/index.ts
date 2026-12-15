@@ -81,6 +81,7 @@ export interface ImportedBlock {
     sharing: 'organisation';
     events: BlockEvent[];
     states: string[];
+    props?: { type: 'object'; properties: Record<string, Record<string, unknown>> };
     texts?: { nb: Record<string, string> };
     template: BlockTemplate;
   };
@@ -228,6 +229,7 @@ const declarative = (
     texts: textKeys(),
     events: new Set(),
     reads: new Set(),
+    props: {},
   };
   const nodes = bodyNodes(body, ctx);
   reportDropped(body, ctx);
@@ -247,6 +249,9 @@ const declarative = (
       sharing: 'organisation',
       events: [...ctx.events],
       states: [],
+      ...(Object.keys(ctx.props).length > 0
+        ? { props: { type: 'object' as const, properties: ctx.props } }
+        : {}),
       ...(Object.keys(texts).length > 0 ? { texts: { nb: texts } } : {}),
       template: withNodeIds({ version: 1, root }),
     },

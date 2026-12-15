@@ -18,10 +18,15 @@ import * as conversation from '../conversation/i18n.js';
 import * as corpus from '../corpus/i18n.js';
 import * as documentView from '../document-view/i18n.js';
 import * as documents from '../documents/i18n.js';
+import * as figure from '../figure/i18n.js';
 import * as filter from '../filter/i18n.js';
+import * as memory from '../memory/i18n.js';
 import * as settings from '../settings/i18n.js';
 import * as sources from '../sources/i18n.js';
 import * as threads from '../threads/i18n.js';
+import * as plan from '../plan/i18n.js';
+import * as projects from '../projects/i18n.js';
+import * as screened from '../screened/i18n.js';
 import * as variantPicker from '../variant-picker/i18n.js';
 import * as welcome from '../welcome/i18n.js';
 
@@ -30,12 +35,27 @@ const src = `${import.meta.dirname}/..`;
 const owners: Record<string, { sheets: string[]; texts: Record<string, Record<string, unknown>> }> =
   {
     chat: {
-      sheets: ['answer', 'answer-actions', 'composer', 'conversation', 'variant-picker', 'welcome'],
+      sheets: [
+        'answer',
+        'answer-actions',
+        'composer',
+        'conversation',
+        'figure',
+        'memory',
+        'plan',
+        'screened',
+        'variant-picker',
+        'welcome',
+      ],
       texts: {
         answer: answer.nb.answer,
         answerActions: answerActions.nb.answerActions,
         composer: composer.nb.composer,
         conversation: conversation.nb.conversation,
+        figure: figure.nb.figure,
+        memory: memory.nb.memory,
+        plan: plan.nb.plan,
+        screened: screened.nb.screened,
         variantPicker: variantPicker.nb.variantPicker,
         welcome: welcome.nb.welcome,
       },
@@ -48,6 +68,7 @@ const owners: Record<string, { sheets: string[]; texts: Record<string, Record<st
         documents: documents.nb.documents,
       },
     },
+    projects: { sheets: ['projects'], texts: { projects: projects.nb.projects } },
     threads: { sheets: ['threads'], texts: { threads: threads.nb.threads } },
     settings: { sheets: ['settings'], texts: { settings: settings.nb.settings } },
     approach: { sheets: ['approach'], texts: { approach: approach.nb.approach } },
@@ -58,10 +79,13 @@ const owners: Record<string, { sheets: string[]; texts: Record<string, Record<st
     },
   };
 
-const notABlock = ['shell', 'declarative', 'markdown', 'states'];
+const notABlock = ['shell', 'declarative', 'markdown', 'states', 'seasonal'];
 
 const variableUses = (css: string) => {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
+  const text = css
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\( /g, '(');
   const uses: { name: string; fallback: string }[] = [];
   for (let start = text.indexOf('var(--genai-'); start >= 0;) {
     let depth = 0;
@@ -125,6 +149,13 @@ describe('the looks of the built-in blocks', () => {
   it('refuses a stylesheet that reads a variable its manifest does not declare', () => {
     const manifest = manifestOf('sources') as BuiltInLookManifest;
     const css = '.x { gap: var(--genai-sources-made-up-gap, var(--ds-size-2)); }';
+    expect(undeclaredVariables(manifest, css)).toEqual(['--genai-sources-made-up-gap']);
+  });
+
+  it('reads a variable whose var( breaks over lines, as prettier writes a long one', () => {
+    const manifest = manifestOf('sources') as BuiltInLookManifest;
+    const css =
+      '.x {\n  gap: var(\n    --genai-sources-made-up-gap,\n    var(--ds-size-2)\n  );\n}';
     expect(undeclaredVariables(manifest, css)).toEqual(['--genai-sources-made-up-gap']);
   });
 

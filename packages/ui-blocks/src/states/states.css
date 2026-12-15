@@ -54,4 +54,12 @@
   .uib-states-crash-body > .ds-details {
     align-self: stretch;
   }
+  /* The error, «Prøv igjen» and «Last inn på nytt» in the corner «Ny tråd» has. */
+  .uib-states-error .ds-alert {
+    --dsc-alert-border-radius: var(--genai-states-alert-radius, var(--ds-border-radius-xl));
+  }
+  .uib-states-error .ds-button,
+  .uib-states-crash .ds-button {
+    --dsc-button-border-radius: var(--genai-states-button-radius, var(--ds-border-radius-xl));
+  }
 }

@@ -1,0 +1,37 @@
+.v3-rec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.v3-rec-text {
+  flex: 1 1 360px;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v3-rec-diffs {
+  margin: 0;
+  padding-inline-start: 20px;
+  font-size: var(--ds-body-sm-font-size, 0.875rem);
+}
+
+.v3-rec-actions {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+  max-inline-size: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.v3-rec-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}

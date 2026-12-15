@@ -13,10 +13,12 @@ import {
   Assistant,
   browserStorage,
   createGenkiApi,
+  isSignedOut,
   profileOf,
   useNotice,
   useStoredColorScheme,
   type AssistantProfile,
+  type AssistantProps,
 } from '@genai/ui-assembly';
 import { Markdown } from '@genai/ui-blocks';
 import { ArrowLeftIcon, ExternalLinkIcon, FileTextIcon } from '@navikt/aksel-icons';
@@ -25,12 +27,13 @@ import {
   choosesLanguage,
   inLanguage,
   isPageLink,
+  keptPlacesOf,
   loadHost,
   redirectAddress,
   loadLayout,
   type ShownInterface,
   loadPage,
-  lockedLanguage,
+  languageOf,
   showIcon,
   showTheme,
   textIn,
@@ -40,6 +43,7 @@ import {
 import { bffSignIn, type HostSession, type HostSignIn, type SignedIn } from './bff';
 import type { HostLogin, Login } from './login';
 import { useT } from './i18n';
+import { LookScope, type Look } from './looks';
 
 export interface AppProps {
   hostname: string;
@@ -54,6 +58,8 @@ export interface AppProps {
 interface Session {
   name: string;
   organisation?: string | undefined;
+  person?: string | undefined;
+  guest?: { owner?: string } | undefined;
   /** What every call to genki carries: the bearer token, or the BFF's CSRF header. */
   headers: Record<string, string>;
 }
@@ -133,7 +139,10 @@ const PageView = ({ fetcher, host, id }: { fetcher: typeof fetch; host: HostView
   );
 };
 
-const profileMenu = (host: HostView, locale: Locale): AssistantProfile['menu'] => ({
+export const profileMenu = (
+  host: Pick<HostView, 'menu'>,
+  locale: Locale,
+): AssistantProfile['menu'] => ({
   extra: host.menu.map((item) =>
     'page' in item
       ? {
@@ -151,12 +160,50 @@ const profileMenu = (host: HostView, locale: Locale): AssistantProfile['menu'] =
   ),
 });
 
+type HostAssistantProps = Omit<
+  AssistantProps,
+  'service' | 'tenant' | 'shellSizes' | 'decorations' | 'colorScheme' | 'language'
+> & {
+  host: Pick<HostView, 'service' | 'tenant' | 'theme' | 'languages'>;
+  look: Look | undefined;
+};
+
+/** The assistant as the host draws it, in the host's look, scheme and language: the app's and its preview's. */
+export const HostAssistant = ({ host, look, ...props }: HostAssistantProps) => {
+  const { locale, setPreference } = useLocale();
+  const [colorScheme, setColorScheme] = useStoredColorScheme('assistant.colorScheme');
+  const themeScheme = host.theme?.colorScheme ?? 'auto';
+  // The theme's scheme until the reader picks one, also when a preview's theme changes after this drew.
+  useEffect(() => {
+    if (!chosenScheme()) setColorScheme(themeScheme);
+  }, [themeScheme, setColorScheme]);
+  return (
+    <LookScope look={look}>
+      <Assistant
+        {...props}
+        shellSizes={host.theme?.shell}
+        decorations={host.theme?.decorations}
+        service={host.service}
+        tenant={host.tenant}
+        colorScheme={colorScheme}
+        onColorSchemeChange={(scheme) => {
+          markChosen();
+          setColorScheme(scheme);
+        }}
+        language={locale}
+        {...(choosesLanguage(host) ? { onLanguageChange: setPreference } : {})}
+      />
+    </LookScope>
+  );
+};
+
 const AssistantPane = ({
   fetcher,
   host,
   session,
   signOut,
   onSignOut,
+  onSignInAgain,
   files,
 }: {
   fetcher: typeof fetch;
@@ -164,21 +211,28 @@ const AssistantPane = ({
   session: Session;
   signOut: { href: string; onSignOut?: () => void };
   onSignOut: () => void;
+  onSignInAgain: (() => void) | undefined;
   files: boolean;
 }) => {
   const t = useT();
-  const { locale, setPreference } = useLocale();
-  const [colorScheme, setColorScheme] = useStoredColorScheme('assistant.colorScheme');
-  const layout = useLoaded<ShownInterface>(
-    () => loadLayout(fetcher, host.service, session.headers),
-    [host.service, session],
-  );
-  const shown = useMemo(
-    () => (layout.kind === 'ok' ? inLanguage(layout.value.layout, locale) : undefined),
-    [layout, locale],
-  );
-  const refBlocks = layout.kind === 'ok' ? layout.value.blocks : undefined;
-  const LookScope = layout.kind === 'ok' ? layout.value.LookScope : undefined;
+  const { locale } = useLocale();
+  const [signedOut, setSignedOut] = useState(false);
+  const watching = onSignInAgain !== undefined;
+  const layout = useLoaded<ShownInterface>(() => {
+    const watched: typeof fetch = async (input, init) => {
+      const response = await fetcher(input, init);
+      if (watching && (await isSignedOut(response))) setSignedOut(true);
+      return response;
+    };
+    return loadLayout(watched, host.service, session.headers);
+  }, [host.service, session]);
+  const shown = useMemo(() => {
+    if (layout.kind !== 'ok') return undefined;
+    const inLocale = inLanguage(layout.value.layout, locale);
+    return session.guest ? withoutGuestBlocks(inLocale) : inLocale;
+  }, [layout, locale, session.guest]);
+  const ownDocuments = layout.kind === 'ok' ? layout.value.ownDocuments : undefined;
+  const projectDocuments = layout.kind === 'ok' ? layout.value.projectDocuments : undefined;
   const api = useMemo(
     () =>
       shown &&
@@ -188,8 +242,17 @@ const AssistantPane = ({
         profile: profileOf(shown, undefined, locale),
         language: locale,
         headers: () => session.headers,
+        ...(watching ? { onSignedOut: () => setSignedOut(true) } : {}),
       }),
-    [shown, host.tenant, locale, session],
+    [shown, host.tenant, locale, session, watching],
+  );
+  // «Egne dokumenter» in projects and «Dine dokumenter», each where the interface gives its limit.
+  const { projects, keptDocuments } = useMemo(
+    () =>
+      api
+        ? keptPlacesOf(api, { ownDocuments, projectDocuments })
+        : { projects: undefined, keptDocuments: undefined },
+    [api, ownDocuments, projectDocuments],
   );
   const profile = useMemo<AssistantProfile>(
     () => ({
@@ -197,7 +260,7 @@ const AssistantPane = ({
       ...(session.name && session.organisation ? { organisation: session.organisation } : {}),
       menu: profileMenu(host, locale),
       signOut,
-      ...(files && api ? { documentFile: api.documentFile } : {}),
+      ...(files && api && !session.guest ? { documentFile: api.documentFile } : {}),
     }),
     [session, host, locale, signOut, files, api, t],
   );
@@ -211,6 +274,15 @@ const AssistantPane = ({
       </main>
     </>
   );
+  const signedOutPage = onSignInAgain && signedOut && (
+    <div className="ah-signin-page">
+      <ServiceName host={host} />
+      <main className="ah-main ah-signin-main" id="main">
+        <SignIn host={host} onSignIn={onSignInAgain} failed={false} signedOut />
+      </main>
+    </div>
+  );
+  if (signedOutPage && layout.kind !== 'ok') return signedOutPage;
   if (layout.kind === 'loading') return alone(<Spinner aria-label={t('host.loading')} />);
   // The one way out when the assistant cannot load, since its own «Logg ut» is in it.
   if (layout.kind === 'failed')
@@ -224,39 +296,55 @@ const AssistantPane = ({
     );
   if (!shown || !api) return alone(<Paragraph>{t('host.noLayout')}</Paragraph>);
   const assistant = (
-    <Assistant
-      api={api}
+    <HostAssistant
+      host={host}
       layout={shown}
-      refBlocks={refBlocks}
-      shellSizes={host.theme?.shell}
-      service={host.service}
-      tenant={host.tenant}
+      look={layout.kind === 'ok' ? layout.value.look : undefined}
+      api={api}
+      refBlocks={layout.kind === 'ok' ? layout.value.blocks : undefined}
       profile={profile}
       storage={storage}
-      colorScheme={colorScheme}
-      onColorSchemeChange={(scheme) => {
-        markChosen();
-        setColorScheme(scheme);
-      }}
-      language={locale}
-      {...(choosesLanguage(host) ? { onLanguageChange: setPreference } : {})}
       onNotice={say}
       onFeedback={api.sendFeedback}
       onRename={api.renameThread}
       onDelete={api.deleteThread}
-      mainId="main"
+      projects={projects}
+      keptDocuments={keptDocuments}
+      mainId={signedOutPage ? undefined : 'main'}
+      signedOut={!!signedOutPage}
+      draftOwner={session.person}
       threadInUrl
       paths={{ home: '/', settings: '/innstillinger' }}
     />
   );
   return (
     <>
-      <div className="ah-assistant">
-        {LookScope ? <LookScope>{assistant}</LookScope> : assistant}
+      <div className="ah-assistant" hidden={!!signedOutPage}>
+        {session.guest ? (
+          <p className="ah-guest" role="note">
+            {session.guest.owner
+              ? t('host.guestLine', { owner: session.guest.owner })
+              : t('host.guestLineNoOwner')}
+          </p>
+        ) : null}
+        {assistant}
       </div>
+      {signedOutPage}
       {notice}
     </>
   );
+};
+
+const guestHidden = new Set(['filter', 'document-view']);
+
+/** A guest asks the service's own collection only, so Filter and the document view are off. */
+export const withoutGuestBlocks = (layout: ShownInterface['layout']): ShownInterface['layout'] => {
+  const kept = (zone: keyof ShownInterface['layout']['zones']) =>
+    layout.zones[zone].filter((p) => !guestHidden.has(p.block));
+  return {
+    ...layout,
+    zones: { primary: kept('primary'), main: kept('main'), secondary: kept('secondary') },
+  };
 };
 
 /** The login page: one card in the middle, genki's mascot, a heading, and the one way in. */
@@ -264,10 +352,12 @@ const SignIn = ({
   host,
   onSignIn,
   failed,
+  signedOut = false,
 }: {
   host: HostView;
   onSignIn: (() => void) | undefined;
   failed: boolean;
+  signedOut?: boolean;
 }) => {
   const t = useT();
   const { locale } = useLocale();
@@ -276,9 +366,13 @@ const SignIn = ({
       <Card className="ah-signin-card" data-color="neutral">
         <img className="ah-signin-mascot" src="/genki-mascot.png" alt="" width={96} height={88} />
         <Heading level={1} data-size="md">
-          {t('host.signInTitle')}
+          {t(signedOut ? 'host.signedOutTitle' : 'host.signInTitle')}
         </Heading>
-        {onSignIn ? (
+        {signedOut && onSignIn ? (
+          <Button className="ah-signin-button" data-color="accent" onClick={onSignIn}>
+            {t('host.signInAgain')}
+          </Button>
+        ) : onSignIn ? (
           <>
             <Paragraph>{t('host.signInLead', { name: textIn(host.name, locale) })}</Paragraph>
             {failed ? <Alert data-color="danger">{t('host.signInFailed')}</Alert> : null}
@@ -308,7 +402,7 @@ const goTo = (url: string) => window.location.assign(url);
 
 const chosenKey = 'assistant.colorSchemeChosen';
 
-const chosenScheme = () => {
+export const chosenScheme = () => {
   try {
     const stored = localStorage.getItem('assistant.colorScheme');
     let chosen = localStorage.getItem(chosenKey);
@@ -339,7 +433,7 @@ export const App = ({
   navigate = goTo,
 }: AppProps) => {
   const t = useT();
-  const { locale } = useLocale();
+  const { locale: outerLocale, preference, setPreference } = useLocale();
   const bff = useMemo(() => givenBff ?? bffSignIn(fetcher), [givenBff, fetcher]);
   const host = useLoaded<HostView>(async () => {
     const answer = await loadHost(fetcher, hostname);
@@ -370,6 +464,8 @@ export const App = ({
         ? {
             name: hostSession.value.who.name ?? '',
             organisation: organisationOf(hostSession.value.who),
+            person: hostSession.value.who.person,
+            guest: hostSession.value.who.guest,
             headers: bff.headers(),
           }
         : undefined,
@@ -440,6 +536,7 @@ export const App = ({
       </main>
     );
   const view = host.value;
+  const locale = languageOf(view, preference, outerLocale);
   const pageId = at.split('?')[0]?.replace(/^\/+|\/+$/g, '') ?? '';
   const onPage = view.pages.some((p) => p.id === pageId);
   const bffState = hostSession.kind === 'ok' ? hostSession.value.kind : 'off';
@@ -460,7 +557,6 @@ export const App = ({
     setSession(undefined);
     void login?.signOut();
   };
-  const locked = lockedLanguage(view, locale);
   const shown = onPage ? (
     <PageView fetcher={fetcher} host={view} id={pageId} />
   ) : session ? (
@@ -470,6 +566,14 @@ export const App = ({
       session={session}
       signOut={signOutLink}
       onSignOut={signOut}
+      onSignInAgain={
+        viaBff
+          ? () =>
+              navigate(
+                bff.signInUrl(`${window.location.pathname}${window.location.search}`, locale),
+              )
+          : undefined
+      }
       files={viaBff}
     />
   ) : (
@@ -480,5 +584,9 @@ export const App = ({
       </main>
     </div>
   );
-  return locked ? <LocaleProvider preference={locked}>{shown}</LocaleProvider> : shown;
+  return (
+    <LocaleProvider preference={locale} onPreferenceChange={setPreference}>
+      {shown}
+    </LocaleProvider>
+  );
 };

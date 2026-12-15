@@ -1,4 +1,4 @@
-import type { Principal } from '@genai/contracts';
+import { leftOutList, maxLeftOut, maxLeftOutId, type Principal } from '@genai/contracts';
 import type { FilterValue } from '@genai/port-knowledge';
 import { KnowledgeError } from '@genai/port-knowledge';
 import type { Context, Env, Hono, Schema } from 'hono';
@@ -297,11 +297,21 @@ export const createBatchRunsModule =
             Array.isArray(data.documents) && data.documents.every((d) => typeof d === 'string')
               ? (data.documents as string[])
               : undefined;
+          const readLeftOut = data.leftOut === undefined ? undefined : leftOutList(data.leftOut);
+          const leftOut = readLeftOut?.ok ? readLeftOut.ids : undefined;
           const errors = [
             ...(dataset ? [] : [{ path: 'dataset', message: 'a dataset is required' }]),
             ...(filters ? [] : [{ path: 'filters', message: 'filters must be field values' }]),
             ...(data.documents !== undefined && !documents?.length
               ? [{ path: 'documents', message: 'documents is a list of document ids' }]
+              : []),
+            ...(data.leftOut !== undefined && !leftOut
+              ? [
+                  {
+                    path: 'leftOut',
+                    message: `leftOut is a list of at most ${maxLeftOut} document ids of 1 to ${maxLeftOutId} characters`,
+                  },
+                ]
               : []),
             ...(data.input !== undefined && !isRecord(data.input)
               ? [{ path: 'input', message: 'input is an object of field values' }]
@@ -318,6 +328,7 @@ export const createBatchRunsModule =
                 dataset,
                 filters,
                 ...(documents ? { documents } : {}),
+                ...(leftOut?.length ? { leftOut } : {}),
                 ...(prompt ? { prompt } : {}),
                 ...(isRecord(data.input) ? { input: data.input } : {}),
                 sample: data.sample !== false && (deps.modelAdmission?.(guard.principal) ?? true),
@@ -384,7 +395,7 @@ export const createBatchRunsModule =
         });
 
         app.get(base, async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const runs = await batches.runsOf(guard.tenant, param(c, 'id'));
           const data = await Promise.all(
@@ -401,7 +412,7 @@ export const createBatchRunsModule =
         });
 
         const found = async (c: Context) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard;
           const run = await batches.runOf(guard.tenant, param(c, 'id'), param(c, 'runId'));
           if (!run) return { response: problem(c, 404, 'Fant ikke kjøringen') };

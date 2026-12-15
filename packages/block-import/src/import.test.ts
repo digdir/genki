@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { validateDefinition, type PluginSchemas } from '@genai/definitions';
+import { newEditionProblems, validateDefinition, type PluginSchemas } from '@genai/definitions';
 import { importDesign, ImportRefused, importLimits } from './index.js';
 
 const fixture = (name: string) =>
@@ -41,7 +41,10 @@ describe('importDesign', () => {
       expect(template).toContain(`"type":"${type}"`);
     expect(template).toContain('"type":"divider"');
     expect(template).toContain('"type":"alert","color":"warning"');
-    expect(template).toContain('"href":"https://www.digdir.no/om-oss"');
+    expect(template).toContain('"href":{"bind":"props.link"}');
+    expect(result.definition.spec.props?.properties.link?.default).toBe(
+      'https://www.digdir.no/om-oss',
+    );
     expect(result.definition.spec.events).toEqual(['ask']);
   });
 
@@ -172,8 +175,50 @@ describe('importDesign', () => {
     );
 
     expect(json(declarative.definition.spec.template)).not.toContain('javascript');
-    expect(json(declarative.definition.spec.template)).not.toContain('http://');
-    expect(json(declarative.definition.spec.template)).toContain('https://example.com');
+    expect(json(declarative.definition.spec)).not.toContain('http://');
+    expect(declarative.definition.spec.props?.properties).toEqual({
+      link: expect.objectContaining({ format: 'uri', default: 'https://example.com' }),
+    });
+  });
+
+  it('turns links past 32 settings into text and says why', () => {
+    const links = Array.from(
+      { length: 33 },
+      (_, i) => `<a href="https://example.com/${i}">Lenke ${i}</a>`,
+    ).join('');
+    const result = importDesign(links, options);
+
+    expect(Object.keys(result.definition.spec.props?.properties ?? {})).toHaveLength(32);
+    expect(codes(result)).toContain('tooManySettings');
+    expect(codes(result)).not.toContain('droppedLink');
+  });
+
+  it('makes every link and page a prop with its address as the default, so a service can change it', () => {
+    const result = importDesign(
+      '<a href="https://example.com/a">A</a><a href="https://example.com/b">B</a><button data-genki-event="open-page" data-genki-page="om">Om</button>',
+      options,
+    );
+    const { props, template } = result.definition.spec;
+
+    expect(json(template)).toContain('"href":{"bind":"props.link"}');
+    expect(json(template)).toContain('"href":{"bind":"props.link2"}');
+    expect(json(template)).toContain('"page":"props.page"');
+    expect(props?.properties).toEqual({
+      link: {
+        type: 'string',
+        format: 'uri',
+        default: 'https://example.com/a',
+        'x-label': 'https://example.com/a',
+      },
+      link2: {
+        type: 'string',
+        format: 'uri',
+        default: 'https://example.com/b',
+        'x-label': 'https://example.com/b',
+      },
+      page: { type: 'string', default: 'om', 'x-label': 'om' },
+    });
+    expect(newEditionProblems(result.definition)).toEqual([]);
   });
 
   it('never fetches anything the design points to', () => {
@@ -308,6 +353,7 @@ describe('importDesign', () => {
       const result = importDesign(fixture(name), options);
       const checked = validateDefinition(result.definition, noPlugins);
       expect(checked.ok ? [] : checked.errors, name).toEqual([]);
+      expect(newEditionProblems(result.definition), name).toEqual([]);
     }
   });
 
@@ -317,7 +363,8 @@ describe('importDesign', () => {
 
     expect(template).toContain('"type":"row","children":[{"type":"tag","color":"success"');
     expect(template).toContain('"type":"list","ordered":true');
-    expect(template).toContain('"event":{"name":"open-page","page":"om"}');
+    expect(template).toContain('"event":{"name":"open-page","page":"props.page"}');
+    expect(result.definition.spec.props?.properties.page?.default).toBe('om');
     expect(template).toContain('"type":"heading","level":2');
   });
 

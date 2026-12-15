@@ -1,3 +1,4 @@
+import type { ModelContextItem } from '@genai/contracts';
 import { normaliseCitationMarkers, untrustedData } from '@genai/port-model';
 import { z } from 'zod';
 import {
@@ -12,9 +13,10 @@ import {
   parseCitations,
   sourcesFirst,
   stripSourceLists,
+  textAsSent,
   validateCitations,
 } from './citations.js';
-import { inferQueryIntent, plannedQueryBatch } from './intent.js';
+import { inferQueryIntent, plannedQueryBatch, type QueryVocabulary } from './intent.js';
 import {
   ambiguityInstruction,
   citationInstruction,
@@ -25,6 +27,9 @@ import {
 import { buildEvidencePlan } from './read-signals.js';
 import { json } from './structured.js';
 import { skillsSection } from './skills.js';
+import type { SourceRecord } from './sources.js';
+import { shownTitle, titleText, unknownSources } from './source-list.js';
+import { citesTools, toolResultsContext } from './tool-sources.js';
 import {
   defaultSearchDisplayLimit,
   expandShortDocReads,
@@ -58,6 +63,7 @@ export type Synthesize = (
   systemPrompt: string,
   userPrompt: string,
   writesAnswer?: boolean,
+  maxTokens?: number,
 ) => Promise<string | undefined>;
 
 export interface SearchSettings {
@@ -87,6 +93,9 @@ export interface ToolEnvironment {
   generationPrompt?: string;
   citeBy?: CiteBy;
   search?: SearchSettings;
+  vocabulary?: QueryVocabulary;
+  toolSources?: readonly SourceRecord[];
+  dedupeReads?: boolean;
 }
 
 export interface RetrievalHit {
@@ -194,6 +203,8 @@ const searchWarning = (failed: SearchFailure[], hits = true): string =>
 export interface ToolOutcome {
   content: string;
   generated?: string;
+  /** The excerpts the answer call got, by type and as sent, for the `model-context` notice. */
+  context?: ModelContextItem[];
   retrieved?: RetrievalHit[];
   search?: SearchMade;
   read?: { chunks: RetrievalHit[]; auto?: boolean; request?: ReadRequest };
@@ -217,6 +228,7 @@ export const retrievalHits = (chunks: ChunkSummary[]): RetrievalHit[] =>
 
 const searchArgs = z.object({
   queries: z.array(z.string()).min(1),
+  sources: z.array(z.string()).optional(),
   page: z.coerce.number().int().min(1).max(1000).optional(),
   filter_by: z
     .object({
@@ -456,7 +468,7 @@ const documentBlock = (
   const more = hits.length - shown.length;
   return [
     `${n}. doc_num=${first.document ?? ''}` +
-      (first.title ? ` title="${first.title}"` : '') +
+      titleText(shownTitle(first)) +
       publisherText(first) +
       publishedText(first.publishedAt) +
       (first.url ? ` url=${first.url}` : '') +
@@ -520,12 +532,15 @@ export const formatReadResult = (
   cumulative: number,
   budgetNote?: string,
   skippedNote?: string,
+  numberOf?: (chunkId: string) => number,
 ): string => {
   const blocks = chunks.map(
     (c) =>
-      `--- chunk_id=${c.chunkId} doc_num=${c.document ?? ''} chunk_index=${c.position ?? ''}` +
+      `--- chunk_id=${c.chunkId}` +
+      (numberOf ? ` cite_as=[${numberOf(c.chunkId)}]` : '') +
+      ` doc_num=${c.document ?? ''} chunk_index=${c.position ?? ''}` +
       pageText(c) +
-      (c.title ? ` title="${c.title}"` : '') +
+      titleText(shownTitle(c)) +
       publisherText(c) +
       (c.url ? ` url=${c.url}` : '') +
       ` ---\n${c.content}`,
@@ -599,9 +614,17 @@ const ensureEvidencePlan = (env: ToolEnvironment) => {
   const { workspace } = env;
   workspace.evidencePlan ??= buildEvidencePlan(
     env.query,
-    workspace.queryIntent ?? inferQueryIntent(env.query, env.history),
+    workspace.queryIntent ?? inferQueryIntent(env.query, env.history, env.vocabulary),
   );
 };
+
+export const runNumbers =
+  (env: ToolEnvironment) =>
+  (chunkId: string, place?: string): number =>
+    env.workspace.numberExcerpt(chunkId, place);
+
+const excerptNumbers = (env: ToolEnvironment) =>
+  env.citeBy === 'excerpt' ? (chunkId: string) => env.workspace.numberExcerpt(chunkId) : undefined;
 
 const storeRead = (env: ToolEnvironment, source: ReadSource, chunks: Chunk[]) => {
   ensureEvidencePlan(env);
@@ -670,8 +693,30 @@ const thrown = (
   };
 };
 
-const searchKey = (queries: string[], filters: FilterField[] | undefined) =>
-  JSON.stringify([queries, (filters ?? []).map((f) => [f.field, f.selectedOptions, f.valueType])]);
+const searchKey = (
+  queries: string[],
+  filters: FilterField[] | undefined,
+  sources: string[] | undefined = undefined,
+) =>
+  JSON.stringify([
+    queries,
+    (filters ?? []).map((f) => [f.field, f.selectedOptions, f.valueType]),
+    ...(sources?.length ? [sources] : []),
+  ]);
+
+/** A search's refusal of an unknown source, without the id, which may hold a file name (#1528). */
+const unknownSourceMessage = (known: string[]) =>
+  'Unknown source: search not run. ' +
+  (known.length
+    ? `The sources are ${known.map((id) => JSON.stringify(id)).join(', ')}.`
+    : 'This service has no sources to choose from: search without sources.');
+
+const filtersOf = (args: z.infer<typeof searchArgs>): FilterField[] | undefined =>
+  args.filter_by?.fields.map((f) => ({
+    field: f.field,
+    selectedOptions: f.selected_options.map(String),
+    ...(f.value_type ? { valueType: f.value_type } : {}),
+  }));
 
 const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> => {
   const { workspace, retrieval, signal } = env;
@@ -679,13 +724,12 @@ const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
   const args = searchArgs.safeParse(raw);
   if (!args.success)
     return { content: 'Invalid search arguments: queries must be a non-empty list of strings.' };
-  const filters: FilterField[] | undefined = args.data.filter_by?.fields.map((f) => ({
-    field: f.field,
-    selectedOptions: f.selected_options.map(String),
-    ...(f.value_type ? { valueType: f.value_type } : {}),
-  }));
+  const filters = filtersOf(args.data);
+  const chosen = args.data.sources?.length ? args.data.sources : undefined;
+  const unknown = unknownSources(chosen ?? [], workspace.sourceIds);
+  if (unknown.length) return { content: unknownSourceMessage(workspace.sourceIds) };
   const page = args.data.page ?? 1;
-  const key = searchKey(args.data.queries, filters);
+  const key = searchKey(args.data.queries, filters, chosen);
   const previous = workspace.lastSearchWindow;
   if (page > 1 && previous?.key === key)
     return {
@@ -706,7 +750,10 @@ const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
   if (budget.searchExhausted) return { content: searchBudgetExhaustedMessage(budget) };
   const errors = filterErrors(filters ?? []);
   if (errors.length) return { content: `Invalid filter_by, search not run: ${errors.join(' ')}` };
-  const options = workspace.lastUserIntent ? { userIntent: workspace.lastUserIntent } : {};
+  const options = {
+    ...(workspace.lastUserIntent ? { userIntent: workspace.lastUserIntent } : {}),
+    ...(chosen ? { sources: chosen } : {}),
+  };
   let outcome;
   try {
     outcome = await retrieval.search(
@@ -812,6 +859,7 @@ const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
     retrieved: retrievalHits(effective),
     search: {
       queries: args.data.queries,
+      ...(chosen ? { sources: chosen } : {}),
       ...(page > 1 ? { page } : {}),
       ...(!fellBack && searched?.length ? { filters: searched } : {}),
       ...(fellBack ? { fellBack } : {}),
@@ -825,17 +873,27 @@ const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
   };
 };
 
+/** The units of a read that are pages: a section unit, a Word file's or a web page's, is no page (issue 1277). */
+const pageUnits = (read: PartsAround) => {
+  const notPages = new Set(
+    read.units.filter((u) => u.kind !== undefined && u.kind !== 'page').map((u) => u.unit),
+  );
+  return { has: (unit: number) => !notPages.has(unit) };
+};
+
 /**
  * The read's parts in order, each run headed by the PDF page it starts on, the page a citation
- * names, with the page number printed on it beside it when it has one (ADR 0055).
+ * names, with the page number printed on it beside it when it has one (ADR 0055). Parts on a unit
+ * that is no page get no heading: their own headings are what a citation names.
  */
 const aroundText = (read: PartsAround) => {
   const labels = new Map(read.units.map((u) => [u.unit, u.label]));
+  const pages = pageUnits(read);
   const blocks: string[] = [];
   let page: number | undefined;
   for (const part of read.parts) {
     const unit = part.regions[0]?.unit;
-    if (unit !== undefined && unit !== page) {
+    if (unit !== undefined && unit !== page && pages.has(unit)) {
       page = unit;
       const label = labels.get(unit);
       const printed = label && label !== String(unit) ? ` label=${JSON.stringify(label)}` : '';
@@ -906,8 +964,11 @@ const readAround = async (
         ? readBudgetTooSmallMessage(budget)
         : `There is nothing to read around chunk ${JSON.stringify(id)}: its document is read by chunk, not by its parts, or it is gone. Read it by doc_num and chunk_range instead.`,
     };
-  const units = found.parts.flatMap((p) => p.regions.map((r) => r.unit));
-  // Parts with no region keep the hit's own pages, which the read always holds.
+  const isPage = pageUnits(found);
+  const units = found.parts
+    .flatMap((p) => p.regions.map((r) => r.unit))
+    .filter((u) => isPage.has(u));
+  // Parts with no page keep the hit's own pages, which the read always holds: none for a section.
   const pages = units.length ? { page: Math.min(...units), pageEnd: Math.max(...units) } : {};
   const excerpt = found.parts.map((p) => p.text).join('\n\n');
   // The read budget is charged for what the agent sees, headings included.
@@ -923,9 +984,108 @@ const readAround = async (
         : 'Read again with a smaller n to see less.')
     : undefined;
   return {
-    content: formatReadResult(kept, consumed, workspace.readCharsUsed, cutNote),
+    content: formatReadResult(
+      kept,
+      consumed,
+      workspace.readCharsUsed,
+      cutNote,
+      undefined,
+      excerptNumbers(env),
+    ),
     read: { chunks: retrievalHits([stored]), request: { chunkIds: [id] } },
   };
+};
+
+const readByAgent = (workspace: Workspace) =>
+  new Set(workspace.reads.filter((r) => !r.autoRead).flatMap((r) => r.returnedChunkIds));
+
+export const repeatedReadNote = (ids: string[]) =>
+  `Already read and kept in the evidence ledger, not read again: ${ids.map((id) => JSON.stringify(id)).join(' ')}. Cite them by chunk_id as before; read other chunks or answer.`;
+
+const chunkIdPlan = (workspace: Workspace, chunkIds: string[], budget: BudgetState) => {
+  const suppressed = chunkIds.filter((id) => workspace.nonSupporting.has(id));
+  const afterSuppression = chunkIds.filter((id) => !workspace.nonSupporting.has(id));
+  const { selected, skipped } = selectChunkIdsWithinBudget(workspace, afterSuppression, budget);
+  return { suppressed, selected, skipped, ...expandShortDocReads(workspace, selected) };
+};
+
+export type PlannedFetch =
+  | {
+      op: 'search';
+      queries: string[];
+      options: { userIntent?: string; filters?: FilterField[]; sources?: string[] };
+    }
+  | { op: 'read'; chunkIds: string[] }
+  | { op: 'range'; document: string; from: number; to: number }
+  | { op: 'parts'; chunkId: string; read: PartReadKind; n: number; budget: number };
+
+export const plannedFetches = (
+  env: Pick<ToolEnvironment, 'workspace' | 'retrieval' | 'dedupeReads'>,
+  name: string,
+  raw: unknown,
+): PlannedFetch[] => {
+  const { workspace } = env;
+  const budget = workspace.budget();
+  if (name === 'search') {
+    const args = searchArgs.safeParse(raw);
+    if (!args.success || budget.searchExhausted) return [];
+    const filters = filtersOf(args.data);
+    const chosen = args.data.sources?.length ? args.data.sources : undefined;
+    if (unknownSources(chosen ?? [], workspace.sourceIds).length) return [];
+    if (
+      (args.data.page ?? 1) > 1 &&
+      workspace.lastSearchWindow?.key === searchKey(args.data.queries, filters, chosen)
+    )
+      return [];
+    if (filterErrors(filters ?? []).length) return [];
+    const options = {
+      ...(workspace.lastUserIntent ? { userIntent: workspace.lastUserIntent } : {}),
+      ...(chosen ? { sources: chosen } : {}),
+      ...(filters?.length ? { filters } : {}),
+    };
+    return [{ op: 'search', queries: args.data.queries, options }];
+  }
+  if (name !== 'read_chunks' || budget.readsExhausted || budget.readCharsExhausted) return [];
+  const args = readArgs.safeParse(raw);
+  if (!args.success) return [];
+  const most =
+    args.data.max_content_length && args.data.max_content_length > 0
+      ? args.data.max_content_length
+      : undefined;
+  const { around } = args.data;
+  if (around) {
+    const limit = Math.min(maxAroundChars, most ?? maxAroundChars, budget.readCharsRemaining);
+    if (!env.retrieval.readParts || limit < 1) return [];
+    return [
+      { op: 'read', chunkIds: [around.chunk_id] },
+      {
+        op: 'parts',
+        chunkId: around.chunk_id,
+        read: around.read ?? 'units',
+        n: around.n ?? 1,
+        budget: limit,
+      },
+    ];
+  }
+  const known = env.dedupeReads ? readByAgent(workspace) : new Set<string>();
+  const chunkIds = args.data.chunk_ids?.filter((id) => !known.has(id));
+  if (args.data.chunk_ids?.length) {
+    if (!chunkIds?.length) return [];
+    const { chunkIdReads, docRangeReads } = chunkIdPlan(workspace, chunkIds, budget);
+    return [
+      ...(chunkIdReads.length ? [{ op: 'read' as const, chunkIds: chunkIdReads }] : []),
+      ...docRangeReads.map((r) => ({ op: 'range' as const, ...r })),
+    ];
+  }
+  if (args.data.doc_num === undefined) return [];
+  const document = String(args.data.doc_num);
+  const { selected } = planRangeRead(
+    workspace,
+    document,
+    args.data.chunk_range ?? { from: 0, to: 4 },
+    budget,
+  );
+  return selected ? [{ op: 'range', document, ...selected }] : [];
 };
 
 const read = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> => {
@@ -943,7 +1103,11 @@ const read = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> =>
         ? args.data.max_content_length
         : undefined,
     );
-  const { chunk_ids: chunkIds, chunk_range: chunkRange } = args.data;
+  const { chunk_ids: asked, chunk_range: chunkRange } = args.data;
+  const known = env.dedupeReads ? readByAgent(workspace) : new Set<string>();
+  const repeated = (asked ?? []).filter((id) => known.has(id));
+  const chunkIds = asked?.filter((id) => !known.has(id));
+  if (asked?.length && !chunkIds?.length) return { content: repeatedReadNote(repeated) };
   const maxContentLength =
     args.data.max_content_length && args.data.max_content_length > 0
       ? args.data.max_content_length
@@ -961,11 +1125,10 @@ const read = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> =>
   let alreadyRead = new Set<number>();
   try {
     if (chunkIds?.length) {
-      suppressed = chunkIds.filter((id) => workspace.nonSupporting.has(id));
-      const afterSuppression = chunkIds.filter((id) => !workspace.nonSupporting.has(id));
-      const { selected, skipped } = selectChunkIdsWithinBudget(workspace, afterSuppression, budget);
-      prefetchSkipped = skipped.length;
-      const { chunkIdReads, docRangeReads } = expandShortDocReads(workspace, selected);
+      const planned = chunkIdPlan(workspace, chunkIds, budget);
+      suppressed = planned.suppressed;
+      const { selected, chunkIdReads, docRangeReads } = planned;
+      prefetchSkipped = planned.skipped.length;
       const byId = chunkIdReads.length ? await retrieval.read(chunkIdReads, signal) : [];
       const ranges = (
         await Promise.all(
@@ -983,6 +1146,10 @@ const read = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> =>
       rangeSelected = plan.selected !== undefined;
       if (plan.selected) {
         fetched = await retrieval.readRange(docNum, plan.selected.from, plan.selected.to, signal);
+        repeated.push(...fetched.filter((c) => known.has(c.chunkId)).map((c) => c.chunkId));
+        if (repeated.length > 0 && repeated.length === fetched.length)
+          return { content: repeatedReadNote(repeated) };
+        fetched = fetched.filter((c) => !known.has(c.chunkId));
         source = {
           document: docNum,
           chunkRange: plan.selected,
@@ -999,7 +1166,10 @@ const read = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> =>
   }
   const shaped = fetched.map((c) => truncate(c, maxContentLength));
   const { kept, consumed, trimmed } = trimChunksToBudget(shaped, remaining);
-  const skippedNote = skippedNonSupportingReadNote(suppressed);
+  const skippedNote =
+    [skippedNonSupportingReadNote(suppressed), repeated.length ? repeatedReadNote(repeated) : '']
+      .filter(Boolean)
+      .join('\n\n') || undefined;
   const cutNote =
     rangePlan && docNum !== undefined
       ? rangeCutNote({
@@ -1049,7 +1219,14 @@ const read = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> =>
     kept,
   );
   return {
-    content: formatReadResult(kept, consumed, workspace.readCharsUsed, budgetNote, skippedNote),
+    content: formatReadResult(
+      kept,
+      consumed,
+      workspace.readCharsUsed,
+      budgetNote,
+      skippedNote,
+      excerptNumbers(env),
+    ),
     read: {
       chunks: retrievalHits(kept),
       request: {
@@ -1064,10 +1241,16 @@ const read = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> =>
 const plan = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> => {
   const args = queryArgs.safeParse(raw);
   if (!args.success) return { content: 'Invalid plan_queries arguments: query is required.' };
-  env.workspace.queryIntent = inferQueryIntent(args.data.query, env.history);
+  env.workspace.queryIntent = inferQueryIntent(args.data.query, env.history, env.vocabulary);
   try {
     const planned = await env.retrieval.plan(args.data.query, env.history, env.signal);
-    const queries = plannedQueryBatch(args.data.query, env.history, planned.queries);
+    const queries = plannedQueryBatch(
+      args.data.query,
+      env.history,
+      planned.queries,
+      [],
+      env.vocabulary,
+    );
     if (queries.length)
       env.workspace.queries = [...new Set([...env.workspace.queries, ...queries])];
     if (planned.userIntent) env.workspace.lastUserIntent = planned.userIntent;
@@ -1148,9 +1331,11 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
   const args = queryArgs.safeParse(raw);
   if (!args.success) return { content: 'Invalid generate_response arguments: query is required.' };
   const chunks = workspace.workspaceChunks();
+  const tooled = env.toolSources ?? [];
   if (
     chunks.length === 0 &&
     workspace.attached.length === 0 &&
+    tooled.length === 0 &&
     (workspace.searches.length || workspace.reads.length)
   )
     return { content: readGuidance(workspace, 'generate_response') };
@@ -1162,7 +1347,7 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
     context,
     index: numbered,
     chunks: ordered,
-  } = env.citeBy === 'excerpt' ? numberByExcerpt(docs) : numberByDocument(docs);
+  } = env.citeBy === 'excerpt' ? numberByExcerpt(docs, runNumbers(env)) : numberByDocument(docs);
   let index = numbered;
   let text: string;
   try {
@@ -1170,7 +1355,7 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
       env.systemPrompt + skillsSection([...workspace.loadedSkills.values()]),
       generationPromptFor(
         env.generationPrompt ?? defaultGenerationPrompt,
-        context,
+        [context, toolResultsContext(tooled)].filter(Boolean).join('\n\n'),
         args.data.query,
         env.citeBy,
       ),
@@ -1186,7 +1371,9 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
     };
   }
   const located =
-    env.citeBy === 'excerpt' ? locateSentences(text, index, ordered) : unlocated(text, index);
+    env.citeBy === 'excerpt'
+      ? locateSentences(text, index, ordered, runNumbers(env))
+      : unlocated(text, index);
   workspace.restream = located.text !== withoutSentenceIds(text);
   text = located.text;
   index = located.index;
@@ -1196,11 +1383,40 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
   workspace.citationQuotes = located.quotes;
   workspace.sentenceIds = { located: located.located, missed: located.missed };
   workspace.quotedText = text;
-  workspace.citationValidation = validateCitations(text, index);
+  const validation = validateCitations(text, index);
+  workspace.citationValidation =
+    citesTools(text, tooled.length) && validation.invalidIndices.length === 0
+      ? { ...validation, grounded: true }
+      : validation;
   workspace.sourceOrder = ordered;
   for (const d of docs) if (!workspace.chunks.has(d.chunkId)) workspace.chunks.set(d.chunkId, d);
-  return { content: text, generated: text };
+  return {
+    content: text,
+    generated: text,
+    context: modelContextOf(ordered, env.citeBy === 'excerpt' ? 'excerpt' : 'document'),
+  };
 };
+
+/** The excerpts the answer call got, typed by origin, with the length of each as sent, never its text. */
+export const modelContextOf = (ordered: Chunk[], citeBy: CiteBy): ModelContextItem[] =>
+  ordered.map((c) => {
+    const type: ModelContextItem['type'] =
+      c.own === 'conversation'
+        ? 'conversation-document'
+        : c.own === 'kept'
+          ? c.keptIn === 'project'
+            ? 'project-document'
+            : 'own-document'
+          : 'dataset';
+    return {
+      type,
+      ...(type === 'dataset' && c.dataset !== undefined ? { dataset: c.dataset } : {}),
+      ...(c.document === undefined ? {} : { document: c.document }),
+      chunk: c.chunkId,
+      ...(c.page === undefined ? {} : { page: c.page }),
+      chars: textAsSent(c, citeBy).length,
+    };
+  });
 
 const inspect = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> => {
   const args = inspectArgs.safeParse(raw ?? {});

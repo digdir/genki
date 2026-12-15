@@ -7,6 +7,9 @@ import { defineTranslations } from '@genai/i18n/react';
 import { uiBlocksEn, uiBlocksNb } from '@genai/ui-blocks';
 
 const nbAssembly = defineNamespace({
+  finished: 'Svaret i «{title}» er klart.',
+  finishedOpen: 'Åpne',
+  finishedClose: 'Lukk',
   threadNotFoundTitle: 'Fant ikke tråden',
   threadNotFound: 'Den kan være slettet, eller lenken kan være feil.',
   threadFailed: 'Kunne ikke hente tråden',
@@ -33,6 +36,10 @@ const nbAssembly = defineNamespace({
   fieldStartPlaceholder: 'Skriv her …',
   fieldFollowUp: 'Spør videre',
   fieldFollowUpPlaceholder: 'Spør videre …',
+  // Under an answer, a file of the conversation too long to read whole (#1170).
+  searchedFile: 'Søkte i {name}: for lang til å leses hel.',
+  memoryFromThreads: 'Fra tråder',
+  readingFile: '{name} leses fortsatt',
   approachEmpty: 'Fremgangsmåten vises her når du stiller et spørsmål.',
   approachNotKept:
     'Fremgangsmåten lagres ikke med svarene i tråden. Den vises her når du stiller et nytt spørsmål.',
@@ -49,7 +56,13 @@ const nbAssembly = defineNamespace({
   corpusChanged: 'Byttet til {corpus}. Du har fått en ny tråd, og filteret er tømt.',
   tabTitle: '{page} – {assistant}',
   aboutDocument: 'Om «{title}»: {question}',
+  planStarted: 'Start planen',
   filterTooLarge: '{field}: for mange er valgt. Velg høyst {max}, eller alle unntatt høyst {max}.',
+  documentsNoSearch: 'Denne samlingen kan ikke søkes i. Tøm søket for å se dokumentene.',
+  documentsForbidden:
+    'Du har ikke tilgang til å se dokumentene. Filteret gjelder likevel når du spør.',
+  documentsTooLarge:
+    'Filteret er for stort til å vise dokumentene. Velg færre verdier for å se dem.',
   // What a host that only tries the assistant says in place of sending (`useLogOnly`).
   logOnlyFeedback: 'Ville sendt tilbakemelding: {rating}. Ikke sendt i forhåndsvisningen.',
   logOnlyFeedbackReasons:
@@ -69,9 +82,20 @@ const nbAssembly = defineNamespace({
   stepRerankResults: 'Valgte ut det som svarer på spørsmålet',
   stepReportGaps: 'Det jeg ikke fant',
   stepGenerateResponse: 'Skrev svaret',
+  stepOutOfTime: 'Tiden gikk ut',
+  stepCheckSkipped: 'Hoppet over kontrollen, tiden var ute',
+  stepClaimsRemoved: 'Fjernet påstander kildene ikke støtter',
+  stepDraftDiscarded: 'Forkastet et utkast',
+  stepAnswerCut: 'Svaret ble kuttet',
+  stepReadFailed: 'Noe kunne ikke leses',
+  memorySaveFailed: 'Endringen ble ikke lagret. Prøv igjen.',
+  memoryLoadFailed: 'Fikk ikke hentet det nyeste. Viser det vi hadde.',
 });
 
 const enAssembly = {
+  finished: 'The answer in “{title}” is ready.',
+  finishedOpen: 'Open',
+  finishedClose: 'Close',
   threadNotFoundTitle: 'Thread not found',
   threadNotFound: 'It may have been deleted, or the link may be wrong.',
   threadFailed: 'Could not load the thread',
@@ -94,6 +118,9 @@ const enAssembly = {
   fieldStartPlaceholder: 'Write here …',
   fieldFollowUp: 'Ask a follow-up',
   fieldFollowUpPlaceholder: 'Ask a follow-up …',
+  searchedFile: 'Searched {name}: too long to read whole.',
+  memoryFromThreads: 'From threads',
+  readingFile: '{name} is still being read',
   approachEmpty: 'The approach shows here when you ask a question.',
   approachNotKept:
     'The approach is not kept with the answers in the thread. It shows here when you ask a new question.',
@@ -110,7 +137,12 @@ const enAssembly = {
   corpusChanged: 'Switched to {corpus}. You have a new thread, and the filter is cleared.',
   tabTitle: '{page} – {assistant}',
   aboutDocument: 'About “{title}”: {question}',
+  planStarted: 'Start the plan',
   filterTooLarge: '{field}: too many are selected. Select at most {max}, or all but at most {max}.',
+  documentsNoSearch: 'This collection cannot be searched. Clear the search to see the documents.',
+  documentsForbidden: 'You may not see the documents. The filter still applies when you ask.',
+  documentsTooLarge:
+    'The filter is too large to list the documents. Select fewer values to see them.',
   logOnlyFeedback: 'Would have sent feedback: {rating}. Not sent in the preview.',
   logOnlyFeedbackReasons:
     'Would have sent feedback: {rating} ({reasons}). Not sent in the preview.',
@@ -129,6 +161,14 @@ const enAssembly = {
   stepRerankResults: 'Picked what answers the question',
   stepReportGaps: 'What I did not find',
   stepGenerateResponse: 'Wrote the answer',
+  stepOutOfTime: 'Ran out of time',
+  stepCheckSkipped: 'Skipped the check, out of time',
+  stepClaimsRemoved: 'Removed claims the sources do not support',
+  stepDraftDiscarded: 'Discarded a draft',
+  stepAnswerCut: 'The answer was cut short',
+  stepReadFailed: 'Some of it could not be read',
+  memorySaveFailed: 'The change was not saved. Try again.',
+  memoryLoadFailed: 'Could not get the latest. Showing what we had.',
 } satisfies Translation<typeof nbAssembly>;
 
 export const nb = defineCatalogue({ ...uiBlocksNb, assembly: nbAssembly });

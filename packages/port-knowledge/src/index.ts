@@ -7,6 +7,7 @@ export * from './writer.js';
 export * from './records.js';
 export * from './probe.js';
 export * from './scope.js';
+export * from './leave-out.js';
 export * from './schema-labels.js';
 export * from './tombstone.js';
 export * from './conversions.js';

@@ -19,7 +19,7 @@ import {
 const yaml = (extra = '') => `title: Prøv en tjeneste
 language: nb-NO
 voice: nb-NO-PernilleNeural
-start: https://portal.genki-test.digdir.cloud/#/playground
+start: https://portal.genki.digdir.cloud/#/playground
 steps:
   - say: Først velger vi hva vi vil prøve.
     do:
@@ -85,7 +85,7 @@ describe('demo records', () => {
   });
 
   it('refuses a start page on a host that is not one of the apps', () => {
-    expect(readDemo(yaml().replace('portal.genki-test', 'example')).ok).toBe(false);
+    expect(readDemo(yaml().replace('portal.genki.digdir.cloud', 'example.com')).ok).toBe(false);
   });
 
   it('seeds a demo once, and again only when the file changes', async () => {
@@ -308,5 +308,41 @@ describe('demo voices', () => {
     const read = readDemo(yaml().replace('nb-NO-PernilleNeural', 'de-DE-KatjaNeural'));
 
     expect(read.ok && read.spec.voice).toBe('de-DE-KatjaNeural');
+  });
+});
+
+describe("a demo of a service's app", () => {
+  const spec = (extra: Record<string, unknown>) =>
+    readDemo(
+      [
+        'title: Spør assistenten',
+        'language: nb-NO',
+        'voice: nb-NO-PernilleNeural',
+        'path: /',
+        'steps:',
+        '  - say: Vi stiller et spørsmål.',
+        ...Object.entries(extra).map(([k, v]) => `${k}: ${String(v)}`),
+      ].join('\n'),
+    );
+
+  it('refuses a demo of a service app that names no service', () => {
+    expect(spec({ app: 'service-app' }).ok).toBe(false);
+  });
+
+  it('refuses a service on a demo of the portal or the console', () => {
+    expect(spec({ app: 'portal', service: 'kunnskap' }).ok).toBe(false);
+    expect(spec({ app: 'console', service: 'kunnskap' }).ok).toBe(false);
+  });
+
+  it('refuses example data in a demo of a service app', () => {
+    expect(spec({ app: 'service-app', service: 'kunnskap', exampleData: true }).ok).toBe(false);
+  });
+
+  it('reads a demo of a service app that names its service, and portal demos as before', () => {
+    expect(spec({ app: 'service-app', service: 'kunnskap' })).toMatchObject({
+      ok: true,
+      spec: { app: 'service-app', service: 'kunnskap' },
+    });
+    expect(spec({ app: 'portal' }).ok).toBe(true);
   });
 });

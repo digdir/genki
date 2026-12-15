@@ -35,6 +35,11 @@ export interface ConvertedParts {
   /** The derivation the parts were made by, such as `docling-parts`. */
   derivation: string;
   units: ConversionUnit[];
+  /**
+   * The sha256 of the bytes the parts were derived from, when it can differ from the file's as read
+   * now: an HTML page's first fetch (issue 1306), which its chunks name.
+   */
+  sha256?: string;
 }
 
 /**
@@ -60,6 +65,15 @@ export interface DocumentConverter {
    * (ADR 0042). Throws `ConversionPending` when none is kept yet. Only stored conversions have it.
    */
   stored?(file: { name: string; sha256: string }): Promise<Conversion>;
+  /**
+   * An HTML or XHTML file's stored parts (issue 1306), only where the generation's recipe names
+   * `html-parts`. Undefined when they were refused, so the page is read as text. Throws
+   * `ConversionPending` when none are stored yet, once it has kept the page's bytes for the convert
+   * job.
+   */
+  html?(file: DocumentFile & { sha256: string }): Promise<ConvertedParts | undefined>;
+  /** The page bytes the first fetch kept, when they hash to its sha256 (#1376). */
+  kept?(): Promise<Uint8Array | undefined>;
 }
 
 /**
@@ -83,13 +97,14 @@ export class ConversionRefused extends Error {
  */
 export class ConversionPending extends Error {
   override readonly name = 'ConversionPending';
-  constructor(readonly files: { name: string; sha256: string }[]) {
+  /** `converter` names the converter a file waits on when it is not the worker's own, such as `html`. */
+  constructor(readonly files: { name: string; sha256: string; converter?: string }[]) {
     super(`${files.length} file(s) have no stored conversion yet`);
   }
 }
 
-/** The PDF text layer and the local readers of other types, which run inside the platform. */
-export const textLayer: ConverterIdentity = { name: 'text-layer', version: '1', settings: {} };
+/** The PDF text layer and local readers of other types; version 3 writes tables (ADR 0042). */
+export const textLayer: ConverterIdentity = { name: 'text-layer', version: '3', settings: {} };
 
 /** A conversion of one page, as a converter without pages returns it. */
 export const onePage = (
@@ -109,8 +124,13 @@ export class NoTextLayerError extends Error {
 
 export class DocumentTooLargeError extends Error {
   override readonly name = 'DocumentTooLargeError';
-  constructor(document: string, maxBytes: number) {
+  /** The limit in bytes, and the file's size when it was measured: the failed-job log names both. */
+  readonly limit: number;
+  readonly size?: number;
+  constructor(document: string, maxBytes: number, size?: number) {
     super(`${document} exceeds the conversion size limit of ${maxBytes} bytes`);
+    this.limit = maxBytes;
+    if (size !== undefined) this.size = size;
   }
 }
 

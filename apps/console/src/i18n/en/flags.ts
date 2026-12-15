@@ -7,6 +7,7 @@ export const flags = {
   noneTitle: 'No feature flags',
   noneText: 'No feature is registered behind a flag now.',
   nameBlockStudio: 'Design',
+  nameTechniques: 'Techniques',
   selfService: 'Self-service',
   operatorOnly: 'Operators only',
   overdue: 'Past its removal date',

@@ -15,7 +15,9 @@ import {
   type EvidencePlan,
   type EvidenceSummary,
   type ReadSignal,
+  type SufficiencyDecision,
 } from './index.js';
+import { localKaConfig } from './harness.test-utils.js';
 
 const signal = new AbortController().signal;
 
@@ -49,8 +51,8 @@ const summary = (
   },
 });
 
-const heuristic = (query: string, s: EvidenceSummary) =>
-  evaluateSufficiency(query, s, undefined, signal);
+const heuristic = async (query: string, s: EvidenceSummary) =>
+  (await evaluateSufficiency(query, s, undefined, signal)) as SufficiencyDecision;
 
 describe('sufficiency evaluator (ported from sufficiency_test.clj)', () => {
   it('marks two different values for the same year and metric as conflicting', async () => {
@@ -195,7 +197,7 @@ describe('sufficiency evaluator (ported from sufficiency_test.clj)', () => {
     expect(llm).toMatchObject({ status: 'sufficient', degraded: false });
   });
 
-  it('normalizes case variants and tolerates fenced JSON', async () => {
+  it('normalizes case variants, and fenced JSON is no verdict', async () => {
     const upper = await evaluateSufficiency(
       'q',
       fixture,
@@ -215,11 +217,7 @@ describe('sufficiency evaluator (ported from sufficiency_test.clj)', () => {
       suggestedStrategy: 'finalize',
       degraded: false,
     });
-    expect(fenced).toMatchObject({
-      status: 'insufficient',
-      missingInfo: ['year'],
-      degraded: false,
-    });
+    expect(fenced).toBeUndefined();
   });
 
   it('falls back to the heuristic when the evaluator fails, and sends the language rule', async () => {
@@ -371,7 +369,7 @@ describe('read-signal evaluator (ported from read_signals_test.clj)', () => {
       supportedClaims: [],
       nextActionHint: 're-search',
       confidence: 0,
-      degradedReason: 'local-evaluator-failed',
+      degradedReason: 'malformed-verdict',
     });
     expect(s.remainingGaps[0]).toEqual({
       claimId: 'requested-value',
@@ -556,6 +554,8 @@ describe('planned query batch', () => {
         'Hvor mange årsverk hadde Digdir i 2022?',
         [],
         ['Hvor mange årsverk hadde Digdir i 2022?', 'Digdir årsverk 2022'],
+        [],
+        localKaConfig().vocabulary,
       ),
     ).toEqual([
       'hvor mange årsverk hadde digdir i 2022',

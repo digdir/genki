@@ -58,6 +58,9 @@ export const reservedInputFieldIds = [
   'temperature',
   'claim',
   'input',
+  'plan',
+  'refine',
+  'leftOut',
 ] as const;
 
 export const textLimits = { text: 2000, 'long-text': 20000 } as const;

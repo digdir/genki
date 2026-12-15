@@ -12,6 +12,7 @@ import {
   type CatalogKnowledgeEndpoint,
   type KnowledgeCatalog,
 } from './catalog.js';
+import type { ConverterKey } from './conversions.js';
 import { probeWith, type EndpointProbe } from './probe.js';
 import {
   aliasesOf,
@@ -352,6 +353,7 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
     const linkHits = (hits: Hit[]) => hits.map((hit) => linked(hit, hit.document));
     const maxBatch = this.options.maxBatch ?? 50;
     const listDocuments = connection.documents?.bind(connection);
+    const conversionState = connection.conversionState?.bind(connection);
     const listing = listDocuments ? connection.documentListing?.(config) : undefined;
     const checkListing = (request: DocumentsRequest) => {
       const query = request.query?.trim();
@@ -460,6 +462,12 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
               const page = await guard(() => listDocuments(config, listed, ctx.signal));
               return { ...page, documents: page.documents.map((d) => linked(d, d.id)) };
             },
+          }
+        : {}),
+      ...(conversionState
+        ? {
+            conversionState: (current: ConverterKey) =>
+              guard(() => conversionState(config, current, ctx.signal)),
           }
         : {}),
       ...(resolveCitations

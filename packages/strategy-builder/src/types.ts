@@ -182,6 +182,10 @@ export interface AvailableBlock {
   description?: string;
   dataLocation?: Residency | null;
   capabilities?: string[];
+  /** For a platform tool: the strategies that can use it (#669). Any strategy when left out. */
+  strategies?: string[];
+  /** For a platform tool: what the service must have first, such as a dataset (#669). */
+  needs?: string[];
 }
 
 export interface RefusedBlock {

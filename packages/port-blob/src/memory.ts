@@ -1,5 +1,6 @@
 import {
   byPath,
+  checkFolder,
   checkKey,
   checkPath,
   checkTenant,
@@ -51,5 +52,11 @@ export class InMemoryBlobStore implements BlobStore {
   async delete(key: BlobKey): Promise<boolean> {
     checkKey(key);
     return this.#blobs.delete(`${key.tenant}/${key.path}`);
+  }
+
+  async deleteFolder(tenant: string, folder: string): Promise<void> {
+    checkFolder(tenant, folder);
+    for (const key of [...this.#blobs.keys()])
+      if (key.startsWith(`${tenant}/${folder}`)) this.#blobs.delete(key);
   }
 }

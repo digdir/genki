@@ -1,3 +1,6 @@
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -6,7 +9,12 @@ import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { InMemoryDatasetDrops } from '@genai/composition';
 import { envSecrets } from '@genai/kernel';
 import { onePage, type DocumentConverter } from '@genai/ingest';
-import { InMemoryBlobStore, type BlobKey, type BlobStore } from '@genai/port-blob';
+import {
+  FileSystemBlobStore,
+  InMemoryBlobStore,
+  type BlobKey,
+  type BlobStore,
+} from '@genai/port-blob';
 import { fakeEmbeddingAdapter } from '@genai/port-embedding/testing';
 import type { DatasetConfig, IndexWriter } from '@genai/port-knowledge';
 import { memoryEngine } from '@genai/port-knowledge/testing';
@@ -303,6 +311,10 @@ const gatedBlobs = (store: InMemoryBlobStore, onDelete: (key: BlobKey) => Promis
     delete: async (key) => {
       await onDelete(key);
       return store.delete(key);
+    },
+    deleteFolder: async (tenant, folder) => {
+      await onDelete({ tenant, path: folder });
+      return store.deleteFolder(tenant, folder);
     },
   };
   return blobs;
@@ -739,6 +751,27 @@ describe('deleting a dataset', () => {
     await ran(second, 'veiledere');
     expect((await second.call(base('veiledere'), 'kari', { method: 'DELETE' })).status).toBe(200);
     expect(await local.documentsOf(`${digdir}/veiledere`)).toBe(0);
+  });
+
+  it('deleting a dataset removes bytes a stopped upload left with no metadata', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dataset-delete-'));
+    try {
+      const booted = await boot({ blobs: new FileSystemBlobStore(root) });
+      await createDataset(booted, 'veiledere');
+      expect((await booted.upload('veiledere', 'notat.md', '# Notat')).status).toBe(201);
+      // A stopped upload wrote its bytes, or only their temporary file, and no metadata.
+      const uploads = join(root, digdir, 'data', 'datasets', 'veiledere', 'uploads');
+      await writeFile(join(uploads, 'stoppet.md'), '# Stoppet');
+      await writeFile(join(uploads, 'stoppet2.md.1.2.tmp'), '# Stoppet');
+
+      const deleted = await booted.call(base('veiledere'), 'kari', { method: 'DELETE' });
+
+      expect(deleted.status).toBe(200);
+      const left = await readdir(join(root, digdir), { recursive: true, withFileTypes: true });
+      expect(left.filter((e) => e.isFile()).map((e) => e.name)).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("an operator's delete of a platform dataset leaves a tenant's uploads under the same id alone", async () => {

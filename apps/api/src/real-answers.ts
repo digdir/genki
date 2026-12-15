@@ -15,6 +15,7 @@ import { requireFlag } from './feature-flags.js';
 import { problem } from './http.js';
 import { t } from './i18n/index.js';
 import { hidesInternalServices, isHiddenService } from './internal-services.js';
+import { hiddenKeptTurns, keptTurnsIn } from './kept-turns.js';
 import type { ModuleDeps, MountDeps, PlatformModuleFactory } from './platform-modules.js';
 
 export const realAnswerWindowDays = 30;
@@ -190,8 +191,15 @@ export const createRealAnswersModule =
                 capabilities.has(task.service.capability.id.replace(/@\d+$/, '')),
             )
             .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          // A run that read a person's kept document is shown only to whom may read it (ADR 0077).
+          const allCapabilities = await deps.definitions.capabilities();
+          const hidden = await hiddenKeptTurns(keptTurnsIn(deps.kept), principal, candidates, {
+            managesServices: true,
+            configOf: (id) =>
+              allCapabilities.find((x) => x.capability.descriptor.id === id)?.capability.config,
+          });
           const data: RealAnswer[] = [];
-          for (const task of candidates) {
+          for (const task of candidates.filter((x) => !hidden.has(x.id))) {
             if (data.length >= limit) break;
             const stage = stageDataOf(task, await eventsOf(deps, task.id), name);
             if (stage)

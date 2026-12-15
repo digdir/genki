@@ -298,7 +298,7 @@ export const componentsByBlock: Record<string, Component[]> = {
       name: 'Sky',
       tagline: 'Modeller som tjeneste i EU-regioner',
       description:
-        'Skyleverandørene tilbyr frontier-modeller som tjeneste: Azure AI Foundry (OpenAI og Anthropic), AWS Bedrock og Google Vertex. Testmiljøet bruker Azure AI Foundry. Modellene kjører hos leverandøren, og residens settes per modell i katalogen.',
+        'Skyleverandørene tilbyr frontier-modeller som tjeneste: Azure AI Foundry (OpenAI og Anthropic), AWS Bedrock og Google Vertex. genki bruker Azure AI Foundry. Modellene kjører hos leverandøren, og residens settes per modell i katalogen.',
       capabilities: [
         'Azure AI Foundry med GPT og Claude',
         'AWS Bedrock og Google Vertex via KI-porten',
@@ -656,7 +656,7 @@ export const componentsByBlock: Record<string, Component[]> = {
       name: 'Ansattporten',
       tagline: 'Ansatte logger inn gjennom egen virksomhets identitetsleverandør',
       description:
-        'Ansattporten lar ansatte i offentlig sektor logge inn med virksomhetens egen løsning, for eksempel Entra ID, og gir tjenesten et token som sier hvem personen er og hvilken virksomhet de representerer. Portalen og tjenestenes egne assistenter bruker Ansattporten. I testmiljøet logger man inn med Entra ID bak Ansattporten.',
+        'Ansattporten lar ansatte i offentlig sektor logge inn med virksomhetens egen løsning, for eksempel Entra ID, og gir tjenesten et token som sier hvem personen er og hvilken virksomhet de representerer. Portalen og tjenestenes egne assistenter bruker Ansattporten. I genki logger man inn med Entra ID bak Ansattporten.',
       capabilities: [
         'OpenID Connect med virksomhetens egen identitetsleverandør bak',
         'Organisasjonsnummer og person i samme token',
@@ -731,7 +731,7 @@ export const componentsByBlock: Record<string, Component[]> = {
       name: 'Altinn Autorisasjon',
       tagline: 'Hvem har rett til hva, på vegne av hvilken virksomhet',
       description:
-        'Altinn Autorisasjon er den nasjonale løsningen for rettigheter i offentlig sektor. En tjeneste spør om en person eller et system har en gitt rettighet for en virksomhet, og får svar basert på roller fra Enhetsregisteret og delegeringer virksomheten selv har gjort. Plattformen kan hente rettigheter herfra per organisasjon, men i testmiljøet er det slått av for nå.',
+        'Altinn Autorisasjon er den nasjonale løsningen for rettigheter i offentlig sektor. En tjeneste spør om en person eller et system har en gitt rettighet for en virksomhet, og får svar basert på roller fra Enhetsregisteret og delegeringer virksomheten selv har gjort. Plattformen kan hente rettigheter herfra per organisasjon, men i genki er det slått av for nå.',
       capabilities: [
         'Rettighetssjekk (PDP) per person, system og organisasjon',
         'Roller fra Enhetsregisteret: daglig leder, styreleder, regnskapsfører',
@@ -847,13 +847,13 @@ export const componentsByBlock: Record<string, Component[]> = {
     {
       id: 'utrulling',
       name: 'Utrulling og CI/CD',
-      tagline: 'Fra commit til testmiljøet gjennom tester',
+      tagline: 'Fra commit til genki gjennom tester',
       description:
-        'All infrastruktur er kode, og hver endring går gjennom en pipeline: bygg, tester, sikkerhetsskanning, signering og utrulling til testmiljøet. Konfigurasjon per miljø ligger i Git, så enhver tilstand kan gjenskapes.',
+        'All infrastruktur er kode, og hver endring går gjennom en pipeline: bygg, tester, sikkerhetsskanning, signering og utrulling til genki. Konfigurasjon per miljø ligger i Git, så enhver tilstand kan gjenskapes.',
       capabilities: [
         'Infrastruktur som kode (Bicep, Terraform)',
         'Pipeline med tester, skanning og signering',
-        'Miljøer: lokalt og ett testmiljø',
+        'Miljøer: lokalt og ett i Azure',
         'GitOps: ønsket tilstand i Git',
         'Signerte images og SBOM',
       ],
@@ -929,7 +929,7 @@ export const componentsByBlock: Record<string, Component[]> = {
         'Nettverkspolicyer mellom komponenter',
         'Egress-kontroll for plugins, verktøy og agentenes sandkasser',
         'Sårbarhetsskanning av kode, avhengigheter og images',
-        'Låst testmiljø med godkjente klienter',
+        'Et miljø kan låses til godkjente klienter',
       ],
       status: 'delvis',
     },
@@ -981,10 +981,10 @@ export const componentsByBlock: Record<string, Component[]> = {
     },
     {
       id: 'arbeidsmater',
-      name: 'Arbeidsmåter',
+      name: 'Teknikker',
       tagline: 'Enkeltkall, søk og svar, agentløkke, stegflyt eller egen motor',
       description:
-        'Kjernen er paradigmenøytral: en arbeidsmåte er en plugin som bestemmer hvordan oppgaven løses. Enkle tjenester bruker ett modellkall, kunnskapstjenester søker først, agenter planlegger og bruker verktøy i løkke, og prosesser kjøres som stegflyt. Egen logikk kan kobles på som fjernagent.',
+        'Kjernen er paradigmenøytral: en teknikk er en plugin som bestemmer hvordan oppgaven løses. Enkle tjenester bruker ett modellkall, kunnskapstjenester søker først, agenter planlegger og bruker verktøy i løkke, og prosesser kjøres som stegflyt. Egen logikk kan kobles på som fjernagent.',
       capabilities: [
         'single-call, rag-single-shot, agent-loop, step-flow og remote',
         'Grenser for antall steg, tid og tokens per oppgave',
@@ -1197,7 +1197,7 @@ export const componentsByBlock: Record<string, Component[]> = {
       capabilities: [
         'YAML med skjema, eller skjema i portalen',
         'Formål, målgruppe, risikoklasse og språkinstruksjoner',
-        'Datasett, verktøy, skills, modell og arbeidsmåte, med dataresidens',
+        'Datasett, verktøy, skills, modell og teknikk, med dataresidens',
         'Tilgang: rettigheter, nøkler og systembrukere',
         'Kanaler: egen assistent, API, MCP og A2A',
         'Budsjett og kvoter per tjeneste, kanal og organisasjon',
@@ -1212,9 +1212,9 @@ export const componentsByBlock: Record<string, Component[]> = {
       name: 'Varianter',
       tagline: 'Samme tjeneste med annen modell, språk eller flyt',
       description:
-        'En tjeneste kan ha varianter: nynorsk i stedet for bokmål, en raskere modell, bare søk uten generering, eller en spesialisert stegflyt. Hver variant har egen arbeidsmåte og kan velges av klienten eller styres av regler.',
+        'En tjeneste kan ha varianter: nynorsk i stedet for bokmål, en raskere modell, bare søk uten generering, eller en spesialisert stegflyt. Hver variant har egen teknikk og kan velges av klienten eller styres av regler.',
       capabilities: [
-        'Varianter med egen modell, instruks og arbeidsmåte',
+        'Varianter med egen modell, instruks og teknikk',
         'Språkvarianter',
         'Valg fra klient eller etter regel',
         'Ett MCP-verktøy per variant',
@@ -1286,7 +1286,7 @@ export const componentsByBlock: Record<string, Component[]> = {
       name: 'Tjenestens egen assistent',
       tagline: 'En assistent for tjenesten, på et eget vertsnavn',
       description:
-        'Plattformen tegner en assistent for en tjeneste fra oppsettet i definisjonen, på et eget vertsnavn. Ansatte logger inn, stiller spørsmål, ser kilder og gir tilbakemelding. Kunnskapsassistenten er prøvd slik i testmiljøet.',
+        'Plattformen tegner en assistent for en tjeneste fra oppsettet i definisjonen, på et eget vertsnavn. Ansatte logger inn, stiller spørsmål, ser kilder og gir tilbakemelding. Kunnskapsassistenten er prøvd slik i genki.',
       capabilities: [
         'Én assistent per tjeneste, på eget vertsnavn',
         'Samtaler med kilder og streaming',

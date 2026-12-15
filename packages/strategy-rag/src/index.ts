@@ -55,7 +55,13 @@ export interface RagRetrieval {
     options: { userIntent?: string },
     signal: AbortSignal,
   ): Promise<{ chunks: Chunk[]; attribution?: SearchAttribution }>;
-  rerank(query: string, chunks: Chunk[], signal: AbortSignal): Promise<Chunk[]>;
+  /** `onDegraded` hears the reranker's message when it failed and the search order was kept. */
+  rerank(
+    query: string,
+    chunks: Chunk[],
+    signal: AbortSignal,
+    onDegraded?: (message: string) => void,
+  ): Promise<Chunk[]>;
   /** False when the service has no reranker: the search order stays and no rerank step is shown. */
   reranks: boolean;
 }
@@ -178,7 +184,9 @@ export const createRagSingleShot = (options: RagOptions): Strategy<RagRuntimeCon
       const rerankStarted = Date.now();
       let fallback = false;
       try {
-        ranked = await retrieval.rerank(query, found.chunks, ctx.signal);
+        ranked = await retrieval.rerank(query, found.chunks, ctx.signal, () => {
+          fallback = true;
+        });
       } catch (error) {
         if (ctx.signal.aborted) throw error;
         fallback = true;

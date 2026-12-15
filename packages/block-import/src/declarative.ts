@@ -79,6 +79,7 @@ export interface Context {
   texts: TextKeys;
   events: Set<BlockEvent>;
   reads: Set<string>;
+  props: Record<string, Record<string, unknown>>;
   sheet?: StyleSheet | undefined;
   pending?: Set<Element> | undefined;
   used?: Map<Element, { classes: Set<string>; properties: Set<string> }> | undefined;
@@ -351,12 +352,31 @@ const childrenNodes = (el: Element, ctx: Context, where: string): TemplateNode[]
   return nodes;
 };
 
+const propLimit = 32;
+
+const propFor = (ctx: Context, base: string, schema: Record<string, unknown>) => {
+  if (Object.keys(ctx.props).length >= propLimit) return undefined;
+  let key = base;
+  for (let n = 2; Object.hasOwn(ctx.props, key); n += 1) key = `${base}${n}`;
+  ctx.props[key] = schema;
+  return `props.${key}`;
+};
+
 const linkNode = (el: Element, ctx: Context, where: string): TemplateNode[] => {
   const href = attr(el, 'href') ?? '';
   const text = textOfElement(el, ctx, where);
-  if (isHttpsAddress(href))
-    return [{ type: 'link', href, text: text ?? { t: ctx.texts.keyFor(href) } }];
-  ctx.notes.add('dropped', 'droppedLink', where);
+  const prop = isHttpsAddress(href)
+    ? propFor(ctx, 'link', {
+        type: 'string',
+        format: 'uri',
+        default: href,
+        'x-label': href.slice(0, 80),
+      })
+    : undefined;
+  if (prop)
+    return [{ type: 'link', href: { bind: prop }, text: text ?? { t: ctx.texts.keyFor(href) } }];
+  if (isHttpsAddress(href)) ctx.notes.add('text', 'tooManySettings', where, { max: propLimit });
+  else ctx.notes.add('dropped', 'droppedLink', where);
   return text ? [{ type: 'paragraph', text }] : [];
 };
 
@@ -377,11 +397,17 @@ const buttonNode = (el: Element, ctx: Context, where: string): TemplateNode[] =>
     ctx.events.add('notify');
     return [{ type: 'button', ...look, text, event: { name: 'notify', text } }];
   }
-  if (event === 'open-page' && templatePagePattern.test(page)) {
+  const pageProp =
+    event === 'open-page' && templatePagePattern.test(page)
+      ? propFor(ctx, 'page', { type: 'string', default: page, 'x-label': page })
+      : undefined;
+  if (pageProp) {
     ctx.events.add('open-page');
-    return [{ type: 'button', ...look, text, event: { name: 'open-page', page } }];
+    return [{ type: 'button', ...look, text, event: { name: 'open-page', page: pageProp } }];
   }
-  ctx.notes.add('text', 'buttonWithoutEvent', where);
+  if (event === 'open-page' && templatePagePattern.test(page))
+    ctx.notes.add('text', 'tooManySettings', where, { max: propLimit });
+  else ctx.notes.add('text', 'buttonWithoutEvent', where);
   return [{ type: 'paragraph', text }];
 };
 

@@ -747,6 +747,10 @@
   vertical-align: top;
 }
 
+.log-table tbody tr {
+  position: relative;
+}
+
 .log-table .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -758,7 +762,14 @@
 }
 
 .log-run-link {
+  display: block;
   font-weight: 500;
+}
+
+.log-run-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 
 .log-trials {

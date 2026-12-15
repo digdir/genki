@@ -1,5 +1,7 @@
 import { Button, Tag } from '@digdir/designsystemet-react';
+import { SparklesIcon } from '@navikt/aksel-icons';
 import { BusyButton } from '../../../components/BusyButton';
+import { Icon } from '../../../components/Icon';
 import { useT } from '../../../i18n';
 import type { ImproveState } from './useAssistant';
 
@@ -10,7 +12,9 @@ export const ImproveInstructions = ({
   onApply,
   onUndo,
   onClose,
+  look = 'button',
 }: {
+  look?: 'button' | 'chip';
   state: ImproveState;
   off: boolean;
   onToggle: () => void;
@@ -23,15 +27,16 @@ export const ImproveInstructions = ({
   return (
     <div className="stack-xs">
       <BusyButton
-        variant="secondary"
+        variant={look === 'chip' ? 'tertiary' : 'secondary'}
         data-size="sm"
-        className="align-start"
+        className={look === 'chip' ? 'ask-chip align-start' : 'align-start'}
         aria-expanded={open}
         busy={state.status === 'busy'}
         busyLabel={t('assistant.improveBusy')}
         aria-disabled={off || undefined}
         onClick={() => !off && onToggle()}
       >
+        {look === 'chip' ? <Icon icon={SparklesIcon} size={18} /> : null}
         {t('assistant.improve')}
       </BusyButton>
       {open ? (

@@ -206,7 +206,7 @@ export const clientMock = (
   });
   if (example)
     hostnames.push(
-      hostnameOf('rapportassistenten-host', 'rapportassistenten.apps.genki-test.digdir.cloud', {
+      hostnameOf('rapportassistenten-host', 'rapportassistenten.apps.genki.digdir.cloud', {
         assigned: true,
         state: 'active',
       }),
@@ -236,7 +236,7 @@ export const clientMock = (
           rest: ['GET /api/tools/openapi.json', 'POST /api/tools/call/{tool}'],
           conversations: ['GET /api/conversations', 'POST /api/conversations'],
           feedback: ['POST /api/feedback'],
-          facets: ['GET /api/facets', 'GET /api/datasets'],
+          facets: ['GET /api/facets', 'GET /api/documents', 'GET /api/datasets'],
         },
         oidc: {
           issuer: 'https://test.ansattporten.no',
@@ -319,11 +319,11 @@ export const clientMock = (
               },
             },
             version: 1,
-            updatedAt: '2026-10-07T12:00:00Z',
+            updatedAt: new Date().toISOString(),
             updatedBy: 'platform:hostnames',
             deliveries: [],
           });
-        const claim = hostnameOf(id, `${service}.apps.genki-test.digdir.cloud`, {
+        const claim = hostnameOf(id, `${service}.apps.genki.digdir.cloud`, {
           assigned: true,
           state: 'binding',
         });
@@ -334,10 +334,14 @@ export const clientMock = (
     const claims = /^\/tenants\/([^/]+)\/clients\/([^/]+)\/hostnames(?:\/([^/]+))?$/.exec(path);
     if (claims && method === 'POST') {
       if (needsReason()) return invalid('change-reason', 'a reason is required');
-      const hostname = String(body().hostname ?? '').toLowerCase();
+      const input = body();
+      const hostname = String(input.hostname ?? '').toLowerCase();
       if (hostname.endsWith('digdir.cloud'))
         return invalid('hostname', `hostname_not_allowed: ${hostname} is under a reserved domain`);
       const claim = hostnameOf(claims[2] ?? '', hostname, {
+        environment:
+          typeof input.redirectTo === 'string' ? null : String(input.environment ?? 'prod'),
+        redirectTo: typeof input.redirectTo === 'string' ? input.redirectTo : null,
         records: [
           { type: 'TXT', name: `_genki-challenge.${hostname}`, value: 'eksempel-token' },
           { type: 'TXT', name: `asuid.${hostname}`, value: 'EKSEMPEL0123456789' },
@@ -358,7 +362,13 @@ export const clientMock = (
     }
     const test = /^\/tenants\/([^/]+)\/clients\/([^/]+)\/webhook\/test$/.exec(path);
     if (test && method === 'POST')
-      return reply({ id: 'd1', event: 'ping', at: '2026-10-07T12:00:00Z', ok: true, status: 200 });
+      return reply({
+        id: 'd1',
+        event: 'ping',
+        at: new Date().toISOString(),
+        ok: true,
+        status: 200,
+      });
     const serviceKeys = /^\/tenants\/([^/]+)\/services\/([^/]+)\/api-keys$/.exec(path);
     if (serviceKeys && method === 'GET')
       return reply({ keys: keys.filter((k) => k.service === serviceKeys[2]) });
@@ -379,7 +389,7 @@ export const clientMock = (
         scopes: ['query'],
         datasets: [],
         agents: [],
-        createdAt: '2026-10-07T12:00:00Z',
+        createdAt: new Date().toISOString(),
         expiresAt: null,
         revokedAt: null,
         service: serviceKeys[2] ?? null,
@@ -412,7 +422,7 @@ export const clientMock = (
     const revoked = revoke && keys.find((k) => k.id === revoke[1]);
     if (revoked && method === 'POST') {
       if (needsReason()) return invalid('change-reason', 'a reason is required');
-      const after = { ...revoked, revokedAt: '2026-10-07T12:00:00Z' };
+      const after = { ...revoked, revokedAt: new Date().toISOString() };
       keys = keys.map((k) => (k === revoked ? after : k));
       return reply(after);
     }

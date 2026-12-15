@@ -19,7 +19,7 @@ const green = 'a'.repeat(40);
 
 const report = (over: Partial<SmokeReport> = {}): SmokeReport => ({
   sha: tested,
-  api: 'https://api.genki-test.digdir.cloud',
+  api: 'https://api.genki.digdir.cloud',
   tiers: ['free', 'cheap', 'core'],
   notes: [],
   spentKr: 0.71,
@@ -111,7 +111,7 @@ describe('report text', () => {
   it('names an unknown version when the run had no SHA', () => {
     const a = assess(bundle, undefined, {});
     expect(issueBody(report({ sha: '' }), 'digdir/genki', undefined, targets, a)).toMatch(
-      /^The smoke test of an unknown version on genki-test failed/,
+      /^The smoke test of an unknown version on genki failed/,
     );
   });
 

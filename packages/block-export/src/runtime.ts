@@ -35,6 +35,8 @@ interface Scope {
 }
 
 const pagePattern = /^[a-z][a-z0-9-]{0,63}$/;
+const propPathPattern = /^props\\.[a-z][a-zA-Z0-9]{0,31}$/;
+const filterFieldPattern = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 
 const intlLocale = (locale: Locale) =>
   locale === 'en' ? 'en-GB' : locale === 'nn' ? 'nn-NO' : 'nb-NO';
@@ -152,6 +154,9 @@ const holds = (condition: Condition, scope: Scope, state: string, depth = 0): bo
   return condition.state === state;
 };
 
+const fromProp = (value: string, scope: Scope): unknown =>
+  propPathPattern.test(value) ? valueAt(value, scope) : value;
+
 const eventOf = (action: Action, scope: Scope, locale: Locale): BlockEvent | undefined => {
   switch (action.name) {
     case 'ask': {
@@ -160,19 +165,27 @@ const eventOf = (action: Action, scope: Scope, locale: Locale): BlockEvent | und
     }
     case 'notify':
       return { name: 'notify', text: textOf(action.text, scope, locale) };
-    case 'open-page':
-      return pagePattern.test(action.page) ? { name: 'open-page', page: action.page } : undefined;
+    case 'open-page': {
+      const page = fromProp(action.page, scope);
+      return typeof page === 'string' && pagePattern.test(page)
+        ? { name: 'open-page', page }
+        : undefined;
+    }
     case 'open-document': {
       const index = valueAt(action.source, scope);
       return typeof index === 'number' ? { name: 'open-document', index } : undefined;
     }
     case 'set-filter': {
-      const values = typeof action.values === 'string' ? listAt(action.values, scope) : action.values;
-      return {
-        name: 'set-filter',
-        field: action.field,
-        values: values.filter((v): v is string => typeof v === 'string'),
-      };
+      const field = fromProp(action.field, scope);
+      const found = typeof action.values === 'string' ? valueAt(action.values, scope) : action.values;
+      const values = Array.isArray(found) ? found : typeof found === 'string' && found ? [found] : [];
+      return typeof field === 'string' && filterFieldPattern.test(field)
+        ? {
+            name: 'set-filter',
+            field,
+            values: values.filter((v): v is string => typeof v === 'string'),
+          }
+        : undefined;
     }
   }
 };

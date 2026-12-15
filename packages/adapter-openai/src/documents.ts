@@ -1,4 +1,4 @@
-import type { Part, Principal } from '@genai/contracts';
+import type { Part, Principal, QuestionReading } from '@genai/contracts';
 
 export const documentsField = 'genai_documents';
 
@@ -9,8 +9,10 @@ export const mediaLimits = uploadLimits;
 
 export const pdfType = 'application/pdf';
 export const docxType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-/** Types the worker reads to text before the question runs (ADR 0077). */
-export const convertedTypes: readonly string[] = [pdfType, docxType];
+export const htmlType = 'text/html';
+export const xhtmlType = 'application/xhtml+xml';
+/** Types the worker reads to text before the question runs (ADR 0077): PDF, Word and HTML (#1527). */
+export const convertedTypes: readonly string[] = [pdfType, docxType, htmlType, xhtmlType];
 
 export interface RuntimeDocument {
   name: string;
@@ -26,13 +28,35 @@ export interface SkippedDocument {
   images: number;
 }
 
+/** A conversation file too big for the prompt: searched, or still being read when the run answered (#1170). */
+export interface SearchedDocument {
+  name: string;
+  state: 'searched' | 'reading';
+}
+
 export interface StoredDocuments {
   /** The names of the files the worker is reading; the question waits for them. */
   reading: string[];
-  /** The parts the question gets, once every file is read, or why it cannot be asked. */
-  parts: Promise<{ parts: Part[]; skipped: SkippedDocument[] } | DocumentProblem>;
+  /**
+   * The parts the question gets, once every file is read, or why it cannot be asked. `searched`
+   * names the conversation's files too big for the prompt, which the run searches (#1170). `read`
+   * lists the files this question waited on the worker for, and how each was read (#1316).
+   */
+  parts: Promise<
+    | {
+        parts: Part[];
+        skipped: SkippedDocument[];
+        searched?: string[];
+        read?: QuestionReading['files'];
+      }
+    | DocumentProblem
+  >;
+  /** The conversation's searched files as the run left them, once it answered. */
+  searchedDocuments?(): Promise<SearchedDocument[]>;
   /** Deletes every file this question kept and their readings, for a caller that keeps none. */
   discard(): Promise<void>;
+  /** Marks this question's files as asked, once its turn is stored, so later turns read them (#1170). */
+  asked?(): Promise<void>;
 }
 
 export interface RuntimeDocumentStore {
@@ -113,7 +137,7 @@ export const checkContent = (
       message: `${name} is protected by a password. Remove the password and send it again.`,
       status: 422,
     };
-  const text = type.startsWith('text/') || type === 'application/json';
+  const text = type.startsWith('text/') || type === 'application/json' || type === xhtmlType;
   const known = signatures[type];
   if (text ? readableText(body) : !known || known(body)) return undefined;
   return {

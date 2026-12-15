@@ -218,7 +218,7 @@ const ownEndpoint: DatasetDetailView = {
 describe("an organisation's own endpoint dataset page", () => {
   it('is its own endpoint and explains why Innhold has no list, without asking for one', async () => {
     const { calls, fetch } = recorded({ datasets: [...exampleLiveDatasets, ownEndpoint] });
-    await renderLive(`#/datasets/${encodeURIComponent(ownEndpoint.fullId)}`, fetch);
+    await renderLive(`#/datasets/${encodeURIComponent(ownEndpoint.fullId)}/content`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Saksarkivet' });
 
     const head = document.querySelector('.page-head')?.textContent ?? '';

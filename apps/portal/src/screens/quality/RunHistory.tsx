@@ -186,6 +186,15 @@ const reportedCostText = (t: T, f: Format, reported: ReportedCost, usdNok: EvalR
   ].join(' ');
 };
 
+export const NotSentNote = ({ run }: { run: EvalRun }) => {
+  const { t } = usePortalFormat();
+  return run.unsentJudges?.length ? (
+    <Paragraph data-size="sm">
+      {t('quality.runNotSent', { judges: run.unsentJudges.map((j) => j.name).join(', ') })}
+    </Paragraph>
+  ) : null;
+};
+
 /**
  * Langfuse judges are advisory: shown apart from genki's metrics and never in a gate. A run not
  * sent to Langfuse names the judges in use that did not score it.
@@ -193,12 +202,7 @@ const reportedCostText = (t: T, f: Format, reported: ReportedCost, usdNok: EvalR
 const SinkJudges = ({ run }: { run: EvalRun }) => {
   const { t, f } = usePortalFormat();
   const judges = run.sinkJudges ?? [];
-  if (judges.length === 0)
-    return run.unsentJudges?.length ? (
-      <Paragraph data-size="sm">
-        {t('quality.runNotSent', { judges: run.unsentJudges.map((j) => j.name).join(', ') })}
-      </Paragraph>
-    ) : null;
+  if (judges.length === 0) return <NotSentNote run={run} />;
   return (
     <section aria-labelledby="sink-judges-h" className="stack-sm">
       <Heading level={4} data-size="2xs" id="sink-judges-h">
@@ -330,7 +334,7 @@ const RunMetrics = ({ run }: { run: EvalRun }) => {
 };
 
 /** Why a run sent to Langfuse cannot start, before it is started. */
-const sendingRefusal = (t: T, plan: RunSending | undefined, judges: string) => {
+export const sendingRefusal = (t: T, plan: RunSending | undefined, judges: string) => {
   const refused = plan?.refused;
   if (!refused) return undefined;
   if (refused.reason === 'judges-differ')

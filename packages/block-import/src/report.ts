@@ -20,6 +20,7 @@ export const importNoteCodes = [
   'englishLeftOut',
   'buttonWithoutEvent',
   'linkAsText',
+  'tooManySettings',
   'bindOutsideFields',
   'eachOutsideFields',
 ] as const;

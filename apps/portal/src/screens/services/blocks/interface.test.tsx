@@ -13,7 +13,7 @@ import { createApiClient } from '../../../api';
 import { loadArea } from '../../../i18n/areas';
 import { mockAnsattporten } from '../../../auth';
 import { exampleServices, mockFetch } from '../../../mock';
-import { expectAccessible, go, kari, renderAt } from '../../../test-utils';
+import { expectAccessible, go, kari } from '../../../test-utils';
 import { InterfaceTab } from './InterfaceTab';
 import { keptStart, layoutJson, readLayout, type BlocksStart } from './layoutStore';
 
@@ -28,8 +28,7 @@ afterEach(() => {
   else Reflect.deleteProperty(navigator, 'clipboard');
 });
 
-const navLink = (name: string) =>
-  within(screen.getByRole('tablist', { name: /^Faner for/ })).getByRole('tab', { name });
+const navLink = (name: string) => screen.getByRole('tab', { name });
 
 let writes: unknown[] = [];
 const recording = (base = mockFetch()): typeof fetch => {
@@ -48,17 +47,14 @@ const openInterface = async (fetch = recording()) => {
   window.location.hash = '#/services/rapportassistenten/interface';
   render(<App auth={auth} fetch={fetch} live />);
   await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
-  await screen.findByRole('group', { name: 'Designelementer og maler' });
+  await screen.findByRole('group', { name: 'Designelementer og struktur' });
   return fetch;
 };
 
-/** Avansert → JSON of the published service, where «Kopier oppsettet» and «Lim inn oppsett» are. */
 const openJson = async (fetch = recording()) => {
-  const auth = mockAnsattporten(kari);
-  await auth.login();
-  window.location.hash = '#/services/rapportassistenten/advanced/json';
-  render(<App auth={auth} fetch={fetch} live />);
-  await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
+  await openInterface(fetch);
+  fireEvent.click(screen.getByRole('button', { name: 'Oppsettet som JSON' }));
+  fireEvent.click(await screen.findByText('Oppsettet som JSON', { selector: 'button' }));
   await screen.findByRole('button', { name: 'Kopier oppsettet' });
   return fetch;
 };
@@ -87,40 +83,28 @@ describe('the Utforming tab', () => {
     await openInterface();
     expect(navLink('Utforming').getAttribute('aria-selected')).toBe('true');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('radio', { name: 'Maler' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Struktur' }));
     expect(
       screen.getByRole('button', { name: 'Bruk Kunnskapsassistenten, nytt utseende' }).ariaPressed,
     ).toBe('true');
     expectAccessible();
   });
 
-  it('is on the page of a new service, between Oppsett and Avansert', async () => {
-    await renderAt('#/services/new');
-    await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
-    const nav = screen.getByRole('tablist', { name: /^Faner for/ });
-    expect(
-      within(nav)
-        .getAllByRole('tab')
-        .map((a) => a.textContent),
-    ).toEqual(['Oppsett', 'Utforming', 'Avansert']);
-    fireEvent.click(navLink('Utforming'));
-    expect(await screen.findByRole('group', { name: 'Designelementer og maler' })).toBeTruthy();
-    expectAccessible();
-  });
-
-  it('opens on «Maler», the quickest way to a whole look, with «Designelementer» beside it', async () => {
+  it('opens on «Struktur», the quickest way to a whole look, with «Designelementer» beside it', async () => {
     await openInterface();
-    expect((screen.getByRole('radio', { name: 'Maler' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('radio', { name: 'Struktur' }) as HTMLInputElement).checked).toBe(
+      true,
+    );
     expect(
       (screen.getByRole('radio', { name: 'Designelementer' }) as HTMLInputElement).checked,
     ).toBe(false);
   });
 
-  it('shows only Maler and Designelementer in Utforming for a published service', async () => {
+  it('shows only Struktur and Designelementer in Utforming for a published service', async () => {
     await openInterface();
-    const switcher = within(screen.getByRole('group', { name: 'Designelementer og maler' }));
+    const switcher = within(screen.getByRole('group', { name: 'Designelementer og struktur' }));
     expect(switcher.getAllByRole('radio').map((r) => r.closest('label')?.textContent)).toEqual([
-      'Maler',
+      'Struktur',
       'Designelementer',
     ]);
     expect(screen.queryByRole('button', { name: 'Kopier oppsettet' })).toBeNull();
@@ -129,13 +113,13 @@ describe('the Utforming tab', () => {
 
   it('keeps the layout when the person goes to another tab and back', async () => {
     await openInterface();
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(true);
-    fireEvent.click(switchIn('Høyre', 'Kilder'));
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(true);
+    fireEvent.click(switchIn('Høyre panel', 'Kilder'));
     go('#/services/rapportassistenten/setup');
     await waitFor(() => expect(navLink('Oppsett').getAttribute('aria-selected')).toBe('true'));
     go('#/services/rapportassistenten/interface');
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(false);
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(false);
   });
 });
 
@@ -259,7 +243,7 @@ describe('«Lim inn oppsett»', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Bruk oppsettet' }));
     expect(
       screen.getByText(
-        'Oppsettet bryter reglene for designelementene: Samtale kan ikke stå i feltet venstre. Samtale står flere steder.',
+        'Oppsettet bryter reglene for designelementene: Samtale kan ikke stå i feltet venstre panel. Samtale står flere steder.',
       ),
     ).toBeTruthy();
     expect(screen.getByLabelText('Oppsett som JSON').getAttribute('aria-invalid')).toBe('true');
@@ -271,14 +255,14 @@ describe('«Lim inn oppsett»', () => {
 describe('the layout in the draft', () => {
   it('keeps a block the draft cannot back yet where it was chosen, so it comes back after a reload', async () => {
     const fetch = await openInterface();
-    expect(switchIn('Venstre', 'Filter').checked).toBe(true);
-    fireEvent.click(switchIn('Høyre', 'Kilder'));
+    expect(switchIn('Venstre panel', 'Filter').checked).toBe(true);
+    fireEvent.click(switchIn('Høyre panel', 'Kilder'));
     await waitFor(() => expect(savedLayout()).toBeDefined(), { timeout: 3000 });
     expect(blocksIn(savedLayout() as AssistantLayout, 'primary')).toContain('filter');
     cleanup();
     await openInterface(fetch);
-    expect(switchIn('Venstre', 'Filter').checked).toBe(true);
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(false);
+    expect(switchIn('Venstre panel', 'Filter').checked).toBe(true);
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(false);
   });
 });
 
@@ -312,7 +296,7 @@ describe('the layout saved in the draft', () => {
       profile: { assistantName: 'Svarhjelpen' },
     };
     await openInterface(withDraftLayout(layout));
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(false);
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(false);
     expect(switchIn('Midten', 'Samtale').checked).toBe(true);
   });
 
@@ -321,7 +305,7 @@ describe('the layout saved in the draft', () => {
       assistantName: { nb: 'Kunnskapsassistenten', en: 'The Knowledge Assistant' },
     };
     await openInterface(withDraftLayout({ ...fromTemplate('chat-only').layout, profile }));
-    fireEvent.click(switchIn('Høyre', 'Kilder'));
+    fireEvent.click(switchIn('Høyre panel', 'Kilder'));
     await waitFor(() => expect(savedLayout()?.profile).toEqual(profile), { timeout: 3000 });
   });
 
@@ -335,7 +319,7 @@ describe('the layout saved in the draft', () => {
     window.location.hash = '#/services/rapportassistenten/interface';
     render(<App auth={auth} fetch={withDraftLayout(layout)} live />);
     expect(await screen.findByText('Byggeren kan ikke endre dette oppsettet')).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Designelementer og maler' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Designelementer og struktur' })).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 1000));
     expect(interfaceWrites()).toEqual([]);
   });
@@ -344,7 +328,7 @@ describe('the layout saved in the draft', () => {
     const chat = fromTemplate('chat-only').layout;
     keepStart(tenant, 'rapportassistenten', { layout: chat });
     await openInterface();
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(false);
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Lagre' }));
     await waitFor(() => expect(savedLayout()).toEqual(chat), { timeout: 3000 });
     expect(screen.queryByRole('button', { name: 'Lagre' })).toBeNull();
@@ -356,7 +340,7 @@ describe('the layout saved in the draft', () => {
     keepStart(tenant, 'rapportassistenten', { layout: fromTemplate('chat-only').layout });
     await openInterface();
     fireEvent.click(screen.getByRole('button', { name: 'Forkast' }));
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(true);
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(true);
     expect(keptStart(tenant, 'rapportassistenten')).toBeUndefined();
     expect(screen.queryByRole('button', { name: 'Lagre' })).toBeNull();
     expect(interfaceWrites()).toEqual([]);
@@ -366,7 +350,7 @@ describe('the layout saved in the draft', () => {
     keepStart(tenant, 'rapportassistenten', { layout: defaultLayout });
     await openInterface(withDraftLayout(fromTemplate('chat-only').layout));
     expect(screen.queryByRole('button', { name: 'Lagre' })).toBeNull();
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(false);
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(false);
   });
 });
 
@@ -401,7 +385,7 @@ describe('a layout kept in this browser before drafts held it', () => {
           { zone: 'primary', placed: { block: 'filter' } },
           { zone: 'secondary', placed: { block: 'filter' } },
           { zone: 'primary', placed: { block: 'nope' } },
-          { zone: 'primary', placed: { block: 'projects' } },
+          { zone: 'primary', placed: { block: 'notes' } },
           { zone: 'primary', placed: { block: 'threads', settings: { x: [1] } } },
           'filter',
         ],
@@ -459,10 +443,10 @@ describe('the layout when the draft changes under the open tab', () => {
     const view = render(
       tab(definitionWith(fromTemplate('knowledge-assistant-next').layout), onLayout),
     );
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(true);
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(true);
     view.rerender(tab(definitionWith(fromTemplate('chat-only').layout), onLayout));
-    await waitFor(() => expect(switchIn('Høyre', 'Kilder').checked).toBe(false));
+    await waitFor(() => expect(switchIn('Høyre panel', 'Kilder').checked).toBe(false));
     expect(onLayout).not.toHaveBeenCalled();
   });
 
@@ -474,11 +458,13 @@ describe('the layout when the draft changes under the open tab', () => {
     const view = render(
       tab(definitionWith(fromTemplate('knowledge-assistant-next').layout), onLayout),
     );
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
-    fireEvent.click(switchIn('Høyre', 'Kilder'));
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
+    fireEvent.click(switchIn('Høyre panel', 'Kilder'));
     await waitFor(() => expect(saved).toBeDefined());
-    fireEvent.click(screen.getByRole('radio', { name: 'Maler' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Struktur' }));
     view.rerender(tab(definitionWith(saved as AssistantLayout), onLayout));
-    expect((screen.getByRole('radio', { name: 'Maler' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('radio', { name: 'Struktur' }) as HTMLInputElement).checked).toBe(
+      true,
+    );
   });
 });

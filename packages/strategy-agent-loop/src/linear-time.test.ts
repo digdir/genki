@@ -7,7 +7,6 @@ import {
   stripSourceLists,
 } from './citations.js';
 import { declineOnly, keepsTheDraft, soundsLikeRefusal } from './citation-backfill.js';
-import { stripCodeFences } from './structured.js';
 import { questionLanguage } from './prompts.js';
 import { searchFailures } from './tools.js';
 import { gapBlocks, pageMention } from './citation-gaps.js';
@@ -90,11 +89,6 @@ describe('answer cleanup on adversarial input', () => {
   it('guesses the language of a question in linear time', () => {
     expect(quickly(() => questionLanguage('kva '.repeat(100_000)))).toBeLessThan(1000);
     expect(questionLanguage('Kva er nytt?')).toBe('nn');
-  });
-
-  it('strips code fences in linear time', () => {
-    expect(quickly(() => stripCodeFences(`\`\`\`${'\t'.repeat(100_000)}x`))).toBeLessThan(1000);
-    expect(stripCodeFences('```json\n{"a":1}\n```')).toBe('{"a":1}');
   });
 
   it('reads which search strategy failed in linear time', () => {

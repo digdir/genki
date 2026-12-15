@@ -13,7 +13,9 @@ import {
   datasetStatus,
   executionStatus,
   failureText,
+  fileProblem,
   listItemOf,
+  uploadAccept,
   readableText,
   reasonText,
   recentDateTime,
@@ -315,5 +317,15 @@ describe('document text in the panel', () => {
     const started = performance.now();
     readableText(`${line}\n${'.'.repeat(100_000)}`);
     expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+describe('a file picked for a dataset upload', () => {
+  it('accepts every type the picker offers, an .xhtml file too', () => {
+    const t = translator('nb');
+    for (const type of uploadAccept.split(','))
+      expect(fileProblem(t, { name: `lov${type}`, size: 100 })).toBeUndefined();
+    expect(fileProblem(t, { name: 'act.XHTML', size: 100 })).toBeUndefined();
+    expect(fileProblem(t, { name: 'bilde.png', size: 100 })).toBe(t('datasets.skipUnsupported'));
   });
 });

@@ -2,24 +2,36 @@ import { attachedTextLimit } from '@genai/strategy-agent-loop';
 import {
   checkContent,
   convertedTypes,
+  documentLimits,
   invalidInputProblem,
   markersOf,
+  openable,
   type AnswerMarker,
+  type RuntimeDocument,
   type SourceRecord,
 } from '@genai/adapter-openai';
+import { runtimeDocumentTypes } from './runtime-documents.js';
 import { sharedRecipeFinder } from '@genai/composition';
 import { failureReason } from './failures.js';
 import { requestLocale, t } from './i18n/index.js';
 import {
+  figuresOf,
+  planFrom,
   withPlainHeadings,
   type Event,
+  type Figure,
+  type ResearchPlan,
   type InputField,
   type Part,
   type Principal,
+  type QuestionReading,
   type UiText,
   type UsagePrice,
+  leftOutList,
+  maxLeftOut,
+  maxLeftOutId,
 } from '@genai/contracts';
-import { BlobError } from '@genai/port-blob';
+import { BlobError, pathIn } from '@genai/port-blob';
 import { TABLE_MIME } from '@genai/strategy-step-flow';
 import type { Residency } from '@genai/port-model';
 import type { Context } from 'hono';
@@ -57,10 +69,11 @@ import {
 } from './model-access.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
 import { publicPrice } from './public-models.js';
-import { datasetDataLocation } from './residency.js';
+import { datasetDataLocation, setupResidency } from './residency.js';
 import { requireRight, rightLabels, type Right } from './rights.js';
 import { strategyTitle } from './schemas.js';
 import { strategyCatalogue, type StrategyEntry } from './strategy-catalogue.js';
+import { ungrantedPresetModels } from './techniques.js';
 import { environmentsOf, environmentViews, productionEnvironment } from './service-environments.js';
 
 export type PlaygroundOutput = 'text' | 'fields';
@@ -93,8 +106,17 @@ export interface PlaygroundSetup {
 export type PlaygroundFile =
   string | { name: string; mediaType?: string; data: string } | { name?: string; sample: true };
 
+/** A file sent with a question in the builder's preview, as `genai_documents` takes one (#1170). */
+export interface PlaygroundQuestionFile {
+  name: string;
+  mediaType: string;
+  data: string;
+}
+
 export type PlaygroundInput =
-  { text: string } | { file: PlaygroundFile } | { fields: Record<string, unknown>; text?: string };
+  | { text: string; files?: PlaygroundQuestionFile[] }
+  | { file: PlaygroundFile }
+  | { fields: Record<string, unknown>; text?: string };
 
 export interface PlaygroundTurn {
   role: 'user' | 'assistant';
@@ -107,6 +129,8 @@ export interface PlaygroundRunRequest {
   input: PlaygroundInput;
   history?: PlaygroundTurn[];
   answerLanguage?: 'nb' | 'nn' | 'en';
+  /** Documents of the reader's filter the person took out, left out of every search as `genai_left_out` is. */
+  leftOut?: string[];
 }
 
 export interface PlaygroundSearchNote {
@@ -124,6 +148,8 @@ export interface PlaygroundResult {
   citations?: { index: number; chunkId: string }[];
   /** The excerpt each `[N]` cites, as `/v1` gives them; left out when none names an excerpt. */
   markers?: AnswerMarker[];
+  figures?: Figure[];
+  plan?: ResearchPlan;
   clarification?: { question: string; options: string[] };
   byModel: { model: string; inputTokens: number; outputTokens: number; costNok: number }[];
   steps: TimelineStep[];
@@ -343,9 +369,22 @@ const fileSchema = z.union([
   z.strictObject({ name: z.string().min(1).optional(), sample: z.literal(true) }),
 ]);
 
+const leftOutMessage = `leftOut is a list of at most ${maxLeftOut} document ids of 1 to ${maxLeftOutId} characters`;
+
 export const runSchema = z.strictObject({
   setup: setupSchema,
   answerLanguage: z.enum(['nb', 'nn', 'en']).optional(),
+  // Read whole, so any refusal is one error at leftOut with the catalogued message, as on the estimate.
+  leftOut: z
+    .unknown()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) return undefined;
+      const read = leftOutList(value);
+      if (read.ok) return read.ids;
+      ctx.addIssue({ code: 'custom', message: leftOutMessage });
+      return z.NEVER;
+    }),
   compareWith: setupSchema.optional(),
   history: z
     .array(
@@ -357,13 +396,40 @@ export const runSchema = z.strictObject({
     .max(20)
     .optional(),
   input: z.union([
-    z.strictObject({ text: z.string().trim().min(1) }),
+    z.strictObject({
+      text: z.string().trim().min(1),
+      // The question's files, as the hosted assistant sends them with `genai_documents` (#1170).
+      files: z
+        .array(
+          z.strictObject({
+            name: z.string().min(1).max(200),
+            mediaType: z.string().min(1),
+            data: z
+              .string()
+              .min(1)
+              .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'must be base64'),
+          }),
+        )
+        .min(1)
+        .max(5)
+        .optional(),
+    }),
     z.strictObject({ file: fileSchema }),
     z.strictObject({
       fields: z.record(z.string(), z.unknown()),
       text: z.string().trim().optional(),
     }),
   ]),
+});
+
+/** The run body as the API reference shows it, with `leftOut` as the ids that `leftOutList` takes. */
+export const documentedRunSchema = runSchema.extend({
+  leftOut: z
+    .array(z.string().regex(/\S/))
+    .optional()
+    .describe(
+      `Ids of documents the reader's filter keeps that the person took out, left out of every search: at most ${maxLeftOut} different ids, each 1 to ${maxLeftOutId} characters once trimmed.`,
+    ),
 });
 
 const defaultFields: PlaygroundField[] = [
@@ -736,6 +802,11 @@ export const playgroundModule: PlatformModuleFactory = () => ({
 
     const modelResidency = (id: string) => deps.models.models().get(id)?.residency;
     const datasetResidency = (id: string) => deps.knowledge.datasets().get(id)?.residency;
+    const residencyFor = (model: string, datasets: string[]) =>
+      setupResidency(
+        modelResidency(model),
+        datasets.map((d) => datasetDataLocation(deps.plugins, d)),
+      );
 
     const refusalOf = (policy: BlockPolicy, definition: unknown) => {
       const spec = record(record(definition).spec);
@@ -772,7 +843,11 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       return schema.safeParse(true).success ? true : {};
     };
 
-    const withModel = (definition: Record<string, unknown>, model: string | undefined) => {
+    const withModel = (
+      definition: Record<string, unknown>,
+      model: string | undefined,
+      datasets: string[] | undefined,
+    ) => {
       if (!model) return definition;
       const spec = record(definition.spec);
       const declared = { ...record(spec.model) };
@@ -788,7 +863,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           model: {
             ...declared,
             primary: model,
-            residency: declared.residency ?? modelResidency(model) ?? 'global',
+            residency: declared.residency ?? residencyFor(model, datasets ?? datasetIds(spec)),
             ...(roles.length ? { roles: Object.fromEntries(roles) } : {}),
           },
         },
@@ -815,7 +890,11 @@ export const playgroundModule: PlatformModuleFactory = () => ({
             } catch (error) {
               return { ok: false, path: 'service.definition', message: (error as Error).message };
             }
-          const changed = withOverrides(tenant, withModel(record(parsed), setup.model), setup);
+          const changed = withOverrides(
+            tenant,
+            withModel(record(parsed), setup.model, setup.datasets),
+            setup,
+          );
           if (!changed.ok) return changed;
           return { ok: true, definition: changed.definition, files: setup.service.files ?? {} };
         }
@@ -824,7 +903,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           return { ok: false, path: 'service', message: `no version ${version} of ${id}` };
         const changed = withOverrides(
           tenant,
-          withModel(structuredClone(record(found.definition)), setup.model),
+          withModel(structuredClone(record(found.definition)), setup.model, setup.datasets),
           setup,
         );
         if (!changed.ok) return changed;
@@ -873,7 +952,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
             tools,
             skills: await Promise.all((setup.skills ?? []).map((k) => skillRef(tenant, k))),
             guardrails,
-            model: { primary: setup.model, residency: modelResidency(setup.model) ?? 'global' },
+            model: { primary: setup.model, residency: residencyFor(setup.model, datasets) },
           },
         },
       };
@@ -904,15 +983,25 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       const citations = citationsOf(run.parts);
       const markers = markersOf(run.parts);
       const clarification = clarificationOf(run.parts);
+      const figures = figuresOf(run.parts);
+      const plan = planFrom(run.parts);
       return {
         ...(fields ? { fields } : table ? table : { text: run.answer }),
         ...(run.noAnswer && !clarification ? { noAnswer: true as const } : {}),
-        sources: run.sources.map(withPlainHeadings).map((source) => {
+        sources: run.sources.map(withPlainHeadings).map(({ url, ...source }) => {
           const score = mapper.hits.get(source.chunkId)?.score;
-          return score === undefined ? source : { ...source, score };
+          // Only an address a browser opens as a page, as /v1 gives it.
+          const link = openable(url);
+          return {
+            ...source,
+            ...(link === undefined ? {} : { url: link }),
+            ...(score === undefined ? {} : { score }),
+          };
         }),
         ...(citations.length ? { citations } : {}),
         ...(markers.length ? { markers } : {}),
+        ...(figures.length ? { figures } : {}),
+        ...(plan ? { plan } : {}),
         ...(clarification ? { clarification } : {}),
         byModel: run.usage.byModel.map((m) => ({
           model: m.model,
@@ -1001,8 +1090,10 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       | { parts: DraftInputPart[]; uploaded?: string }
       | { path: string; message: string; status?: 400 | 413 | 415 | 422 | 504 }
     > => {
-      const found =
-        typeof file === 'string' ? await deps.blobs.get({ tenant, path: file }) : undefined;
+      // Only a file the playground stored itself: never another place in the organisation's blobs,
+      // such as a person's kept documents under `users/` (ADR 0077).
+      const ours = pathIn(file, uploadFolder);
+      const found = ours ? await deps.blobs.get({ tenant, path: file }) : undefined;
       if (typeof file === 'string' && !found)
         return { path: 'input.file', message: `no file ${file}` };
       const saved = found
@@ -1041,6 +1132,45 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           status: 422,
         });
       return { ...uploaded, parts: [{ kind: 'text', text }] };
+    };
+
+    // The question's files in the builder's preview: checked and read as a real question's are, and
+    // given to the run whole. The preview keeps no conversation, so a file too long to read whole is
+    // refused with `document_too_long` as a question without one is (#1170).
+    const questionFiles = async (
+      principal: Principal,
+      definitions: Prepared['definitions'],
+      files: PlaygroundQuestionFile[],
+    ): Promise<
+      | { parts: DraftInputPart[]; read?: QuestionReading['files'] }
+      | { status: 400 | 413 | 415 | 422 | 504; error: { path: string; message: string } }
+    > => {
+      const refused = (status: 400 | 413 | 415 | 422 | 504, message: string, at = 0) => ({
+        status,
+        error: { path: `input.files.${at}`, message },
+      });
+      const accepted = definitions.map((d) => runtimeDocumentTypes(d.definition.spec));
+      const documents: RuntimeDocument[] = [];
+      for (const [at, file] of files.entries()) {
+        const type = file.mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+        if (!accepted.every((types) => types.includes(type)))
+          return refused(415, `${file.name}: the service takes no ${type} files`, at);
+        const body = new Uint8Array(Buffer.from(file.data, 'base64'));
+        if (body.byteLength > documentLimits.maxBytes)
+          return refused(413, `${file.name} is larger than ${documentLimits.maxBytes} bytes`, at);
+        const wrong = checkContent(file.name, type, body);
+        if (wrong) return refused(wrong.status, wrong.message, at);
+        documents.push({ name: file.name, mediaType: type, body });
+      }
+      const intake = await deps.uploads.store(principal, documents, 'playground');
+      const read = await intake.parts;
+      // The run's input is the text, so the intake's copies and their readings go at once.
+      await intake.discard();
+      if (!('parts' in read)) return refused(read.status, read.message);
+      return {
+        parts: read.parts.map((part) => ({ kind: 'read', part })),
+        ...(read.read?.length ? { read: read.read } : {}),
+      };
     };
 
     app.get('/tenants/:tenant/playground/options', async (c) => {
@@ -1191,9 +1321,13 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       }[];
       parts: DraftInputPart[];
       uploaded?: string;
+      /** The question's files the worker read while it waited: the run's reading step (#1316). */
+      reading?: QuestionReading;
     }
 
     const prepare = async (c: Context, g: Guarded): Promise<Prepared | Response> => {
+      // The question's own time: a reading step counts from it, not from the run (#1316).
+      const askedAt = Date.now();
       const parsed = runSchema.safeParse(await c.req.json().catch(() => undefined));
       if (!parsed.success)
         return c.json(
@@ -1242,6 +1376,18 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           };
           return c.json(refusal, 403, { 'content-type': 'application/problem+json' });
         }
+        const ungranted = await ungrantedPresetModels(deps, definition.definition);
+        if (ungranted.length)
+          return c.json(
+            {
+              type: 'about:blank',
+              title: 'Invalid setup',
+              status: 422,
+              errors: ungranted.map((e) => ({ path: `${name}.${e.path}`, message: e.message })),
+            },
+            422,
+            { 'content-type': 'application/problem+json' },
+          );
         definitions.push({
           name,
           setup,
@@ -1255,8 +1401,20 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           definitions,
           parts: request.input.text ? [{ kind: 'text', text: request.input.text }] : [],
         };
-      if ('text' in request.input)
-        return { request, definitions, parts: [{ kind: 'text', text: request.input.text }] };
+      if ('text' in request.input) {
+        const question: DraftInputPart = { kind: 'text', text: request.input.text };
+        if (!request.input.files) return { request, definitions, parts: [question] };
+        const read = await questionFiles(g.principal, definitions, request.input.files);
+        if (!('parts' in read)) return problem(c, read.status, 'Invalid input', [read.error]);
+        return {
+          request,
+          definitions,
+          parts: [question, ...read.parts],
+          ...(read.read
+            ? { reading: { waitedMs: Math.max(0, Date.now() - askedAt), files: read.read } }
+            : {}),
+        };
+      }
       try {
         const found = await fileParts(g.principal, g.tenant, request.input.file);
         if (!('parts' in found))
@@ -1300,7 +1458,11 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         ...(d.setup.service?.variant ? { variant: d.setup.service.variant } : {}),
         input: 'fields' in prepared.request.input ? prepared.request.input.fields : {},
         ...(prepared.request.history ? { history: prepared.request.history } : {}),
+        ...(prepared.request.leftOut?.length
+          ? { data: { leftOut: { documents: prepared.request.leftOut } } }
+          : {}),
         ...(onEvent ? { onEvent } : {}),
+        ...(prepared.reading ? { reading: prepared.reading } : {}),
       });
 
     const modelPath = /^spec\.(model($|\.)|variants\[\d+\]\.(model|strategy)$)/;

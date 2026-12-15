@@ -32,6 +32,7 @@ export interface TaskQuery {
   q?: string | undefined;
   actor?: string | undefined;
   frontend?: string | undefined;
+  origin?: 'playground' | undefined;
   limit: number;
   offset: number;
 }

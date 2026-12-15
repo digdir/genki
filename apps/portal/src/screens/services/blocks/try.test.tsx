@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { defaultLayout, fromTemplate, type AssistantLayout } from '@genai/ui-blocks/builder';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../../../api/error';
 import type { PlaygroundStreamEvent } from '../../../api/playground';
 import { answered, definition, fakeClient, gate, result } from './draft.test-utils';
+import { bridgeOf, drawPreviewFrames, previewFrame } from './frame.test-utils';
 import { ServicePreview } from './ServicePreview';
+import { appPreviewPath } from './TryView';
+import { ResidencyFixProvider, type ResidencyFix } from '../../service-v3/residency';
 
 // A wide window, so the assistant's panels stand beside its main column.
 beforeEach(() => {
@@ -25,6 +29,7 @@ beforeEach(() => {
   } as unknown as typeof ResizeObserver;
 });
 afterEach(cleanup);
+drawPreviewFrames();
 
 const noop = () => undefined;
 
@@ -166,6 +171,90 @@ describe('a draft the playground cannot run yet', () => {
     await ask('Trenger jeg søknad for en garasje?');
     const notice = await screen.findByText(/Oppsettet er ikke klart til å prøves ennå\./);
     expect(notice.closest('.service-preview-frame')).toBeNull();
+  });
+
+  it('offers to allow EU/EEA when a Norway requirement is what stops the try', async () => {
+    const client = fakeClient(() => [
+      {
+        event: 'failed',
+        setup: 'setup',
+        problem: {
+          status: 422,
+          title: 'Invalid setup',
+          errors: [
+            {
+              path: 'setup.spec.model.primary',
+              message: 'model foundry/gpt runs in eu, outside norway',
+            },
+          ],
+        },
+      },
+    ]);
+    const allowed: string[] = [];
+    const fix: ResidencyFix = {
+      required: 'norway',
+      needed: 'eu',
+      othersNeed: 'eu',
+      norwayModel: undefined,
+      onAllow: (r) => allowed.push(r),
+      onModel: noop,
+    };
+    render(
+      <ResidencyFixProvider value={fix}>{preview(client, defaultLayout)}</ResidencyFixProvider>,
+    );
+    await ask('Trenger jeg søknad for en garasje?');
+    await screen.findByText(/Tjenesten tillater bare behandling i Norge\./);
+    fireEvent.click(screen.getByRole('button', { name: 'Tillat EU/EØS' }));
+    expect(allowed).toEqual(['eu']);
+  });
+
+  it('offers no residency way out when the try is stopped by something else', async () => {
+    const client = fakeClient(() => [
+      {
+        event: 'failed',
+        setup: 'setup',
+        problem: {
+          status: 422,
+          title: 'Invalid setup',
+          errors: [{ path: 'setup.spec.purpose', message: 'Too small' }],
+        },
+      },
+    ]);
+    const fix: ResidencyFix = {
+      required: 'norway',
+      needed: 'eu',
+      othersNeed: 'eu',
+      norwayModel: undefined,
+      onAllow: noop,
+      onModel: noop,
+    };
+    render(
+      <ResidencyFixProvider value={fix}>{preview(client, defaultLayout)}</ResidencyFixProvider>,
+    );
+    await ask('Trenger jeg søknad for en garasje?');
+    await screen.findByText(/Oppsettet er ikke klart til å prøves ennå\./);
+    expect(screen.queryByRole('button', { name: 'Tillat EU/EØS' })).toBeNull();
+  });
+
+  it('shows a refused file by its own reason, not as a setup that is not ready', async () => {
+    const client = fakeClient(() => {
+      throw new ApiError(422, {
+        type: 'about:blank',
+        title: 'Invalid input',
+        status: 422,
+        errors: [
+          {
+            path: 'input.files.0',
+            message: 'Filene har 100001 tegn tekst, og et spørsmål kan ta høyst 100000.',
+          },
+        ],
+      });
+    });
+    render(preview(client, fromTemplate('knowledge-assistant-next').layout));
+    await ask('Hva står her?');
+
+    await screen.findByText(/Filene har 100001 tegn tekst/);
+    expect(screen.queryByText(/Oppsettet er ikke klart/)).toBeNull();
   });
 
   it('shows only the refusal’s reason: no failed answer, no missing thread, and no thread kept', async () => {
@@ -369,7 +458,8 @@ describe('answers in more than one thread', () => {
     await screen.findByText(failure);
     // A new service's id follows its name, so a rename makes it another draft, with new threads.
     const renamed = { ...definition, metadata: { ...definition.metadata, id: 'byggesak-to' } };
-    view.rerender(preview(client, threadsAndChat, renamed));
+    // The new service's frame loads before anything is asked in it.
+    await act(async () => view.rerender(preview(client, threadsAndChat, renamed)));
     await ask('Andre spørsmål');
     await waitFor(() => expect(answerText()).toBe('Andre svar.'));
     expect(screen.queryByText(failure)).toBeNull();
@@ -491,5 +581,118 @@ describe('a run of the draft that fails', () => {
       held.open();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+  });
+});
+
+describe('the service’s app in the preview frame', () => {
+  it('draws the draft in the preview frame with the host’s own app, served from this origin', () => {
+    const client = fakeClient(answered('Ja.'));
+    render(preview(client, defaultLayout));
+    const frame = previewFrame();
+    // The app's own build at the portal's /preview/, not the builder's full-screen route.
+    expect(appPreviewPath).toBe('/preview/');
+    expect(frame?.getAttribute('src')).toBe('/preview/');
+    expect(frame?.title).toBe('Tjenesten slik den ser ut for brukerne, med utkastet');
+    const offered = bridgeOf(frame).current();
+    expect(offered).toMatchObject({ tenant: 'eksempel', service: 'byggesak', language: 'nb' });
+    expect(offered.layout.zones).toEqual(defaultLayout.zones);
+    expect(offered.api.ask).toBeTypeOf('function');
+  });
+
+  it('names the frame for the edition in use when it shows the edition in use', async () => {
+    const client = fakeClient(answered('Ja.'));
+    render(
+      <ServicePreview
+        layout={defaultLayout}
+        mode="try"
+        address="byggesak.genki.no"
+        run={{ api: client.api, tenant: 'eksempel', source: { definition }, inUse: true }}
+        onMode={noop}
+        onRemove={noop}
+      />,
+    );
+    await waitFor(() =>
+      expect(previewFrame()?.title).toBe(
+        'Tjenesten slik den ser ut for brukerne, utgaven som er i bruk',
+      ),
+    );
+  });
+
+  it('gives the focus to «Vis mindre» once «Vis større» is pressed, and back', async () => {
+    const client = fakeClient(answered('Ja.'));
+    const run = { api: client.api, tenant: 'eksempel', source: { definition } };
+    const Sized = () => {
+      const [larger, setLarger] = useState(false);
+      // Each size is its own page, as the builder's routes draw it.
+      return (
+        <ServicePreview
+          key={larger ? 'larger' : 'builder'}
+          layout={defaultLayout}
+          mode="try"
+          address="byggesak.genki.no"
+          run={run}
+          onMode={noop}
+          onRemove={noop}
+          {...(larger
+            ? { onExitFullscreen: () => setLarger(false) }
+            : { onFullscreen: () => setLarger(true) })}
+        />
+      );
+    };
+    render(<Sized />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Vis større' }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Vis mindre' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Vis mindre' }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Vis større' }));
+  });
+
+  it('leaves the focus where the reader put it when the other size is drawn later', async () => {
+    const client = fakeClient(answered('Ja.'));
+    const run = { api: client.api, tenant: 'eksempel', source: { definition } };
+    const draw = (props: { onFullscreen?: () => void; onExitFullscreen?: () => void }) => (
+      <ServicePreview
+        layout={defaultLayout}
+        mode="try"
+        address="byggesak.genki.no"
+        run={run}
+        onMode={noop}
+        onRemove={noop}
+        {...props}
+      />
+    );
+    // «Vis mindre» on a narrow screen goes back to the design elements, not to the preview.
+    const first = render(draw({ onExitFullscreen: noop }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Vis mindre' }));
+    });
+    first.unmount();
+    const tab = document.body.appendChild(document.createElement('button'));
+    tab.textContent = 'Forhåndsvisning';
+    tab.focus();
+    render(draw({ onFullscreen: noop }));
+    expect(document.activeElement).toBe(tab);
+    tab.remove();
+  });
+
+  it('draws each change of the layout in the same frame, without loading it again', async () => {
+    const client = fakeClient(answered('Ja.'));
+    const base = fromTemplate('chat-only').layout;
+    const view = render(preview(client, base));
+    const frame = previewFrame();
+    const bridge = bridgeOf(frame);
+    let changes = 0;
+    bridge.subscribe(() => (changes += 1));
+    await act(async () =>
+      view.rerender(
+        preview(client, { ...base, profile: { ...base.profile, assistantName: 'Byggehjelpen' } }),
+      ),
+    );
+    expect(previewFrame()).toBe(frame);
+    expect(changes).toBeGreaterThan(0);
+    expect(bridge.current().layout.profile?.assistantName).toBe('Byggehjelpen');
   });
 });

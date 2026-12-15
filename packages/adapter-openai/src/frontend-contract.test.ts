@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { textPart, type CapabilityDescriptor, type Part, type Principal } from '@genai/contracts';
+import {
+  figuresPart,
+  maxLeftOut,
+  textPart,
+  type CapabilityDescriptor,
+  type Figure,
+  type Part,
+  type Principal,
+} from '@genai/contracts';
 import { createKernel, type Capability, type Emitted, type Strategy } from '@genai/kernel';
 import {
   SOURCES_MIME,
@@ -35,7 +43,7 @@ const chunks: SourceRecord[] = [
 ];
 let pool = chunks;
 
-const seen: { history?: unknown; overrides?: unknown } = {};
+const seen: { history?: unknown; overrides?: unknown; leftOut?: unknown } = {};
 
 const byDocument = {
   answer: 'Svar [1] og [2].',
@@ -47,21 +55,27 @@ const byDocument = {
   } as Record<string, unknown>,
 };
 let reply = byDocument;
+let extraParts: Part[] = [];
+let notices: Record<string, unknown>[] = [];
+let models: string[] = [];
 
 const strategy: Strategy = {
   id: 'echo',
   version: '1',
   requires: { kernel: 1, ports: [], features: [] },
   run: async function* (_ctx, input): AsyncIterable<Emitted> {
-    const data = input.data as { history?: unknown; overrides?: unknown };
+    const data = input.data as { history?: unknown; overrides?: unknown; leftOut?: unknown };
     seen.history = data.history;
     seen.overrides = data.overrides;
+    seen.leftOut = data.leftOut;
     yield { type: 'kernel.notice', data: { event: 'agent/iteration-started', iteration: 1 } };
     yield { type: 'kernel.notice', data: { kind: 'retrieval', hits: 3 } };
+    for (const data of notices) yield { type: 'kernel.notice', data };
     yield { type: 'kernel.part.delta', data: { text: reply.answer } };
     const parts: Part[] = [
       { ...textPart(reply.answer), meta: reply.meta },
       { mime: SOURCES_MIME, body: { kind: 'json', json: { sources: pool } } },
+      ...extraParts,
     ];
     yield { type: 'kernel.result', data: parts };
   },
@@ -161,11 +175,12 @@ const setup = (
     filterIssues,
     overridePolicy: { check: () => ({ ok: true }) },
     newId: () => 'fixed',
+    modelsOf: async () => models,
   });
-  const ask = (body: Record<string, unknown>) =>
+  const ask = (body: Record<string, unknown>, headers: Record<string, string> = {}) =>
     app.request('/v1/chat/completions', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify({
         model: 'ka__default',
         messages: [{ role: 'user', content: 'Hva?' }],
@@ -181,7 +196,62 @@ type Source = {
   url?: string;
   document_id?: string;
   excerpts: { chunk_id: string; text: string; page?: number; url?: string }[];
+  kind?: string;
+  credit?: unknown;
 };
+
+const figure: Figure = {
+  title: { nb: 'Virksomheter under DFD', en: 'Units under DFD' },
+  table: {
+    columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }],
+    rows: [{ name: 'Digitaliseringsdirektoratet' }],
+  },
+  tree: { root: 'DFD', items: ['Digitaliseringsdirektoratet'] },
+  source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+};
+
+describe('/v1 frontend contract: figures', () => {
+  const withFigure = () => {
+    reply = byDocument;
+    extraParts = [figuresPart([figure])];
+  };
+  const reset = () => {
+    extraParts = [];
+  };
+
+  it("gives a tool's figures as top-level figures beside the answer", async () => {
+    withFigure();
+    const body = (await (await setup().ask({})).json()) as { figures?: unknown };
+    reset();
+
+    expect(body.figures).toEqual([figure]);
+  });
+
+  it('sends the figures in their own chunk when the answer is streamed', async () => {
+    withFigure();
+    const text = await (await setup().ask({ stream: true })).text();
+    reset();
+
+    expect(text).toContain(`"figures":${JSON.stringify([figure])}`);
+  });
+
+  it('keeps the figures on the stored turn, so a reopened thread shows them', async () => {
+    withFigure();
+    const { ask, stored } = setup();
+    await (await ask({ genai_conversation: true, stream: true })).text();
+    reset();
+
+    expect(stored.get('conv-1')?.[1]?.figures).toEqual([figure]);
+  });
+
+  it('an answer without figures has no figures field', async () => {
+    reset();
+    reply = byDocument;
+    const body = (await (await setup().ask({})).json()) as Record<string, unknown>;
+
+    expect('figures' in body).toBe(false);
+  });
+});
 
 describe('/v1 frontend contract: conversations', () => {
   it('stays stateless without conversation_id: no id in the response and nothing stored', async () => {
@@ -419,6 +489,69 @@ describe('/v1 frontend contract: filters', () => {
   });
 });
 
+describe('/v1 frontend contract: left-out documents', () => {
+  const filters = { fields: [{ field: 'type', 'selected-options': ['Tildelingsbrev'] }] };
+
+  it('hands the left-out documents to the run beside the filter, once each, with the dataset the question names', async () => {
+    const response = await setup().ask({
+      filters,
+      tenant: 'digdir',
+      dataset_config_key: 'kudos',
+      genai_left_out: ['d2', 'd7', 'd2'],
+    });
+
+    expect(response.status).toBe(200);
+    expect(seen.overrides).toEqual({ 'retrieve-filter-by': filters });
+    expect(seen.leftOut).toEqual({ documents: ['d2', 'd7'], dataset: 'digdir/kudos' });
+  });
+
+  it('leaves them out of every dataset of the service when the question names none', async () => {
+    const response = await setup().ask({ genai_left_out: ['d2'] });
+
+    expect(response.status).toBe(200);
+    expect(seen.leftOut).toEqual({ documents: ['d2'] });
+  });
+
+  it('leaves nothing out for an empty list', async () => {
+    const response = await setup().ask({ genai_left_out: [] });
+
+    expect(response.status).toBe(200);
+    expect(seen.leftOut).toBeUndefined();
+  });
+
+  it(`takes at most ${maxLeftOut} left-out documents and answers 400 invalid_left_out past that`, async () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `d${i}`);
+
+    const most = await setup().ask({ genai_left_out: ids(maxLeftOut) });
+    expect(most.status).toBe(200);
+    expect((seen.leftOut as { documents: string[] }).documents).toHaveLength(maxLeftOut);
+
+    const over = await setup().ask({ genai_left_out: ids(maxLeftOut + 1) });
+    expect(over.status).toBe(400);
+    expect(await over.json()).toMatchObject({ error: { code: 'invalid_left_out' } });
+  });
+
+  it.each([
+    ['not a list', 'd2'],
+    ['an empty id', ['']],
+    ['an id of whitespace only', ['  ']],
+    ['an id that is not text', [7]],
+    ['an id over 200 characters', ['x'.repeat(201)]],
+  ])('answers 400 invalid_left_out to %s', async (_, value) => {
+    const response = await setup().ask({ genai_left_out: value });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: 'invalid_left_out' } });
+  });
+
+  it('trims each left-out id and sends it once', async () => {
+    const response = await setup().ask({ genai_left_out: [' d1', 'd1 ', 'd2'] });
+
+    expect(response.status).toBe(200);
+    expect(seen.leftOut).toMatchObject({ documents: ['d1', 'd2'] });
+  });
+});
+
 describe('/v1 frontend contract: sources', () => {
   describe("an excerpt's page", () => {
     const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';
@@ -453,6 +586,53 @@ describe('/v1 frontend contract: sources', () => {
       expect(body.sources[0]?.excerpts[0]).toMatchObject({ page: 12, url: `${pdf}#page=12` });
       // The source's own link stays the document's page.
       expect(body.sources[0]?.url).toBe('https://x.no/d1');
+    });
+
+    it("an HTML excerpt links to its document's url at #<id>", async () => {
+      paged({ elementId: 'art_26' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts.map((e) => [e.chunk_id, e.page, e.url])).toEqual([
+        ['c1', undefined, 'https://x.no/d1#art_26'],
+        ['c1b', undefined, undefined],
+      ]);
+      // The source's own link stays the document's page.
+      expect(body.sources[0]?.url).toBe('https://x.no/d1');
+    });
+
+    it("an excerpt's id is percent-encoded into the link's fragment", async () => {
+      paged({ elementId: '1. ledd/a"<b>' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts[0]?.url).toBe('https://x.no/d1#1.%20ledd%2Fa%22%3Cb%3E');
+    });
+
+    it("an excerpt's anchor replaces a fragment the document's url already has", async () => {
+      paged({ url: 'https://x.no/d1?lang=nb#top', elementId: 'art_26' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts[0]?.url).toBe('https://x.no/d1?lang=nb#art_26');
+    });
+
+    it('an excerpt with an id but no http(s) document url gets no link', async () => {
+      paged({ url: 'javascript:alert(1)', elementId: 'art_26' }, { url: '', elementId: 'art_27' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts.map((e) => e.url)).toEqual([undefined, undefined]);
+    });
+
+    it('an excerpt with an empty id gets no link', async () => {
+      paged({ elementId: '' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts[0]?.url).toBeUndefined();
+    });
+
+    it("a PDF excerpt's link stays #page=N", async () => {
+      paged({ page: 12, fileUrl: pdf, elementId: 'art_26' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts[0]).toMatchObject({ page: 12, url: `${pdf}#page=12` });
     });
 
     it("an excerpt whose file has no address in the document's record gets no page link", async () => {
@@ -819,6 +999,27 @@ describe("/v1 frontend contract: a source's document type", () => {
   });
 });
 
+describe("/v1 frontend contract: a source of the person's own file", () => {
+  afterEach(() => {
+    pool = chunks;
+  });
+
+  it("a reopened conversation's source still says it is the person's own file (#1377)", async () => {
+    pool = chunks.map((c) => (c.document === 'd1' ? { ...c, own: 'kept' as const } : c));
+    const { ask, stored } = setup();
+
+    const body = (await (await ask({ genai_conversation: true })).json()) as {
+      sources: { own?: string }[];
+    };
+
+    expect(body.sources.map((s) => s.own)).toEqual(['kept', undefined]);
+    expect(stored.get('conv-1')?.[1]?.sources?.map((s) => (s as { own?: string }).own)).toEqual([
+      'kept',
+      undefined,
+    ]);
+  });
+});
+
 describe("/v1 frontend contract: a source's publisher", () => {
   afterEach(() => {
     pool = chunks;
@@ -842,5 +1043,296 @@ describe("/v1 frontend contract: a source's publisher", () => {
       'Justis- og beredskapsdepartementet',
       undefined,
     ]);
+  });
+});
+
+describe('/v1 frontend contract: sources from a tool with its own data (#758)', () => {
+  const credit =
+    'Inneholder data under norsk lisens for offentlige data (NLOD) tilgjengeliggjort av DFØ.';
+  const lookup: SourceRecord = {
+    chunkId: 'state-accounts:abc',
+    document: 'state-accounts:abc',
+    title: 'Statsregnskapet (DFØ), 2022: sum',
+    url: 'https://statsregnskapet.dfo.no/',
+    text: `Utgifter: 428 682,00 kr\n\nKilde: Statsregnskapet (DFØ), 2022.\n${credit}`,
+    kind: 'lookup',
+    credit: { text: credit, licence: 'https://data.norge.no/nlod/no/2.0' },
+  };
+
+  afterEach(() => {
+    pool = chunks;
+    reply = byDocument;
+  });
+
+  it("keeps a tool source's kind and credit through /v1 and a reopened turn, with no number", async () => {
+    pool = [...chunks, lookup];
+    const { ask, stored } = setup();
+
+    const body = (await (await ask({ genai_conversation: true })).json()) as {
+      sources: Source[];
+    };
+    const sent = body.sources.find((s) => s.document_id === 'state-accounts:abc');
+    const kept = stored.get('conv-1')?.[1]?.sources?.find((s) => s.document_id === lookup.document);
+
+    expect(sent).toMatchObject({ kind: 'lookup', credit: lookup.credit });
+    expect(sent).not.toHaveProperty('index');
+    expect(sent?.excerpts[0]?.text).toContain(credit);
+    expect(kept).toMatchObject({ kind: 'lookup', credit: lookup.credit });
+    expect(kept?.excerpts[0]?.text).toContain(credit);
+  });
+
+  it('lists a tool source when the answer cites nothing, however many documents were read', async () => {
+    const read = Array.from({ length: 12 }, (_, i) => ({
+      ...chunks[0],
+      chunkId: `r${i}`,
+      document: `read-${i}`,
+    })) as SourceRecord[];
+    pool = [...read, lookup];
+    reply = { answer: 'Digdir brukte 428 682 kroner.', meta: { citations: [] } };
+    const { ask } = setup();
+
+    const body = (await (await ask({})).json()) as { sources: Source[] };
+
+    expect(body.sources.map((s) => s.document_id)).toContain('state-accounts:abc');
+  });
+
+  it('lists a tool source the answer does not cite after the cited ones', async () => {
+    pool = [...chunks, lookup];
+    const { ask } = setup();
+
+    const body = (await (await ask({})).json()) as { sources: Source[] };
+
+    expect(body.sources.map((s) => [s.index, s.document_id])).toEqual([
+      [1, 'd1'],
+      [2, 'd2'],
+      [undefined, 'state-accounts:abc'],
+    ]);
+  });
+});
+
+describe('/v1 frontend contract: answers that are not answers', () => {
+  afterEach(() => {
+    reply = byDocument;
+    extraParts = [];
+  });
+
+  it("marks a decline written in the service's own words with no_answer and gives those words as the notice", async () => {
+    const declined = 'Jeg fant ikke svaret i kildene.';
+    reply = { answer: declined, meta: { citations: [], noAnswer: true } };
+    const { ask, stored } = setup();
+
+    const body = (await (await ask({ genai_conversation: true })).json()) as Record<
+      string,
+      unknown
+    >;
+    const streamed = await (await setup().ask({ stream: true })).text();
+
+    expect(body).toMatchObject({ no_answer: true, notice: declined });
+    expect(body.choices).toEqual([
+      expect.objectContaining({ message: { role: 'assistant', content: declined } }),
+    ]);
+    expect(streamed).toContain(`"no_answer":true,"notice":"${declined}"`);
+    expect(stored.get('conv-1')?.[1]).toMatchObject({ text: declined, noAnswer: true });
+  });
+
+  it('gives a clarifying question its options, also when streamed', async () => {
+    const clarification = {
+      question: 'Hvilket år?',
+      options: ['2023', '2024'],
+      'context-summary': 'x',
+    };
+    reply = { answer: 'Hvilket år?', meta: { citations: [] } };
+    extraParts = [
+      { mime: SOURCES_MIME, body: { kind: 'json', json: { sources: [], clarification } } },
+    ];
+
+    const body = (await (await setup().ask({})).json()) as Record<string, unknown>;
+    const streamed = await (await setup().ask({ stream: true })).text();
+
+    expect(body.clarification).toEqual({ question: 'Hvilket år?', options: ['2023', '2024'] });
+    expect(streamed).toContain(
+      '"clarification":{"question":"Hvilket år?","options":["2023","2024"]}',
+    );
+  });
+});
+
+describe('/v1 frontend contract: every [N] resolves', () => {
+  afterEach(() => {
+    reply = byDocument;
+  });
+
+  it('takes a marker whose source is not listed out of the answer text', async () => {
+    reply = {
+      answer: 'Svar [1] og [5].',
+      meta: {
+        citations: [
+          { index: 1, chunkId: 'c1' },
+          { index: 5, chunkId: 'gone' },
+        ],
+      },
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { ask, stored } = setup();
+
+    const body = (await (await ask({ genai_conversation: true })).json()) as {
+      choices: { message: { content: string } }[];
+    };
+    const warned = warn.mock.calls.length;
+    warn.mockRestore();
+
+    expect(body.choices[0]?.message.content).toBe('Svar [1] og.');
+    expect(stored.get('conv-1')?.[1]?.text).toBe('Svar [1] og.');
+    expect(warned).toBeGreaterThan(0);
+  });
+
+  it("gives each excerpt one number, in the order the excerpts are first cited, and keeps every place's quote, when the service cites excerpts", async () => {
+    reply = {
+      answer: 'A [1]. B [2]. C [3]. D [4].',
+      meta: {
+        citeBy: 'excerpt',
+        citations: [
+          {
+            index: 1,
+            chunkId: 'c1',
+            document: 'd1',
+            quote: { type: 'TextQuoteSelector', exact: 'Første', prefix: '', suffix: '' },
+          },
+          { index: 2, chunkId: 'c1b', document: 'd1' },
+          {
+            index: 3,
+            chunkId: 'c1',
+            document: 'd1',
+            quote: { type: 'TextQuoteSelector', exact: 'Første', prefix: 'x', suffix: '' },
+          },
+          { index: 4, chunkId: 'c2', document: 'd2' },
+        ],
+      },
+    };
+
+    const body = (await (await setup().ask({})).json()) as {
+      choices: { message: { content: string } }[];
+      markers: { marker: string; chunk_id: string; quote?: unknown }[];
+    };
+
+    expect(body.choices[0]?.message.content).toBe('A [1]. B [2]. C [1]. D [3].');
+    expect(body.markers.map((m) => [m.marker, m.chunk_id])).toEqual([
+      ['1', 'c1'],
+      ['2', 'c1b'],
+      ['3', 'c2'],
+    ]);
+    expect(body.markers[0]?.quote).toMatchObject({ exact: 'Første', prefix: '' });
+    expect(body.markers[0]).toHaveProperty('quotes', [
+      { type: 'TextQuoteSelector', exact: 'Første', prefix: '', suffix: '' },
+      { type: 'TextQuoteSelector', exact: 'Første', prefix: 'x', suffix: '' },
+    ]);
+    expect(body.markers[1]).not.toHaveProperty('quotes');
+  });
+
+  it("lists a source's excerpts in marker order, not in the order they stand in the document", async () => {
+    reply = {
+      answer: 'A [1]. B [2].',
+      meta: {
+        citeBy: 'excerpt',
+        citations: [
+          { index: 1, chunkId: 'c1b', document: 'd1' },
+          { index: 2, chunkId: 'c1', document: 'd1' },
+        ],
+      },
+    };
+
+    const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+    expect(body.sources[0]?.excerpts.map((e) => e.chunk_id)).toEqual(['c1b', 'c1']);
+  });
+
+  it('names a source without a title in the language the caller asked for', async () => {
+    pool = [{ chunkId: 'u1', text: 'Tekst', document: 'u' }];
+    reply = { answer: 'Svar [1].', meta: { citations: [{ index: 1, chunkId: 'u1' }] } };
+    const titleIn = async (language: string) =>
+      (
+        (await (await setup().ask({}, { 'accept-language': language })).json()) as {
+          sources: Source[];
+        }
+      ).sources[0]?.title;
+    try {
+      expect(await titleIn('nb')).toBe('Kilde uten tittel');
+      expect(await titleIn('en')).toBe('Untitled source');
+    } finally {
+      pool = chunks;
+    }
+  });
+});
+
+describe('/v1 frontend contract: what a step frame carries', () => {
+  afterEach(() => {
+    notices = [];
+    models = [];
+  });
+  const stepsOf = async (headers: Record<string, string> = {}) =>
+    (await (await setup().ask({ stream: true, genai_steps: true }, headers)).text())
+      .split('\n\n')
+      .flatMap((f) => {
+        const data = f.split('\n').find((l) => l.startsWith('data: {'));
+        const step = data
+          ? (JSON.parse(data.slice(6)) as { genai_step?: unknown }).genai_step
+          : undefined;
+        return step === undefined ? [] : [step as Record<string, unknown>];
+      });
+
+  it("sends a turn's tool calls as tool, ok, time and count, never their arguments or results", async () => {
+    notices = [
+      {
+        event: 'agent/turn-completed',
+        iteration: 1,
+        'tool-calls': [
+          {
+            tool: 'search',
+            args: { queries: ['a', 'b'] },
+            'ok?': true,
+            'duration-ms': 40,
+            'result-summary': '<untrusted_data>x',
+          },
+          {
+            tool: 'read_chunks',
+            args: { chunk_ids: ['c1', 'c2'] },
+            'ok?': true,
+            'duration-ms': 9,
+            'result-summary': 'y',
+          },
+        ],
+      },
+    ];
+
+    const turn = (await stepsOf()).find((s) => s.event === 'agent/turn-completed');
+
+    expect(turn?.['tool-calls']).toEqual([
+      { tool: 'search', ok: true, 'duration-ms': 40, count: 2 },
+      {
+        tool: 'read_chunks',
+        ok: true,
+        'duration-ms': 9,
+        count: 2,
+        args: { chunk_ids: ['c1', 'c2'] },
+      },
+    ]);
+  });
+
+  it('labels the verifier stage in the language the caller asked for', async () => {
+    notices = [{ stage: 'verifier' }];
+
+    expect((await stepsOf()).find((s) => s.stage === 'verifier')?.label).toBe(
+      'Sjekker svaret mot kildene',
+    );
+    expect(
+      (await stepsOf({ 'accept-language': 'en' })).find((s) => s.stage === 'verifier')?.label,
+    ).toBe('Checking the answer against the sources');
+  });
+
+  it('names the model that answered in the stop frame, since a stream cannot send the header', async () => {
+    models = ['gpt-test'];
+    const text = await (await setup().ask({ stream: true })).text();
+    const stop = text.split('\n\n').find((f) => f.includes('"finish_reason":"stop"'));
+
+    expect(stop).toContain('"genai_model":"gpt-test"');
   });
 });

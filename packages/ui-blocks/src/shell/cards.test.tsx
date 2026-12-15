@@ -74,6 +74,16 @@ describe('the cards frame', () => {
     expect(main.querySelector('.uib-shell-column h1')).toBeNull();
   });
 
+  it('puts the main column’s title actions on the title’s line, after the title', () => {
+    draw({ mainActions: <button type="button">Legg i prosjekt</button> });
+    const title = screen.getByRole('heading', { level: 1, name: 'Hindre for KI i staten' });
+    const action = screen.getByRole('button', { name: 'Legg i prosjekt' });
+    const row = title.parentElement;
+    expect(row?.classList.contains('uib-shell-title-row')).toBe(true);
+    expect(row?.contains(action)).toBe(true);
+    expect(title.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('keeps the main column’s title in the reading width in the flush frame', () => {
     draw({ frame: 'flush' });
     expect(screen.getByRole('main').querySelector('.uib-shell-column h1')?.textContent).toBe(
@@ -139,7 +149,7 @@ describe('what a folded panel shows under its button, `rail` (dev-verktoy-4)', (
     expect(document.querySelector('.uib-shell-rail')).toBeNull();
   });
 
-  it('draws them on the rail a narrow window leaves, where the open panel fills the shell', () => {
+  it('draws them on the rail a narrow window leaves, where the open panel is a sheet over the shell', () => {
     // Below 1139 every `(width < …)` query the shell asks is true but the top row's, at 774.
     window.matchMedia = ((media: string) => ({
       media,

@@ -165,6 +165,7 @@ export const org = {
   clearLabel: 'Remove the choice for {person}',
   allFlags: 'All feature flags',
   flagBlockStudio: 'Design',
+  flagTechniques: 'Techniques',
   showLabel: 'Show',
   showEverything: 'All',
   showChanges: 'Changes',

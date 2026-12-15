@@ -45,8 +45,8 @@ describe('the layout rules', () => {
   it('keeps the zone order fixed whatever order the blocks are turned on in', () => {
     const one = on(empty, 'settings', 'threads', 'projects');
     const two = on(empty, 'projects', 'settings', 'threads');
-    expect(blocksIn(one.layout, 'primary')).toEqual(['threads', 'settings', 'projects']);
-    expect(blocksIn(two.layout, 'primary')).toEqual(['threads', 'settings', 'projects']);
+    expect(blocksIn(one.layout, 'primary')).toEqual(['projects', 'threads', 'settings']);
+    expect(blocksIn(two.layout, 'primary')).toEqual(['projects', 'threads', 'settings']);
   });
 
   it('puts a Filter in the primary panel under Threads and above Settings', () => {
@@ -112,7 +112,7 @@ describe('the layout rules', () => {
 
   it('lists every block that may stand in a zone, in the zone order', () => {
     // Prosjekter last, under Innstillinger, while it is «kommer».
-    expect(blocksAllowedIn('primary')).toEqual(['threads', 'filter', 'settings', 'projects']);
+    expect(blocksAllowedIn('primary')).toEqual(['projects', 'threads', 'filter', 'settings']);
     expect(blocksAllowedIn('main')).toEqual(['approach', 'filter', 'chat', 'document-view']);
     expect(blocksAllowedIn('secondary')).toEqual([
       'approach',
@@ -133,7 +133,12 @@ describe('the layout rules', () => {
   });
 
   it('starts from every built block in its default zone, and none that is not built', () => {
-    expect(blocksIn(defaultLayout, 'primary')).toEqual(['threads', 'filter', 'settings']);
+    expect(blocksIn(defaultLayout, 'primary')).toEqual([
+      'projects',
+      'threads',
+      'filter',
+      'settings',
+    ]);
     expect(blocksIn(defaultLayout, 'main')).toEqual(['approach', 'chat']);
     expect(blocksIn(defaultLayout, 'secondary')).toEqual(['sources', 'document-view']);
   });
@@ -188,6 +193,19 @@ describe('Approach in both its zones', () => {
     const back = withSetting(both, 'approach', 'level', 'standard');
     expect(back.layout.zones.main).toEqual([{ block: 'approach' }]);
     expect(back.layout.zones.secondary).toEqual([{ block: 'approach' }]);
+  });
+
+  it("keeps the chat block's deep research binding when one of its settings changes", () => {
+    const research = { technique: 'deep-research@1', preset: 'standard', monthlyKr: 50 };
+    const state = {
+      ...empty,
+      layout: {
+        ...empty.layout,
+        zones: { ...empty.layout.zones, main: [{ block: 'chat' as const, research }] },
+      },
+    };
+    const changed = withSetting(state, 'chat', 'followUps', true);
+    expect(changed.layout.zones.main.find((p) => p.block === 'chat')?.research).toEqual(research);
   });
 
   it('reads a saved layout with Approach in one zone as it did before', () => {
@@ -245,17 +263,17 @@ describe('the options on a block', () => {
     expect(optionInForce(turnOn(chat, 'sources').layout, 'chat', 'footnotes')).toBe(true);
   });
 
-  it('never puts an option in force that is not built yet', () => {
+  it('never puts an option in force from the layout that the definition holds', () => {
     const chat = withSetting(turnOn(empty, 'chat'), 'chat', 'attachments', true);
     expect(optionInForce(chat.layout, 'chat', 'attachments')).toBe(false);
   });
 
-  it('puts follow-ups in force only in the current look, since the next look draws none', () => {
+  it('puts follow-ups in force only when the owner turns them on, in either look', () => {
     const chat = turnOn(empty, 'chat');
-    expect(optionInForce(chat.layout, 'chat', 'followUps')).toBe(true);
-    expect(optionInForce(withLook(chat, 'next').layout, 'chat', 'followUps')).toBe(false);
-    const stored = { ...chat.layout, template: 'knowledge-assistant-next' };
-    expect(optionInForce(stored, 'chat', 'followUps')).toBe(false);
+    expect(optionInForce(chat.layout, 'chat', 'followUps')).toBe(false);
+    const on = withSetting(chat, 'chat', 'followUps', true);
+    expect(optionInForce(on.layout, 'chat', 'followUps')).toBe(true);
+    expect(optionInForce(withLook(on, 'next').layout, 'chat', 'followUps')).toBe(true);
   });
 });
 
