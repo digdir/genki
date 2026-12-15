@@ -1711,7 +1711,7 @@ describe('the composed platform', () => {
     }
   });
 
-  describe('a guest of a hosted assistant', () => {
+  describe('guests of a hosted assistant', () => {
     const digdir = '991825827';
     const outsider = '974760673';
     const guestOf = (tenant: string, subject: string): Principal => ({
@@ -1779,7 +1779,7 @@ describe('the composed platform', () => {
       return { as, facets, documents, file };
     };
 
-    it("sees the filter and document view for the service's own datasets", async () => {
+    it("a guest of a hosted assistant sees the filter and document view for the service's own datasets", async () => {
       const { as, facets, documents, file } = await bootWithGuests();
 
       const listed = await as('guest', '/api/datasets');
@@ -1792,7 +1792,7 @@ describe('the composed platform', () => {
       expect([401, 403, 404]).not.toContain((await file('guest', 'kudos')).status);
     });
 
-    it('may never open a document from a dataset the service does not use', async () => {
+    it('a guest of a hosted assistant may never open a document from a dataset the service does not use', async () => {
       const { as, facets, documents, file } = await bootWithGuests();
 
       expect((await as('kari', '/api/datasets/public-docs')).status).toBe(200);
@@ -1805,7 +1805,7 @@ describe('the composed platform', () => {
         expect([403, 404]).toContain(refused.status);
     });
 
-    it("of one tenant never reaches another tenant's dataset", async () => {
+    it("a guest of a hosted assistant of one tenant never reaches another tenant's dataset", async () => {
       const { as, facets, documents, file } = await bootWithGuests();
 
       expect((await facets('guest', 'kudos')).status).toBe(200);
