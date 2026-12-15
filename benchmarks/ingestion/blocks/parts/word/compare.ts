@@ -21,7 +21,7 @@
  */
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, type Element, type Node } from '@xmldom/xmldom';
 import JSZip from 'jszip';
 import { docxParts } from '@genai/ingest';
 
@@ -67,9 +67,7 @@ const child = (e: Element | undefined, name: string) =>
   e ? elements(e).find((c) => isW(c, name)) : undefined;
 
 const parse = (xml: string) =>
-  new DOMParser({
-    errorHandler: { warning: () => undefined, error: () => undefined },
-  }).parseFromString(xml, 'application/xml').documentElement as Element;
+  new DOMParser({ onError: () => undefined }).parseFromString(xml, 'application/xml').documentElement as Element;
 
 /** A paragraph's text as Word shows it: `w:t` and tabs, never field codes or deleted text. */
 const textOf = (p: Element) => {

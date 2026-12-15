@@ -9,6 +9,9 @@ export default defineConfig({
   test: {
     testTimeout: 15_000,
     setupFiles: ['./vitest.setup.ts'],
+    // With Vite's `module` condition, the MCP SDK loads @opentelemetry/api's bundler-only ESM
+    // build (imports without extensions), which Node cannot load; inlined, Vite resolves them.
+    server: { deps: { inline: [/@modelcontextprotocol\/(server|core)/, '@opentelemetry/api'] } },
     include: [
       'packages/*/src/**/*.test.ts',
       'packages/*/src/**/*.test.tsx',
