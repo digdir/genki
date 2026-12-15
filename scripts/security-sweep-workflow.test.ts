@@ -85,7 +85,7 @@ describe('the security sweep workflow', () => {
       expect(models.find((s) => s.id === `pass_${pass}`)?.with?.prompt).toContain(`Pass: ${pass}`);
   });
 
-  it('gives the tenancy pass more turns and a larger cost cap than the other passes', () => {
+  it('gives the tenancy and rights passes more turns and a larger cost cap than the secrets pass', () => {
     const limits = (id: string) => {
       const args = models.find((s) => s.id === id)?.with?.claude_args ?? '';
       return {
@@ -93,8 +93,9 @@ describe('the security sweep workflow', () => {
         usd: Number(/--max-budget-usd (\d+)/.exec(args)?.[1]),
       };
     };
-    expect(limits('pass_tenancy')).toEqual({ turns: 150, usd: 8 });
-    for (const id of ['pass_rights', 'pass_secrets'])
+    for (const id of ['pass_tenancy', 'pass_tenancy_retry', 'pass_rights', 'pass_rights_retry'])
+      expect(limits(id)).toEqual({ turns: 150, usd: 8 });
+    for (const id of ['pass_secrets', 'pass_secrets_retry'])
       expect(limits(id)).toEqual({ turns: 80, usd: 6 });
     expect(limits('coordinate')).toEqual({ turns: 60, usd: 6 });
   });
