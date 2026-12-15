@@ -727,6 +727,36 @@ describe('the draft API for the try view', () => {
     });
   });
 
+  it('lists a page of what the reader’s filter keeps in the dataset’s tenant, with the search', async () => {
+    const { draftApi, paths } = draft({ definition });
+    const filters = {
+      fields: [{ field: 'kommune', type: 'multiselect' as const, 'selected-options': ['Oslo'] }],
+    };
+    await draftApi.loadDocuments?.({ key: 'byggeregler' }, filters, {
+      query: ' tak ',
+      limit: 25,
+      offset: 25,
+    });
+    const [query] = paths
+      .filter((path) => path.startsWith('/api/documents?'))
+      .map((path) => new URLSearchParams(path.split('?')[1]));
+    expect(Object.fromEntries(query ?? [])).toEqual({
+      tenant: 'felles',
+      'dataset-config-key': 'byggeregler',
+      filter: JSON.stringify(filters),
+      q: 'tak',
+      limit: '25',
+      offset: '25',
+    });
+  });
+
+  it('leaves the documents the reader took out of the selection out of the run', async () => {
+    const { draftApi, requests } = draft({ definition });
+    await ask(draftApi, 'Hei', { leftOut: ['d1', 'd2'] });
+    await ask(draftApi, 'Hei igjen');
+    expect(requests.map((request) => request.leftOut)).toEqual([['d1', 'd2'], undefined]);
+  });
+
   it('counts facets of a dataset the draft does not name under the tenant it is handed', async () => {
     const { draftApi, paths } = draft({ definition });
     await draftApi.loadFacets({}, { key: 'delt', tenant: 'andre' }, [

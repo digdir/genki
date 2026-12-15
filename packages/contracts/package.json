@@ -50,6 +50,16 @@
       "types": "./dist/figures.d.ts",
       "default": "./dist/figures.js"
     },
+    "./document-list": {
+      "source": "./src/document-list.ts",
+      "types": "./dist/document-list.d.ts",
+      "default": "./dist/document-list.js"
+    },
+    "./left-out": {
+      "source": "./src/left-out.ts",
+      "types": "./dist/left-out.d.ts",
+      "default": "./dist/left-out.js"
+    },
     "./flags": {
       "source": "./src/flags.ts",
       "types": "./dist/flags.d.ts",

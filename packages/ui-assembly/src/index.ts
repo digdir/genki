@@ -11,6 +11,7 @@ export {
   type AskParams,
   type AssistantApi,
   type DatasetRef,
+  type DocumentsPage,
   type GenkiApi,
   type GenkiApiOptions,
   type ProjectsApi,
@@ -38,6 +39,7 @@ export {
   type AssistantOptions,
   type AssistantState,
 } from './useAssistant.js';
+export type { DocumentList, ListedDocument } from '@genai/client';
 export type { BlockData } from '@genai/contracts/block-fields';
 export type { RefBlockPayload } from '@genai/contracts/blocks';
 export { blockData, blockState, pickReads, type BlockContext } from './block-data.js';
