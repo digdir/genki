@@ -31,6 +31,7 @@ import { createPool } from '@genai/providers-postgres';
 import { resolveCatalog } from './catalogs.js';
 import { Hono } from 'hono';
 import { createAdmin, type AuditEntry } from './admin.js';
+import { InMemoryAppGuests } from './app-guests.js';
 import { createApp } from './app.js';
 import {
   appendVersion,
@@ -471,6 +472,7 @@ const boot = async (
     audit?: Parameters<typeof createPlatform>[0]['audit'];
     reply?: typeof modelReply;
     clients?: Parameters<typeof createPlatform>[0]['clients'];
+    appGuests?: Parameters<typeof createPlatform>[0]['appGuests'];
     researchSpend?: InMemoryResearchSpend;
     now?: () => number;
     onWarning?: (message: string) => void;
@@ -501,6 +503,7 @@ const boot = async (
     ...(extra.stortinget ? { stortinget: extra.stortinget } : {}),
     ...(extra.audit ? { audit: extra.audit } : {}),
     ...(extra.clients ? { clients: extra.clients } : {}),
+    ...(extra.appGuests ? { appGuests: extra.appGuests } : {}),
     ...(extra.researchSpend ? { researchSpend: extra.researchSpend } : {}),
     ...(extra.now ? { now: extra.now } : {}),
     ...(extra.onWarning ? { onWarning: extra.onWarning } : {}),
@@ -2800,6 +2803,16 @@ describe('a login’s memory in a service', () => {
       updatedAt: new Date().toISOString(),
       updatedBy: 'test',
     });
+    const appGuests = new InMemoryAppGuests();
+    await appGuests.join({
+      id: 'id-guest-key',
+      tenant: '991825827',
+      client: 'husk-host',
+      personKey: 'guest-key',
+      issuer: 'test',
+      addedAt: '2026-12-01T10:00:00.000Z',
+      addedBy: 'test',
+    });
     const booted = await boot(
       {
         authenticate: async (request) => {
@@ -2835,6 +2848,7 @@ describe('a login’s memory in a service', () => {
         audit: async (entry) => void audit.push(entry),
         log,
         clients,
+        appGuests,
         prices: {
           'foundry-openai/gpt-5.6-terra': { inputPerThousand: 0.05, outputPerThousand: 0.15 },
         },
@@ -3014,26 +3028,24 @@ describe('a login’s memory in a service', () => {
     expect(JSON.stringify(audit)).not.toMatch(/Rådgiver|Hemmelig|datadeling|deling/);
   });
 
-  it('a guest of a hosted app has memory off, and nothing is read or learnt for one', async () => {
-    const { as, ask, model } = await setup();
+  it('a guest gets memory only when the service has memory on, and reads and learns only its own', async () => {
+    const { as, ask, learnt, memories } = await setup();
     const call = as('guest');
-    for (const [path, method, body] of [
-      ['/api/memory?service=husk', 'GET'],
-      ['/api/memory/settings?service=husk', 'PUT', { remember: true }],
-      ['/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' }],
-    ] as const) {
-      const off = await call(path, method, body);
-      expect(off.status).toBe(404);
-      expect(((await off.json()) as { code: string }).code).toBe('memory_off');
-    }
-    const seen = await ask(
-      'guest',
-      'husk',
-      'Jeg er rådgiver og jobber med datadeling i kommunene.',
+    const off = await call('/api/memory?service=glemsk');
+    expect(off.status).toBe(404);
+    expect(((await off.json()) as { code: string }).code).toBe('memory_off');
+
+    expect((await call('/api/memory/about?service=husk', 'PUT', { role: 'Søker' })).status).toBe(
+      200,
     );
-    expect(seen).not.toContain('user_context');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
+    expect(
+      (await call('/api/memory/settings?service=husk', 'PUT', { remember: true })).status,
+    ).toBe(200);
+    await ask('guest', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    expect(await learnt('guest')).not.toEqual([]);
+    expect(await ask('guest', 'husk', 'Hva er nytt?')).toContain('Søker');
+    expect((await memories('kari')).memories).toEqual([]);
+    expect(await ask('kari', 'husk', 'Hva er nytt?')).not.toContain('Søker');
   });
 
   it('a service shared from another organisation with the same id neither reads nor learns the caller’s memory', async () => {

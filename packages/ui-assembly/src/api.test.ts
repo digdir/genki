@@ -598,6 +598,7 @@ describe("a project's own documents", () => {
       problem(400, 'document_no_text'),
       problem(503, 'kept_documents_unavailable'),
       problem(404, 'project_not_found'),
+      problem(409, 'kept_cap_reached'),
     ];
     const own = vi.fn(async () => answers.shift() as Response);
     const docs = createGenkiApi({
@@ -608,7 +609,7 @@ describe("a project's own documents", () => {
       maxBytes: 1024,
     });
     const reasons: unknown[] = [];
-    for (let i = 0; i < 6; i += 1)
+    for (let i = 0; i < 7; i += 1)
       await docs
         .upload('p1', new File(['a'], 'a.pdf'))
         .catch((error: unknown) =>
@@ -621,6 +622,7 @@ describe("a project's own documents", () => {
       'no-text',
       'unavailable',
       'failed',
+      'full',
     ]);
   });
 });

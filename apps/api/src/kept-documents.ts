@@ -9,7 +9,9 @@ import {
   xhtmlType,
 } from '@genai/adapter-openai';
 import type { Principal } from '@genai/contracts';
+import { guestKeptCap } from '@genai/identity';
 import {
+  guestKeptLogin,
   keptFolderOf,
   keptLoginOf,
   KeptProjectGoneError,
@@ -34,6 +36,7 @@ import { answerWords } from './answer-documents.js';
 import { enterTenant } from './access.js';
 import { routeOnlyActions } from './admin.js';
 import { uploadName } from './dataset-uploads.js';
+import { guestEndedType } from './app-guests.js';
 import { changeReasonOf } from './http.js';
 import { t } from './i18n/index.js';
 import type { PlatformModule, PlatformModuleFactory } from './platform-modules.js';
@@ -49,6 +52,7 @@ export interface KeptDocumentsService {
 export const keptLoginsOnlyType = 'urn:genai:problem:kept-documents-logins-only';
 export const uploadEncryptedType = 'urn:genai:problem:upload-encrypted';
 export const keptUnavailableType = 'urn:genai:problem:kept-documents-unavailable';
+export const keptCapType = 'urn:genai:problem:kept-documents-cap';
 /** Every other error of the kept-document routes; its `code` says which. */
 export const keptProblemType = 'urn:genai:problem:kept-documents';
 
@@ -87,7 +91,7 @@ export const keptView = (document: KeptDocument, now: Date) => {
 
 const problem = (
   c: Context,
-  status: 400 | 401 | 403 | 404 | 413 | 415 | 422 | 503,
+  status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 503,
   title: string,
   extra: Record<string, unknown> = {},
 ) =>
@@ -205,6 +209,28 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         return keep(c, g, project, { shown: file.name, name, mediaType, body });
       };
 
+      const overGuestCap = async (
+        principal: Principal,
+        store: KeptDocumentStore,
+        tenant: string,
+        user: string,
+        adding: number,
+      ) => {
+        if (principal.kind !== 'guest') return false;
+        const app = principal.confinedTo?.client;
+        if (!app) return true;
+        const cap = guestKeptCap(await deps.guestLimitOf?.(tenant, app));
+        const projects = Object.keys(await store.countProjects(tenant, user));
+        const held = [
+          ...(await store.list(tenant, user)),
+          ...(
+            await Promise.all(projects.map((project) => store.listProject(tenant, user, project)))
+          ).flat(),
+        ];
+        const bytes = held.reduce((sum, d) => sum + d.size, 0);
+        return held.length + 1 > cap.documents || bytes + adding > cap.bytes;
+      };
+
       const keep = async (
         c: Context,
         g: { principal: Principal; login: KeptLogin; kept: KeptDocumentsService },
@@ -215,14 +241,32 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         const user = await g.kept.store.userOf(g.login, true);
         if (!user)
           return problem(c, 503, t('problems.keptUnavailable'), { type: keptUnavailableType });
-        const id = randomUUID();
         const tenant = g.login.tenant;
+        if (await overGuestCap(g.principal, g.kept.store, tenant, user, body.byteLength))
+          return problem(c, 409, t('problems.keptGuestCap'), {
+            type: keptCapType,
+            code: 'kept_cap_reached',
+          });
+        const id = randomUUID();
         const owner = { user, id, ...(project === undefined ? {} : { project }) };
+        let ended = false;
+        const store = g.kept.store;
         let stored: KeptUpload;
         try {
           stored = await storeKeptUpload(
             {
-              store: g.kept.store,
+              store: {
+                find: (...args) => store.find(...args),
+                markDeleting: (...args) => store.markDeleting(...args),
+                add: async (tenantOf, document) => {
+                  const added = await store.add(tenantOf, document);
+                  if (await deps.guestEnded?.(g.principal)) {
+                    ended = true;
+                    await store.markDeleting(tenantOf, user, id);
+                  }
+                  return added;
+                },
+              },
               blobs: deps.blobs,
               sendRead: g.kept.sendRead,
               sendDelete: g.kept.sendDelete,
@@ -242,6 +286,11 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
           throw error;
         }
         // Deleted while its file was stored (a project delete, an erase, another tab): gone, as asked.
+        if (ended)
+          return problem(c, 403, t('problems.guestEnded'), {
+            type: guestEndedType,
+            code: 'guest_ended',
+          });
         if ('gone' in stored)
           return project === undefined ? problem(c, 404, 'Not found') : projectGone(c);
         const document = stored.document;
@@ -461,16 +510,23 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         const reason = changeReasonOf(c)?.trim() ?? '';
         if (!reason) return problem(c, 400, t('problems.aReasonIsRequired'));
         const body = (await c.req.json().catch(() => undefined)) as
-          { issuer?: unknown; subject?: unknown } | undefined;
-        if (typeof body?.issuer !== 'string' || typeof body.subject !== 'string')
-          return problem(c, 400, t('problems.keptErasePerson'));
-        const login = { tenant, issuer: body.issuer, subject: body.subject };
+          { issuer?: unknown; subject?: unknown; client?: unknown; guest?: unknown } | undefined;
+        let login: KeptLogin | undefined;
+        if (typeof body?.client === 'string' && typeof body.guest === 'string') {
+          const { client, guest } = body;
+          const found = (await deps.appGuests?.guests(tenant, client))?.find((g) => g.id === guest);
+          if (!found) return problem(c, 404, 'Not found');
+          login = guestKeptLogin(tenant, client, found.issuer, found.personKey);
+        } else if (typeof body?.issuer === 'string' && typeof body.subject === 'string')
+          login = { tenant, issuer: body.issuer, subject: body.subject };
+        if (!login) return problem(c, 400, t('problems.keptErasePerson'));
+        const person = login;
         const done = await mounted.admin.within(
           entered.principal,
           'platform.kept-document.erase',
           { tenant, reason },
           async () => {
-            const user = await kept.store.userOf(login, false);
+            const user = await kept.store.userOf(person, false);
             const ids = user ? await kept.store.markUserDeleting(tenant, user) : [];
             for (const document of ids)
               await kept.sendDelete({ tenant, document }).catch(() => undefined);

@@ -126,31 +126,56 @@ interface LoginDraft {
   mode: LoginMode;
   questions: string;
   kr: string;
+  documents: string;
+  megabytes: string;
 }
 
 const draftOf = (view: AppGuestsView): LoginDraft => ({
   mode: view.mode,
   questions: view.guestLimit?.questionsPerDay?.toString() ?? '',
   kr: view.guestLimit?.krPerDay?.toString() ?? '',
+  documents: view.guestLimit?.keptDocuments?.toString() ?? '',
+  megabytes: view.guestLimit?.keptMegabytes?.toString() ?? '',
 });
 
 const sameDraft = (a: LoginDraft, b: LoginDraft) =>
   a.mode === b.mode &&
-  (!guestModes.includes(a.mode) || (a.questions.trim() === b.questions && a.kr.trim() === b.kr));
+  (!guestModes.includes(a.mode) ||
+    (a.questions.trim() === b.questions &&
+      a.kr.trim() === b.kr &&
+      a.documents.trim() === b.documents &&
+      a.megabytes.trim() === b.megabytes));
+
+const wholeIn = (text: string, max: number) => {
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 1 && n <= max;
+};
 
 const limitOf = (draft: LoginDraft) => {
   const q = draft.questions.trim();
   const k = draft.kr.trim().replace(',', '.');
-  const errors: { questions?: PlainKey; kr?: PlainKey; limit?: PlainKey } = {};
+  const d = draft.documents.trim();
+  const mb = draft.megabytes.trim();
+  const errors: {
+    questions?: PlainKey;
+    kr?: PlainKey;
+    limit?: PlainKey;
+    documents?: PlainKey;
+    megabytes?: PlainKey;
+  } = {};
   const questions = Number(q);
   const kr = Number(k);
   if (!q && !k) errors.limit = 'appLogin.limitNeeded';
   if (q && !(Number.isInteger(questions) && questions >= 1 && questions <= 1000))
     errors.questions = 'appLogin.questionsInvalid';
   if (k && !(Number.isFinite(kr) && kr > 0 && kr <= 10000)) errors.kr = 'appLogin.krInvalid';
+  if (d && !wholeIn(d, 500)) errors.documents = 'appLogin.documentsInvalid';
+  if (mb && !wholeIn(mb, 2000)) errors.megabytes = 'appLogin.megabytesInvalid';
   const limit: GuestLimit = {
     ...(q ? { questionsPerDay: questions } : {}),
     ...(k ? { krPerDay: kr } : {}),
+    ...(d ? { keptDocuments: Number(d) } : {}),
+    ...(mb ? { keptMegabytes: Number(mb) } : {}),
   };
   return { limit, errors };
 };
@@ -432,6 +457,8 @@ const AppLoginPanel = ({
   const f = useFormat();
   const qId = useId();
   const krId = useId();
+  const documentsId = useId();
+  const megabytesId = useId();
   const reasonId = useId();
   const [state, reload] = useAsync(
     (signal) => api.appLogin.guests(tenant, client, signal),
@@ -567,6 +594,42 @@ const AppLoginPanel = ({
                 onChange={(e) => change({ kr: e.target.value })}
               />
               {errors.kr ? <ValidationMessage>{t(errors.kr)}</ValidationMessage> : null}
+            </Field>
+            <Field>
+              <Label htmlFor={documentsId}>{t('appLogin.keptDocuments')}</Label>
+              <Input
+                id={documentsId}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={500}
+                step={1}
+                placeholder="50"
+                value={current.documents}
+                aria-invalid={errors.documents ? true : undefined}
+                onChange={(e) => change({ documents: e.target.value })}
+              />
+              {errors.documents ? (
+                <ValidationMessage>{t(errors.documents)}</ValidationMessage>
+              ) : null}
+            </Field>
+            <Field>
+              <Label htmlFor={megabytesId}>{t('appLogin.keptMegabytes')}</Label>
+              <Input
+                id={megabytesId}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={2000}
+                step={1}
+                placeholder="200"
+                value={current.megabytes}
+                aria-invalid={errors.megabytes ? true : undefined}
+                onChange={(e) => change({ megabytes: e.target.value })}
+              />
+              {errors.megabytes ? (
+                <ValidationMessage>{t(errors.megabytes)}</ValidationMessage>
+              ) : null}
             </Field>
           </div>
           {errors.limit ? <ValidationMessage>{t(errors.limit)}</ValidationMessage> : null}

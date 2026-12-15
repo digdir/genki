@@ -27,6 +27,7 @@ export const mountUserRoutes = <E extends Env, S extends Schema, B extends strin
       ConversationsParts,
       | 'conversationDeleted'
       | 'conversations'
+      | 'guestEnded'
       | 'memoryPlace'
       | 'memorySettingOf'
       | 'projectDocuments'
@@ -40,6 +41,7 @@ export const mountUserRoutes = <E extends Env, S extends Schema, B extends strin
     callerOf,
     conversationDeleted,
     conversations,
+    guestEnded,
     kernel,
     memoryPlace,
     memorySettingOf,
@@ -60,6 +62,7 @@ export const mountUserRoutes = <E extends Env, S extends Schema, B extends strin
       mayUse: async (caller, service) =>
         !isBoundToServices(caller.principal) || (await selectAgent(caller, service)).ok,
       onEvent: recordMemory,
+      guestEnded,
     }),
   );
   app.route(

@@ -960,6 +960,54 @@ describe('the assistant host', () => {
     expect(asked.some((url) => url.includes('/kept-documents'))).toBe(false);
   });
 
+  it('a guest lists its «Dine dokumenter» and uploads one, as a person of the organisation does', async () => {
+    const stored = [
+      { id: 'k1', name: 'Søknad.pdf', mediaType: 'application/pdf', size: 2048, status: 'ready' },
+    ];
+    const sent: string[] = [];
+    const routes = signedIn(
+      nextLayout,
+      {
+        '/api/v1/models/klarsprak__default/interface': () =>
+          json({ layout: nextLayout, ownDocuments: { maxBytes: 10_485_760 } }),
+      },
+      { ...kari, organisation: null, organisations: [], guest: { owner: 'Digdir' } },
+    );
+    const fetcher: typeof fetch = async (input, init) => {
+      if (!String(input).endsWith('/kept-documents')) return routes(input, init);
+      sent.push(init?.method ?? 'GET');
+      if (init?.method === 'POST') {
+        const added = {
+          id: 'k2',
+          name: 'Vedlegg.pdf',
+          mediaType: 'application/pdf',
+          size: 8,
+          status: 'reading',
+        };
+        stored.push(added);
+        return json(added, 202);
+      }
+      return json({ data: stored });
+    };
+    vi.stubGlobal('fetch', fetcher);
+    render(
+      <LocaleProvider preference="nb">
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+      </LocaleProvider>,
+    );
+
+    const section = (await screen.findByRole('heading', { name: 'Dine dokumenter' })).closest(
+      'section',
+    ) as HTMLElement;
+    expect(await within(section).findByText('Søknad.pdf')).toBeTruthy();
+    fireEvent.change(section.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['%PDF-1.7'], 'Vedlegg.pdf', { type: 'application/pdf' })] },
+    });
+    expect(await within(section).findByText('Vedlegg.pdf')).toBeTruthy();
+    await waitFor(() => expect(sent).toContain('POST'));
+    expect(within(section).queryByText(/mislyktes/u)).toBeNull();
+  });
+
   it('loads the look stylesheet the interface names from genki, and nothing from anywhere else', async () => {
     const css = `/v1/looks/${'a'.repeat(64)}.css`;
     const drawWith = async (looks: unknown, linked = true) => {

@@ -158,6 +158,7 @@ export interface UserMemoryRoutesOptions {
     service: string,
   ): Promise<{ ok: boolean; name?: string }>;
   onEvent?: (event: MemoryEvent) => Promise<void>;
+  guestEnded?: (principal: Principal) => Promise<boolean>;
 }
 
 const memoryOff = () =>
@@ -229,8 +230,15 @@ export const userMemoryRoutes = ({
   mayUse,
   environmentFor,
   onEvent,
+  guestEnded,
 }: UserMemoryRoutesOptions) => {
   const app = new Hono();
+
+  const keptOnlyForPresent = async (who: { principal: Principal; owner: MemoryOwner }) => {
+    if (!(await guestEnded?.(who.principal))) return;
+    await store.clear(who.owner);
+    throw new HttpError(403, 'You no longer have access to this app', undefined, 'guest_ended');
+  };
 
   const holdsMemory = async (owner: MemoryOwner) =>
     (await store.list(owner)).length > 0 ||
@@ -298,6 +306,7 @@ export const userMemoryRoutes = ({
       const about = aboutOf(await readBody(c));
       await accepted(who.setting, [about.role, ...(about.subjects ?? []), about.note]);
       const saved = await store.saveProfile(who.owner, { about });
+      await keptOnlyForPresent(who);
       await record(who, 'about-changed');
       return c.json({ about: saved.about });
     } catch (error) {
@@ -313,6 +322,7 @@ export const userMemoryRoutes = ({
       if (typeof body.remember !== 'boolean' || Object.keys(body).length !== 1)
         throw new HttpError(400, 'Give remember as true or false', undefined, 'invalid_request');
       const saved = await store.saveProfile(who.owner, { remember: body.remember });
+      await keptOnlyForPresent(who);
       await record(who, 'setting-changed');
       return c.json({ remember: saved.remember });
     } catch (error) {
@@ -330,6 +340,7 @@ export const userMemoryRoutes = ({
         throw new HttpError(400, 'Give the text', undefined, 'invalid_request');
       await accepted(who.setting, [text]);
       const changed = await store.update(who.owner, c.req.param('id'), text);
+      await keptOnlyForPresent(who);
       if (!changed) throw notFound();
       await record(who, 'changed', { memory: changed.id });
       return c.json({ memory: publicMemory(changed) });

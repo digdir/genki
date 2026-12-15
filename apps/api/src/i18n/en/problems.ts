@@ -140,7 +140,9 @@ export const problems = {
   keptEncrypted:
     'The document is protected by a password. Remove the password and upload it again.',
   keptLockdown: 'You cannot upload your own documents while genki is locked down',
-  keptErasePerson: "Give the person's login as issuer and subject",
+  keptErasePerson: "Give the person's login as issuer and subject, or a guest as client and guest",
+  guestEnded: 'You no longer have access to this app.',
+  keptGuestCap: 'You have no room for more documents. Delete some first.',
   keptProjectNotFound: 'Project not found',
   answerNotFound: 'No such answer in your thread',
   answerRequest: 'Give the thread as conversation and the run of the answer as task',

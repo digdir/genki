@@ -36,17 +36,22 @@ export interface KeptLogin {
   subject: string;
 }
 
-/**
- * The login a person's kept documents belong to, or undefined. Only an employee or citizen genki
- * verified from their own login has kept documents, also one signed in through a registered client
- * such as the hosted assistant (confined to its service): never an API key (also one that names a
- * user in `x-user-id`; keys are never employees or citizens), a Maskinporten client, or an operator
- * acting in an organisation (ADR 0077, #1168 Q9, #1169 Q3).
- */
+export const guestKeptLogin = (
+  tenant: string,
+  client: string,
+  issuer: string,
+  personKey: string,
+): KeptLogin => ({ tenant, issuer, subject: `guest:${client}:${personKey}` });
+
 export const keptLoginOf = (principal: Principal | undefined): KeptLogin | undefined => {
   if (!principal) return undefined;
-  if (principal.kind !== 'employee' && principal.kind !== 'citizen') return undefined;
   if (principal.actor || !principal.tenant) return undefined;
+  if (principal.kind === 'guest') {
+    const app = principal.confinedTo;
+    if (!app?.client || app.tenant !== principal.tenant) return undefined;
+    return guestKeptLogin(app.tenant, app.client, principal.issuer, principal.subject);
+  }
+  if (principal.kind !== 'employee' && principal.kind !== 'citizen') return undefined;
   return { tenant: principal.tenant, issuer: principal.issuer, subject: principal.subject };
 };
 
