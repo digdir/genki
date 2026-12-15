@@ -1183,29 +1183,7 @@ describe('the assistant host', () => {
     expect(screen.queryByRole('banner')).toBeNull();
   });
 
-  it('tells a guest in one line whose service it is', async () => {
-    const fetcher = signedIn(
-      nextLayout,
-      {},
-      {
-        ...kari,
-        organisation: null,
-        organisations: [],
-        guest: { owner: 'Digitaliseringsdirektoratet' },
-      },
-    );
-    render(
-      <LocaleProvider initialPreference="nb">
-        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
-      </LocaleProvider>,
-    );
-
-    expect(
-      await screen.findByText('Du er gjest. Tjenesten tilhører Digitaliseringsdirektoratet.'),
-    ).toBeTruthy();
-  });
-
-  it('a guest sees the filter and document view for the service’s own datasets', async () => {
+  it('a guest sees the same assistant as an employee, with no guest notice', async () => {
     const layout = fromTemplate('knowledge-assistant-next').layout;
     const fetcher = signedIn(
       layout,
@@ -1226,25 +1204,14 @@ describe('the assistant host', () => {
       </LocaleProvider>,
     );
 
-    await screen.findByText('Du er gjest. Tjenesten tilhører Digitaliseringsdirektoratet.');
+    await screen.findByRole('button', { name: 'Kari Nordmann' });
     const panels = [...document.querySelectorAll('.uib-shell-side')].map((side) =>
       side.getAttribute('aria-label'),
     );
     expect(panels).toContain('Tråder og filter');
     expect(document.querySelector('.uib-filter')).toBeTruthy();
     expect(document.querySelector('[id$="-panel-document-view"]')).toBeTruthy();
-  });
-
-  it('shows no guest line to someone of the organisation', async () => {
-    const fetcher = signedIn(nextLayout);
-    render(
-      <LocaleProvider initialPreference="nb">
-        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
-      </LocaleProvider>,
-    );
-
-    await screen.findByRole('button', { name: 'Kari Nordmann' });
-    expect(screen.queryByText(/Du er gjest/)).toBeNull();
+    expect(screen.queryByText(/gjest/i)).toBeNull();
   });
 
   it('names the organisation in the profile menu by the name the login gave', async () => {

@@ -59,7 +59,6 @@ interface Session {
   name: string;
   organisation?: string | undefined;
   person?: string | undefined;
-  guest?: { owner?: string } | undefined;
   /** What every call to genki carries: the bearer token, or the BFF's CSRF header. */
   headers: Record<string, string>;
 }
@@ -319,13 +318,6 @@ const AssistantPane = ({
   return (
     <>
       <div className="ah-assistant" hidden={!!signedOutPage}>
-        {session.guest ? (
-          <p className="ah-guest" role="note">
-            {session.guest.owner
-              ? t('host.guestLine', { owner: session.guest.owner })
-              : t('host.guestLineNoOwner')}
-          </p>
-        ) : null}
         {assistant}
       </div>
       {signedOutPage}
@@ -452,7 +444,6 @@ export const App = ({
             name: hostSession.value.who.name ?? '',
             organisation: organisationOf(hostSession.value.who),
             person: hostSession.value.who.person,
-            guest: hostSession.value.who.guest,
             headers: bff.headers(),
           }
         : undefined,
