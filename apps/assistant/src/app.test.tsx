@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { fromTemplate, turnOff, withSetting } from '@genai/ui-blocks';
 import { LocaleProvider } from '@genai/i18n/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App, withoutGuestBlocks } from './App';
+import { App } from './App';
 import { hostnameOf, inLanguage, isPageLink, showTheme } from './host';
 import { browserLogin, type HostLogin } from './login';
 
@@ -1205,21 +1205,34 @@ describe('the assistant host', () => {
     ).toBeTruthy();
   });
 
-  it('gives a guest neither Filter nor the document view, so it asks only the service’s own collection', () => {
-    const layout = {
-      version: 1,
-      zones: {
-        primary: [{ block: 'threads' }, { block: 'filter' }],
-        main: [{ block: 'chat' }],
-        secondary: [{ block: 'sources' }, { block: 'document-view' }],
+  it('a guest sees the filter and document view for the service’s own datasets', async () => {
+    const layout = fromTemplate('knowledge-assistant-next').layout;
+    const fetcher = signedIn(
+      layout,
+      {
+        '/api/v1/models': () =>
+          json({ data: [{ id: 'klarsprak__default', _alias_of: 'klarsprak__default' }] }),
       },
-    } as unknown as Parameters<typeof withoutGuestBlocks>[0];
+      {
+        ...kari,
+        organisation: null,
+        organisations: [],
+        guest: { owner: 'Digitaliseringsdirektoratet' },
+      },
+    );
+    render(
+      <LocaleProvider initialPreference="nb">
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+      </LocaleProvider>,
+    );
 
-    expect(withoutGuestBlocks(layout).zones).toEqual({
-      primary: [{ block: 'threads' }],
-      main: [{ block: 'chat' }],
-      secondary: [{ block: 'sources' }],
-    });
+    await screen.findByText('Du er gjest. Tjenesten tilhører Digitaliseringsdirektoratet.');
+    const panels = [...document.querySelectorAll('.uib-shell-side')].map((side) =>
+      side.getAttribute('aria-label'),
+    );
+    expect(panels).toContain('Tråder og filter');
+    expect(document.querySelector('.uib-filter')).toBeTruthy();
+    expect(document.querySelector('[id$="-panel-document-view"]')).toBeTruthy();
   });
 
   it('shows no guest line to someone of the organisation', async () => {

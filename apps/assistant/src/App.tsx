@@ -228,9 +228,8 @@ const AssistantPane = ({
   }, [host.service, session]);
   const shown = useMemo(() => {
     if (layout.kind !== 'ok') return undefined;
-    const inLocale = inLanguage(layout.value.layout, locale);
-    return session.guest ? withoutGuestBlocks(inLocale) : inLocale;
-  }, [layout, locale, session.guest]);
+    return inLanguage(layout.value.layout, locale);
+  }, [layout, locale]);
   const ownDocuments = layout.kind === 'ok' ? layout.value.ownDocuments : undefined;
   const projectDocuments = layout.kind === 'ok' ? layout.value.projectDocuments : undefined;
   const api = useMemo(
@@ -260,7 +259,7 @@ const AssistantPane = ({
       ...(session.name && session.organisation ? { organisation: session.organisation } : {}),
       menu: profileMenu(host, locale),
       signOut,
-      ...(files && api && !session.guest ? { documentFile: api.documentFile } : {}),
+      ...(files && api ? { documentFile: api.documentFile } : {}),
     }),
     [session, host, locale, signOut, files, api, t],
   );
@@ -333,18 +332,6 @@ const AssistantPane = ({
       {notice}
     </>
   );
-};
-
-const guestHidden = new Set(['filter', 'document-view']);
-
-/** A guest asks the service's own collection only, so Filter and the document view are off. */
-export const withoutGuestBlocks = (layout: ShownInterface['layout']): ShownInterface['layout'] => {
-  const kept = (zone: keyof ShownInterface['layout']['zones']) =>
-    layout.zones[zone].filter((p) => !guestHidden.has(p.block));
-  return {
-    ...layout,
-    zones: { primary: kept('primary'), main: kept('main'), secondary: kept('secondary') },
-  };
 };
 
 /** The login page: one card in the middle, genki's mascot, a heading, and the one way in. */
