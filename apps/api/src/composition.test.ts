@@ -3837,7 +3837,9 @@ describe('a service without a reranker', () => {
     expect(
       outcomes.filter((o) => o.state === 'skipped' && JSON.stringify(o.errors).includes('rerank')),
     ).toEqual([]);
-    const published = outcomes.flatMap((o) => (o.state === 'published' ? [o.file] : []));
+    const published = outcomes.flatMap((o) =>
+      o.state === 'published' ? [o.file.replaceAll('\\', '/')] : [],
+    );
     for (const service of ['kunnskapsassistenten.yaml', 'public-docs-agent.yaml'])
       expect(published).toContainEqual(expect.stringContaining(`services/${service}`));
     for (const technique of ['agent', 'ka-svar', 'fact-check', 'scope-router', 'deep-research'])

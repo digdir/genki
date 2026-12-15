@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
 import { ESLint } from 'eslint';
@@ -27,9 +27,11 @@ import {
   settleTests,
   stampBase,
   stampFresh,
+  testLoad,
   testReporter,
   typeAwareLint,
   verifySteps,
+  vitestCli,
   vitestWorkers,
   withoutRepoGitVars,
   workingTree,
@@ -352,9 +354,22 @@ describe('the steps verify runs', () => {
   it('runs the tests related to the change plus every test that reads files from disk, never the whole suite', () => {
     const step = verifySteps(plan()).find((s) => s.name === 'tests');
     expect(step?.display).toBe(
-      'npm exec -- vitest related --run --passWithNoTests --maxWorkers=7 --reporter=default --reporter=./scripts/verify-reporter.ts apps/api/src/a.ts scripts/flags.test.ts',
+      'npx vitest related --run --passWithNoTests --maxWorkers=7 --reporter=default --reporter=./scripts/verify-reporter.ts apps/api/src/a.ts scripts/flags.test.ts',
     );
   });
+
+  it('starts vitest through node without a shell, so every file-reading test fits on the Windows command line', () => {
+    const all = diskTestsToRun(diskTests(repoRoot), [], true);
+    const step = verifySteps(plan({ changedFiles: [], fileReadingTests: all })).find(
+      (s) => s.name === 'tests',
+    );
+    expect(step?.command).toBe(process.execPath);
+    expect(step?.args[0]).toBe(vitestCli);
+    expect(existsSync(join(repoRoot, vitestCli))).toBe(true);
+    expect(rerunStep('scripts/a.test.ts').command).toBe(process.execPath);
+    const commandLine = [step?.command ?? '', ...(step?.args ?? [])].join(' ');
+    expect(commandLine.length).toBeLessThan(32_767);
+  }, 60_000);
 
   it('leaves out the files that make vitest run the whole suite', () => {
     for (const path of [
@@ -648,6 +663,13 @@ describe('the vitest workers', () => {
     expect(vitestWorkers(9.2, 10)).toBe(1);
     expect(vitestWorkers(40, 10)).toBe(1);
   });
+
+  it('takes three quarters of the cores as busy on Windows, where the load average is always 0, and the measured load elsewhere', () => {
+    expect(vitestWorkers(testLoad('win32', 20, 0), 20)).toBe(5);
+    expect(vitestWorkers(testLoad('win32', 2, 0), 2)).toBe(1);
+    expect(testLoad('darwin', 20, 3.5)).toBe(3.5);
+    expect(testLoad('linux', 20, 0)).toBe(0);
+  });
 });
 
 const testTimeout =
@@ -765,7 +787,7 @@ describe('a failed test run', () => {
   });
 
   it('reruns a file with vitest run on that file alone', () => {
-    expect(rerunStep('scripts/a.test.ts').display).toBe('npm exec -- vitest run scripts/a.test.ts');
+    expect(rerunStep('scripts/a.test.ts').display).toBe('npx vitest run scripts/a.test.ts');
   });
 
   it('never edits test/quarantine.json, because a quarantined test is skipped in CI too', () => {

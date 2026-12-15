@@ -1080,4 +1080,23 @@ describe('the Docling client', () => {
     expect(conversion.converter).toEqual(doclingIdentity);
     expect(tasks.map((t) => [t.result, t.submit, t.busyWaits])).toEqual([['success', 1, 12]]);
   });
+
+  it("submits again when the connection is aborted before its answer, as Windows reports a restarting replica's", async () => {
+    const cluster = await doclingCluster(['success'], { convertMs: 50 });
+    let aborts = 1;
+    const direct = buildConnector({});
+    const connect: buildConnector.connector = (options, callback) => {
+      if (aborts-- > 0) {
+        callback(Object.assign(new Error('aborted'), { code: 'ECONNABORTED' }), null);
+        return;
+      }
+      direct(options, callback);
+    };
+
+    const conversion = await converterFor(cluster.url, { connect }).convert(report);
+
+    expect(conversion.converter).toEqual(doclingIdentity);
+    expect(aborts).toBeLessThan(0);
+    expect(cluster.replicas[0]?.submits).toBe(1);
+  });
 });

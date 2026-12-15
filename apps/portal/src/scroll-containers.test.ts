@@ -9,6 +9,7 @@ beforeAll(async () => {
   const here = new URL('./', import.meta.url);
   stylesheets = fs
     .readdirSync(here, { recursive: true })
+    .map((file) => file.replaceAll('\\', '/'))
     .filter((file) => file.endsWith('.css'))
     .map((file) => [file, fs.readFileSync(new URL(file, here), 'utf8')]);
 });

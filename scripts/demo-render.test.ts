@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { timelineOf } from '../apps/console/src/screens/demos/film.ts';
 import { describe, expect, it } from 'vitest';
 import { baselineEdl, chapterCardSeconds, filmStage, segmentsOf, zoomFor } from './demo-edl.ts';
@@ -66,7 +67,7 @@ describe('film render', () => {
   it('places each voice line where its shot starts talking', () => {
     const segments = segmentsOf(baselineEdl(log), log);
     expect(voiceClipsOf({ log, voices: '/voices' }, { segments })).toEqual([
-      { file: '/voices/a.mp3', at: 4.5 + 0.25, seconds: 9 },
+      { file: join('/voices', 'a.mp3'), at: 4.5 + 0.25, seconds: 9 },
     ]);
   });
 
