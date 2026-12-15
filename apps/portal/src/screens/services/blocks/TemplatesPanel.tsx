@@ -1,7 +1,9 @@
 import { Paragraph } from '@digdir/designsystemet-react';
 import {
+  blocksIn,
   blockSpec,
-  templateIds,
+  fromTemplate,
+  listedTemplateIds,
   templateKey,
   templates,
   zones,
@@ -16,6 +18,24 @@ const shortZone: Record<Zone, PlainKey> = {
   primary: 'builderBlocks.panelLeftShort',
   main: 'builderBlocks.panelMainShort',
   secondary: 'builderBlocks.panelRightShort',
+};
+
+/** The template as «Plasser» draws it: panels with blocks, a bar per built block. */
+export const TemplatePicture = ({ id }: { id: TemplateId }) => {
+  const { layout } = fromTemplate(id);
+  return (
+    <span className="blocks-stamp" aria-hidden="true" data-template={id}>
+      {zones
+        .filter((zone) => blocksIn(layout, zone).length > 0)
+        .map((zone) => (
+          <span key={zone} className="blocks-stamp-panel" data-zone={zone}>
+            {blocksIn(layout, zone).map((block) => (
+              <span key={block} data-block={block} data-bottom={blockSpec(block).slot === 'foot'} />
+            ))}
+          </span>
+        ))}
+    </span>
+  );
 };
 
 export const TemplatesPanel = ({
@@ -36,7 +56,7 @@ export const TemplatesPanel = ({
     <div className="blocks-panel">
       <Paragraph data-size="sm">{t('builderBlocks.templatesIntro')}</Paragraph>
       <ul className="blocks-templates">
-        {templateIds.map((id) => {
+        {listedTemplateIds.map((id) => {
           const template = templates[id];
           const name = t(templateKey(id));
           return (
@@ -48,11 +68,7 @@ export const TemplatesPanel = ({
                 aria-label={t('builderBlocks.templateUse', { name })}
                 onClick={() => onPick(id)}
               >
-                <span className="blocks-stamp" aria-hidden="true">
-                  {zones.map((zone) => (
-                    <span key={zone} data-zone={zone} data-empty={template[zone].length === 0} />
-                  ))}
-                </span>
+                <TemplatePicture id={id} />
                 <span className="stack-xs">
                   <span className="blocks-template-name">{name}</span>
                   <span className="blocks-template-panels">

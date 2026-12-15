@@ -46,7 +46,7 @@ export const blocksUi = {
     keptNoSearch: 'Ikke mulig: teknikken søker ikke.',
     optionsFor: 'Valg for {block}',
     templatesIntro:
-      'En struktur er en vanlig sammensetning av designelementene. Den fyller feltene i forhåndsvisningen, og du kan bygge videre med designelementene. Å bytte struktur erstatter oppsettet du har nå.',
+      'En struktur er en ferdig plassering av designelementene i feltene. Velger du en, erstatter den oppsettet du har nå.',
     templateUse: 'Bruk {name}',
     templateNone: 'Ingen',
     previewTitle: 'Forhåndsvisning av tjenesten',

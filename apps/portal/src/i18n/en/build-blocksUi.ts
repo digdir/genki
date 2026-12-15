@@ -47,7 +47,7 @@ export const blocksUi = {
     keptNoSearch: 'Not possible: this technique does not search.',
     optionsFor: 'Options for {block}',
     templatesIntro:
-      'A structure is a common combination of the design elements. It fills the areas in the preview, and you can keep building with the design elements. Changing structure replaces the layout you have now.',
+      'A structure is a ready-made placement of the design elements in the areas. Picking one replaces the layout you have now.',
     templateUse: 'Use {name}',
     templateNone: 'None',
     previewTitle: 'Preview of the service',

@@ -4,14 +4,19 @@ import {
   blocksIn,
   defaultLayout,
   factsFromDefinition,
+  fromTemplate,
+  listedTemplateIds,
   optionOfferOf,
   zones,
+  type AssistantLayout,
   type ServiceFacts,
 } from '@genai/ui-blocks/builder';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BlocksPanel } from './BlocksPanel';
 import { useBlocksState } from './BlocksStep';
 import { draftChannels } from './channels';
+import { blocksUi as enBlocks } from '../../../i18n/en/build-blocksUi';
+import { blocksUi as nbBlocks } from '../../../i18n/nb/build-blocksUi';
 import { TemplatesPanel } from './TemplatesPanel';
 
 afterEach(cleanup);
@@ -200,11 +205,79 @@ describe('the blocks a draft cannot back yet', () => {
 });
 
 describe('the templates', () => {
-  it('start from Kunnskapsassistenten, nytt utseende, the next look, when no layout is kept', () => {
+  it('start from Kunnskapsassistenten, the next look, when no layout is kept', () => {
     render(<WithTemplates />);
     expect(
       screen.getAllByRole('button', { pressed: true }).map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Bruk Kunnskapsassistenten, nytt utseende']);
+    ).toEqual(['Bruk Kunnskapsassistenten']);
+  });
+
+  it('list one Kunnskapsassistenten, the one genki runs, and leave the previous look out', () => {
+    render(<WithTemplates />);
+    const names = screen
+      .getAllByRole('button', { name: /^Bruk / })
+      .map((b) => b.getAttribute('aria-label'));
+    expect(names.filter((name) => name?.includes('Kunnskapsassistenten'))).toEqual([
+      'Bruk Kunnskapsassistenten',
+    ]);
+    expect(listedTemplateIds).toContain('knowledge-assistant-next');
+    expect(listedTemplateIds).not.toContain('knowledge-assistant');
+  });
+
+  it('open a layout stored from the Kunnskapsassistenten left out of the list with its own blocks', () => {
+    const stored = fromTemplate('knowledge-assistant').layout;
+    const Stored = () => {
+      const blocks = useBlocksState(() => ({ layout: stored, template: 'knowledge-assistant' }));
+      return (
+        <>
+          <TemplatesPanel current={blocks.template} onPick={blocks.pick} />
+          <output aria-label="Tegnes">{JSON.stringify(blocks.layout)}</output>
+        </>
+      );
+    };
+    render(<Stored />);
+    expect(screen.queryAllByRole('button', { pressed: true })).toEqual([]);
+    expect(JSON.parse(screen.getByRole('status', { name: 'Tegnes' }).textContent ?? '')).toEqual(
+      stored,
+    );
+  });
+
+  it('draw each template’s picture with the panels and blocks its layout has, as the preview places them', () => {
+    const { container } = render(<WithTemplates />);
+    const pictures = [...container.querySelectorAll<HTMLElement>('.blocks-stamp')];
+    expect(pictures.map((p) => p.dataset.template)).toEqual([...listedTemplateIds]);
+    for (const picture of pictures) {
+      const { layout } = fromTemplate(
+        picture.dataset.template as (typeof listedTemplateIds)[number],
+      );
+      const drawn = Object.fromEntries(
+        [...picture.querySelectorAll<HTMLElement>('.blocks-stamp-panel')].map((panel) => [
+          panel.dataset.zone,
+          [...panel.children].map((bar) => (bar as HTMLElement).dataset.block),
+        ]),
+      );
+      const expected = Object.fromEntries(
+        zones
+          .filter((zone) => blocksIn(layout, zone).length > 0)
+          .map((zone) => [zone, blocksIn(layout, zone)]),
+      );
+      expect(drawn, picture.dataset.template).toEqual(expected);
+    }
+  });
+
+  it('draw no two templates with the same picture', () => {
+    const shape = (layout: AssistantLayout) =>
+      JSON.stringify(zones.map((zone) => blocksIn(layout, zone)));
+    const shapes = listedTemplateIds.map((id) => shape(fromTemplate(id).layout));
+    expect(new Set(shapes).size).toBe(shapes.length);
+  });
+
+  it('say what a structure is and what picking one replaces, in two sentences at most', () => {
+    const sentences = (text: string) => text.split(/[.!?](?:\s|$)/).filter((part) => part.trim());
+    render(<WithTemplates />);
+    screen.getByText(String(nbBlocks.builderBlocks.templatesIntro));
+    for (const intro of [nbBlocks, enBlocks].map((ui) => String(ui.builderBlocks.templatesIntro)))
+      expect(sentences(intro).length, intro).toBeLessThanOrEqual(2);
   });
 
   it('start from the kept layout and no template when one is kept', () => {

@@ -1,9 +1,4 @@
-// The design's eight templates, from board «3 · byggeklosser og forhåndsvisning» («Maler»), in
-// its order. genki #210 holds nine of its own; these are the canvas's, as V2-0007 settles.
-//
-// A template lists the blocks the design puts in each zone, also those not built yet: the
-// builder shows them marked «kommer», and `fromTemplate` leaves them out. Fotnoter is Chat's
-// option, on by default, so it is not listed.
+// The board's templates («Maler»); blocks not built yet show as «kommer» and are left out.
 import { blockSpec, type BlockId, type Look, type Zone } from './catalogue.js';
 import {
   lookOf,
@@ -28,6 +23,11 @@ export const templateIds = [
   'chat-only',
 ] as const;
 export type TemplateId = (typeof templateIds)[number];
+
+/** The ones the builder lists: one Kunnskapsassistenten. Stored layouts may name any id. */
+export const listedTemplateIds: readonly TemplateId[] = templateIds.filter(
+  (id) => id !== 'knowledge-assistant',
+);
 
 export const templates: Readonly<Record<TemplateId, Readonly<Record<Zone, readonly BlockId[]>>>> = {
   // Innstillinger too, which the canvas leaves out, and no Dokumentvisning, which the canvas has:

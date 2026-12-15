@@ -84,9 +84,9 @@ describe('the Utforming tab', () => {
     expect(navLink('Utforming').getAttribute('aria-selected')).toBe('true');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     fireEvent.click(screen.getByRole('radio', { name: 'Struktur' }));
-    expect(
-      screen.getByRole('button', { name: 'Bruk Kunnskapsassistenten, nytt utseende' }).ariaPressed,
-    ).toBe('true');
+    expect(screen.getByRole('button', { name: 'Bruk Kunnskapsassistenten' }).ariaPressed).toBe(
+      'true',
+    );
     expectAccessible();
   });
 
