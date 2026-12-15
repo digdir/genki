@@ -41,6 +41,14 @@ const principals: Record<string, Principal> = {
     client: 'assistent-web',
     confinedTo: { tenant: digdir, service: 'assistent', client: 'assistent-web' },
   },
+  guest: {
+    kind: 'guest',
+    issuer,
+    subject: 'guest-key',
+    tenant: digdir,
+    client: 'assistent-web',
+    confinedTo: { tenant: digdir, service: 'assistent', client: 'assistent-web' },
+  },
   // An organisation key with no confinement: it reaches tenant routes, but is no person's login.
   'admin-key': {
     kind: 'agency-system',
@@ -286,6 +294,21 @@ describe('the kept-document routes', () => {
     const refused = await b.call('/api/kept-documents', 'maskinporten');
     expect(((await refused.json()) as { type: string }).type).toBe(keptLoginsOnlyType);
     expect(b.store.users.size).toBe(0);
+  });
+
+  it('a guest still gets no kept documents or project documents', async () => {
+    const b = await boot();
+    const { id } = (await (await b.upload('kari-hosted')).json()) as { id: string };
+    for (const path of [
+      '/api/kept-documents',
+      `/api/kept-documents/${id}/file`,
+      '/api/projects/p1/documents',
+    ]) {
+      const refused = await b.call(path, 'guest');
+      expect(refused.status, path).toBe(403);
+      expect(((await refused.json()) as { type: string }).type).toBe(keptLoginsOnlyType);
+    }
+    expect((await b.upload('guest')).status).toBe(403);
   });
 
   it('gives an operator acting in an organisation no kept documents', async () => {
