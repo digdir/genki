@@ -25,12 +25,12 @@
   /* Room for the button, also where an answer sets the padding of its own code blocks. */
   .uib-markdown .uib-markdown-code > pre {
     margin: 0;
-    padding-inline-end: var(--ds-size-12);
+    padding-inline-end: var(--genai-markdown-code-copy-room, var(--ds-size-12));
   }
   .uib-markdown-code-copy {
     position: absolute;
-    inset-block-start: var(--ds-size-1);
-    inset-inline-end: var(--ds-size-1);
+    inset-block-start: var(--genai-markdown-code-copy-inset, var(--ds-size-1));
+    inset-inline-end: var(--genai-markdown-code-copy-inset, var(--ds-size-1));
   }
   .uib-markdown-table {
     max-width: 100%;
