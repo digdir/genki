@@ -1,4 +1,4 @@
-import { usageUnits, type Event, type Part, type Usage } from '@genai/contracts';
+import { modelContextKind, usageUnits, type Event, type Part, type Usage } from '@genai/contracts';
 import { mediaAttachments } from '@genai/kernel';
 import { intlLocale } from '@genai/i18n';
 import { builtinBlocks } from '@genai/strategy-step-flow';
@@ -1027,6 +1027,8 @@ export class RunMapper {
     const event = str(data.event);
     const stage = str(data.stage);
     const kind = str(data.kind);
+    // What the model got is for the audit log and the trace, not a step of the timeline.
+    if (kind === modelContextKind) return;
     this.attributionSteps(e, ts, [data]);
     if (event === 'agent/iteration-started') return this.iterationStarted(e, ts, data);
     if (event === 'agent/thinking') return this.thinking(data);

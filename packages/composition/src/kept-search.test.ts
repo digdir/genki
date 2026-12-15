@@ -474,6 +474,7 @@ describe("searching a project's documents in a run (#1188)", () => {
           kept: true,
           keptDocument: '44444444-4444-4444-8444-444444444444',
           own: 'kept',
+          keptScope: 'project',
           page: 4,
         },
       },
@@ -539,6 +540,48 @@ describe("searching a project's documents in a run (#1188)", () => {
     expect(await keptKnowledge(ctx, { uploads: { kept: false } }, deps)).toBeUndefined();
     expect(await keptKnowledge(ctx, {}, deps)).toBeUndefined();
     expect(reads).toEqual([]);
+  });
+});
+
+describe('which scope a kept hit is from', () => {
+  it("marks a project document's hit as kept in the project, and a person's own as theirs", async () => {
+    const store = new MemoryKeptDocuments(() => now);
+    const user = (await store.userOf({ tenant: digdir, issuer, subject: 'kari' }, true)) ?? '';
+    const { space } = privateSpace([
+      {
+        tenant: digdir,
+        scope: `user:${user}`,
+        document: 'own-doc',
+        position: 0,
+        text: 'Ferieplan',
+      },
+      {
+        tenant: digdir,
+        scope: 'project:p1',
+        document: 'project-doc',
+        position: 0,
+        text: 'Ferieplan',
+      },
+    ]);
+    const deps: KeptSearchDeps = {
+      reads: space,
+      store: {
+        userOf: (login, create) => store.userOf(login, create),
+        touch: (...args) => store.touch(...args),
+        list: (tenant, user) => store.list(tenant, user),
+        listProject: (tenant, user, project) => store.listProject(tenant, user, project),
+        deleting: (tenant) => store.deleting(tenant),
+        markTurn: async () => undefined,
+      },
+      now: () => now,
+    };
+
+    const hits = await searchFor(context(kari, { project: 'p1' }), deps);
+
+    expect(hits.map((h) => [h.document, h.fields.keptScope]).sort()).toEqual([
+      ['own-doc', 'user'],
+      ['project-doc', 'project'],
+    ]);
   });
 });
 

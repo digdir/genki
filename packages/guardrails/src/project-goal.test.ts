@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Input } from '@genai/contracts';
+import { modelContextKind, type Input } from '@genai/contracts';
 import type { Emitted, InvocationContext, Strategy, UseOptions } from '@genai/kernel';
 import type { ChatRequest, ChatResult, ModelPort } from '@genai/port-model';
 import { gatedFake } from '@genai/port-model/testing';
@@ -40,6 +40,7 @@ const run = async (
   options: GuardStrategyOptions = {},
   guardrails?: Record<string, unknown>,
   reply: (request: ChatRequest) => string = () => 'Svar.',
+  strategy: Strategy<unknown> = planningAndAnswering(),
 ) => {
   const seen: ChatRequest[] = [];
   const port: ModelPort = {
@@ -67,7 +68,7 @@ const run = async (
     state: { checkpoint: async () => {} },
   } as unknown as InvocationContext;
   const events: Emitted[] = [];
-  for await (const e of guardStrategy(planningAndAnswering(), options).run(
+  for await (const e of guardStrategy(strategy, options).run(
     ctx,
     {
       data: { query: 'Hva er fristen for å søke om tilskudd, og hvordan skal virksomheten søke?' },
@@ -184,5 +185,60 @@ describe('a project’s goal in the answer call', () => {
     );
     expect(calls).toBe(0);
     expect(text).not.toContain(fnr);
+  });
+});
+
+describe('the project goal the answer call got is logged', () => {
+  const contextNotices = (events: Emitted[]) =>
+    events.filter(
+      (e) => e.type === 'kernel.notice' && (e.data as { kind?: string }).kind === modelContextKind,
+    );
+
+  /** A strategy whose only call marks no purpose, as a step-flow model step without stream does. */
+  const planningOnly = (): Strategy<unknown> => ({
+    id: 'fake',
+    version: '1',
+    requires: { kernel: 1, ports: ['model'], features: [] },
+    run: async function* (ctx: InvocationContext) {
+      const model = await ctx.use<ModelPort>('model', { kind: 'model', id: 'm', tenant: 't' });
+      const answer = await model.chat({ messages: [{ role: 'system', content: 'Summarise.' }] });
+      yield {
+        type: 'kernel.result',
+        data: [{ mime: 'text/plain', body: { kind: 'text', text: answer.content } }],
+      };
+    },
+  });
+
+  it('logs the project goal the answer call got by type and length, never its text, for the audit log only', async () => {
+    const { events } = await run(goal);
+    const [notice, ...more] = contextNotices(events);
+    expect(more).toEqual([]);
+    expect(notice?.audience).toBe('audit');
+    expect((notice?.data as { items: unknown[] }).items).toEqual([
+      { type: 'project-goal', chars: goal.length },
+    ]);
+    expect(JSON.stringify(notice)).not.toContain(goal);
+  });
+
+  it('keeps the project goal’s text only when the platform asks for it, masked as the model got it, never the personal data', async () => {
+    const fnr = ['158385', '10075'].join('');
+    const pii = { 'pii-before-model': { categories: ['national-id'] } };
+    const { events } = await run(`Saken gjelder ${fnr}.`, { contextText: true }, pii);
+    const [notice] = contextNotices(events);
+    expect(JSON.stringify(notice)).not.toContain(fnr);
+    expect(JSON.stringify(notice)).toContain('Saken gjelder «NATIONAL_ID_1».');
+    const { events: plain } = await run(`Saken gjelder ${fnr}.`, {}, pii);
+    expect(JSON.stringify(contextNotices(plain))).not.toContain('Saken gjelder');
+  });
+
+  it('logs nothing when the run has no project goal', async () => {
+    const { events } = await run(undefined);
+    expect(contextNotices(events)).toEqual([]);
+  });
+
+  it('logs no project goal when no model call was given it', async () => {
+    const { events, calls } = await run(goal, {}, undefined, () => 'Svar.', planningOnly());
+    expect(calls).toBe(1);
+    expect(contextNotices(events)).toEqual([]);
   });
 });

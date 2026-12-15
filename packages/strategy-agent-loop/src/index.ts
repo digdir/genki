@@ -1,6 +1,7 @@
 import {
   figuresPart,
   maxFiguresPerAnswer,
+  modelContextKind,
   textPart,
   type Figure,
   type Input,
@@ -566,6 +567,18 @@ export async function* withDeltas<T>(
   if (failure) throw failure.error;
   return value as T;
 }
+
+/** What the answer call got from the sources, for the audit log and the trace, never a client. */
+const contextNotice = (outcome: ToolOutcome): Emitted[] =>
+  outcome.context?.length
+    ? [
+        {
+          type: 'kernel.notice',
+          audience: 'audit',
+          data: { kind: modelContextKind, items: outcome.context },
+        },
+      ]
+    : [];
 
 export const sourceRecord = (c: Chunk): SourceRecord => ({
   chunkId: c.chunkId,
@@ -1447,6 +1460,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           if (call.name === 'generate_response') {
             generated = true;
             drafted = outcome.generated;
+            yield* contextNotice(outcome);
           }
         } else if (sourceFactsOn && call.name === sourceFactsTool.name) {
           const facts = await runSourceFacts(retrieval, args.value, ctx.signal);
@@ -1758,6 +1772,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             { query },
           ),
         );
+        yield* contextNotice(outcome);
         if (strict) yield { type: 'kernel.notice', data: { stage: 'answer-written', iteration } };
         if (refusal) {
           yield refusedNotice(refusal, iteration);

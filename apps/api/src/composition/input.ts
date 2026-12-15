@@ -91,6 +91,8 @@ import type { ServiceRequirementShape } from './gates.js';
 
 export interface PlatformInput {
   catalogs: Catalogs;
+  /** Keep the user's own text in what a run logs the model got: `TRACES_CONTENT` in dev mode only. */
+  contextText?: boolean;
   secrets: SecretResolver;
   tokenProviders?: TokenProviders;
   federatedTokens?: FederatedTokens;

@@ -186,6 +186,8 @@ Accepting this record does not let a Langfuse judge block a publish. That needs 
 - Unticked, the service page sends nothing: `apps/portal/src/screens/service-v3/quality.test.tsx` "sends no run to Langfuse while the box is unticked"
 - The service page's sending check and judges that did not score: `apps/portal/src/screens/service-v3/quality.test.tsx` "the new service page says when judges differ and when a judge did not score"
 - Prompt content on the platform-wide exporter (`TRACES_CONTENT`) only in development mode: `apps/api/src/boot-guard.test.ts` "sends prompt content to the trace sink only in dev mode"
+- What the model got, as a span with types and lengths, the text only with content: `packages/providers-langfuse/src/exporter.test.ts` "sends what the model got as a span with the type and length of each item, and the text only with content"
+- No text of what the model got for a kept turn: `packages/providers-langfuse/src/exporter.test.ts` "sends no text of what the model got for a kept turn, also when content is on"
 - A name on the list gets member rights: `apps/api/src/member-names.test.ts` "a BankID login whose full name is on the list gets member rights"
 - A name on the list never gives operator rights: `apps/api/src/member-names.test.ts` "a name on the list never gives operator rights"
 - Logins by name only in the test tier: `apps/api/src/member-names.test.ts` "runs logins by name only in the test tier"

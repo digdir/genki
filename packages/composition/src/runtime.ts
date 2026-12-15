@@ -338,6 +338,8 @@ export const publishedOnly = (
 
 export interface RuntimeInput {
   platformTenant: string;
+  /** Keep the user's own text in what a run logs the model got: dev mode with content on only. */
+  contextText?: boolean;
   catalogs: Catalogs;
   secrets: SecretResolver;
   vault: TenantSecretVault;
@@ -980,6 +982,7 @@ export const createRuntime = async (input: RuntimeInput) => {
                   withFollowUps(withSettings(settings, strategy), undefined, heldBack),
                   {
                     decisions: true,
+                    ...(input.contextText ? { contextText: true } : {}),
                     rules: ruleHooks,
                     answerLanguage: async (ctx, request, config, question) =>
                       answerLanguageFor(

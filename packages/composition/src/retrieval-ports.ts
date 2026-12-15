@@ -94,6 +94,8 @@ export const openRetrievalPorts = async (
   return {
     knowledge,
     sources,
+    // With one dataset, the combined port tags no hit, so the retrieval names it on each.
+    ...(datasets.length === 1 ? { dataset: datasets[0] } : {}),
     // Only when it is searched: a dataset with the same id keeps its place, as above.
     ...(own && sources[keptSource] === own ? { kept: own } : {}),
     ...(rerank ? { rerank } : {}),

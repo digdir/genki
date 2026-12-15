@@ -66,6 +66,10 @@ export interface RetrievedSummary {
   copies?: { chunkId: string; document?: string }[];
   /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
   own?: 'conversation' | 'kept';
+  /** The dataset the hit came from, where the search knows it: tagged by a combined port, or the service's only one. */
+  dataset?: string;
+  /** For a kept document: the project's, or the person's own. */
+  keptIn?: 'project' | 'user';
 }
 
 export interface SearchHitSummary extends RetrievedSummary {
@@ -124,6 +128,8 @@ export interface RetrievalFactoryOptions {
   now?: () => number;
   filters?: Record<string, FilterInput>;
   detectionUse?: 'boost' | 'hint';
+  /** The service's only dataset, which every hit without a dataset tag of its own came from. */
+  dataset?: string;
   /** The knowledge searching only `ids`, with the ids `knowledge` gives; undefined if one is unknown. */
   narrow?: (ids: readonly string[]) => KnowledgePort | undefined;
 }
@@ -204,6 +210,17 @@ const headingPathOf = (value: unknown) =>
 const ownOf = (value: unknown): 'conversation' | 'kept' | undefined =>
   value === 'conversation' || value === 'kept' ? value : undefined;
 
+const keptInOf = (value: unknown): 'project' | 'user' | undefined =>
+  value === 'project' || value === 'user' ? value : undefined;
+
+/** The dataset a hit came from: its own tag, else the service's only dataset; never for a person's file. */
+const datasetOf = (fields: Record<string, unknown>, only: string | undefined) =>
+  ownOf(fields.own) !== undefined
+    ? undefined
+    : typeof fields.dataset === 'string' && fields.dataset !== ''
+      ? fields.dataset
+      : only;
+
 const describe = (
   id: string,
   base: {
@@ -214,6 +231,7 @@ const describe = (
     fields: Record<string, unknown>;
   },
   typeField?: string,
+  only?: string,
 ): RetrievedSummary => {
   const headers = headingPathOf(base.fields.headingPath) ?? metadataHeaders(base.fields.metadata);
   const page = pageOf(base.fields.page);
@@ -248,11 +266,13 @@ const describe = (
     ...optional('documentType', documentTypeOf(base.fields, typeField)),
     ...optional('concernedYear', concernedYearOf(base.fields)),
     ...optional('own', ownOf(base.fields.own)),
+    ...optional('dataset', datasetOf(base.fields, only)),
+    ...optional('keptIn', keptInOf(base.fields.keptScope)),
   };
 };
 
-const summarize = (c: Chunk, typeField?: string): RetrievedSummary => ({
-  ...describe(c.id, c, typeField),
+const summarizeOf = (c: Chunk, typeField?: string, only?: string): RetrievedSummary => ({
+  ...describe(c.id, c, typeField, only),
   ...(c.copies?.length
     ? {
         copies: c.copies.map((copy) => ({
@@ -266,8 +286,8 @@ const summarize = (c: Chunk, typeField?: string): RetrievedSummary => ({
   rank: c.originalRank,
 });
 
-const fromHit = (h: Hit, typeField?: string): RetrievedChunk => ({
-  ...describe(h.id, h, typeField),
+const fromHitOf = (h: Hit, typeField?: string, only?: string): RetrievedChunk => ({
+  ...describe(h.id, h, typeField, only),
   content: h.text,
 });
 
@@ -330,7 +350,8 @@ const textFieldsOf = (knowledge: KnowledgePort) =>
 
 export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
   const config = retrievalConfig.parse(options.config ?? {});
-  const typed = (h: Hit) => fromHit(h, config.documentTypeField);
+  const only = options.dataset;
+  const typed = (h: Hit) => fromHitOf(h, config.documentTypeField, only);
   const facetCache = options.facetCache ?? new FacetCache();
   const metadata = new Map<string, unknown>();
   const remember = (id: string, fields: Record<string, unknown>) => {
@@ -417,7 +438,7 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
       });
     },
     attribution: (trace: PassTrace) => attributionOf(trace, options.filters),
-    summarize: (c: Chunk) => summarize(c, config.documentTypeField),
+    summarize: (c: Chunk) => summarizeOf(c, config.documentTypeField, only),
     toFilters,
     fromHit: typed,
   };
