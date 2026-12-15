@@ -748,7 +748,7 @@ export const routeErrors = {
   chooseAtLeastOnePersonOrGroup: 'choose at least one person or Entra group',
   onlyPeopleInOrganisation: 'only people in the organisation can be chosen',
   entraGroupsList: 'entraGroups must be a list of group object ids',
-  entraGroupByObjectId: 'an Entra group is named by its object id, not "{notIds}"',
+  entraGroupByObjectId: 'an Entra group is named by its object id, a GUID',
   entraGroupsAtMost: 'at most {maxServiceEntraGroups} Entra groups on one service',
 } satisfies Translation<typeof source.routeErrors>;
 

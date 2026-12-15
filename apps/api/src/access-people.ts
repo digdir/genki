@@ -215,6 +215,20 @@ const failed = (target: string, path: string, message: string): AdminOutcome => 
   target,
 });
 
+/**
+ * What is wrong with a group list, or undefined when it is left out or every entry is a group object
+ * id. The rejected values are never repeated: a name or an email sent by mistake as a group would
+ * otherwise reach the answer and the audit log.
+ */
+const entraGroupsError = (value: unknown) => {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.some((g) => typeof g !== 'string'))
+    return { path: 'entraGroups', message: 'entraGroups must be a list of group object ids' };
+  if (!value.every((g: string) => isEntraGroupId(g.trim())))
+    return { path: 'entraGroups', message: 'an Entra group is named by its object id, a GUID' };
+  return undefined;
+};
+
 const forTenant = (principal: Principal, tenant: string) =>
   principal.tenant === tenant && (principal.kind !== 'operator' || principal.actor !== undefined);
 
@@ -253,20 +267,15 @@ export const createAccessPeopleModule =
           const wanted = Array.isArray(input.members)
             ? [...new Set(input.members.filter((m): m is string => typeof m === 'string'))]
             : [];
-          const groupsIn = input.entraGroups ?? [];
-          if (!Array.isArray(groupsIn) || groupsIn.some((g) => typeof g !== 'string'))
-            return failed(target, 'entraGroups', 'entraGroups must be a list of group object ids');
-          const groups = [...new Set((groupsIn as string[]).map((g) => g.trim().toLowerCase()))];
+          const groupsError = entraGroupsError(input.entraGroups);
+          if (groupsError) return { ok: false, errors: [groupsError], target } as AdminOutcome;
+          // Left out, the groups stay as they are, so a client that knows only people keeps them;
+          // an explicit [] clears them.
+          const groupsIn = (input.entraGroups ?? before.entraGroups) as string[];
+          const groups = [...new Set(groupsIn.map((g) => g.trim().toLowerCase()))];
           let members: Member[] = [];
           let entraGroups: string[] = [];
           if (mode === 'selected') {
-            const notIds = groups.filter((g) => !isEntraGroupId(g));
-            if (notIds.length > 0)
-              return failed(
-                target,
-                'entraGroups',
-                `an Entra group is named by its object id, not "${notIds.join(', ')}"`,
-              );
             if (groups.length > maxServiceEntraGroups)
               return failed(
                 target,
@@ -401,6 +410,9 @@ export const createAccessPeopleModule =
             members?: unknown;
             entraGroups?: unknown;
           };
+          // Checked before the change becomes a task, since the task's input is kept in the audit log.
+          const groupsError = entraGroupsError(body.entraGroups);
+          if (groupsError) return problem(c, 400, 'Invalid request', [groupsError]);
           const id = c.req.param('service') ?? '';
           const result = await mounted.admin.perform(guard.principal, serviceAccessAction, {
             tenant: guard.tenant,

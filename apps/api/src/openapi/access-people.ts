@@ -139,7 +139,7 @@ export const accessPeopleRoutes: RouteConfig[] = [
                 .max(20)
                 .optional()
                 .describe(
-                  'With `selected`: at most 20 Entra ID group object ids, matched without regard to case.',
+                  'With `selected`: at most 20 Entra ID group object ids, matched without regard to case. Left out, the groups already on the limit stay; `[]` removes them.',
                 ),
             }),
           },

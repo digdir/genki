@@ -754,7 +754,7 @@ export const routeErrors = defineNamespace({
   chooseAtLeastOnePersonOrGroup: 'velg minst én person eller Entra-gruppe',
   onlyPeopleInOrganisation: 'bare personer i virksomheten kan velges',
   entraGroupsList: 'entraGroups må være en liste med gruppe-ID-er',
-  entraGroupByObjectId: 'en Entra-gruppe oppgis med objekt-ID-en, ikke «{notIds}»',
+  entraGroupByObjectId: 'en Entra-gruppe oppgis med objekt-ID-en, en GUID',
   entraGroupsAtMost: 'høyst {maxServiceEntraGroups} Entra-grupper på én tjeneste',
 });
 

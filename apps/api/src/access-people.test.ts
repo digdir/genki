@@ -850,6 +850,25 @@ describe('limiting a service to Entra ID groups', () => {
     expect(await readJson(res)).toMatchObject({ errors: [{ path: 'entraGroups' }] });
   });
 
+  it('keeps a rejected group out of the answer and the audit log, since it may be personal data', async () => {
+    const { send } = await boot();
+    const mistake = 'kari.nordmann@example.no';
+    for (const body of [
+      { mode: 'selected', entraGroups: [PILOTS, mistake] },
+      { mode: 'selected', entraGroups: [PILOTS, { email: mistake }] },
+      { mode: 'all', entraGroups: mistake },
+    ]) {
+      const res = await limitTo(send, body);
+      expect(res.status).toBe(400);
+      expect(res.headers.get('genai-task')).toBeNull();
+      const answer = await res.text();
+      expect(answer).toContain('entraGroups');
+      expect(answer).not.toContain(mistake);
+    }
+    const audit = await (await send(`/tenants/${digdir}/audit`, 'kari')).text();
+    expect(audit).not.toContain(mistake);
+  });
+
   it('refuses a list of groups that is not a list of strings', async () => {
     const { send } = await boot();
     expect((await limitTo(send, { mode: 'selected', entraGroups: PILOTS })).status).toBe(400);
@@ -883,6 +902,17 @@ describe('limiting a service to Entra ID groups', () => {
       before: { mode: 'selected', members: [], entraGroups: [PILOTS] },
       after: { mode: 'selected', members: [perId], entraGroups: [OTHERS] },
     });
+  });
+
+  it('keeps the groups when a change leaves them out, and clears them only when told to', async () => {
+    const { send } = await boot();
+    await limitTo(send, { mode: 'selected', entraGroups: [PILOTS] });
+    const kept = await limitTo(send, { mode: 'selected', members: [perId] });
+    expect(await readJson(kept)).toMatchObject({ members: [{ id: perId }], entraGroups: [PILOTS] });
+    expect((await ask(send, 'pilot', 'rapport')).status).toBe(200);
+    const cleared = await limitTo(send, { mode: 'selected', members: [perId], entraGroups: [] });
+    expect(await readJson(cleared)).toMatchObject({ members: [{ id: perId }], entraGroups: [] });
+    expect((await ask(send, 'pilot', 'rapport')).status).toBe(403);
   });
 
   it('forgets the groups when the service is opened to everyone again', async () => {
