@@ -25,6 +25,7 @@ const workflow = parse(text) as {
       if: string;
       permissions: Record<string, string>;
       env?: Record<string, string>;
+      'timeout-minutes': number;
       steps: Step[];
     };
   };
@@ -85,7 +86,7 @@ describe('the security sweep workflow', () => {
       expect(models.find((s) => s.id === `pass_${pass}`)?.with?.prompt).toContain(`Pass: ${pass}`);
   });
 
-  it('gives the tenancy and rights passes more turns and a larger cost cap than the secrets pass', () => {
+  it('gives every pass 200 turns and 12 USD, and the coordinator 120 turns and 10 USD', () => {
     const limits = (id: string) => {
       const args = models.find((s) => s.id === id)?.with?.claude_args ?? '';
       return {
@@ -93,20 +94,21 @@ describe('the security sweep workflow', () => {
         usd: Number(/--max-budget-usd (\d+)/.exec(args)?.[1]),
       };
     };
-    for (const id of ['pass_tenancy', 'pass_tenancy_retry', 'pass_rights', 'pass_rights_retry'])
-      expect(limits(id)).toEqual({ turns: 150, usd: 8 });
-    for (const id of ['pass_secrets', 'pass_secrets_retry'])
-      expect(limits(id)).toEqual({ turns: 80, usd: 6 });
-    expect(limits('coordinate')).toEqual({ turns: 60, usd: 6 });
+    for (const pass of ['tenancy', 'rights', 'secrets'])
+      for (const id of [`pass_${pass}`, `pass_${pass}_retry`])
+        expect(limits(id)).toEqual({ turns: 200, usd: 12 });
+    expect(limits('coordinate')).toEqual({ turns: 120, usd: 10 });
   });
 
-  it('runs every pass with the same model, tools and output schema, whatever its limits', () => {
-    const rest = (id: string) =>
-      (models.find((s) => s.id === id)?.with?.claude_args ?? '')
-        .replace(/--max-turns \d+ /, '')
-        .replace(/--max-budget-usd \d+ /, '');
-    expect(rest('pass_tenancy')).toBe(rest('pass_rights'));
-    expect(rest('pass_secrets')).toBe(rest('pass_rights'));
+  it('runs every pass with the same arguments from one anchor', () => {
+    const args = (id: string) => models.find((s) => s.id === id)?.with?.claude_args;
+    expect(args('pass_tenancy')).toBe(args('pass_rights'));
+    expect(args('pass_secrets')).toBe(args('pass_rights'));
+    expect(text.match(/claude_args: &/g)).toHaveLength(1);
+  });
+
+  it('gives the job time for every pass and retry to use all its turns', () => {
+    expect(job['timeout-minutes']).toBe(210);
   });
 
   it('gives every model step only tools that read', () => {
@@ -332,9 +334,31 @@ describe('the security sweep workflow', () => {
   });
 
   it('names only areas that exist', () => {
-    const paths = [...procedure.matchAll(/`((?:apps|packages)\/[^`]+)`/g)].map((m) => m[1] ?? '');
+    const paths = [
+      ...procedure.matchAll(/`((?:apps|packages|\.github|infra|scripts|Dockerfile)[^`\s]*)`/g),
+    ].map((m) => m[1] ?? '');
     expect(paths.length).toBeGreaterThan(20);
     expect(paths.filter((p) => !existsSync(join(root, p)))).toEqual([]);
+  });
+
+  it('has each pass read every file in its areas, with no sample and no cap on candidates', () => {
+    expect(procedure).toContain('Each pass covers every file in its areas, never a sample.');
+    expect(procedure).toContain('There is no cap on candidates');
+    expect(procedure).not.toMatch(/spot.check|a few files|stop after|at most \d+ candidates/i);
+  });
+
+  it('gives the workflows, infra, scripts and every channel a pass that owns them', () => {
+    const areas = procedure.split('## Passes')[1]?.split('A candidate has')[0] ?? '';
+    for (const area of [
+      '`.github/workflows`',
+      '`infra`',
+      '`Dockerfile`',
+      '`scripts`',
+      '`packages/adapter-openai/src`',
+      '`packages/adapter-a2a/src`',
+      '`packages/adapter-mcp/src`',
+    ])
+      expect(areas).toContain(area);
   });
 });
 
