@@ -86,6 +86,33 @@ else
   failed=1
 fi
 
+preview_asset=$(curl -fsS "$base/preview/" | grep -o '/preview/assets/[^"]*\.js' | head -n 1)
+cache() { curl -sS -o /dev/null -w '%{http_code} %header{cache-control}' "$base$1"; }
+if [ -n "$preview_asset" ] &&
+  [ "$(cache "$asset")" = '200 public, max-age=31536000, immutable' ] &&
+  [ "$(cache "$preview_asset")" = '200 public, max-age=31536000, immutable' ] &&
+  [ "$(cache /assets/missing.js)" = '404 no-store' ] &&
+  [ "$(cache /preview/assets/missing.js)" = '404 no-store' ]; then
+  echo "ok: a missing asset's 404 is not cached as immutable, and an asset that is there is"
+else
+  echo "FAILED: Cache-Control of assets: $(cache /assets/missing.js), $(cache /preview/assets/missing.js)" >&2
+  failed=1
+fi
+
+redirect() { curl -sS -o /dev/null -w '%{http_code} %header{location}' "$base$1"; }
+redirects_ok=yes
+for path in /assets /preview /preview/assets /api; do
+  if [ "$(redirect "$path")" != "301 $path/" ]; then
+    echo "FAILED: $path redirects as '$(redirect "$path")', expected '301 $path/'" >&2
+    redirects_ok=no
+  fi
+done
+if [ "$redirects_ok" = yes ]; then
+  echo "ok: a redirect names no internal port"
+else
+  failed=1
+fi
+
 docker run -d --name "$name-console" --network "$name" -p 127.0.0.1::8080 \
   -e APP=console -e API_UPSTREAM=http://echo:9000 -e GENAI_REDIRECT_HOSTS=old.example.test=new.example.test \
   "$apps_image" >/dev/null
