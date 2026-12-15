@@ -351,6 +351,42 @@ export const vitestWorkers = (load: number, cores: number) =>
 
 export const testReporter = './scripts/verify-reporter.ts';
 
+// Type-aware rules read other files, so a cached pass can hide a new error; these files lint without the cache.
+export const typeAwareLint = {
+  files: ['apps/api/src/**/*.ts', 'apps/worker/src/**/*.ts'],
+  ignores: ['**/*.test.ts', '**/*.test-utils.ts', 'apps/api/src/testkit.ts'],
+};
+
+export const cachedLintIgnores = [
+  ...typeAwareLint.files,
+  ...typeAwareLint.ignores.map((pattern) => `!${pattern}`),
+];
+
+const ignoring = (patterns: string[]) =>
+  patterns.flatMap((pattern) => ['--ignore-pattern', pattern]);
+
+export const lintSteps = (): Step[] => [
+  npmStep('lint', [
+    'exec',
+    '--',
+    'eslint',
+    '--cache',
+    '--cache-strategy',
+    'content',
+    '--cache-location',
+    'node_modules/.cache/eslint/',
+    ...ignoring(cachedLintIgnores),
+    '.',
+  ]),
+  npmStep('lint type-aware', [
+    'exec',
+    '--',
+    'eslint',
+    ...ignoring(typeAwareLint.ignores),
+    ...typeAwareLint.files,
+  ]),
+];
+
 export const verifySteps = ({
   scope,
   base,
@@ -360,7 +396,7 @@ export const verifySteps = ({
   ...rest
 }: Plan): Step[] => {
   const steps: Step[] = [
-    npmStep('format', ['run', 'format:check']),
+    npmStep('format', ['run', 'format:check', '--', '--cache', '--cache-strategy', 'content']),
     npmStep('api changes', ['run', 'api:changes:check']),
     npmStep('component changes', ['run', 'components:changes:check']),
     npmStep('comments', ['run', 'comments:check', '--', base]),
@@ -369,7 +405,7 @@ export const verifySteps = ({
     steps.push(npmStep('adr', ['run', 'adr:check', '--', base]));
   if (scope.static)
     steps.push(
-      npmStep('lint', ['run', 'lint']),
+      ...lintSteps(),
       npmStep('typecheck', ['run', 'typecheck']),
       npmStep('boundaries', ['run', 'boundaries']),
       npmStep('definitions compat', ['run', 'definitions:compat']),
