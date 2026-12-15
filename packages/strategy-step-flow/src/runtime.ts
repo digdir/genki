@@ -56,7 +56,7 @@ import { z } from 'zod';
 import { isPause, type BlockRegistry, type FlowRuntimeConfig } from './blocks.js';
 import { StepFailure } from './blocks/model.js';
 import { SOURCES_MIME } from './blocks/retrieval.js';
-import { isTable, TABLE_MIME, tableCsv } from './blocks/table.js';
+import { isTable, isYearColumn, TABLE_MIME, tableCsv } from './blocks/table.js';
 import {
   evaluateCondition,
   render,
@@ -454,11 +454,16 @@ const citedTexts = (result: Part[]) =>
 
 const filled = (cell: unknown) => cell !== null && cell !== undefined && String(cell).trim() !== '';
 
+const metadataKeys = new Set(['document', 'entity']);
+
+const testable = (label: string) => /[\p{L}\p{N}]{3,}/u.test(label);
+
 const filledColumns = (result: Part[]) =>
   figuresOf(result).flatMap((figure) =>
     figure.table.columns
+      .filter((column) => !metadataKeys.has(column.key) && !isYearColumn(column.label))
       .filter((column) => figure.table.rows.some((row) => filled(row[column.key])))
-      .flatMap((column) => [column.label.nb, column.label.en]),
+      .flatMap((column) => [column.label.nb, column.label.en].filter(testable)),
   );
 
 export const withGaps = (
@@ -512,8 +517,17 @@ interface Frame {
   vars: Record<string, unknown>;
   flows: string[];
   item?: Item;
-  after?: number;
+  after?: Typical;
 }
+
+interface Typical {
+  ms: number;
+  open: boolean;
+}
+
+const none: Typical = { ms: 0, open: false };
+
+const plus = (a: Typical, b: Typical): Typical => ({ ms: a.ms + b.ms, open: a.open || b.open });
 
 class Runner {
   constructor(
@@ -537,7 +551,14 @@ class Runner {
 
   private readonly startLeft: number | undefined;
 
-  private itemGate(after = 0) {
+  private reserveMs(after: Typical | undefined) {
+    const seconds = this.bounds.seconds;
+    if (!after) return 0;
+    return after.ms + (after.open && seconds !== undefined ? seconds * 1000 * tailShare : 0);
+  }
+
+  private itemGate(after: Typical | undefined) {
+    const reserve = this.reserveMs(after);
     const leftAt = this.capsKroner ? this.leftMicroNok() : undefined;
     let started = 0;
     let longest = 0;
@@ -545,7 +566,7 @@ class Runner {
       const seconds = this.bounds.seconds;
       if (
         seconds !== undefined &&
-        this.services.now().getTime() - this.started + longest + after > seconds * 1000
+        this.services.now().getTime() - this.started + longest + reserve > seconds * 1000
       )
         return 'deadline';
       const left = this.leftMicroNok();
@@ -654,30 +675,35 @@ class Runner {
   ): AsyncGenerator<Emitted, unknown> {
     let last: unknown;
     for (const [i, step] of steps.entries()) {
-      const after = (frame.after ?? 0) + this.typicalMs(steps.slice(i + 1));
+      const after = plus(frame.after ?? none, this.typicalMs(steps.slice(i + 1)));
       last = yield* this.runStep(step, { ...frame, after }, path);
     }
     return last;
   }
 
-  private typicalMs(steps: FlowStep[]): number {
-    return steps.reduce((sum, step) => sum + this.stepMs(step), 0);
+  private typicalMs(steps: FlowStep[]): Typical {
+    return steps.reduce((sum, step) => plus(sum, this.stepMs(step)), none);
   }
 
-  private stepMs(step: FlowStep): number {
+  private stepMs(step: FlowStep): Typical {
     if (step.block) {
-      const block = this.options.blocks.get(step.block);
-      return (block?.seconds?.((step.params ?? {}) as Record<string, unknown>) ?? 0) * 1000;
+      const seconds = this.options.blocks
+        .get(step.block)
+        ?.seconds?.((step.params ?? {}) as Record<string, unknown>);
+      return seconds === undefined ? { ms: 0, open: true } : { ms: seconds * 1000, open: false };
     }
     if (step.repeat) return this.typicalMs(step.repeat.steps);
     if (step.forEach) return this.typicalMs(step.forEach.steps);
-    if (step.switchOn)
-      return Math.max(
-        0,
-        ...(step.cases ?? []).map((c) => this.typicalMs(c.steps)),
-        this.typicalMs(step.else ?? []),
+    if (step.switchOn) {
+      const branches = [...(step.cases ?? []).map((c) => c.steps), step.else ?? []].map((steps) =>
+        this.typicalMs(steps),
       );
-    return 0;
+      return {
+        ms: Math.max(0, ...branches.map((b) => b.ms)),
+        open: branches.some((b) => b.open),
+      };
+    }
+    return { ms: 0, open: true };
   }
 
   private async *runStep(
@@ -860,7 +886,7 @@ class Runner {
     const iterations: unknown[] = [];
     let met = false;
     let last: Round | undefined;
-    for (let i = 0; i < max && !met && this.roomFor(last, frame.after); i += 1) {
+    for (let i = 0; i < max && !met && this.roomFor(last, frame.after?.ms); i += 1) {
       const vars = { ...frame.vars, loop: { index: i, previous: iterations.at(-1) ?? null } };
       const inner: Frame = { ...frame, vars };
       const done = yield* this.round(repeat.steps, inner, `${key}#${i}/`);
@@ -910,7 +936,7 @@ class Runner {
         stopped = 'max';
         break;
       }
-      if (!this.roomFor(last, frame.after)) {
+      if (!this.roomFor(last, frame.after?.ms)) {
         stopped = 'budget';
         break;
       }

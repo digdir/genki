@@ -199,7 +199,19 @@ describe('forEach concurrency', () => {
         return {};
       },
     };
-    return builtinBlocks().register(block).register(tail);
+    const untimed: Block<Record<string, unknown>, Record<string, never>> = {
+      name: 'untimed',
+      version: '1',
+      description: 'A step after the loop that declares no typical time',
+      input: z.looseObject({}),
+      params: z.strictObject({}),
+      output: z.looseObject({}),
+      run: async function* () {
+        yield* [];
+        return {};
+      },
+    };
+    return builtinBlocks().register(block).register(tail).register(untimed);
   };
 
   const pacedLoop = (budget: Record<string, number>, after: string[] = []) =>
@@ -246,6 +258,29 @@ describe('forEach concurrency', () => {
     );
 
     expect(out.task.status).toBe('completed');
+    expect(skippedBy(out.events)).toEqual([
+      [3, 'deadline'],
+      [4, 'deadline'],
+    ]);
+  });
+
+  it('a forEach followed by a block without seconds still stops early enough for that block', async () => {
+    let at = Date.parse('2026-12-09T10:00:00Z');
+    const blocks = paced(async () => {
+      at += 30_000;
+    });
+
+    const out = await run(
+      {
+        flows: [pacedLoop({ seconds: 120 }, ['untimed@1'])],
+        entry: 'paced@1',
+        blocks,
+        now: () => new Date(at),
+        strategy: { concurrency: 1 },
+      },
+      { data: { numbers: [0, 1, 2, 3, 4] } },
+    );
+
     expect(skippedBy(out.events)).toEqual([
       [3, 'deadline'],
       [4, 'deadline'],
