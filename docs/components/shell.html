@@ -6,7 +6,7 @@
     <title>Shell · Components</title>
     <meta
       name="description"
-      content="Three columns that hold the other blocks: a primary panel, the main column and a secondary panel, which fold, resize and, open in a narrow window, fill the shell."
+      content="Three columns that hold the other blocks: a primary panel, the main column and a secondary panel, which fold, resize and, open in a narrow window, stand as a sheet over the shell."
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -36,8 +36,8 @@
               Three columns, as in Visual Studio Code: a primary panel, the main column and a
               secondary panel. The panels are slots: the shell knows nothing of threads or sources.
               A panel folds to a rail, is resized by dragging, clicking or the keys, and, open in a
-              narrow window, fills the shell in place of the main column. The shell reports every
-              change; the app stores it.
+              narrow window, stands as a sheet over the shell, with the main column dimmed beside
+              it. The shell reports every change; the app stores it.
             </p>
             <dl class="facts">
               <dt>UI name</dt>
@@ -155,9 +155,9 @@
                 less the companion's; the panel's <code>size.minWidth</code> can then be that column
                 plus the companion's floor, so the panel docks in a narrower window. The panel's
                 button stands on the companion's row, at the card's edge, and folds both. Where the
-                panel fills the shell, the companion stands under the panel's own column, which
-                keeps its height up to half the panel however long the companion grows, while the
-                companion scrolls.
+                panel is a sheet over the shell, the companion stands under the panel's own column,
+                which keeps its height up to half the panel however long the companion grows, while
+                the companion scrolls.
               </li>
               <li>
                 <code>children</code> and <code>mainPinned</code>: the main column, and what stays
@@ -183,9 +183,9 @@
               <li>
                 <code>request</code>: <code>open</code> a panel the reader asked for, such as by a
                 footnote; <code>offer</code> one that has new content, such as an answer with
-                sources; or <code>close-drawers</code>, which closes a panel that fills the shell in
-                a narrow window, such as after choosing a thread (the name is kept from the drawers
-                the shell had before). A new object is acted on once.
+                sources; or <code>close-drawers</code>, which closes a panel's sheet over the shell
+                in a narrow window, such as after choosing a thread (the name is kept from the
+                drawers the shell had before). A new object is acted on once.
               </li>
               <li>
                 <code>compactBar</code>: the top row below 774, on by default. <code>false</code>
@@ -316,8 +316,13 @@
               </li>
               <li>
                 <strong>One panel over the shell below 1139:</strong> both panels stand as rails,
-                and an open panel fills the shell's own box, its whole width and height, with its
-                title, its head and «Lukk …» on one row. It is no dialog: nothing dims the page and
+                and an open panel is a sheet in the shell's own box, the whole height, at the
+                panel's own width as the reader left it, from its own edge: the primary panel from
+                the start, the secondary one from the end. Where the shell is narrower than the
+                panel, as on a phone, the sheet takes its whole width. Its title, its head and «Lukk
+                …» stand on one row. The rest of the shell stays in view beside it, dimmed, and a
+                click there closes the sheet, unless the press began in the sheet, as a text
+                selection dragged out of it does. It is no dialog: only the shell is dimmed and
                 nothing goes to the browser's top layer, so a host's page around the shell, such as
                 a builder's preview, stays as it is. While it is open the main column and the other
                 panel are inert, out of reach of Tab and screen readers, but stay in the page, so
@@ -332,7 +337,8 @@
                 answer by itself (17 September); going above it opens again what it folded, where
                 only one fits the one that does not yield (12 November). Until 16 November the open
                 panel was Designsystemet's modal <code>Dialog</code>, whose backdrop dimmed a host's
-                whole page.
+                whole page; until 15 December it filled the shell's whole box, also on a tablet
+                where it would fit with the chat beside it.
               </li>
               <li>
                 <strong>The top row below 774</strong> (kunnskapsassistenten#120): two rails and a
@@ -375,12 +381,12 @@
               <code>data-size</code>, and reads every token through its own variable, with the token
               as the fallback. The chrome is pinned to the neutral family on purpose, as
               kunnskapsassistenten's shell: the page, the panels, the cards, the rails, the top row,
-              the panel that fills the shell, the borders and lines, the titles and the profile
-              menu's top stay grey whatever <code>data-color</code> the app sets, because accent
-              belongs to the content and to what can be pressed. The avatars and the dot on
-              «Endringslogg» are accent, as the design draws them, by <code>data-color</code> in the
-              markup. The separator's line takes the accent role without a family. The widths are
-              not tokens: the shell sets them from its own sums.
+              the panel's sheet over the shell and the dimming beside it, the borders and lines, the
+              titles and the profile menu's top stay grey whatever <code>data-color</code> the app
+              sets, because accent belongs to the content and to what can be pressed. The avatars
+              and the dot on «Endringslogg» are accent, as the design draws them, by
+              <code>data-color</code> in the markup. The separator's line takes the accent role
+              without a family. The widths are not tokens: the shell sets them from its own sums.
             </p>
             <div class="table-wrap">
               <table>
@@ -552,7 +558,22 @@
                   <tr>
                     <td><code>--genai-shell-drawer-background</code></td>
                     <td><code>--ds-color-neutral-surface-default</code></td>
-                    <td>an open panel that fills the shell, and its pinned head (pinned)</td>
+                    <td>
+                      an open panel as a sheet over the shell in a narrow window, and its pinned
+                      head (pinned)
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-shell-drawer-scrim-color</code></td>
+                    <td><code>--ds-color-neutral-text-default</code></td>
+                    <td>
+                      the dimming over the rest of the shell beside that sheet, at 40% (pinned)
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-shell-drawer-shadow</code></td>
+                    <td><code>--ds-shadow-lg</code></td>
+                    <td>the sheet's shadow over the dimmed shell</td>
                   </tr>
                   <tr>
                     <td><code>--genai-shell-border-color</code></td>
@@ -689,13 +710,13 @@
                   <tr>
                     <td><code>--genai-shell-drawer-close-margin</code></td>
                     <td><code>--ds-size-3</code></td>
-                    <td>above the head row and «Lukk …» of a panel that fills the shell</td>
+                    <td>above the head row and «Lukk …» of a panel as a sheet over the shell</td>
                   </tr>
                   <tr>
                     <td><code>--genai-shell-drawer-content-max-height</code></td>
                     <td><code>50%</code></td>
                     <td>
-                      the most of a panel that fills the shell its own column keeps over a long
+                      the most of a panel's sheet over the shell its own column keeps over a long
                       companion
                     </td>
                   </tr>
@@ -1142,7 +1163,7 @@
               <li>
                 A modal dialog stands in the browser's top layer, over the whole page and not only
                 over the shell. In the builder's preview its backdrop dimmed the builder too, so the
-                narrow window's open panel fills the shell's own box instead (16 November).
+                narrow window's open panel stands in the shell's own box instead (16 November).
               </li>
               <li>
                 Which content sits in which panel is the app's. Kunnskapsassistenten puts threads

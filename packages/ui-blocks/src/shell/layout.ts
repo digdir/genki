@@ -175,6 +175,10 @@ const heldWidth = (geometry: ShellGeometry, state: ShellState, side: ShellSide) 
   return size ? Math.min(Math.max(width, size.minWidth), size.maxWidth) : width;
 };
 
+/** An open panel's own width as a sheet in a narrow window; the stylesheet caps it at the shell's. */
+export const sheetWidth = (geometry: ShellGeometry, state: ShellState, side: ShellSide) =>
+  heldWidth(geometry, state, side);
+
 /** The layout worth storing: a width only when the reader moved it. */
 export const storedLayout = (geometry: ShellGeometry, state: ShellState): ShellLayout => {
   const layout: Required<{ [K in keyof ShellLayout]: NonNullable<ShellLayout[K]> }> = {

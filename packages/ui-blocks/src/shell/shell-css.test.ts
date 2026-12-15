@@ -44,6 +44,8 @@ const neutralPins = [
   '--genai-shell-companion-subtitle-color',
   '--genai-shell-divider-color',
   '--genai-shell-drawer-background',
+  // The dimming beside an open panel's sheet, a shade of the neutral text as a scrim is.
+  '--genai-shell-drawer-scrim-color',
   '--genai-shell-primary-background',
   // The profile menu's top: the reader's name and organisation, the panel's own words.
   '--genai-shell-profile-organisation-color',
@@ -107,6 +109,8 @@ describe('the Shell styles', () => {
       '--uib-shell-primary-width',
       '--uib-shell-secondary-min-width',
       '--uib-shell-secondary-width',
+      // The open panel's own width, as a sheet over the shell in a narrow window.
+      '--uib-shell-sheet-width',
     ]);
     expect(css).not.toMatch(/--uib-shell-[a-z-]+\s*:/);
   });
@@ -134,18 +138,37 @@ describe('the Shell styles', () => {
     expect(css).toContain('.uib-shell-content[hidden], .uib-shell-fill[hidden] { display: none; }');
   });
 
-  it('fill the shell’s own box with an open panel in a narrow window, with no dialog or backdrop', () => {
+  it('cover the shell’s own box with an open panel in a narrow window, with no dialog or backdrop', () => {
     expect(css).toContain('.uib-shell[data-drawer] { position: relative; }');
     expect(css).toContain(
       '.uib-shell[data-drawer] > .uib-shell-side { position: static; container-type: normal; }',
     );
     expect(css).toContain(
-      '.uib-shell-fill { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; container-type: inline-size;',
+      '.uib-shell-fill { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: flex-start;',
     );
     // The main column's own layers, such as its pinned head, stay under the panel.
     expect(css).toContain('.uib-shell[data-drawer] > .uib-shell-main { isolation: isolate; }');
     expect(css).not.toMatch(/::backdrop|dialog|uib-shell-drawer\b|drawer-width/);
     expect(css).toContain('.uib-shell-close { flex: 0 0 auto; margin-inline-start: auto; }');
+  });
+
+  it('draw an open panel in a narrow window as a sheet at its own width from its own edge, as wide as the shell where the shell is narrower', () => {
+    expect(css).toContain(".uib-shell-fill[data-side='secondary'] { align-items: flex-end; }");
+    expect(css).toContain('inline-size: min(var(--uib-shell-sheet-width, 100%), 100%);');
+    // Container queries in the panel measure the sheet, not the shell under it.
+    expect(css).toMatch(/\.uib-shell-fill > \.uib-shell-box \{[^}]*container-type: inline-size;/);
+    expect(css).toMatch(
+      /\.uib-shell-fill > \.uib-shell-box \{[^}]*box-shadow: var\(--genai-shell-drawer-shadow, var\(--ds-shadow-lg\)\);/,
+    );
+  });
+
+  it('dim the main column beside the sheet with the neutral text colour at 40 %, on no ground of the panel’s own', () => {
+    expect(css).toContain(
+      'background: color-mix(in srgb, var(--genai-shell-drawer-scrim-color, var(--ds-color-neutral-text-default)) 40%, transparent);',
+    );
+    expect(css).toMatch(
+      /\.uib-shell-fill > \.uib-shell-box \{[^}]*background: var\(--genai-shell-drawer-background,/,
+    );
   });
 
   it('keep the panel’s own content at its height over a long companion in a drawer, up to half of it, and scroll the companion', () => {

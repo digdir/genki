@@ -32,6 +32,7 @@ import {
   layoutStyle,
   narrowerThan,
   otherSide,
+  sheetWidth,
   shellSides,
   storedLayout,
   widthRange,
@@ -502,6 +503,7 @@ const Side = ({
   const toggle = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const fill = useRef<HTMLDivElement>(null);
+  const pressedBeside = useRef(false);
   const element = useRef<HTMLElement>(null);
   const filled = filledSide === side;
   const covered = filledSide !== undefined && !filled;
@@ -784,7 +786,19 @@ const Side = ({
           className="uib-shell-fill"
           data-side={side}
           hidden={!filled}
+          // Closes on a click beside the sheet that began there, not on a selection dragged out.
+          onClick={(event) => {
+            const beside = event.target === event.currentTarget;
+            if (beside && pressedBeside.current) onCollapse(side, true);
+            pressedBeside.current = false;
+          }}
+          onPointerDown={(event) => {
+            pressedBeside.current = event.target === event.currentTarget;
+          }}
           ref={fill}
+          style={
+            { '--uib-shell-sheet-width': `${sheetWidth(geometry, state, side)}px` } as CSSProperties
+          }
           // A click on its text keeps the focus, and so Escape, in the panel.
           tabIndex={-1}
         >
