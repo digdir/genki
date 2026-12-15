@@ -77,6 +77,7 @@ export const setupMount = (
       ConversationsParts,
       | 'conversationDeleted'
       | 'conversations'
+      | 'guestEnded'
       | 'guestErasure'
       | 'memoryPlace'
       | 'memorySettingOf'

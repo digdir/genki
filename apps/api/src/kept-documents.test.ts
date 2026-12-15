@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { keptKnowledge } from '@genai/composition';
-import { keptFolder, keptReadingMs, MemoryKeptDocuments, type KeptJob } from '@genai/jobs';
+import {
+  finishKeptDelete,
+  keptFolder,
+  keptReadingMs,
+  MemoryKeptDocuments,
+  type KeptJob,
+} from '@genai/jobs';
 import type { InvocationContext } from '@genai/kernel';
 import { envSecrets } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
@@ -11,7 +17,7 @@ import { createAdmin } from './admin.js';
 import { createPlatform } from './composition.js';
 import { InMemoryUserMemoryStore } from '@genai/conversations';
 import type { ClientDefinition } from '@genai/identity';
-import { InMemoryAppGuests } from './app-guests.js';
+import { guestEndedType, InMemoryAppGuests } from './app-guests.js';
 import {
   keptCapType,
   keptDocumentsModule,
@@ -854,13 +860,6 @@ describe('kept documents of a guest of a hosted app', () => {
       updatedAt: '2026-12-02T10:00:00.000Z',
       updatedBy: 'drift',
     });
-  const bootWithApps = async () => {
-    const b = await boot();
-    await hostedApp(b, digdir, 'assistent-web');
-    await hostedApp(b, digdir, 'assistent-b');
-    await hostedApp(b, nav, 'assistent-web');
-    return b;
-  };
   const bindGuest = (b: Booted, personKey: string, endsAt?: string) =>
     b.appGuests.join({
       id: `id-${personKey}`,
@@ -872,6 +871,15 @@ describe('kept documents of a guest of a hosted app', () => {
       addedBy: 'anyone-with-id',
       ...(endsAt ? { endsAt } : {}),
     });
+  const bootWithApps = async () => {
+    const b = await boot();
+    await hostedApp(b, digdir, 'assistent-web');
+    await hostedApp(b, digdir, 'assistent-b');
+    await hostedApp(b, nav, 'assistent-web');
+    await bindGuest(b, 'guest-key');
+    await bindGuest(b, 'other-key');
+    return b;
+  };
   const memoryOf = (personKey: string) => ({
     tenant: digdir,
     service: 'assistent',
@@ -1066,5 +1074,55 @@ describe('kept documents of a guest of a hosted app', () => {
     fail = false;
     await b.platform.sweepGuests();
     await expectErased(b, held);
+  });
+
+  it('an upload that lands after a guest’s erasure began is refused and leaves nothing stored', async () => {
+    for (const inProject of [false, true]) {
+      const b = await bootWithApps();
+      const path = inProject
+        ? `/api/projects/${await makeProject(b, 'guest')}/documents`
+        : '/api/kept-documents';
+      const add = b.store.add.bind(b.store);
+      b.store.add = async (tenant, document) => {
+        await b.platform.eraseGuest({
+          tenant: digdir,
+          client: 'assistent-web',
+          id: 'id-guest-key',
+        });
+        return add(tenant, document);
+      };
+      const refused = await b.upload('guest', pdf(), {}, path);
+      expect(refused.status, path).toBe(403);
+      expect(await refused.json(), path).toMatchObject({
+        type: guestEndedType,
+        code: 'guest_ended',
+      });
+      expect(b.reads, path).toEqual([]);
+      expect(b.deletes, path).toHaveLength(1);
+      const audited: string[] = [];
+      const deps = {
+        store: b.store,
+        blobs: b.blobs,
+        chunks: { remove: async () => undefined },
+        audit: {
+          deleted: async (entry: { document: string }) => void audited.push(entry.document),
+        },
+        now: () => new Date('2026-12-02T10:00:00Z'),
+      };
+      for (const job of b.deletes) expect(await finishKeptDelete(deps, job), path).toBe(true);
+      expect(audited, path).toHaveLength(1);
+      for (const job of b.deletes)
+        expect(await b.store.find(digdir, job.document), path).toBeUndefined();
+      expect(await b.blobs.list(digdir, ''), path).toEqual([]);
+    }
+  });
+
+  it('an upload by a guest past its end date is refused', async () => {
+    const b = await bootWithApps();
+    await b.appGuests.setEnd(digdir, 'assistent-web', 'id-guest-key', '2026-01-01T00:00:00.000Z');
+    const refused = await b.upload('guest');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'guest_ended' });
+    expect(b.reads).toEqual([]);
   });
 });

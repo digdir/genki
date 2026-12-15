@@ -36,6 +36,7 @@ import { answerWords } from './answer-documents.js';
 import { enterTenant } from './access.js';
 import { routeOnlyActions } from './admin.js';
 import { uploadName } from './dataset-uploads.js';
+import { guestEndedType } from './app-guests.js';
 import { changeReasonOf } from './http.js';
 import { t } from './i18n/index.js';
 import type { PlatformModule, PlatformModuleFactory } from './platform-modules.js';
@@ -248,11 +249,24 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
           });
         const id = randomUUID();
         const owner = { user, id, ...(project === undefined ? {} : { project }) };
+        let ended = false;
+        const store = g.kept.store;
         let stored: KeptUpload;
         try {
           stored = await storeKeptUpload(
             {
-              store: g.kept.store,
+              store: {
+                find: (...args) => store.find(...args),
+                markDeleting: (...args) => store.markDeleting(...args),
+                add: async (tenantOf, document) => {
+                  const added = await store.add(tenantOf, document);
+                  if (await deps.guestEnded?.(g.principal)) {
+                    ended = true;
+                    await store.markDeleting(tenantOf, user, id);
+                  }
+                  return added;
+                },
+              },
               blobs: deps.blobs,
               sendRead: g.kept.sendRead,
               sendDelete: g.kept.sendDelete,
@@ -272,6 +286,11 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
           throw error;
         }
         // Deleted while its file was stored (a project delete, an erase, another tab): gone, as asked.
+        if (ended)
+          return problem(c, 403, t('problems.guestEnded'), {
+            type: guestEndedType,
+            code: 'guest_ended',
+          });
         if ('gone' in stored)
           return project === undefined ? problem(c, 404, 'Not found') : projectGone(c);
         const document = stored.document;

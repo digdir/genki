@@ -91,7 +91,7 @@ export const setupModuleDeps = (
     Pick<AddressesParts, 'serviceAddress'> &
     Pick<CapabilitiesParts, 'pin'> &
     Pick<CallersParts, 'caseSlots'> &
-    Pick<ConversationsParts, 'answerOf' | 'ownProject'> &
+    Pick<ConversationsParts, 'answerOf' | 'guestEnded' | 'ownProject'> &
     Pick<
       ConsoleParts,
       | 'drafts'
@@ -129,6 +129,7 @@ export const setupModuleDeps = (
     evaluators,
     externalTargets,
     flags,
+    guestEnded,
     guestLimitOf,
     hookRuntime,
     hosting,
@@ -226,6 +227,7 @@ export const setupModuleDeps = (
     answerOf,
     guestLimitOf,
     appGuests,
+    guestEnded,
     prices,
     quota,
     serviceSpend,

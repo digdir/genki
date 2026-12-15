@@ -104,6 +104,7 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   ) => Promise<FoundAnswer | undefined>;
   guestLimitOf?: (tenant: string, client: string) => Promise<GuestLimit | undefined>;
   appGuests?: Pick<AppGuestStore, 'guests'>;
+  guestEnded?: (principal: Principal) => Promise<boolean>;
   prices: Record<string, ModelPrice>;
   quota?(
     tenant: string,

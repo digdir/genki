@@ -140,6 +140,7 @@ export const problems = defineNamespace({
   keptLockdown: 'Du kan ikke laste opp egne dokumenter mens genki er låst',
   keptErasePerson:
     'Oppgi personens innlogging som issuer og subject, eller en gjest som client og guest',
+  guestEnded: 'Du har ikke lenger tilgang til denne appen.',
   keptGuestCap: 'Du har ikke plass til flere dokumenter. Slett noen først.',
   keptProjectNotFound: 'Fant ikke prosjektet',
   answerNotFound: 'Fant ikke svaret i tråden din',

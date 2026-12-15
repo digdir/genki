@@ -6,6 +6,7 @@ import {
   keptUnavailableType,
   uploadEncryptedType,
 } from '../kept-documents.js';
+import { guestEndedType } from '../app-guests.js';
 
 const Problem = z
   .object({
@@ -115,7 +116,7 @@ const projectDocumentRoutes: RouteConfig[] = [
       400: problem('`invalid_documents`: no file in the field `file`; or an empty file'),
       401: problem('Invalid or missing credentials'),
       403: problem(
-        `${keptLoginsOnlyType}: not your own login; or \`model_use_refused\` in lockdown`,
+        `${keptLoginsOnlyType}: not your own login; \`model_use_refused\` in lockdown; or ${guestEndedType}, code \`guest_ended\`: a guest removed or past its end date while the upload ran, its document deleted again`,
       ),
       404: projectNotFound,
       409: guestCap,
@@ -152,7 +153,7 @@ const projectDocumentRoutes: RouteConfig[] = [
       400: problem('`invalid_request`: no conversation or task'),
       401: problem('Invalid or missing credentials'),
       403: problem(
-        `${keptLoginsOnlyType}: not your own login; or \`model_use_refused\` in lockdown`,
+        `${keptLoginsOnlyType}: not your own login; \`model_use_refused\` in lockdown; or ${guestEndedType}, code \`guest_ended\`: a guest removed or past its end date while the upload ran, its document deleted again`,
       ),
       404: problem(
         "`project_not_found`, or `answer_not_found`: no finished answer of that run in your own conversation; another user's answers the same",
@@ -255,7 +256,7 @@ export const keptDocumentRoutes: RouteConfig[] = [
       400: problem('`invalid_documents`: no file in the field `file`; or an empty file'),
       401: problem('Invalid or missing credentials'),
       403: problem(
-        `${keptLoginsOnlyType}: not your own login; or \`model_use_refused\` in lockdown`,
+        `${keptLoginsOnlyType}: not your own login; \`model_use_refused\` in lockdown; or ${guestEndedType}, code \`guest_ended\`: a guest removed or past its end date while the upload ran, its document deleted again`,
       ),
       409: guestCap,
       413: problem('`document_too_large`: over 10 MiB'),

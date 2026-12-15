@@ -50,6 +50,9 @@ const serviceQuery = z.object({
 });
 const idParam = z.object({ id: z.string() });
 
+const guestEnded = problem(
+  '`guest_ended`: a guest removed or past its end date while the request ran; its memory in the service is cleared',
+);
 const off = problem(
   '`memory_off`: the service, in the version the request’s environment runs (chosen as for a run, prod by default), has no `spec.memory` or does not take this part of it; also for a key without `x-user-id`, one not allowed the service, or an environment the caller may not use',
 );
@@ -97,6 +100,7 @@ export const memoryRoutes: RouteConfig[] = [
         '`unknown_field`, `invalid_length`, `too_many_subjects`, or `memory_refused` when the service’s own input rules would refuse the text',
       ),
       401: unauthorized,
+      403: guestEnded,
       404: off,
     },
   }),
@@ -117,6 +121,7 @@ export const memoryRoutes: RouteConfig[] = [
       200: json(z.object({ remember: z.boolean() }), 'Saved'),
       400: problem('`remember` is not a boolean'),
       401: unauthorized,
+      403: guestEnded,
       404: off,
     },
   }),
@@ -140,6 +145,7 @@ export const memoryRoutes: RouteConfig[] = [
       200: json(z.object({ memory: Memory }), 'Changed'),
       400: problem('No text, `invalid_length`, or `memory_refused`'),
       401: unauthorized,
+      403: guestEnded,
       404: problem(
         "`memory_not_found`, also for another user's memory; or `memory_off` for the service",
       ),

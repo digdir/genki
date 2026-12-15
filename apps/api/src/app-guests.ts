@@ -233,6 +233,20 @@ const active = (guest: GuestRecord, at: Date) =>
 
 export const isRemoved = (guest: GuestRecord) => guest.removedAt !== undefined;
 
+export const guestEndedType = 'urn:genai:problem:guest-ended';
+
+export const guestHasEnded = async (
+  store: Pick<AppGuestStore, 'guest'>,
+  principal: Principal | undefined,
+  at: Date,
+) => {
+  if (principal?.kind !== 'guest') return false;
+  const app = principal.confinedTo;
+  if (!app?.client || !app.tenant) return true;
+  const found = await store.guest(app.tenant, app.client, principal.subject);
+  return !found || !active(found, at);
+};
+
 /** How a guest was added that the mode no longer lets in; undefined is every guest, null none. */
 const notLetInBy = (mode: LoginMode) =>
   mode === 'anyone-with-id' ? null : mode === 'invited' ? 'anyone-with-id' : undefined;

@@ -19,6 +19,7 @@ import {
 import { sweepMemory } from './memory-retention.js';
 import { groundedIn, memoryWriter, namesSpecialCategory, steers } from './memory-writer.js';
 import { bootPlatform, digdir, files, other, readJson, testService } from './testkit.js';
+import { InMemoryAppGuests } from './app-guests.js';
 
 const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir };
 const owner: MemoryOwner = { tenant: digdir, user: 'test|kari', service: 'ka' };
@@ -516,7 +517,23 @@ describe('memory for a guest of a hosted app', () => {
     authorizedFor: [{ org: digdir, actions: ['use-services', 'manage-services'] }],
   };
   const boot = async (memory: boolean) => {
+    const appGuests = new InMemoryAppGuests();
+    for (const [client, personKey] of [
+      ['husk-web', 'guest-key'],
+      ['husk-web', 'other-key'],
+      ['husk-b', 'other-app-key'],
+    ])
+      await appGuests.join({
+        id: `id-${personKey}`,
+        tenant: digdir,
+        client: client ?? '',
+        personKey: personKey ?? '',
+        issuer: 'test',
+        addedAt: '2026-12-01T10:00:00.000Z',
+        addedBy: 'anyone-with-id',
+      });
     const booted = await bootPlatform({
+      appGuests,
       people: {
         guest: guestOf(digdir, 'husk-web', 'guest-key'),
         'guest-other': guestOf(digdir, 'husk-web', 'other-key'),
@@ -571,6 +588,26 @@ describe('memory for a guest of a hosted app', () => {
     expect(mine.about).toEqual({ role: 'Søker' });
   });
 
+  it('memory a guest saves after its erasure began is not kept', async () => {
+    const { send, platform } = await boot(true);
+    await send('/api/memory/settings?service=husk', 'guest', {
+      method: 'PUT',
+      body: { remember: true },
+    });
+    await platform.eraseGuest({ tenant: digdir, client: 'husk-web', id: 'id-guest-key' });
+    const refused = await send('/api/memory/about?service=husk', 'guest', {
+      method: 'PUT',
+      body: { role: 'Søker' },
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'guest_ended' });
+    const left = await readJson<{ about: unknown; remember: boolean }>(
+      await send('/api/memory?service=husk', 'guest'),
+    );
+    expect(left.about).toEqual({});
+    expect(left.remember).toBe(false);
+  });
+
   it('a guest’s memory is its own: another guest or a guest of another app gets none', async () => {
     const { send } = await boot(true);
     await send('/api/memory/about?service=husk', 'guest', {
@@ -581,6 +618,29 @@ describe('memory for a guest of a hosted app', () => {
       const theirs = await readJson<{ about: unknown }>(await send('/api/memory?service=husk', as));
       expect(theirs.about, as).toEqual({});
     }
+  });
+});
+
+describe('the memory writer for a guest', () => {
+  it('memory learnt after a guest’s erasure began is not kept', async () => {
+    const store = new InMemoryUserMemoryStore();
+    await store.saveProfile(owner, { remember: true });
+    let ended = false;
+    const write = memoryWriter({
+      store,
+      settingOf: async () => on,
+      modelFor: async () => 'fake/mini',
+      complete: async () => {
+        ended = true;
+        await store.clearUser(owner.tenant, owner.user);
+        await store.saveProfile(owner, { remember: true });
+        return facts('Jeg jobber med datadeling');
+      },
+      guestEnded: async () => ended,
+    });
+    expect(await write(turn('Husk at jeg jobber med datadeling'))).toEqual([]);
+    expect(await store.list(owner)).toEqual([]);
+    expect((await store.profile(owner)).remember).toBe(false);
   });
 });
 
