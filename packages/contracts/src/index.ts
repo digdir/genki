@@ -68,11 +68,7 @@ export interface Principal {
   supplier?: string;
   systemUser?: string;
   roles?: string[];
-  /**
-   * The Entra ID group object ids, in lower case, of an Entra ID login (`acr=entraid`) the
-   * verifier trusted. Only the verifier sets it, from the token's `groups` claim; a service's
-   * access list may name groups (ADR 0060).
-   */
+  /** Lower-case Entra ID group ids of a trusted Entra ID login; only the verifier sets it (ADR 0060). */
   entraGroups?: string[];
   actor?: Principal;
   expiresAt?: string;

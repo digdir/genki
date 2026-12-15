@@ -45,11 +45,7 @@ export const serviceOfCapability = (resource: Ref) => {
   return { tenant: owner, service };
 };
 
-/**
- * Limits invoking a service to the people its tenant selected, by person or by Entra ID group;
- * machines and operators are not people and pass through. A group only narrows: the login must
- * already be one the verifier let in.
- */
+/** Limits invoking a service to chosen people and Entra ID groups; machines and operators pass through. */
 export const serviceAccessPolicy = (
   inner: PolicyDecisionPoint,
   options: ServiceAccessOptions,

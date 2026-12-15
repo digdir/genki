@@ -215,11 +215,7 @@ const failed = (target: string, path: string, message: string): AdminOutcome => 
   target,
 });
 
-/**
- * What is wrong with a group list, or undefined when it is left out or every entry is a group object
- * id. The rejected values are never repeated: a name or an email sent by mistake as a group would
- * otherwise reach the answer and the audit log.
- */
+/** What is wrong with a group list, without repeating the rejected values (they may be personal data). */
 const entraGroupsError = (value: unknown) => {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value) || value.some((g) => typeof g !== 'string'))
@@ -269,8 +265,7 @@ export const createAccessPeopleModule =
             : [];
           const groupsError = entraGroupsError(input.entraGroups);
           if (groupsError) return { ok: false, errors: [groupsError], target } as AdminOutcome;
-          // Left out, the groups stay as they are, so a client that knows only people keeps them;
-          // an explicit [] clears them.
+          // Left out, the stored groups stay; an explicit [] clears them.
           const groupsIn = (input.entraGroups ?? before.entraGroups) as string[];
           const groups = [...new Set(groupsIn.map((g) => g.trim().toLowerCase()))];
           let members: Member[] = [];
