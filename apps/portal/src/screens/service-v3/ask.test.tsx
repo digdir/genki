@@ -207,7 +207,7 @@ describe('Spør', () => {
   );
 
   it(
-    'shows the picked answer as the one checked radio in its question, and locks the answers once sent',
+    'shows the picked answer as the one checked radio in its question, and keeps the sent answers locked and shown after the pane reopens',
     { timeout: 40000 },
     async () => {
       const turns: AssistantTurnRequest[] = [];
@@ -269,16 +269,40 @@ describe('Spør', () => {
           .filter((r) => r.checked)
           .map((r) => r.value),
       ).toEqual(['E-post']);
+      fireEvent.click(within(second).getByRole('radio', { name: 'Annet' }));
+      fireEvent.change(within(await rail()).getByRole('textbox', { name: 'Skriv eget svar' }), {
+        target: { value: 'Ringe tilbake' },
+      });
       fireEvent.click(within(await rail()).getByRole('button', { name: 'Send svarene' }));
       await waitFor(() =>
-        expect(turns.at(-1)?.answers).toEqual({ q1: 'E-post', q2: 'Opprette sak' }),
+        expect(turns.at(-1)?.answers).toEqual({ q1: 'E-post', q2: 'Ringe tilbake' }),
       );
       await waitFor(() =>
         expect([...radios(first), ...radios(second)].every((r) => r.disabled)).toBe(true),
       );
-      expect(within(first).getByRole<HTMLInputElement>('radio', { name: 'E-post' }).checked).toBe(
-        true,
+
+      fireEvent.click(within(await rail()).getByRole('tab', { name: 'Prøv tjenesten' }));
+      const again = await openAsk();
+      const [firstAgain] = await within(again).findAllByRole(
+        'group',
+        { name: '1. Hvor kommer klagen inn?' },
+        { timeout: 10000 },
       );
+      const [secondAgain] = within(again).getAllByRole('group', {
+        name: '2. Hva skal skje etterpå?',
+      });
+      const checked = (group: HTMLElement | undefined) =>
+        radios(group as HTMLElement)
+          .filter((r) => r.checked)
+          .map((r) => r.value);
+      expect(firstAgain).not.toBe(first);
+      expect(checked(firstAgain)).toEqual(['E-post']);
+      expect(checked(secondAgain)).toEqual(['__other']);
+      expect(
+        within(again).getAllByRole<HTMLInputElement>('textbox', { name: 'Skriv eget svar' })[0]
+          ?.value,
+      ).toBe('Ringe tilbake');
+      expect(radios(firstAgain as HTMLElement).every((r) => r.disabled)).toBe(true);
     },
   );
 

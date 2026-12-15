@@ -147,14 +147,21 @@ export const Questions = ({
 }) => {
   const t = useT();
   const id = useId();
-  const [chosen, setPicked] = useState<Record<string, string>>({});
+  const sent = Object.entries(entry.answers ?? {}).filter(([, a]) => a);
+  const freeText = (qid: string, a: string) =>
+    !entry.questions.find((q) => q.id === qid)?.options.includes(a);
+  const [chosen, setPicked] = useState<Record<string, string>>(() =>
+    Object.fromEntries(sent.map(([qid, a]) => [qid, freeText(qid, a) ? otherKey : a])),
+  );
+  const [other, setOther] = useState<Record<string, string>>(() =>
+    Object.fromEntries(sent.filter(([qid, a]) => freeText(qid, a))),
+  );
   const picked = Object.fromEntries(
     entry.questions.flatMap((q) => {
       const choice = chosen[q.id] ?? q.options.find((o) => keepAsIs.test(o.trim()));
       return choice ? [[q.id, choice]] : [];
     }),
   );
-  const [other, setOther] = useState<Record<string, string>>({});
   const done = !!entry.answered;
   const answers = Object.fromEntries(
     entry.questions.map((q) => [
@@ -175,7 +182,7 @@ export const Questions = ({
     <>
       <ol className="ax-questions">
         {entry.questions.map((q, i) => {
-          const label = `${id}-q${i}`;
+          const group = `${id}-q${i}`;
           return (
             <li key={q.id}>
               <Fieldset data-size="sm">
@@ -185,7 +192,7 @@ export const Questions = ({
                 {[...q.options, ...(q.allowOther ? [otherKey] : [])].map((o) => (
                   <Radio
                     key={o}
-                    name={label}
+                    name={group}
                     value={o}
                     label={o === otherKey ? t('assistant.other') : o}
                     checked={picked[q.id] === o}
