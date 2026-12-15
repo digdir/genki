@@ -420,7 +420,7 @@ describe('one open panel where both do not fit, below 1440', () => {
   });
 });
 
-describe('a panel that fills the shell, below 1139', () => {
+describe('a panel as a sheet over the shell, below 1139', () => {
   it('lands with both panels on their rails, and is not drawn above the breakpoint', () => {
     draw({}, 1920);
     expect(document.querySelector('.uib-shell-fill')).toBeNull();
@@ -442,6 +442,46 @@ describe('a panel that fills the shell, below 1139', () => {
     expect(within(fill).getByRole('button', { name: 'Tråder' })).toBeTruthy();
     expect(within(fill).getByRole('link', { name: 'Innstillinger' })).toBeTruthy();
     expect(within(fill).getByRole('link', { name: 'En tråd' })).toBeTruthy();
+  });
+
+  it('stands as a sheet at the panel’s own width, from its own edge', () => {
+    draw({ initialLayout: { widths: { secondary: 500 } } }, 1000);
+    fireEvent.click(button('Vis tråder og filter'));
+    const fill = fillOf(primary()) as HTMLElement;
+    expect([fill.dataset.side, fill.style.getPropertyValue('--uib-shell-sheet-width')]).toEqual([
+      'primary',
+      '400px',
+    ]);
+    fireEvent.click(button('Vis kilder'));
+    const sheet = fillOf(secondary()) as HTMLElement;
+    expect([sheet.dataset.side, sheet.style.getPropertyValue('--uib-shell-sheet-width')]).toEqual([
+      'secondary',
+      '500px',
+    ]);
+  });
+
+  it('closes on a click on the dimmed main column beside it, and gives the focus back to the rail’s button', () => {
+    draw({}, 1000);
+    fireEvent.click(button('Vis tråder og filter'));
+    const fill = fillOf(primary()) as HTMLElement;
+    fireEvent.pointerDown(fill);
+    fireEvent.click(fill);
+    expect(fills(primary())).toBe(false);
+    expect(document.activeElement).toBe(button('Vis tråder og filter'));
+  });
+
+  it('stays open on a click in the sheet, and on a text selection dragged out of it onto the dimmed column', () => {
+    draw({}, 1000);
+    fireEvent.click(button('Vis tråder og filter'));
+    const fill = fillOf(primary()) as HTMLElement;
+    const link = within(fill).getByRole('link', { name: 'En tråd' });
+    fireEvent.pointerDown(link);
+    fireEvent.click(link);
+    expect(fills(primary())).toBe(true);
+    // Pressed in the sheet, let go beside it: the click lands on what holds both.
+    fireEvent.pointerDown(link);
+    fireEvent.click(fill);
+    expect(fills(primary())).toBe(true);
   });
 
   it('is no dialog, modal or not: nothing goes to the top layer, so nothing dims the page', () => {
