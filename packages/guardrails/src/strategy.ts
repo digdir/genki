@@ -73,7 +73,7 @@ export interface CustomRuleHooks {
 
 export interface GuardStrategyOptions {
   decisions?: boolean;
-  /** Keep the user's own text in the model-context notice: dev mode with content on only. */
+  /** Keep the project goal's text in the model-context notice: dev mode with content on only. */
   contextText?: boolean;
   describe?: (ctx: InvocationContext) => Promise<GuardInfo | undefined>;
   rules?: CustomRuleHooks;
@@ -612,8 +612,8 @@ export const guardStrategy = <C>(
     let held = '';
     let parts: Part[] | undefined;
 
-    // The user's context as an answer call got it, masked: for the audit log and trace, never a client.
-    const given = userContextItems(ctx.userContext, goal, masked, options.contextText === true);
+    // Only the project's goal, masked as an answer call got it: for the audit log and trace, never a client.
+    const given = projectGoalItems(goal, masked, options.contextText === true);
     const givenNotice = (): Emitted[] =>
       given.length > 0 && wasInstructed()
         ? [
@@ -793,25 +793,14 @@ export const guardStrategy = <C>(
   }
 };
 
-/** «Om deg» as plain lines, and what was learnt, one memory each; both empty when there is nothing. */
-export const userContextParts = (context: UserContext | undefined) => {
+/** «Om deg» and what was learnt, as plain lines; empty when there is nothing. */
+export const userContextText = (context: UserContext | undefined) => {
   const about = context?.about;
   const memories = context?.memories?.map((m) => m.trim()).filter(Boolean) ?? [];
-  const aboutText = [
+  return [
     about?.role?.trim() ? `Rolle: ${about.role.trim()}` : undefined,
     about?.subjects?.length ? `Fagområder: ${about.subjects.join(', ')}` : undefined,
     about?.note?.trim() ? `Om brukeren: ${about.note.trim()}` : undefined,
-  ]
-    .filter((line): line is string => Boolean(line))
-    .join('\n');
-  return { about: aboutText, memories };
-};
-
-/** «Om deg» and what was learnt, as plain lines; empty when there is nothing. */
-export const userContextText = (context: UserContext | undefined) => {
-  const { about, memories } = userContextParts(context);
-  return [
-    about || undefined,
     memories.length > 0
       ? `Husker fra tidligere tråder:\n${memories.map((m) => `- ${m}`).join('\n')}`
       : undefined,
@@ -820,23 +809,15 @@ export const userContextText = (context: UserContext | undefined) => {
     .join('\n');
 };
 
-/** «Om deg», each memory and the project's goal, typed and masked (ADR 0081, 0088). */
-export const userContextItems = (
-  context: UserContext | undefined,
+/** The project's goal, masked as the answer call got it: its length, and its text only when kept (ADR 0081). */
+export const projectGoalItems = (
   goal: string | undefined,
   masked: (text: string) => string,
   withText = false,
 ): ModelContextItem[] => {
-  const { about, memories } = userContextParts(context);
-  const item = (type: ModelContextItem['type'], raw: string): ModelContextItem => {
-    const text = masked(raw);
-    return { type, chars: text.length, ...(withText ? { text } : {}) };
-  };
-  return [
-    ...(about ? [item('about', about)] : []),
-    ...memories.map((m) => item('memory', m)),
-    ...(goal ? [item('project-goal', goal)] : []),
-  ];
+  if (!goal) return [];
+  const text = masked(goal);
+  return [{ type: 'project-goal', chars: text.length, ...(withText ? { text } : {}) }];
 };
 
 const userContextMark = /<(?=\/?(?:user_context|project_goal))/gi;

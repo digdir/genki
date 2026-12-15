@@ -127,7 +127,7 @@ export const contextItemsForTrace = (items: ModelContextItem[], content: boolean
         : item,
   );
 
-/** «about:1, memory:3, dataset:6», in the order the types were first given. */
+/** «project-goal:1, dataset:6, project-document:2», in the order the types were first given. */
 export const contextSummary = (events: Event[]) => {
   const counts = new Map<string, number>();
   for (const event of events)

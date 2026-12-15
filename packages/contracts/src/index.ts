@@ -147,10 +147,6 @@ export const kernelEventTypes = [...strategyEventTypes, ...kernelOwnedEventTypes
 export const modelContextKind = 'model-context';
 
 export const modelContextTypes = [
-  /** «Om deg»: the user's role, subjects and note. */
-  'about',
-  /** A fact the assistant learnt in an earlier thread. */
-  'memory',
   /** The goal of the project the thread is in. */
   'project-goal',
   /** An excerpt of a document in one of the service's datasets. */
@@ -174,7 +170,7 @@ export interface ModelContextItem {
   page?: number;
   /** The length of the text as the model got it, before any redaction for the log. */
   chars: number;
-  /** The user's own text as the model got it, masked, only when the platform keeps it; an excerpt never. */
+  /** The project goal as the model got it, masked, only when the platform keeps it; an excerpt never. */
   text?: string;
 }
 

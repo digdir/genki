@@ -82,7 +82,7 @@ const attr = (span: OtlpSpan | undefined, key: string) => {
 
 const personalNumber = '01017012345';
 const secretAnswer = 'Hemmelig svar om saken';
-const secretMemory = 'Husker at Kari jobber med saken';
+const secretGoal = 'Svar Kari om saken hennes';
 const keptDocument = '11111111-1111-4111-8111-111111111111';
 const ownDocument = '22222222-2222-4222-8222-222222222222';
 const kari: Principal = {
@@ -159,8 +159,7 @@ const run = async (
             data: {
               kind: modelContextKind,
               items: [
-                { type: 'about', chars: 15, text: 'Rolle: Rådgiver' },
-                { type: 'memory', chars: secretMemory.length, text: secretMemory },
+                { type: 'project-goal', chars: secretGoal.length, text: secretGoal },
                 {
                   type: 'dataset',
                   dataset: 'digdir/kudos',
@@ -502,49 +501,41 @@ describe('what the model got, in the trace', () => {
     const span = contextSpan(spans);
     expect(span?.parentSpanId).toBe(root?.spanId);
     expect(attr(span, 'genai.context.types')).toEqual([
-      'about',
-      'memory',
+      'project-goal',
       'dataset',
       'project-document',
       'own-document',
     ]);
-    expect(attr(span, 'genai.context.count')).toBe(5);
+    expect(attr(span, 'genai.context.count')).toBe(4);
     expect(attr(root, 'genai.context.summary')).toBe(
-      'about:1, memory:1, dataset:1, project-document:1, own-document:1',
+      'project-goal:1, dataset:1, project-document:1, own-document:1',
     );
     // A kept document's excerpt: its type and length only, never its ids or page.
     expect(items(span)).toEqual([
-      { type: 'about', chars: 15 },
-      { type: 'memory', chars: secretMemory.length },
+      { type: 'project-goal', chars: secretGoal.length },
       { type: 'dataset', dataset: 'digdir/kudos', document: 'd1', chunk: 'c1', page: 4, chars: 12 },
       { type: 'project-document', chars: 10 },
       { type: 'own-document', chars: 8 },
     ]);
     const raw = received.map((r) => r.raw).join('');
-    expect(raw).not.toContain(secretMemory);
+    expect(raw).not.toContain(secretGoal);
     expect(raw).not.toContain(keptDocument);
     expect(raw).not.toContain(ownDocument);
   });
 
-  it('sends the user’s text the run kept, and the ids of a project document, when the connection opts in to content', async () => {
+  it('sends the project goal’s text the run kept, and the ids of a project document, when the connection opts in to content', async () => {
     const { url, received } = await collector();
 
     await run({ content: true }, url);
 
     const given = items(contextSpan(received.flatMap((r) => r.spans)));
-    expect(given.map((i) => i.text)).toEqual([
-      'Rolle: Rådgiver',
-      secretMemory,
-      undefined,
-      undefined,
-      undefined,
-    ]);
-    expect(given[3]).toMatchObject({
+    expect(given.map((i) => i.text)).toEqual([secretGoal, undefined, undefined, undefined]);
+    expect(given[2]).toMatchObject({
       document: keptDocument,
       chunk: `${keptDocument}#0`,
       page: 2,
     });
-    expect(given[4]).toMatchObject({ document: ownDocument, chunk: `${ownDocument}#3` });
+    expect(given[3]).toMatchObject({ document: ownDocument, chunk: `${ownDocument}#3` });
   });
 
   it('sends no text of what the model got for a kept turn, also when content is on', async () => {
@@ -553,8 +544,8 @@ describe('what the model got, in the trace', () => {
     await run({ content: true }, url, false, undefined, undefined, async () => true);
 
     const raw = received.map((r) => r.raw).join('');
-    expect(attr(contextSpan(received.flatMap((r) => r.spans)), 'genai.context.count')).toBe(5);
-    expect(raw).not.toContain(secretMemory);
+    expect(attr(contextSpan(received.flatMap((r) => r.spans)), 'genai.context.count')).toBe(4);
+    expect(raw).not.toContain(secretGoal);
     expect(raw).not.toContain(keptDocument);
     expect(raw).not.toContain(ownDocument);
   });
