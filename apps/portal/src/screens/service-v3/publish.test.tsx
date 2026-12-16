@@ -527,6 +527,42 @@ describe('Publiser while the risk step is off', () => {
       await waitFor(() => expect(publishButton().getAttribute('aria-disabled')).toBeNull());
     },
   );
+
+  it(
+    'says the risk level is confirmed, and moves focus there, once its line is confirmed',
+    { timeout: 30000 },
+    async () => {
+      await publishing({ riskClass: 'limited', riskConfirmation: undefined });
+      const confirm = await screen.findByRole(
+        'button',
+        { name: /^Bekreft risikonivå/ },
+        { timeout: 12000 },
+      );
+      expect(screen.queryByText('Risikonivået er bekreftet.')).toBeNull();
+      fireEvent.click(confirm);
+      const done = await screen.findByText('Risikonivået er bekreftet.', {}, { timeout: 12000 });
+      expect(done.getAttribute('role')).toBe('status');
+      await waitFor(() => expect(document.activeElement).toBe(done));
+    },
+  );
+
+  it(
+    'asks for the risk level of a service with none, and keeps the choice in view after a pick',
+    { timeout: 30000 },
+    async () => {
+      await publishing({ riskClass: undefined, riskConfirmation: undefined });
+      fireEvent.click(
+        await screen.findByRole('radio', { name: 'Minimal risiko' }, { timeout: 12000 }),
+      );
+      await waitFor(() =>
+        expect(
+          (screen.getByRole('radio', { name: 'Minimal risiko' }) as HTMLInputElement).checked,
+        ).toBe(true),
+      );
+      expect(screen.getByRole('heading', { name: 'Risikonivå' })).toBeTruthy();
+      expect(screen.getByRole('radio', { name: 'Begrenset risiko' })).toBeTruthy();
+    },
+  );
 });
 
 describe('what the publish page says is missing', () => {

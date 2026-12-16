@@ -9,7 +9,7 @@ import {
   ValidationMessage,
 } from '@digdir/designsystemet-react';
 import { XMarkOctagonIcon } from '@navikt/aksel-icons';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BackLink } from '../../components/BackLink';
 import { BusyButton } from '../../components/BusyButton';
 import { audienceIds, offeredAudiences, riskClasses, withRisk } from '../../data/service-form';
@@ -65,6 +65,16 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const answerChanges = changes.filter(changesAnswers);
   const riskClass = definition.spec.riskClass;
   const riskStep = useFlag('riskStep');
+  // While the risk step is off, a service with no risk class still picks one here, and keeps the
+  // choice in view after the first pick.
+  const [askRiskFor, setAskRiskFor] = useState(() => (riskClass ? undefined : id));
+  if (!riskClass && askRiskFor !== id) setAskRiskFor(id);
+  const askRisk = askRiskFor === id;
+  const [riskConfirmedHere, setRiskConfirmedHere] = useState<string>();
+  const riskConfirmedRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (riskConfirmedHere === id) riskConfirmedRef.current?.focus();
+  }, [riskConfirmedHere, id]);
   const audience = (definition.spec.audience ?? []) as string[];
   const store = useQualityStore();
   const stale = measuredStale(store.comparison.stale, runNeeded, inUseVersion !== undefined);
@@ -177,7 +187,13 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
           ? {
               key: b.key,
               text: t('v3Publish.riskToConfirm', { level: setup.riskLevel ?? '' }),
-              action: { label: t('v3Publish.confirmRisk'), onClick: setup.confirmRisk },
+              action: {
+                label: t('v3Publish.confirmRisk'),
+                onClick: () => {
+                  setup.confirmRisk?.();
+                  setRiskConfirmedHere(id);
+                },
+              },
             }
           : {
               key: b.key,
@@ -301,12 +317,12 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
           <Heading level={2} data-size="xs" id="v3-publish-risk">
             {t('setupList.areaRisk')}
           </Heading>
-          {riskStep || !riskClass ? (
+          {riskStep || askRisk ? (
             <div className="stack-sm">
               <Heading level={3} data-size="2xs" id="v3-publish-risk-level">
                 {t('v3Publish.riskLevelTitle')}
               </Heading>
-              {setup.risk ?? (
+              {(riskStep ? setup.risk : null) ?? (
                 <>
                   <Fieldset aria-labelledby="v3-publish-risk-level">
                     {riskClasses.map((rc) => (
@@ -326,6 +342,10 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
                 </>
               )}
             </div>
+          ) : riskConfirmedHere === id ? (
+            <Paragraph data-size="sm" role="status" tabIndex={-1} ref={riskConfirmedRef}>
+              {t('v3Publish.riskConfirmed')}
+            </Paragraph>
           ) : null}
           <div className="stack-sm">
             <Heading level={3} data-size="2xs" id="v3-publish-audience">
