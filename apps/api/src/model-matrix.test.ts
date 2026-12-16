@@ -657,6 +657,34 @@ describe('the quality matrix at run time', () => {
 });
 
 describe('a test set with more cases than a run has case slots', () => {
+  it('refuses a matrix run when a test set it would use has a thread case, naming the cases', async () => {
+    const { platform, send, settled, deployments } = await boot(true, false);
+    await platform.evalStores.testSets.put(
+      parseTestSet({
+        ...testSet,
+        spec: {
+          ...testSet.spec,
+          cases: testSet.spec.cases.map((c) =>
+            c.id === 'o1' ? { ...c, thread: ['Hva gjelder saken?'] } : c,
+          ),
+        },
+      }),
+    );
+
+    const refused = await send(
+      'POST',
+      '/operator/quality/matrix/runs',
+      'operator',
+      { model: candidate, current, confirmedCostNok: 1000 },
+      { 'change-reason': reason },
+    );
+    await settled();
+
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toContain('cases o1 are threads of several turns');
+    expect(deployments).toEqual([]);
+  });
+
   it('runs each case exactly once in the matrix while the quota lookup is slower than a case', async () => {
     const { platform, runMatrix, send } = await boot(true, false, false, 30);
     const refusals = Array.from({ length: 9 }, (_, i) => ({
