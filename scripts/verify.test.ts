@@ -28,6 +28,7 @@ import {
   stampBase,
   stampFresh,
   testReporter,
+  testWorkers,
   typeAwareLint,
   verifySteps,
   vitestWorkers,
@@ -647,6 +648,50 @@ describe('the vitest workers', () => {
     expect(vitestWorkers(3.5, 10)).toBe(6);
     expect(vitestWorkers(9.2, 10)).toBe(1);
     expect(vitestWorkers(40, 10)).toBe(1);
+  });
+});
+
+describe('the vitest workers set with GENKI_VERIFY_WORKERS', () => {
+  it('leaves the count to the load when the variable is unset or empty', () => {
+    for (const value of [undefined, '', '  ']) {
+      const workers = testWorkers(value, 19.1, 16);
+      expect(workers).toEqual({ count: 1, line: 'load 19.1 on 16 cores: 1 vitest worker(s)' });
+    }
+  });
+
+  it('uses a positive integer instead of the load, and says so in the line', () => {
+    expect(testWorkers('8', 19.1, 16)).toEqual({
+      count: 8,
+      line: 'load 19.1 on 16 cores: 8 vitest worker(s) from GENKI_VERIFY_WORKERS=8',
+    });
+    expect(testWorkers(' 4 ', 0, 16).count).toBe(4);
+  });
+
+  it('holds the count to one per core but one', () => {
+    expect(testWorkers('40', 19.1, 16)).toEqual({
+      count: 15,
+      line: 'load 19.1 on 16 cores: 15 vitest worker(s) from GENKI_VERIFY_WORKERS=40 (at most one per core but one)',
+    });
+    expect(testWorkers('15', 0, 16).count).toBe(15);
+  });
+
+  it('holds the count to at least one, even on one core', () => {
+    expect(testWorkers('1', 19.1, 16).count).toBe(1);
+    expect(testWorkers('3', 0, 1)).toEqual({
+      count: 1,
+      line: 'load 0.0 on 1 cores: 1 vitest worker(s) from GENKI_VERIFY_WORKERS=3 (at most one per core but one)',
+    });
+  });
+
+  it('falls back to the load with a note when the value is not a positive integer', () => {
+    for (const value of ['0', '-2', '2.5', 'four', '8x', '1e3']) {
+      const workers = testWorkers(value, 3.5, 10);
+      expect(workers.count).toBe(6);
+      expect(workers.line).toBe('load 3.5 on 10 cores: 6 vitest worker(s)');
+      expect(workers.note).toBe(
+        `GENKI_VERIFY_WORKERS=${JSON.stringify(value)} is not a positive integer, so the load sets the count.`,
+      );
+    }
   });
 });
 

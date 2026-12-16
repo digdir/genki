@@ -349,6 +349,32 @@ export const touchesAdrs = (paths: string[]) =>
 export const vitestWorkers = (load: number, cores: number) =>
   Math.max(1, Math.min(cores - 1, Math.floor(cores - load)));
 
+export const workersVariable = 'GENKI_VERIFY_WORKERS';
+
+export type Workers = { count: number; line: string; note?: string };
+
+// A positive integer in GENKI_VERIFY_WORKERS replaces the load-based count, held to 1..cores-1.
+export const testWorkers = (value: string | undefined, load: number, cores: number): Workers => {
+  const onLoad = `load ${load.toFixed(1)} on ${cores} cores`;
+  const asked = value?.trim() ?? '';
+  if (/^\d+$/.test(asked) && Number(asked) >= 1) {
+    const count = Math.max(1, Math.min(cores - 1, Number(asked)));
+    const held = count === Number(asked) ? '' : ' (at most one per core but one)';
+    return {
+      count,
+      line: `${onLoad}: ${count} vitest worker(s) from ${workersVariable}=${asked}${held}`,
+    };
+  }
+  const count = vitestWorkers(load, cores);
+  const line = `${onLoad}: ${count} vitest worker(s)`;
+  if (!asked) return { count, line };
+  return {
+    count,
+    line,
+    note: `${workersVariable}=${JSON.stringify(value)} is not a positive integer, so the load sets the count.`,
+  };
+};
+
 export const testReporter = './scripts/verify-reporter.ts';
 
 // Type-aware rules read other files, so a cached pass can hide a new error; these files lint without the cache.
@@ -639,9 +665,11 @@ const main = () => {
     }
     // The load right before the tests, after the static steps, is what they run under.
     const [load = 0] = loadavg();
-    const maxWorkers = vitestWorkers(load, cores);
-    const step = verifySteps({ ...plan, maxWorkers }).find((s) => s.name === 'tests') ?? planned;
-    console.log(`\nload ${load.toFixed(1)} on ${cores} cores: ${maxWorkers} vitest worker(s)`);
+    const workers = testWorkers(process.env[workersVariable], load, cores);
+    const step =
+      verifySteps({ ...plan, maxWorkers: workers.count }).find((s) => s.name === 'tests') ??
+      planned;
+    console.log(`\n${[workers.note, workers.line].filter(Boolean).join('\n')}`);
     const settled = runTests(reportPath(root), step, (s, env) => spawnStep(root, s, env));
     if ('fail' in settled) fail(`tests. ${settled.fail}. ${rerunHint(step)}`);
     else passedOnRerun.push(...settled.passedOnRerun);
