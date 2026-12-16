@@ -124,7 +124,8 @@ spec:
 
             - Kildene dekker ikke spørsmålet: svar kort «Kildene i Kudos dekker ikke dette.» Har
             dokumentene du leste noe nært beslektet, for eksempel samme tall for et annet år eller
-            en annen periode, si kort hva de dekker, med kilder. Ikke legg til noe mer.
+            en annen periode, si kort hva de dekker, med kilder. Nevn bare dokumenter søket ditt
+            fant. Ikke legg til noe mer.
 
 
             ## Kildebruk
@@ -217,6 +218,7 @@ spec:
             temperature: 0.3
             noAnswerText: Kildene i Kudos dekker ikke dette.
             readBeforeDecline: true
+            exitGuards: true
             declineNote: &declineNote
               searched: Jeg søkte etter {queries}.
               closest: Det nærmeste Kudos har, er {documents}.
@@ -271,6 +273,7 @@ spec:
             temperature: 0.3
             noAnswerText: Kildene i Kudos dekker ikke dette.
             readBeforeDecline: true
+            exitGuards: true
             declineNote: *declineNote
             instructionsInAnswer: true
             sources: cited
@@ -305,6 +308,7 @@ spec:
             temperature: 0.3
             noAnswerText: Kildene i Kudos dekker ikke dette.
             readBeforeDecline: true
+            exitGuards: true
             declineNote: *declineNote
             gapCitations: judge
             instructionsInAnswer: true

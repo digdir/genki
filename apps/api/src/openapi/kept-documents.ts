@@ -1,12 +1,11 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
 import { keptRefusals } from '@genai/jobs';
-import {
-  keptCapType,
-  keptLoginsOnlyType,
-  keptUnavailableType,
-  uploadEncryptedType,
-} from '../kept-documents.js';
 import { guestEndedType } from '../app-guests.js';
+
+export const keptLoginsOnlyType = 'urn:genai:problem:kept-documents-logins-only';
+export const uploadEncryptedType = 'urn:genai:problem:upload-encrypted';
+export const keptUnavailableType = 'urn:genai:problem:kept-documents-unavailable';
+export const keptCapType = 'urn:genai:problem:kept-documents-cap';
 
 const Problem = z
   .object({
