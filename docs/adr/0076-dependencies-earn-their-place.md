@@ -27,8 +27,10 @@ The fewer packages we carry, the fewer updates wait, the fewer advisories reach 
 - Built with this record: `prettier` left `@genai/block-export`, which now writes indented code itself (`needs no third-party package at run time` in `packages/block-export/src/react-export.test.ts`); `motion` left `@genai/docs-site` for CSS transitions and `useExitThenEnter`; `globals` left the ESLint config for a four-name map. `framer-motion`, `motion`, `motion-dom`, `motion-utils` and `globals` are gone from the lock file.
 - Built alongside it: our own model HTTP client replaced the OpenAI and Anthropic SDKs (#1177).
 - Built in #1179: the API builds theme CSS from genki's own template without the Designsystemet CLI at run time, so `@digdir/designsystemet` is a dev dependency of the API only (ADR 0063).
+- Built in the image trims: the API and worker image installs with `--omit=optional`, so the `@napi-rs/canvas` binary that pdf.js only needs for rendering is gone; PDF text extraction without it is held by `packages/providers-documents/src/pdf-without-canvas.test.ts`.
 - Not built yet, tracked in issue #1174: a look at `dependency-cruiser` and `hyparquet-compressors`, and a dependency review check in CI.
 
 ## Verified by
 
 - The block export needs no third-party package at run time: `packages/block-export/src/react-export.test.ts` "needs no third-party package at run time"
+- PDF text extraction works without the optional canvas package: `packages/providers-documents/src/pdf-without-canvas.test.ts` "reads the text layer of a PDF with a bitmap Type3 font, whose glyphs pdf.js draws with DOMMatrix"
