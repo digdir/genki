@@ -695,7 +695,7 @@ describe('the next step after Oppsett', () => {
     },
   );
 
-  it('counts a trial in the service log as tried', async () => {
+  it('counts a completed trial in the service log as tried', async () => {
     const page = vi.fn(async () => ({ data: [], total: 1, limit: 1, offset: 0 }));
     const api = { serviceTabs: { taskPage: page } } as unknown as ApiClient;
     const { result } = renderHook(() =>
@@ -704,9 +704,42 @@ describe('the next step after Oppsett', () => {
     await waitFor(() => expect(result.current).toBe(true));
     expect(page).toHaveBeenCalledWith(
       '999888777',
-      { service: 'logget', origin: 'playground', limit: 1, offset: 0 },
+      { service: 'logget', origin: 'playground', status: 'completed', limit: 1, offset: 0 },
       expect.anything(),
     );
+  });
+
+  it('moves focus into the try pane from Prøv tjenesten, and back to the button when the pane closes', async () => {
+    await openNeverPublished('fokus-proving');
+    await serviceTabs();
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    const button = await within(head).findByRole('button', { name: 'Prøv tjenesten' });
+    button.focus();
+    fireEvent.click(button);
+    const rail = await screen.findByRole('complementary', { name: 'Assistent' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(rail).getByRole('tab', { name: 'Prøv tjenesten' }),
+      ),
+    );
+    fireEvent.click(within(rail).getByRole('button', { name: 'Lukk' }));
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
+  it('puts focus on the publish step when Gå til publisering at the end of Oppsett opens it', async () => {
+    triedOnce('fokus-publisering');
+    await openNeverPublished('fokus-publisering');
+    await serviceTabs();
+    const link = await within(await endOfSetup()).findByRole('link', {
+      name: 'Gå til publisering',
+    });
+    link.focus();
+    act(() => {
+      window.location.hash = link.getAttribute('href') as string;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    const title = await screen.findByRole('heading', { level: 2, name: /^Publiser / });
+    await waitFor(() => expect(document.activeElement).toBe(title));
   });
 
   it('a published service ends Oppsett with no next step', async () => {

@@ -25,7 +25,7 @@ export const nextStepOf = ({
         ? { kind: 'publish', href: publishHref }
         : undefined;
 
-/** Whether anyone has tried the service: an answer in this session, or a trial in its log. */
+/** Whether anyone has tried the service: an answer in this session, or a completed trial in its log. */
 export const useTried = (
   service: { api: ApiClient; tenant: string; id: string; live: boolean },
   on: boolean,
@@ -39,7 +39,11 @@ export const useTried = (
     async (signal) =>
       on && live
         ? api.serviceTabs
-            .taskPage(tenant, { service: id, origin: 'playground', limit: 1, offset: 0 }, signal)
+            .taskPage(
+              tenant,
+              { service: id, origin: 'playground', status: 'completed', limit: 1, offset: 0 },
+              signal,
+            )
             .then((page) => page.total > 0)
             .catch(() => false)
         : false,
@@ -60,7 +64,7 @@ export const SetupNextStep = ({ step }: { step: NextStep }) => {
   return (
     <div className="v3-setup-next">
       {step.kind === 'try' ? (
-        <Button variant="primary" onClick={() => rail.show('try')}>
+        <Button variant="primary" onClick={() => rail.show('try', { focus: true })}>
           {label}
         </Button>
       ) : (

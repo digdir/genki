@@ -168,8 +168,14 @@ export const ServiceV3Page = ({
     clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlighted(''), 1000);
   }, []);
+  const focusPane = useRef(false);
+  const opener = useRef<Element | null>(null);
   const show = useCallback(
-    (next: RailPane) => {
+    (next: RailPane, { focus = false }: { focus?: boolean } = {}) => {
+      if (focus) {
+        focusPane.current = true;
+        opener.current = document.activeElement;
+      }
       setRun(undefined);
       setPane(next);
       setOpen(true);
@@ -178,18 +184,22 @@ export const ServiceV3Page = ({
   );
   const launcher = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(open);
-  const openedByLauncher = useRef(false);
   useEffect(() => {
     if (open) markLauncherIntroSeen();
-    if (wasOpen.current && !open) launcher.current?.focus();
-    if (!wasOpen.current && open && openedByLauncher.current)
+    if (wasOpen.current && !open) {
+      const back = opener.current;
+      opener.current = null;
+      if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus();
+      else launcher.current?.focus();
+    }
+    if (open && focusPane.current)
       document
         .getElementById(`v3-rail-${routeId}`)
         ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
         ?.focus();
-    openedByLauncher.current = false;
+    focusPane.current = false;
     wasOpen.current = open;
-  }, [open, routeId]);
+  }, [open, pane, routeId]);
   const close = useCallback(() => setOpen(false), [setOpen]);
   const startImprove = base.assistant.startImprove;
   const definitionRef = useRef(base.definition);
@@ -320,7 +330,7 @@ export const ServiceV3Page = ({
               !nextStep
                 ? undefined
                 : nextStep.kind === 'try'
-                  ? { label: nextLabel(nextStep), onClick: () => show('try') }
+                  ? { label: nextLabel(nextStep), onClick: () => show('try', { focus: true }) }
                   : { label: nextLabel(nextStep), href: nextStep.href }
             }
             more={more}
@@ -368,13 +378,7 @@ export const ServiceV3Page = ({
         }
       />
       {!open && !publish ? (
-        <AssistantLauncher
-          ref={launcher}
-          onOpen={() => {
-            openedByLauncher.current = true;
-            show('try');
-          }}
-        />
+        <AssistantLauncher ref={launcher} onOpen={() => show('try', { focus: true })} />
       ) : null}
     </ServiceV3Provider>
   );
