@@ -457,7 +457,7 @@ describe('final verification', () => {
     const out = await run({
       registry,
       tools: ['register@1'],
-      config: { ...finalConfig(), tools: ['rag@1', 'register@1'] },
+      config: { ...finalConfig({ noToolCallRetry: false }), tools: ['rag@1', 'register@1'] },
       scripts: {
         primary: {
           loop: [

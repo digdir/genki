@@ -64,6 +64,7 @@ import {
   remainingBudgetNote,
   type AnswerLanguage,
   noToolCallNudge,
+  planTextNudge,
   readBeforeAnswerNudge,
   readBeforeDeclineNudge,
   readUnreadHitsNudge,
@@ -84,6 +85,7 @@ import {
   soundsLikeRefusal,
 } from './citation-backfill.js';
 import { attachedChunks, attachedNote } from './attached.js';
+import { writesPlan } from './plan-text.js';
 import {
   isLookup,
   lookupRecord,
@@ -324,7 +326,8 @@ export const agentLoopConfig = z.strictObject({
   effort: z.enum(efforts).optional(),
   continueCutAnswers: z.boolean().optional(),
   evaluatorTemperature: z.number().min(0).max(2).meta({ 'x-fallback': 0 }).optional(),
-  noToolCallRetry: z.boolean().optional(),
+  // On for a service with a dataset unless set to false (#1652).
+  noToolCallRetry: z.boolean().meta({ 'x-fallback': true }).optional(),
   noAnswerText: z.string().min(1).max(500).optional(),
   readBeforeDecline: z.boolean().optional(),
   declineNote: z
@@ -1129,6 +1132,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     let lastIteration = 0;
     let readNudges = 0;
     let planNudges = 0;
+    let planTextNudges = 0;
+    // The answer the range-read hint followed, kept when the next turn makes no tool call (#1652).
+    let beforeHint: string | undefined;
     let draftRepairs = 0;
     let writeFailed = false;
     let writeError: string | undefined;
@@ -1283,13 +1289,21 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       ) {
         // An answer before any search comes from the model's own knowledge.
         const cutOff = turn.toolCalls.length > 0;
+        if (!cutOff && beforeHint !== undefined) {
+          answer = beforeHint;
+          if (!blank(answer)) yield { type: 'kernel.part.delta', data: { text: answer } };
+          fallbackMessages = toolSources.length ? messages : initialMessages;
+          finalized = true;
+          break;
+        }
+        // A lookup can answer, but it cannot show that the datasets lack the answer.
+        const lookedUp =
+          citesToolSource(turn.content) || workspace.sourceFactsRead || workspace.serviceFactsRead;
         const guard =
-          Boolean(settings.noToolCallRetry) &&
+          (settings.noToolCallRetry ?? true) &&
           Boolean(searchable) &&
           workspace.searches.length === 0 &&
-          !citesToolSource(turn.content) &&
-          !workspace.sourceFactsRead &&
-          !workspace.serviceFactsRead &&
+          (cutOff || !lookedUp || soundsLikeRefusal(turn.content)) &&
           (cutOff || !(await isSmallTalk(query)));
         if (guard && workspace.noToolCallRetries < 2 && !outOfTime()) {
           workspace.noToolCallRetries += 1;
@@ -1297,6 +1311,25 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             ? [...messages, { role: 'system', content: cutOffToolCallNudge }]
             : [...messages, assistant, { role: 'system', content: noToolCallNudge }];
           continue;
+        }
+        // A plan or a tool call written as text never goes to the user as the answer.
+        const planText =
+          !cutOff &&
+          writesPlan(
+            turn.content,
+            toolSpecs.map((t) => t.name),
+          );
+        if (planText && planTextNudges < 2 && iteration < toolRounds - 1 && !outOfTime()) {
+          planTextNudges += 1;
+          messages = [...messages, assistant, { role: 'system', content: planTextNudge }];
+          continue;
+        }
+        if (planText) {
+          if (workspace.readChunkIds().size > 0 || toolSources.length) break;
+          answer = noAnswerIn(language) ?? honestMisses[language];
+          yield { type: 'kernel.part.delta', data: { text: answer } };
+          finalized = true;
+          break;
         }
         const planOpen = cutOff || guard || outOfTime() ? [] : planWaits();
         if (planOpen.length) {
@@ -1357,6 +1390,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             (r) => r.mode === 'doc-range' && r.document === suggested?.document,
           );
           if (suggested && !rangeRead && !outOfTime()) {
+            beforeHint = turn.content;
             const content = rangeReadHintText(suggested).trim();
             messages = [...messages, assistant, { role: 'system', content }];
             continue;
@@ -1378,6 +1412,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           type: 'kernel.notice',
           data: { event: 'agent/thinking', iteration, reasoning: recorded(turn.content) },
         };
+      beforeHint = undefined;
       // Apply the previous turn's read check before this turn's tools and gates.
       const checkedFirst = await applyReadCheck();
       if (checkedFirst) yield checkedFirst;

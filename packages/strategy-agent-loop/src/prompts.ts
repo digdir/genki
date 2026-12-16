@@ -421,6 +421,9 @@ export const questionLanguage = (text: string, fallback: unknown = 'nb'): Answer
 export const noToolCallNudge =
   'You produced a response WITHOUT searching the knowledge base. You must answer ONLY from retrieved documents, never from prior knowledge — so you MUST search FIRST. Emit an actual search tool call now; do not answer from memory and do not write the query as prose, pseudo-code, a `[SEARCH]` block, or `<tool_code>`.';
 
+export const planTextNudge =
+  'Your reply said what you will do next, or wrote a tool call as text, instead of making the call. A reply without a tool call goes to the user as the final answer. If you need a tool, call it now as an actual tool call. If you have what you need, write the final answer now, without saying what you will do.';
+
 export const answerInstructionsLead =
   'The service gave these instructions to the agent that searched. Follow what they say about the content, the sources and the form of the answer. You have no tools, so leave out what they say about searching or calling tools.';
 

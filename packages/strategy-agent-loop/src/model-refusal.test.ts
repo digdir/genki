@@ -9,6 +9,7 @@ import {
   readSignal,
   result,
   run,
+  searchRuleOff,
 } from './harness.test-utils.js';
 
 const refused = (category?: string): ChatResult => ({
@@ -122,6 +123,7 @@ describe('a model refusal', () => {
 
   it('treats a refused fallback call as a refusal', async () => {
     const out = await run({
+      config: searchRuleOff,
       scripts: { primary: { loop: [() => result('')], final: refused('general_harms') } },
     });
 
@@ -219,6 +221,7 @@ describe('a model refusal', () => {
 
   it('keeps text the model wrote before it refused, as today', async () => {
     const out = await run({
+      config: searchRuleOff,
       scripts: {
         primary: { loop: [() => ({ ...refused('cyber'), content: 'Første del av svaret.' })] },
       },

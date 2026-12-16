@@ -10,6 +10,7 @@ import {
   result,
   retrieval,
   run,
+  searchRuleOff,
 } from './harness.test-utils.js';
 import { friendlyToolName, informative, plainToolMarkers, toolCiteNote } from './tool-sources.js';
 
@@ -86,6 +87,7 @@ describe('tool results as sources', () => {
   it('tool sources cannot be forged by the model citing a number it was never given', async () => {
     const out = await askTool(
       'Digdir ligger under Digitaliseringsdepartementet [T2]. Det er sant [3].',
+      { noToolCallRetry: false },
     );
 
     expect(out.text).toBe('Digdir ligger under Digitaliseringsdepartementet. Det er sant [3].');
@@ -105,7 +107,7 @@ describe('tool results as sources', () => {
     const out = await run({
       registry: registry(),
       tools: ['register@1'],
-      config: { ...baseConfig, tools: ['rag@1', 'register@1'] },
+      config: { ...searchRuleOff, tools: ['rag@1', 'register@1'] },
       scripts: {
         primary: {
           loop: [() => result('', [call('register', { unit: 'Digdir' })]), () => result('')],
@@ -140,7 +142,7 @@ describe('tool results as sources', () => {
     const out = await run({
       registry: echo,
       tools: ['register@1'],
-      config: { ...baseConfig, tools: ['rag@1', 'register@1'] },
+      config: { ...searchRuleOff, tools: ['rag@1', 'register@1'] },
       scripts: {
         primary: {
           loop: [() => result('', [call('register', { unit: 'Digdir' })]), () => result('')],
@@ -218,7 +220,7 @@ const echoRun = (output: string) =>
       run: async () => ({ parts: [{ mime: 'text/plain', body: { kind: 'text', text: output } }] }),
     }),
     tools: ['echo@1'],
-    config: { ...baseConfig, tools: ['rag@1', 'echo@1'] },
+    config: { ...searchRuleOff, tools: ['rag@1', 'echo@1'] },
     scripts: {
       primary: {
         loop: [

@@ -329,6 +329,12 @@ export const baseConfig: AgentLoopRuntimeConfig = {
   model: { primary: 'primary', fallback: 'fallback', tenant: '991825827' },
 };
 
+// For a test of something else that answers without searching: the search rule is on by default (#1652).
+export const searchRuleOff: AgentLoopRuntimeConfig = {
+  ...baseConfig,
+  strategy: { ...baseConfig.strategy, noToolCallRetry: false },
+};
+
 export const run = async (opts: {
   scripts: Record<string, Script>;
   retrieval?: AgentRetrieval;

@@ -6,6 +6,7 @@ import {
   result,
   retrieval,
   run,
+  searchRuleOff,
   toolMessages,
 } from './harness.test-utils.js';
 
@@ -168,9 +169,11 @@ describe('agent loop with caller filters', () => {
 
   it('marks an answer that found nothing and cites nothing with a structured no-answer flag', async () => {
     const empty = await run({
+      config: searchRuleOff,
       scripts: { primary: { loop: [() => result('Jeg fant ikke noe om dette i dokumentene.')] } },
     });
     const answered = await run({
+      config: searchRuleOff,
       scripts: { primary: { loop: [() => result('Svaret er 42.')] } },
     });
 

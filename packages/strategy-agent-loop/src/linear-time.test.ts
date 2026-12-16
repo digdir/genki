@@ -10,6 +10,7 @@ import { declineOnly, keepsTheDraft, soundsLikeRefusal } from './citation-backfi
 import { questionLanguage } from './prompts.js';
 import { searchFailures } from './tools.js';
 import { gapBlocks, pageMention } from './citation-gaps.js';
+import { writesPlan } from './plan-text.js';
 
 const quickly = (run: () => unknown) => {
   const started = performance.now();
@@ -128,5 +129,20 @@ describe('answer cleanup on adversarial input', () => {
     expect(quickly(() => sentenceUnits('jf. '.repeat(30_000)))).toBeLessThan(1000);
     expect(quickly(() => sentenceUnits('| --- '.repeat(30_000)))).toBeLessThan(1000);
     expect(quickly(() => sentenceUnits('a.\n'.repeat(30_000)))).toBeLessThan(1000);
+  });
+
+  it('matches the plan pattern in linear time', () => {
+    const tools = ['search', 'read_chunks'];
+    for (const attack of [
+      'jeg vil '.repeat(30_000),
+      `jeg vil ${'nå '.repeat(100_000)}x`,
+      'la meg '.repeat(30_000),
+      'i will '.repeat(30_000),
+      `vil jeg ${'a '.repeat(100_000)}`,
+      'read_chunks'.repeat(30_000),
+      '```search'.repeat(30_000),
+      ` ${'x'.repeat(200_000)}`,
+    ])
+      expect(quickly(() => writesPlan(attack, tools))).toBeLessThan(1000);
   });
 });

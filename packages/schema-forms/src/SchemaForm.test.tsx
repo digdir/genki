@@ -74,6 +74,15 @@ describe('widgets', () => {
     expect(last(spy)).toEqual({ on: true });
   });
 
+  it('shows an unset switch as its platform default, and stores false when it is turned off', () => {
+    const spy = vi.fn();
+    render(<Harness schema={one('on', { type: 'boolean', 'x-fallback': true })} onValue={spy} />);
+    const toggle = screen.getByRole('switch', { name: /Felt/ }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    expect(last(spy)).toEqual({ on: false });
+  });
+
   it('select widget shows enum labels and offers the default when the field is optional', () => {
     const spy = vi.fn();
     render(

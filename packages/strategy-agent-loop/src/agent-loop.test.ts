@@ -22,6 +22,7 @@ import {
   result,
   retrieval,
   run,
+  searchRuleOff,
   systemMessages,
   toolMessages,
 } from './harness.test-utils.js';
@@ -410,8 +411,8 @@ describe('agent-loop strategy', () => {
     ],
   };
 
-  it('passes a direct answer through unless the service requires a search', async () => {
-    const plain = await run({ scripts: { primary: memory } });
+  it('passes a direct answer through when the service turns the search rule off', async () => {
+    const plain = await run({ config: searchRuleOff, scripts: { primary: memory } });
 
     expect(plain.text).toBe('Brunost lages av myse.');
     expect(plain.loops).toHaveLength(1);

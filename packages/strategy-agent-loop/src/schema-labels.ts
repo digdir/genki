@@ -50,7 +50,7 @@ const nb = {
   evaluatorTemperature: { label: 'Temperatur for egenvurderingen' },
   noToolCallRetry: {
     label: 'Krev søk før svar',
-    help: 'Svarer modellen på et spørsmål uten å søke, bes den søke inntil to ganger. Gjør den det ikke, blir svaret at kildene ikke dekker spørsmålet. Et oppfølgingsspørsmål kan bygge på samtalen og slipper gjennom etter det. Hilsener og spørsmål om hva tjenesten kan hjelpe med besvares som vanlig.',
+    help: 'På som standard for en tjeneste med datasett. Svarer modellen på et spørsmål uten å søke i datasettene, bes den søke inntil to ganger. Gjør den det ikke, blir svaret at kildene ikke dekker spørsmålet. Et avslag etter bare oppslag i andre verktøy, som Enhetsregisteret, gir også beskjed om å søke. Et oppfølgingsspørsmål kan bygge på samtalen og slipper gjennom etter det. Hilsener og spørsmål om hva tjenesten kan hjelpe med besvares som vanlig.',
   },
   readBeforeDecline: {
     label: 'Les før avslag',
@@ -202,7 +202,7 @@ const en: Record<keyof typeof nb, LabelText> = {
   evaluatorTemperature: { label: 'Temperature for the self-check' },
   noToolCallRetry: {
     label: 'Require a search before answering',
-    help: 'When the model answers a question without searching, it is asked to search, up to twice. If it still does not, the answer is that the sources do not cover the question. A follow-up may rest on the conversation and passes after that. Greetings and questions about what the service can help with are answered as usual.',
+    help: 'On by default for a service with a dataset. When the model answers a question without searching the datasets, it is asked to search, up to twice. If it still does not, the answer is that the sources do not cover the question. A decline after only lookups in other tools, such as the Central Coordinating Register, is also asked to search. A follow-up may rest on the conversation and passes after that. Greetings and questions about what the service can help with are answered as usual.',
   },
   readBeforeDecline: {
     label: 'Read before declining',

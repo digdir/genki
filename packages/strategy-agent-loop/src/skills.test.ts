@@ -7,6 +7,7 @@ import {
   readSignal,
   result,
   run,
+  searchRuleOff,
   toolMessages,
 } from './harness.test-utils.js';
 import {
@@ -36,7 +37,7 @@ const ungated = { ...baseConfig.strategy, ablate: [...ablatableStages] };
 describe('agent-loop skills', () => {
   it('use_skill returns the pinned instructions', async () => {
     const out = await run({
-      config: { ...baseConfig, skills: [klarsprak(2, 'Bruk korte setninger. Versjon 2.')] },
+      config: { ...searchRuleOff, skills: [klarsprak(2, 'Bruk korte setninger. Versjon 2.')] },
       scripts: {
         primary: {
           loop: [
@@ -242,7 +243,11 @@ describe('agent-loop skills', () => {
 
   it('restarts empty-answer recovery from the first messages after a skill load', async () => {
     const out = await run({
-      config: { ...baseConfig, skills: [skill], strategy: { maxIterations: 3 } },
+      config: {
+        ...baseConfig,
+        skills: [skill],
+        strategy: { maxIterations: 3, noToolCallRetry: false },
+      },
       scripts: {
         primary: {
           loop: [() => result('', [call('use_skill', { name: skill.name })]), () => result('')],

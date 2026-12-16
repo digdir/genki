@@ -149,7 +149,7 @@ const ToggleWidget = (p: WidgetProps) => (
       name={p.path}
       label={p.label}
       {...(p.help || p.note ? { description: [p.help, p.note].filter(Boolean).join(' ') } : {})}
-      checked={p.value === true}
+      checked={p.value === undefined ? p.schema['x-fallback'] === true : p.value === true}
       disabled={p.disabled || p.readOnly}
       onChange={(e) => p.onChange(e.target.checked)}
     />

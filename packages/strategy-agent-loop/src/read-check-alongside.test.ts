@@ -366,7 +366,7 @@ describe('the range-read hint after a read check', () => {
     expect(toolMessages(out.loops[3]).join('\n')).not.toContain(hintFor('d1'));
   });
 
-  it('reaches a turn that answers without a tool call, which then gets one more turn', async () => {
+  it('reaches a turn that answers without a tool call, and keeps that answer when the next turn makes no call', async () => {
     const out = await run({
       scripts: {
         primary: {
@@ -383,7 +383,7 @@ describe('the range-read hint after a read check', () => {
 
     expect(out.loops).toHaveLength(4);
     expect(out.loops[3]?.messages.map((m) => m.content).join('\n')).toContain(hintFor('d1'));
-    expect(out.text).toBe('Ferdig.');
+    expect(out.text).toBe('Svar uten mer.');
   });
 
   it('lets a turn that answers without a tool call end the run when the check found no gap', async () => {
