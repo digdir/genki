@@ -28,9 +28,13 @@ The fewer packages we carry, the fewer updates wait, the fewer advisories reach 
 - Built alongside it: our own model HTTP client replaced the OpenAI and Anthropic SDKs (#1177).
 - Built in #1179: the API builds theme CSS from genki's own template without the Designsystemet CLI at run time, so `@digdir/designsystemet` is a dev dependency of the API only (ADR 0063).
 - Built in the image trims: the API and worker image installs with `--omit=optional`, so the `@napi-rs/canvas` binary that pdf.js only needs for rendering is gone; PDF text extraction without it is held by `packages/providers-documents/src/pdf-without-canvas.test.ts`.
-- Not built yet, tracked in issue #1174: a look at `dependency-cruiser` and `hyparquet-compressors`, and a dependency review check in CI.
+- Built with the Renovate gates: CI's `deps` job runs GitHub's dependency review on every pull request and fails on a moderate or worse advisory, and `check` waits for it. Renovate leaves the root `overrides` alone, groups runtime and dev updates apart, and opens a security update at once. The hourly Renovate watch also lists Dependabot alerts past their target (critical 6 hours, high 48 hours, medium 2 weeks, low 4 weeks), read with the workflow token's `vulnerability-alerts: read`; on a 403 it skips the alerts and says so in its log.
+- Not built yet, tracked in issue #1174: a look at `dependency-cruiser`.
 
 ## Verified by
 
 - The block export needs no third-party package at run time: `packages/block-export/src/react-export.test.ts` "needs no third-party package at run time"
 - PDF text extraction works without the optional canvas package: `packages/providers-documents/src/pdf-without-canvas.test.ts` "reads the text layer of a PDF with a bitmap Type3 font, whose glyphs pdf.js draws with DOMMatrix"
+- A pull request that adds a vulnerable dependency fails CI: `scripts/ci-scope.test.ts` "reviews the dependencies a pull request adds and fails on a moderate or worse advisory"
+- Renovate leaves the root overrides alone: `scripts/renovate-config.test.ts` "leaves the root overrides alone"
+- An overdue alert opens the Renovate issue: `scripts/renovate-watch.test.ts` "opens the issue for an overdue alert even when no pull request is stuck"
