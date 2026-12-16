@@ -13,12 +13,7 @@ export interface InexactListingDeps {
   log: (msg: string, fields: Record<string, unknown>) => void;
 }
 
-/**
- * Warns for each run that ends its pipeline's third inexact listing in a row (issue 1656): such a
- * listing deletes nothing, so an act its source repealed stays until a listing is exact again. Only
- * succeeded runs with a listing count; failed and cancelled ones are skipped, and an exact run ends
- * the row.
- */
+/** Warns when a run ends its pipeline's third inexact listing in a row, which deleted nothing (issue 1656). */
 export const warnInexactListings = async (
   deps: InexactListingDeps,
   ended: IngestionExecution[],

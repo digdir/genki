@@ -56,11 +56,7 @@ export interface Listing<Loaded = SourceDocument> {
   documents(): AsyncIterable<ListedDocument>;
   /** After `documents()` is read: every page came back without error and any total matched. */
   complete(): boolean;
-  /**
-   * After `documents()` is read: the run may write new records only, and keeps every changed record
-   * as it is, because the source's own lists disagreed with each other (issue 1656). Without it an
-   * incomplete listing still writes new and changed records.
-   */
+  /** After `documents()` is read: the run writes new records only and keeps changed ones (issue 1656). */
   newOnly?(): boolean;
   /** A source document to convert and chunk, or for a copy, one with its chunks as they are (#366). */
   load(record: Record<string, unknown>): Promise<Loaded>;
@@ -124,7 +120,6 @@ const missesBeforeDelete: Record<DeleteRule, number> = { listed: 2, crawled: 3, 
  * Compares a listing with the records its pipeline owns (ADR 0042, "Ingestion runs"). A new id, a
  * changed file hash or metadata hash, or a record its generation does not hold at its current
  * change is processed; any other listed record is only seen. An incomplete listing deletes nothing.
- * A listing that may write new records only keeps a changed record as seen, and counts it as held.
  */
 export const planRun = (
   listed: ListedDocument[],

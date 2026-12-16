@@ -443,10 +443,7 @@ export class PostgresJobRunRecords {
     return started;
   }
 
-  /**
-   * A pipeline's last ended runs, newest first, push runs left out: the worker reads whether their
-   * listings were exact (issue 1656).
-   */
+  /** A pipeline's last ended runs, newest first, push runs left out (issue 1656). */
   async ended(
     run: { dataset: string; pipeline: string },
     limit: number,

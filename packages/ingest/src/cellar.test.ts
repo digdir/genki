@@ -1207,8 +1207,7 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
   });
 
   it("writes a listing within 5% of CELLAR's count and deletes nothing", async () => {
-    // Run 3eb4345c on 16 Dec 2026: CELLAR's pages gave 3,377 implementing decisions while every
-    // count, from its other state, said 3,384. Seven new acts come and go between the two.
+    // Run 3eb4345c on 16 Dec 2026: 3,377 implementing decisions read while every count said 3,384.
     const decision = (i: number): FakeWork => ({
       celex: `32026D${String(i).padStart(4, '0')}`,
       slice: 'DEC_IMPL',
@@ -1217,8 +1216,7 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
     });
     const all = Array.from({ length: 3384 }, (_, i) => decision(i));
     const lagging = all.slice(0, 3377);
-    // The dataset holds the acts up to yesterday: 3,376 of the lagging state's, and one act CELLAR has
-    // since dropped, already missed once, which a complete listing would delete tonight.
+    // Yesterday's acts, and one CELLAR dropped and missed once, which a complete listing would delete.
     const yesterday = (await listAll({ works: [...lagging.slice(0, 3376), decision(9999)] }))
       .listed;
     const records = yesterday.map((d) => owned(d, d.record.celex === '32026D9999' ? 1 : 0));
@@ -1265,8 +1263,7 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
 
   it('an inexact CELLAR listing writes new records only and keeps changed ones as seen', async () => {
     const before = (await listAll({ works: [aiAct] })).listed.map((d) => owned(d));
-    // Tonight a lagging side list misses the act's subject, and a new decision is listed: CELLAR's
-    // count of decisions says 2, a gap of 1.
+    // A lagging side list misses the act's subject; a new decision is listed against a count of 2.
     const run = await counting({
       works: [{ ...aiAct, subjects: [] }, beefDecision],
       counts: (name) => (name === 'count:DEC' ? 2 : undefined),

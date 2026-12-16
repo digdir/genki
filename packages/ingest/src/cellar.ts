@@ -144,11 +144,7 @@ export const cellarAttempts = 6;
 export const cellarBackoffMs = 5000;
 /** How often a count is asked in all when it differs from the rows read (issue 1630). */
 export const cellarCountAsks = 4;
-/**
- * The gap a listing may have to the nearest count when no count matches, as a share of it, rounded
- * up. CELLAR answers from two states of its data that lag each other by days of new acts (issue
- * 1656: 0.26% at most on 16 Dec 2026); a gap within it makes the listing inexact, not failed.
- */
+/** The gap to the nearest count, as a share of it rounded up, that makes a listing inexact (issue 1656). */
 export const cellarCountGap = 0.05;
 /** One trivial query took 179 s on 5 Dec 2026; a query that takes ten minutes has failed. */
 const sparqlTimeoutMs = 600_000;
@@ -1130,8 +1126,7 @@ export const cellarListing = (
       for (const work of [...works.values()].sort((a, b) => a.celex.localeCompare(b.celex)))
         if (keptBySubjects(work, subjects, vocabulary.eurovoc))
           listed.push(...documentsOf(work, vocabulary, today));
-      // A listing that passed a count only within the cap writes its new acts, and deletes nothing:
-      // a lagging side list could otherwise rewrite a stored act without its parts (issue 1656).
+      // Within the cap: new acts only, so a lagging side list rewrites no stored act (issue 1656).
       complete = exact;
       inexact = !exact;
       yield* listed;
