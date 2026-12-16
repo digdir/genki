@@ -31,9 +31,13 @@ describe('searching for a source by the words people type', () => {
     expect(matchesWords('kommunene', 'Kommunikasjon og presse.')).toBe(false);
   });
 
-  it('finds a text by a compound that ends in a word of the text of five letters or more, as that word is written («handlingsplaner» finds «Planer»)', () => {
-    expect(matchesWords('handlingsplaner', 'Planer og strategier.')).toBe(true);
-    expect(matchesWords('leiebiler', 'Biler i staten.')).toBe(true);
+  it('compares stems, so a common word of the text does not end a compound («modeller» does not find «eller»)', () => {
+    expect(matchesWords('modeller', 'Spør eller søk.')).toBe(false);
+    expect(matchesWords('deretter', 'Etter møtet.')).toBe(false);
+    expect(matchesWords('nettsiden', 'Siden er ny.')).toBe(false);
+  });
+
+  it('does not let a stem of four letters end a compound («handlingsplan» does not find «Planer»)', () => {
     expect(matchesWords('handlingsplan', 'Planer og strategier.')).toBe(false);
   });
 
