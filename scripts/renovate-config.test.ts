@@ -89,7 +89,9 @@ describe('the Renovate configuration', () => {
   });
 
   it('keeps the local knowledge database on pgvector 0.x', () => {
-    const rule = config.packageRules.find((r) => r.matchPackageNames?.includes('pgvector/pgvector'));
+    const rule = config.packageRules.find((r) =>
+      r.matchPackageNames?.includes('pgvector/pgvector'),
+    );
     expect(rule).toMatchObject({ matchFileNames: ['compose.yaml'], allowedVersions: '<1' });
   });
 

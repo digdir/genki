@@ -48,7 +48,7 @@ export type IssueAction = 'open' | 'update' | 'close' | 'none';
 
 export type Api = (
   path: string,
-  init?: { method?: string; body?: unknown; allow?: number[] },
+  init?: { method?: string; body?: unknown; allow?: number[]; allPages?: boolean },
 ) => Promise<unknown>;
 
 export const issueLabel = 'renovate-stuck';
@@ -112,7 +112,8 @@ export const overdueAlerts = (alerts: Alert[], now: Date): Overdue[] =>
   alerts
     .flatMap((alert) => {
       const severity = alert.security_advisory.severity;
-      const dueAt = Date.parse(alert.created_at) + (alertLimitMs[severity] ?? alertLimitMs.critical);
+      const dueAt =
+        Date.parse(alert.created_at) + (alertLimitMs[severity] ?? alertLimitMs.critical);
       if (now.getTime() <= dueAt) return [];
       return [
         {
@@ -173,10 +174,12 @@ export const watch = async (api: Api, repo: string, now: Date) => {
     }),
   );
   const stuck = stuckPulls(withRuns, now);
-  const alerts = (await api(
-    `/repos/${repo}/dependabot/alerts?state=open&per_page=100`,
-  )) as Alert[];
-  const overdue = overdueAlerts(alerts, now);
+  const alerts = await api(
+    `/repos/${repo}/dependabot/alerts?state=open&sort=created&direction=asc&per_page=100`,
+    { allPages: true, allow: [403] },
+  );
+  const alertsRead = Array.isArray(alerts);
+  const overdue = alertsRead ? overdueAlerts(alerts as Alert[], now) : [];
   const issues = (await api(
     `/repos/${repo}/issues?labels=${issueLabel}&state=open&per_page=10`,
   )) as { number: number; body: string | null; pull_request?: unknown }[];
@@ -189,7 +192,8 @@ export const watch = async (api: Api, repo: string, now: Date) => {
       body: {
         name: issueLabel,
         color: 'D93F0B',
-        description: 'A Renovate pull request is red, a security update waits or an alert is overdue',
+        description:
+          'A Renovate pull request is red, a security update waits or an alert is overdue',
       },
       allow: [422],
     });
@@ -214,38 +218,58 @@ export const watch = async (api: Api, repo: string, now: Date) => {
       body: { state: 'closed', state_reason: 'completed' },
     });
   }
-  return { action, stuck, overdue };
+  return { action, stuck, overdue, alertsRead };
 };
+
+const nextPage = (link: string | null) => link?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
 
 export const github =
   (token: string, send: typeof fetch = fetch): Api =>
   async (path, init = {}) => {
-    const response = await send(`https://api.github.com${path}`, {
-      method: init.method ?? 'GET',
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: 'application/vnd.github+json',
-        'content-type': 'application/json',
-        'x-github-api-version': '2022-11-28',
-      },
-      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const text = await response.text();
-    if (response.status >= 400 && !init.allow?.includes(response.status))
-      throw new Error(`GitHub answered ${response.status} to ${init.method ?? 'GET'} ${path}`);
-    return text ? (JSON.parse(text) as unknown) : undefined;
+    const request = async (url: string) => {
+      const response = await send(url, {
+        method: init.method ?? 'GET',
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/vnd.github+json',
+          'content-type': 'application/json',
+          'x-github-api-version': '2022-11-28',
+        },
+        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      const text = await response.text();
+      if (response.status >= 400 && !init.allow?.includes(response.status))
+        throw new Error(`GitHub answered ${response.status} to ${init.method ?? 'GET'} ${path}`);
+      return {
+        body: text ? (JSON.parse(text) as unknown) : undefined,
+        next: nextPage(response.headers.get('link')),
+      };
+    };
+    let page = await request(`https://api.github.com${path}`);
+    if (!init.allPages || !Array.isArray(page.body)) return page.body;
+    const items = [...(page.body as unknown[])];
+    while (page.next?.startsWith('https://api.github.com/')) {
+      page = await request(page.next);
+      if (!Array.isArray(page.body)) return page.body;
+      items.push(...(page.body as unknown[]));
+    }
+    return items;
   };
 
 const main = async () => {
   const { GITHUB_TOKEN, GITHUB_REPOSITORY } = process.env;
   if (!GITHUB_TOKEN || !GITHUB_REPOSITORY)
     throw new Error('GITHUB_TOKEN and GITHUB_REPOSITORY are required');
-  const { action, stuck, overdue } = await watch(
+  const { action, stuck, overdue, alertsRead } = await watch(
     github(GITHUB_TOKEN),
     GITHUB_REPOSITORY,
     new Date(),
   );
+  if (!alertsRead)
+    console.log(
+      'GitHub answered 403 to the Dependabot alerts: the token needs vulnerability-alerts: read; alerts skipped',
+    );
   console.log(
     `${stuck.length} stuck Renovate pull request(s), ${overdue.length} overdue Dependabot alert(s); issue: ${action}`,
   );
