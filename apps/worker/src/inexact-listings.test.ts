@@ -89,4 +89,19 @@ describe('the warning for inexact listings in a row (issue 1656)', () => {
     // A failed newest run is no listing night at all.
     expect(await warnings([inexact(), inexact(), inexact(), run('failed')])).toEqual([]);
   });
+
+  it('warns only when the newest succeeded run ends, not when an older run sent back ends again', async () => {
+    const older = run('succeeded', 'inexact', 9);
+    const history = [older, run('succeeded', 'inexact', 1), run('succeeded', 'inexact', 1)];
+    const logged: unknown[] = [];
+    await warnInexactListings(
+      {
+        records: { ended: async (_at, limit) => [...history].reverse().slice(0, limit) },
+        log: (msg, fields) => logged.push({ msg, fields }),
+      },
+      [older],
+    );
+    // The older run's held count is stale: the newest run already said what is held now.
+    expect(logged).toEqual([]);
+  });
 });

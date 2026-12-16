@@ -23,6 +23,8 @@ export const warnInexactListings = async (
     const row = (await deps.records.ended(run, history))
       .filter((r) => r.status === 'succeeded' && r.report?.listing !== undefined)
       .slice(0, inexactRow);
+    // An older run sent back and ended again is not the pipeline's newest night: its held count is stale.
+    if (row[0]?.id !== run.id) continue;
     if (row.length < inexactRow || row.some((r) => r.report?.listing !== 'inexact')) continue;
     deps.log('knowledge listing inexact in a row', {
       dataset: run.dataset,

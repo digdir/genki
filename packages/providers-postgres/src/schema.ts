@@ -1295,7 +1295,7 @@ const migrations: string[] = [
      as $$ begin
        perform require_platform_access();
        return query select * from ingestion_executions
-         where dataset = p_dataset and pipeline = p_pipeline
+         where runs_as_jobs and dataset = p_dataset and pipeline = p_pipeline
            and status in ('succeeded', 'failed', 'cancelled') and not coalesce(push, false)
          order by started_at desc, id desc limit p_limit;
      end $$`,

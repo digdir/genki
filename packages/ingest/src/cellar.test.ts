@@ -1289,33 +1289,51 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
     expect(plan.process.some((id) => ai.includes(id))).toBe(false);
   });
 
-  it('a rebuild fill within 5% writes every listed act as new', async () => {
-    // A new generation holds nothing yet, so an inexact night's new-only rule writes every act it read.
+  it('a rebuild fill within 5% writes every listed act into its new generation, a held one as stored', async () => {
+    // The records are shared across generations: the new one has applied none of them yet.
+    const records = (await listAll({ works: [aiAct, beefDecision] })).listed.map((d) => {
+      const record = owned(d);
+      delete record.applied;
+      return record;
+    });
+    // The act's subject list lags, and the decision is gone against a count of 1: within the cap.
     const run = await counting({
-      works: [aiAct, beefDecision],
-      counts: (name) => (name === 'count:DEC' ? 2 : undefined),
+      works: [{ ...aiAct, subjects: [] }],
+      counts: (name) => (name === 'count:DEC' ? 1 : undefined),
     });
     expect(run.newOnly).toBe(true);
-    const plan = planRun(run.listed, [], {
+    const plan = planRun(run.listed, records, {
       complete: run.complete,
       deletes: 'listed',
       newOnly: run.newOnly,
     });
-    expect(plan.counts).toMatchObject({ new: run.listed.length, changed: 0, deleted: 0, held: 0 });
-    expect(plan.process).toHaveLength(run.listed.length);
+    const ai = run.listed.map((d) => d.id);
+    expect(ai.length).toBeGreaterThan(0);
+    expect(plan.counts).toMatchObject({ new: 0, changed: 0, deleted: 0, held: ai.length });
+    // Each listed act is written into the generation from its stored record, not the lagging listing.
+    expect(plan.process).toEqual(ai);
+    for (const id of ai) expect(plan.writes).toContainEqual({ kind: 'seen', id });
+    // The decision this listing missed is neither written nor missed: a later run that lists it writes it.
+    expect(plan.writes.filter((w) => w.kind === 'missing' || w.kind === 'delete')).toEqual([]);
   });
 
   it('fails a listing whose gap to every count is over 5%', async () => {
-    const before = (await listAll({ works: [aiAct, beefDecision] })).listed.map((d) => owned(d));
-    // Two rows, and counts of 4 and 0 in turn: every one is 2 off, over the cap of 1.
+    // 94 rows against counts of 100: a gap of 6, over the cap of 5 (5% of 100).
+    const works: FakeWork[] = Array.from({ length: 94 }, (_, i) => ({
+      celex: `32020R${String(i).padStart(4, '0')}`,
+      slice: 'REG',
+      title: `Regulation ${i}`,
+      date: '2020-01-01',
+    }));
+    const before = (await listAll({ works })).listed.map((d) => owned(d));
     const run = await counting({
-      works: [aiAct, beefDecision],
-      counts: (name, asked) => (name === 'works:REG:rows' ? (asked % 2 === 0 ? 4 : 0) : undefined),
+      works,
+      counts: (name) => (name === 'works:REG:rows' ? 100 : undefined),
     });
     expect(run.error?.name).toBe('CellarListingIncomplete');
     expect(run.complete).toBe(false);
     expect(run.listed).toEqual([]);
-    expect(checkOf(run, 'cellar:works:REG')?.outcome).toBe('failed');
+    expect(checkOf(run, 'cellar:works:REG')).toMatchObject({ rows: 94, outcome: 'failed' });
     const plan = planRun(run.listed, before, { complete: run.complete, deletes: 'listed' });
     expect(plan.writes.filter((w) => w.kind !== 'seen')).toEqual([]);
     expect(plan.counts).toMatchObject({ new: 0, changed: 0, deleted: 0 });

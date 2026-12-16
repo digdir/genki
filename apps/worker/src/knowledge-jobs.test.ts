@@ -375,12 +375,13 @@ describe('the worker and the knowledge queues', () => {
       status: string,
       startedAt: string,
       push = false,
+      runsAsJobs = true,
     ) => {
       const id = crypto.randomUUID();
       await api.pool.query(
         `insert into ingestion_executions (id, scope, dataset, pipeline, pipeline_version, backend,
            status, started_by, started_at, ended_at, runs_as_jobs, push, report)
-         values ($1, $2, $3, $4, 1, 'index-writer', $5, 'test', $6, $7, true, $8, $9)`,
+         values ($1, $2, $3, $4, 1, 'index-writer', $5, 'test', $6, $7, $10, $8, $9)`,
         [
           id,
           ORG,
@@ -391,6 +392,7 @@ describe('the worker and the knowledge queues', () => {
           status === 'running' ? null : startedAt,
           push,
           JSON.stringify({ listing: 'inexact' }),
+          runsAsJobs,
         ],
       );
       return id;
@@ -400,9 +402,10 @@ describe('the worker and the knowledge queues', () => {
     const newest = await insert(at, 'cancelled', '2026-12-15T02:00:00.000Z');
     await insert(at, 'succeeded', '2026-12-15T12:00:00.000Z', true);
     await insert(at, 'running', '2026-12-16T02:00:00.000Z');
+    await insert(at, 'succeeded', '2026-12-15T18:00:00.000Z', false, false);
     await insert(other, 'succeeded', '2026-12-16T02:00:00.000Z');
     const ended = await records.ended(at, 10);
-    // A push run lists nothing, and a running one has not ended: neither is read.
+    // A push run lists nothing, a running one has not ended, and the API's own run is no job: none is read.
     expect(ended.map((r) => r.id)).toEqual([newest, failed, oldest]);
     expect(ended[0]?.report).toMatchObject({ listing: 'inexact' });
     expect((await records.ended(at, 2)).map((r) => r.id)).toEqual([newest, failed]);
