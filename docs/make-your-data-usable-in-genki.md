@@ -15,7 +15,7 @@ genki reads a source into a **document collection** (a dataset in the API). A se
 
 What genki does not read today:
 
-- **JSON and CSV files.** A website page or an uploaded file of either kind is skipped as `unsupported_type`. Publish the same records as Parquet instead.
+- **JSON and CSV files.** An uploaded file of either kind is skipped as `unsupported_type`, and so is one on a website, unless the server sends it as `text/plain`: then it is read as plain text, with no rows or fields. Publish the same records as Parquet instead.
 - **A plain list of URLs, an RSS or Atom feed, or a data catalogue.** A website source reads only a sitemap. There is no data.norge.no source: each source is added on its own.
 - **Older Office files.** `.doc`, `.xls`, `.xlsx`, `.ppt`, `.pptx`, `.odt` and `.ods` links in a sitemap are skipped, and so are images, video, sound and zip files.
 
@@ -42,8 +42,8 @@ genki reads the pages a sitemap lists. Any XML file in sitemap format works, at 
 ```
 
 - **Give every entry a `lastmod`, and change it when the page changes.** On genki's own search engine, genki then downloads a page only when its `lastmod` moved, and checks it again after 7 days. A page without `lastmod` is downloaded on every run.
-- **List PDF and Word files in the sitemap too.** They are converted to text with their pages, so a citation can point at a page. A PDF with no text layer (a scan) gives no text at first.
-- **Use real headings** (`h1` to `h3`). On genki's own search engine a page is cut into sections at its headings, and each section is found with its heading path. A page without heading tags is cut by size.
+- **List PDF and Word files in the sitemap too.** They are converted to text: a PDF with its pages, so a citation can point at a page, and a Word file in sections, cited by its heading. A PDF with no text layer (a scan) gives no text at first.
+- **Use real heading tags** (`h1` to `h6`). On genki's own search engine a page is cut into sections at its `h1` to `h3` headings, deeper headings stay in their section, and each section is found with its heading path. A page without heading tags is cut by size.
 - **Keep the limits in mind.** At most 1,000 sitemaps, 5 levels deep, each at most 50 MB, and 100,000 pages after the include and exclude rules. Requests go only to the sitemap's host (and `baseUrl`'s), at public addresses.
 - **Pace.** genki asks each host for at most one page a second, or slower when your `robots.txt` gives a `Crawl-delay` (at most 60 seconds). A `429` or `503` with `Retry-After` makes it wait.
 - **Fields from the page.** A pipeline can keep your `<meta name="…" content="…">` tags, labels the page prints next to a value, or the text of a CSS selector as fields on each document, so a service can filter on them ([Meta tags as fields](api/datasets.md#meta-tags-as-fields)). This is set in the API, not in the portal.
@@ -115,9 +115,9 @@ The [datasets guide](api/datasets.md#typical-sequence-create-a-dataset-and-fill-
 
 ### See that the first run worked
 
-- **In the portal**, open the collection. The **Innlesinger** tab shows the run while it is going and how many documents are read in so far; at the end it says **Innlesingen er ferdig** or **Innlesingen feilet**, and lists the files it could not read under **Hvorfor den ikke ble lest**, such as an unsupported file type. The **Innhold** tab lists the documents in the collection. **Les inn på nytt** starts a run by hand.
+- **In the portal**, open the collection. When the run is done, the page says **Innlesingen er ferdig**. The **Innlesinger** tab shows the run while it is going and how many documents are read in so far; a failed run says **Innlesingen feilet** there, and the tab lists the files it could not read under **Hvorfor den ikke ble lest**, such as an unsupported file type. The **Innhold** tab lists the documents in the collection. **Les inn på nytt** starts a run by hand.
 - **Through the API**, `GET .../pipelines/{pipeline}/executions` gives each run's `status` and its `report`: how many documents were new, changed, stored and skipped. `GET /tenants/{tenant}/datasets/{id}/documents` lists the documents, and `?status=failed` the ones that were not read, with the reason.
 
-A run that read nothing it could search ends as failed. Then check the reasons it gives, fix the source, and run it again.
+On genki's own search engine, a run that leaves the collection with nothing to search ends as failed. Then check the reasons it gives, fix the source, and run it again.
 
 When the collection has documents, a service that names it in its definition can search and cite it.
