@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
@@ -154,6 +155,11 @@ describe('techniques', () => {
       citeBy: 'excerpt',
       sources: 'cited',
     });
+    expect(
+      createHash('sha256')
+        .update(String(compiled(technique('ka-agent'), 'today').agents.research?.instructions))
+        .digest('hex'),
+    ).toBe('639f6970da138457f572bec8a367a6e38cfa0282a0b93baef20fbbdf7c81aec6');
   });
 
   it('ka-agent «Anbefalt» checks once at the end, runs no judges per round and caps the run', () => {
@@ -169,6 +175,7 @@ describe('techniques', () => {
       synthesisMaxTokens: 12000,
       noAnswerText: 'Kildene i Kudos dekker ikke dette.',
       readBeforeDecline: true,
+      exitGuards: true,
       declineNote: {
         searched: 'Jeg søkte etter {queries}.',
         closest: 'Det nærmeste Kudos har, er {documents}.',
