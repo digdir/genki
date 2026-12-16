@@ -253,4 +253,83 @@ describe('loop exits (#1652)', () => {
     });
     expect(plan.text).toBe(planAnswers.q005);
   });
+
+  it('does not take an offer or a question after an answer for a plan', () => {
+    for (const text of [
+      'Digdir hadde 1 024 årsverk i 2024 [1]. Vil du at jeg skal sjekke tallene for 2023?',
+      'Digdir hadde 1 024 årsverk i 2024 [1].\n\nØnsker du at jeg skal finne tilsvarende tall for 2022?',
+      'Digdir hadde 1 024 årsverk i 2024 [1]. Skal jeg sjekke tallene for 2023?',
+      'Digdir hadde 1 024 årsverk i 2024 [1]. Si fra om jeg skal lese mer.',
+    ])
+      expect(announcesNextStep(text, ['search', 'read_chunks'])).toBe(false);
+  });
+
+  it.each([
+    'Rapporten sier dette [c1]. Vil du at jeg skal sjekke tallene for 2023?',
+    'Rapporten sier dette [c1].\n\nØnsker du at jeg skal finne tilsvarende tall for 2022?',
+  ])('lets a cited answer that ends with an offer through: %s', async (answer) => {
+    const out = await run({
+      config: guarded(),
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['rapport'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+            () => result(answer),
+          ],
+        },
+      },
+    });
+
+    expect(allSystem(out)).not.toContain(actNowNudge);
+    expect(out.text).not.toBe(honestMisses.nb);
+  });
+
+  it('checks a decline written by generate_response for documents the search did not return', async () => {
+    const written = (exitGuards: boolean) =>
+      run({
+        config: guarded({ exitGuards, noAnswerText: 'Kildene i Kudos dekker ikke dette.' }),
+        question: 'Hvordan lager man brunost?',
+        scripts: {
+          primary: {
+            loop: [
+              () => result('', [call('search', { queries: ['brunost'] })]),
+              () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+              () => result('', [call('generate_response', { query: 'brunost' })]),
+            ],
+            synth: [
+              () =>
+                'Kildene i Kudos dekker ikke dette [1]. Det nærmeste er «Tradisjonell mat: Oppskrifter fra Norge» [1].',
+            ],
+          },
+        },
+      });
+
+    const on = await written(true);
+    const off = await written(false);
+
+    expect(on.seen.some((s) => s.kind === 'final')).toBe(false);
+    expect(on.text).toBe('Kildene i Kudos dekker ikke dette.');
+    expect(on.notices).toContainEqual({ stage: 'answer-discarded', reason: 'exit-guard' });
+    expect(off.notices).not.toContainEqual({ stage: 'answer-discarded', reason: 'exit-guard' });
+  });
+
+  it('checks the final synthesis for a decline that never searched', async () => {
+    const out = await run({
+      registry: registry(),
+      tools: ['organisation@1'],
+      config: withRegistry(guarded({ maxIterations: 2 })),
+      question: 'Hva var gjennomsnittslønnen for kvinner i Helsedirektoratet i 2023?',
+      scripts: {
+        primary: {
+          loop: [() => result('', [call('organisation', { name: 'Helsedirektoratet' })])],
+          final: 'Jeg fant ikke informasjon om lønn i Kudos.',
+        },
+      },
+    });
+
+    expect(out.seen.some((s) => s.kind === 'final')).toBe(true);
+    expect(out.text).toBe(honestMisses.nb);
+    expect(out.notices).toContainEqual({ stage: 'answer-discarded', reason: 'exit-guard' });
+  });
 });

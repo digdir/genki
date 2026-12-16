@@ -635,6 +635,15 @@
                 several model calls, such as a verifier in batches, shows each call.
               </li>
               <li>
+                In golden-set runs on 15 December 2026 (#1652), the agent returned plans («Jeg vil
+                nå lese …») as answers and declined without searching, naming documents that do not
+                exist. With <code>exitGuards</code>, next to <code>readBeforeDecline</code>, such a
+                reply goes back to the agent, and a decline that never searched or names a document
+                no search returned becomes the no-answer text. The replaced answer shows as a
+                discarded draft. Off unless a service or preset sets it; on in ka-agent's
+                recommended presets.
+              </li>
+              <li>
                 In the smoke test after the deploy of 9 December 2026, the agent wrote a cited draft
                 from two documents it had read, and the judge of the sources asked the user to
                 clarify instead. The draft was discarded and the answer was a question with no

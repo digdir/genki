@@ -677,13 +677,17 @@ export const searchBeforeDeclineNudge =
   'You said the sources do not cover the question without searching them. A lookup in a registry or a facts tool is not a search of the documents. Search the knowledge base with the search tool now, and decline only if the results do not answer the question.';
 
 const nextStepAnnouncement =
-  /(?<![\p{L}\p{N}])(?:(?:jeg|eg)\s+(?:vil|skal)|vil\s+(?:jeg|eg)|skal\s+(?:jeg|eg)|la\s+meg|i\s+will|i'll|let\s+me)\s+(?:(?:nå|no|derfor|først|deretter|now|first|then)\s+)?(?:søke|lese|hente|sjekke|undersøke|sammenligne|slå\s+opp|se\s+på|finne|search|read|look|check|fetch|compare|find|call)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?<!(?<![\p{L}\p{N}])(?:at|om|hvis|dersom|if|whether)\s+)(?:(?:jeg|eg)\s+(?:vil|skal)|vil\s+(?:jeg|eg)|skal\s+(?:jeg|eg)|la\s+meg|i\s+will|i'll|let\s+me)\s+(?:(?:nå|no|derfor|først|deretter|now|first|then)\s+)?(?:søke|lese|hente|sjekke|undersøke|sammenligne|slå\s+opp|se\s+på|finne|search|read|look|check|fetch|compare|find|call)(?![\p{L}\p{N}])/iu;
 
 const escapedName = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export const announcesNextStep = (text: string, toolNames: readonly string[]): boolean => {
   if (blank(text)) return false;
-  if (nextStepAnnouncement.test(text) || searchScaffold.test(text)) return true;
+  const statements = text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((sentence) => !sentence.trim().endsWith('?'));
+  if (statements.some((sentence) => nextStepAnnouncement.test(sentence))) return true;
+  if (searchScaffold.test(text)) return true;
   if (!toolNames.length) return false;
   const names = toolNames.map(escapedName).join('|');
   const written = new RegExp(`(?<![\\w])(?:${names})\\s*\\(`);
@@ -1977,6 +1981,20 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             answer = stored;
           }
         }
+      }
+    }
+
+    if (settings.exitGuards && !clarification && answer !== undefined && !blank(answer)) {
+      const miss = noAnswerIn(language) ?? honestMisses[language];
+      const unsearched =
+        Boolean(searchable) &&
+        declinesBeforeSearch(workspace, answer, settings.noAnswerText) &&
+        !(await isSmallTalk(query));
+      const unseen = soundsLikeRefusal(answer) && namesUnseenDocument(workspace, answer);
+      if (answer !== miss && (unsearched || unseen)) {
+        yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'exit-guard' } };
+        yield { type: 'kernel.part.delta', data: { text: miss } };
+        answer = miss;
       }
     }
 
