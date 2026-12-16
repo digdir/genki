@@ -108,6 +108,8 @@ export const v3Setup = defineNamespace({
   showAllSets: 'Show all {count}',
   filters: 'Filter: {filters}',
   noSources: 'No knowledge yet.',
+  sourcesNeeded:
+    'The technique searches documents. Choose a document collection before you publish.',
   add: 'Add',
   addLabel: 'Add {name}',
   searchCatalog: 'Search the Catalogue',

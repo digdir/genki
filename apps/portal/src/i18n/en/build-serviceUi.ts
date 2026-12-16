@@ -37,6 +37,10 @@ export const serviceUi = {
       'The requirements {gates} are not met. Run the test sets on the test edition first.',
     residencyMismatch: 'The model processes data in {actual}, but the service requires {required}.',
     required: 'This field is required.',
+    datasetMissing:
+      'The technique searches documents, but the service has no document collection. Choose a document collection under Knowledge.',
+    techniqueChoiceMissing:
+      'The technique needs a choice that has not been made. Make it under Technique.',
   },
   serviceOverrides: {
     allAbout: 'Everything about {name}',
