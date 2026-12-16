@@ -349,6 +349,21 @@ describe('portal routes', () => {
     expect(one.status).toBe(200);
   });
 
+  it("finds a draft's trial runs by the draft's service id", async () => {
+    const { send } = await withPlaygroundRuns();
+
+    const trials = await json<{ data: { id: string }[]; total: number }>(
+      await send(`/tenants/${digdir}/tasks?origin=playground&service=svar`, 'kari'),
+    );
+    const services = await json<{ data: { id: string }[] }>(
+      await send(`/tenants/${digdir}/tasks?service=svar`, 'kari'),
+    );
+
+    expect(trials.data.map((t) => t.id)).toEqual(['b1']);
+    expect(trials.total).toBe(1);
+    expect(services.data).toEqual([]);
+  });
+
   it('reads a playground run by id like a service run, but not one from another tenant', async () => {
     const { send } = await withPlaygroundRuns();
 

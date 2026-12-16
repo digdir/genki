@@ -35,6 +35,7 @@ import { enterTenant, tenantAccess } from '../access.js';
 import { defaultKeyCallsPerMinute, quotaExhausted } from '../rate-limit.js';
 import { actorOf, type Admin, type AdminHandler, type AdminOutcome } from '../admin.js';
 import {
+  draftServiceOf,
   originOf,
   trialOrigins,
   priced,
@@ -2023,7 +2024,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     const rows = tasks
       .map((t) => taskBase(caps, t))
       .filter((r) => !status || r.status === status)
-      .filter((r) => !service || r.service === service)
+      .filter((r) => !service || r.service === service || draftServiceOf(r.capability) === service)
       .filter((r) => !environment || r.environment === environment)
       .filter((r) => !from || r.createdAt >= from)
       .filter((r) => !to || r.createdAt <= to)
