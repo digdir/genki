@@ -45,7 +45,7 @@ export const planArms = (
   const cases = options.smoke
     ? all.filter((c) => c.testCase.tags.includes('smoke')).slice(0, smokeCaseCount)
     : all;
-  const repeats = options.smoke ? 1 : (options.repeats ?? fullRepeats);
+  const repeats = options.repeats ?? (options.smoke ? 1 : fullRepeats);
   if (cases.length === 0) throw new Error('no cases to run');
   if (!Number.isInteger(repeats) || repeats < 1)
     throw new Error('repeats must be a positive integer');
@@ -70,10 +70,13 @@ const times = (n: number, unit: CostRange): CostRange => ({
   high: Math.round(n * unit.high),
 });
 
+export const turnsOf = (testCase: TestCase) => 1 + (testCase.thread?.length ?? 0);
+
 export const estimateArmsCost = (plan: ArmsPlan): CostEstimate => {
   const pairs = plan.cases.length * plan.repeats;
-  const baseline = times(pairs, armUnitKr.baseline);
-  const candidate = times(pairs, armUnitKr.candidate);
+  const answers = plan.cases.reduce((n, c) => n + turnsOf(c.testCase), 0) * plan.repeats;
+  const baseline = times(answers, armUnitKr.baseline);
+  const candidate = times(answers, armUnitKr.candidate);
   const pairwise = times(plan.pairwise ? pairs : 0, armUnitKr.pairwise);
   return {
     low: baseline.low + candidate.low + pairwise.low,
@@ -104,7 +107,8 @@ export interface PairwiseSummary {
   positionBias: number;
   pCandidateBetter: number;
   pCandidateWorse: number;
-  winOrTieRate: number;
+  judged: number;
+  winOrTieRate: number | null;
   clearLosses: string[];
 }
 
@@ -122,7 +126,8 @@ export const pairwiseSummary = (
     positionBias: verdicts.filter((v) => v.verdict.positionBias).length,
     pCandidateBetter: signTest(candidateWins, baselineWins),
     pCandidateWorse: signTest(baselineWins, candidateWins),
-    winOrTieRate: verdicts.length === 0 ? 0 : (verdicts.length - baselineWins) / verdicts.length,
+    judged: verdicts.length,
+    winOrTieRate: verdicts.length === 0 ? null : (verdicts.length - baselineWins) / verdicts.length,
     clearLosses: [...new Set(of('baseline').map((v) => v.case))],
   };
 };
@@ -181,21 +186,121 @@ const chatTableOf = (value: unknown): ChatTable | undefined => {
   return { columns, rows };
 };
 
-export const chatObservation = (body: unknown): Observation => {
-  const reply = isRecord(body) ? body : {};
+const markerPattern = /\[(\d+)\]/g;
+
+const markersInText = (text: string) => [
+  ...new Set([...text.matchAll(markerPattern)].map((m) => Number(m[1]))),
+];
+
+const listedMarkers = (reply: Record<string, unknown>) =>
+  Array.isArray(reply.markers)
+    ? new Map(
+        reply.markers.flatMap((m) =>
+          isRecord(m) && (typeof m.marker === 'string' || typeof m.marker === 'number')
+            ? [
+                [
+                  Number(m.marker),
+                  {
+                    ...(typeof m.chunk_id === 'string' ? { chunkId: m.chunk_id } : {}),
+                    ...(typeof m.document === 'string' ? { document: m.document } : {}),
+                  },
+                ] as const,
+              ]
+            : [],
+        ),
+      )
+    : undefined;
+
+const answerOf = (reply: Record<string, unknown>) => {
   const choice = Array.isArray(reply.choices) && isRecord(reply.choices[0]) ? reply.choices[0] : {};
   const message = isRecord(choice.message) ? choice.message : {};
-  const answer = typeof message.content === 'string' ? message.content : '';
+  return typeof message.content === 'string' ? message.content : '';
+};
+
+export const chatObservation = (body: unknown): Observation => {
+  const reply = isRecord(body) ? body : {};
+  const answer = answerOf(reply);
   const table = chatTableOf(reply.table);
   const parts: Part[] = table ? [figuresPart([tableFigure(table)])] : [];
+  const listed = listedMarkers(reply);
+  const resolved = listed ? markersInText(answer).filter((n) => listed.has(n)) : [];
+  const citations = resolved.flatMap((n) => {
+    const at = listed?.get(n);
+    return at && (at.chunkId !== undefined || at.document !== undefined) ? [at] : [];
+  });
   return {
     answer,
     retrieved: [],
-    citations: [],
+    citations,
+    ...(listed ? { markers: resolved } : {}),
     ...(reply.no_answer === true ? { noAnswer: true } : {}),
     parts,
   };
 };
+
+export const unresolvedMarkers = (body: unknown): number | undefined => {
+  const reply = isRecord(body) ? body : {};
+  const listed = listedMarkers(reply);
+  return listed ? markersInText(answerOf(reply)).filter((n) => !listed.has(n)).length : undefined;
+};
+
+export interface ChatStream {
+  body: Record<string, unknown>;
+  retracts: number;
+}
+
+export const readChatStream = (sse: string): ChatStream => {
+  const body: Record<string, unknown> = {};
+  let text = '';
+  let retracts = 0;
+  for (const line of sse.split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue;
+    const data = line.slice(5).trim();
+    if (data === '' || data === '[DONE]') continue;
+    const frame = JSON.parse(data) as unknown;
+    if (!isRecord(frame)) continue;
+    const { choices, retract, error, ...rest } = frame;
+    const choice = Array.isArray(choices) && isRecord(choices[0]) ? choices[0] : {};
+    if (choice.finish_reason === 'error' || isRecord(error)) {
+      const failure = isRecord(error) ? (error.failure_code ?? error.code ?? error.message) : '';
+      throw new Error(`the stream ended with an error${failure ? ` (${String(failure)})` : ''}`);
+    }
+    if (retract === true) {
+      retracts += 1;
+      text = '';
+    }
+    const delta = isRecord(choice.delta) ? choice.delta : {};
+    if (typeof delta.content === 'string') text += delta.content;
+    Object.assign(body, rest);
+  }
+  return {
+    body: { ...body, choices: [{ message: { role: 'assistant', content: text } }] },
+    retracts,
+  };
+};
+
+export const threadQuestion = (testCase: TestCase) => {
+  const question =
+    typeof testCase.input === 'string' ? testCase.input : JSON.stringify(testCase.input);
+  return testCase.thread
+    ? `Earlier questions in the same conversation:\n${testCase.thread.map((q, i) => `${i + 1}. ${q}`).join('\n')}\n\nFollow-up question:\n${question}`
+    : question;
+};
+
+const removedPattern =
+  /(?<![\p{L}\d])(\d+|én|one)\s+(?:påstand(?:er)?|claims?)\s+(?:uten|without)\s+(?:støtte|support)/giu;
+const notCoveredPattern = /\bdekker ikke\b|\bdo(?:es)? not cover\b/gi;
+
+export const removedClaimsIn = (answer: string) =>
+  [...answer.matchAll(removedPattern)].reduce((n, m) => {
+    const count = m[1] as string;
+    return n + (/^\d+$/.test(count) ? Number(count) : 1);
+  }, 0);
+
+export const citedSentencesIn = (answer: string) =>
+  answer.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => /\[\d+\]/.test(sentence)).length;
+
+export const notCoveredIn = (answer: string) => answer.match(notCoveredPattern)?.length ?? 0;
 
 export const armMetrics = [
   researchMetrics.entityRecall,
@@ -207,6 +312,9 @@ export interface ArmAnswer {
   observation: Observation;
   seconds: number;
   kr?: number;
+  retracts?: number;
+  unresolvedMarkers?: number;
+  earlier?: Observation[];
 }
 
 export interface ArmRecord {
@@ -249,7 +357,65 @@ export interface ArmSummary {
   secondsP50: number | null;
   secondsP95: number | null;
   kr: number | null;
+  counts: AnswerCounts;
 }
+
+export interface AnswerCounts {
+  retracts: number | null;
+  removedClaims: number;
+  removedShare: number | null;
+  notCovered: number;
+  notCoveredTwice: number;
+  unresolvedMarkers: number | null;
+  followUps: { threads: number; answered: number; keptSource: number } | null;
+}
+
+const documentsOf = (o: Observation) =>
+  new Set(o.citations.flatMap((c) => (c.document === undefined ? [] : [c.document])));
+
+const answeredFollowUp = (o: Observation) =>
+  o.noAnswer !== true && o.answer.trim() !== '' && notCoveredIn(o.answer) === 0;
+
+export const answerCounts = (
+  entries: { answer: ArmAnswer; declineExpected?: boolean }[],
+): AnswerCounts => {
+  const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+  const answers = entries.map((e) => e.answer);
+  const all = answers.flatMap((a) => [...(a.earlier ?? []), a.observation]);
+  const shares = all.flatMap((o) => {
+    const removed = removedClaimsIn(o.answer);
+    const total = removed + citedSentencesIn(o.answer);
+    return total === 0 ? [] : [removed / total];
+  });
+  const retracts = answers.flatMap((a) => (a.retracts === undefined ? [] : [a.retracts]));
+  const unresolved = answers.flatMap((a) =>
+    a.unresolvedMarkers === undefined ? [] : [a.unresolvedMarkers],
+  );
+  const threads = entries
+    .filter((e) => !e.declineExpected && (e.answer.earlier?.length ?? 0) > 0)
+    .map((e) => e.answer);
+  return {
+    retracts: retracts.length === 0 ? null : sum(retracts),
+    removedClaims: sum(all.map((o) => removedClaimsIn(o.answer))),
+    removedShare: meanOrNull(shares),
+    notCovered: sum(all.map((o) => notCoveredIn(o.answer))),
+    notCoveredTwice: all.filter((o) => notCoveredIn(o.answer) > 1).length,
+    unresolvedMarkers: unresolved.length === 0 ? null : sum(unresolved),
+    followUps:
+      threads.length === 0
+        ? null
+        : {
+            threads: threads.length,
+            answered: threads.filter((a) => answeredFollowUp(a.observation)).length,
+            keptSource: threads.filter((a) => {
+              const earlier = new Set((a.earlier ?? []).flatMap((o) => [...documentsOf(o)]));
+              return [...documentsOf(a.observation)].some((d) => earlier.has(d));
+            }).length,
+          },
+  };
+};
+
+export type ArmsVerdict = 'not-worse' | 'worse' | 'not-judged';
 
 export interface ArmsReport {
   baseline: ArmSummary;
@@ -257,7 +423,9 @@ export interface ArmsReport {
   entityRecallByCase: { case: string; baseline: number; candidate: number }[];
   entityRecallWorseOn: string[];
   pairwise?: PairwiseSummary;
-  notWorse: boolean;
+  pairs: number;
+  judgeFailures: number;
+  verdict: ArmsVerdict;
   reasons: string[];
   records: ArmRecord[];
 }
@@ -286,6 +454,18 @@ const summaryOf = (arm: Arm, records: ArmRecord[]): ArmSummary => {
     secondsP50: seconds.length ? percentile(seconds, 0.5) : null,
     secondsP95: seconds.length ? percentile(seconds, 0.95) : null,
     kr: kr.length ? kr.reduce((a, b) => a + b, 0) : null,
+    counts: answerCounts(
+      records.flatMap((r) =>
+        r.answer
+          ? [
+              {
+                answer: r.answer,
+                declineExpected: r.item.testCase.grounding === 'refusal-expected',
+              },
+            ]
+          : [],
+      ),
+    ),
   };
 };
 
@@ -301,6 +481,7 @@ export const compareArms = async (
       ? pairwiseJudge(deps.judge, bundledJudge('pairwise-preference'))
       : undefined;
   const records: ArmRecord[] = [];
+  let judgeFailures = 0;
   const answer = async (arm: Arm, repeat: number, item: ArmCase): Promise<ArmRecord> => {
     try {
       const got = await deps.ask(arm, item.testCase);
@@ -326,8 +507,16 @@ export const compareArms = async (
       ]);
       if (judge && a.answer && b.answer)
         try {
-          b.pairwise = await judge(item.testCase, a.answer.observation, b.answer.observation, ctx);
+          b.pairwise = await judge(
+            item.testCase.thread
+              ? { ...item.testCase, input: threadQuestion(item.testCase) }
+              : item.testCase,
+            a.answer.observation,
+            b.answer.observation,
+            ctx,
+          );
         } catch (error) {
+          judgeFailures += 1;
           deps.log?.(`${item.testCase.id} #${repeat + 1}: pairwise failed (${messageOf(error)})`);
         }
       for (const r of [a, b]) {
@@ -368,6 +557,7 @@ export const compareArms = async (
     r.pairwise ? [{ case: r.item.testCase.id, verdict: r.pairwise }] : [],
   );
   const pairwise = judge ? pairwiseSummary(verdicts) : undefined;
+  const pairs = plan.cases.length * plan.repeats;
   const reasons = [
     ...(candidate.delivered < candidate.answers
       ? [`${arms.candidate.id} delivered ${candidate.delivered} of ${candidate.answers} answers`]
@@ -375,7 +565,7 @@ export const compareArms = async (
     ...(entityRecallWorseOn.length > 0
       ? [`${arms.candidate.id} has lower entity recall on: ${entityRecallWorseOn.join(', ')}`]
       : []),
-    ...(pairwise && pairwise.winOrTieRate < 0.5
+    ...(pairwise && pairwise.winOrTieRate !== null && pairwise.winOrTieRate < 0.5
       ? [`${arms.candidate.id} wins or ties ${Math.round(pairwise.winOrTieRate * 100)} % of pairs`]
       : []),
     ...(pairwise && pairwise.clearLosses.length > 0
@@ -388,7 +578,14 @@ export const compareArms = async (
     entityRecallByCase,
     entityRecallWorseOn,
     ...(pairwise ? { pairwise } : {}),
-    notWorse: reasons.length === 0,
+    pairs,
+    judgeFailures,
+    verdict:
+      plan.pairwise && verdicts.length === 0
+        ? 'not-judged'
+        : reasons.length === 0
+          ? 'not-worse'
+          : 'worse',
     reasons,
     records,
   };
@@ -397,23 +594,45 @@ export const compareArms = async (
 const shown = (value: number | null, digits = 2) =>
   value === null ? 'n/a' : value.toFixed(digits);
 
+const countsLine = (c: AnswerCounts) =>
+  [
+    `retracts ${c.retracts ?? 'n/a'}`,
+    `removed claims ${c.removedClaims} (share ${shown(c.removedShare)})`,
+    `«dekker ikke» ${c.notCovered} (${c.notCoveredTwice} answers more than once)`,
+    `unresolved [N] ${c.unresolvedMarkers ?? 'n/a'}`,
+    ...(c.followUps
+      ? [
+          `follow-ups answered ${c.followUps.answered}/${c.followUps.threads}, kept a cited document ${c.followUps.keptSource}/${c.followUps.threads}`,
+        ]
+      : []),
+  ].join(', ');
+
 export const armsReportLines = (report: ArmsReport): string[] => [
   ...[report.baseline, report.candidate].map(
     (s) =>
       `${s.arm.id}: delivered ${s.delivered}/${s.answers}, entity recall ${shown(s.entityRecall)}, key-fact recall ${shown(s.keyFactRecall)}, seconds p50 ${shown(s.secondsP50, 0)} p95 ${shown(s.secondsP95, 0)}${s.kr === null ? '' : `, ${s.kr.toFixed(2)} kr`}`,
   ),
+  ...[report.baseline, report.candidate].map((s) => `  ${s.arm.id} ${countsLine(s.counts)}`),
   ...report.entityRecallByCase.map(
     (c) => `  ${c.case}: entity recall ${c.baseline.toFixed(2)} -> ${c.candidate.toFixed(2)}`,
   ),
   ...(report.pairwise
     ? [
-        `pairwise: ${report.candidate.arm.id} wins ${report.pairwise.candidateWins}, ${report.baseline.arm.id} wins ${report.pairwise.baselineWins}, ties dropped ${report.pairwise.ties} (position bias ${report.pairwise.positionBias}); sign test p(better) ${report.pairwise.pCandidateBetter.toFixed(3)}, p(worse) ${report.pairwise.pCandidateWorse.toFixed(3)}`,
+        `pairwise: judged ${report.pairwise.judged} of ${report.pairs} pairs${report.judgeFailures > 0 ? ` (${report.judgeFailures} failed)` : ''}; ${report.candidate.arm.id} wins ${report.pairwise.candidateWins}, ${report.baseline.arm.id} wins ${report.pairwise.baselineWins}, ties dropped ${report.pairwise.ties} (position bias ${report.pairwise.positionBias}); sign test p(better) ${report.pairwise.pCandidateBetter.toFixed(3)}, p(worse) ${report.pairwise.pCandidateWorse.toFixed(3)}`,
       ]
     : ['pairwise: not run']),
-  report.notWorse
-    ? `${report.candidate.arm.id} is not worse than ${report.baseline.arm.id}`
-    : `${report.candidate.arm.id} is worse than ${report.baseline.arm.id}: ${report.reasons.join('; ')}`,
+  report.verdict === 'not-judged'
+    ? `${report.candidate.arm.id} is not judged: no pair of ${report.pairs} was judged${report.reasons.length > 0 ? `; also seen: ${report.reasons.join('; ')}` : ''}`
+    : report.verdict === 'not-worse'
+      ? `${report.candidate.arm.id} is not worse than ${report.baseline.arm.id}`
+      : `${report.candidate.arm.id} is worse than ${report.baseline.arm.id}: ${report.reasons.join('; ')}`,
 ];
+
+export const verdictExitCode: Record<ArmsVerdict, number> = {
+  'not-worse': 0,
+  worse: 1,
+  'not-judged': 3,
+};
 
 export const familyOf = (model: string) => {
   const id = model.toLowerCase();
@@ -486,6 +705,7 @@ export const parseArmsArgs = (argv: string[], today: string): ArmsOptions => {
     throw new Error('name a judge with --judge-model and --judge-family, or pass --no-pairwise');
   const repeats = one('repeats');
   const smoke = flags.has('smoke');
+  const candidateMode = one('candidate-mode') ?? 'research';
   return {
     testSets: values.get('test-set') ?? defaultArmsTestSets,
     smoke,
@@ -495,7 +715,7 @@ export const parseArmsArgs = (argv: string[], today: string): ArmsOptions => {
     candidate: {
       id: 'candidate',
       model: `${service}__${one('candidate-variant') ?? 'default'}`,
-      mode: one('candidate-mode') ?? 'research',
+      ...(candidateMode === 'none' ? {} : { mode: candidateMode }),
     },
     served: (one('served') ?? 'foundry-claude/claude-opus-5-5,foundry-openai/gpt-5.4-mini').split(
       ',',
@@ -521,8 +741,10 @@ export interface ArmsIo {
   err(line: string): void;
 }
 
+const threadTurns = (plan: ArmsPlan) => plan.cases.reduce((n, c) => n + turnsOf(c.testCase), 0);
+
 export const armsPreamble = (options: ArmsOptions, plan: ArmsPlan, cost: CostEstimate) => [
-  `${options.smoke ? 'smoke' : 'full'} run ${options.runName}: ${plan.cases.length} cases x ${plan.repeats} repeats on ${options.service}`,
+  `${options.smoke ? 'smoke' : 'full'} run ${options.runName}: ${plan.cases.length} cases x ${plan.repeats} repeats on ${options.service}${threadTurns(plan) > plan.cases.length ? `, ${threadTurns(plan)} turns per arm and repeat` : ''}`,
   `  baseline: ${options.baseline.model}`,
   `  candidate: ${options.candidate.model} in mode ${options.candidate.mode ?? 'none'}`,
   `  pairwise: ${options.judge ? `${options.judge.model} (${options.judge.family}), both orders, ties dropped` : 'off'}`,
@@ -534,14 +756,27 @@ export const armsPreamble = (options: ArmsOptions, plan: ArmsPlan, cost: CostEst
     : []),
 ];
 
-export const missingModelsMessage = (options: ArmsOptions, listed: string[]) => {
-  const judgeOnGenki = options.judge?.url === options.genkiUrl ? [options.judge.model] : [];
-  const missing = [options.baseline.model, options.candidate.model, ...judgeOnGenki].filter(
-    (model) => !listed.includes(model),
-  );
-  return missing.length === 0
-    ? undefined
-    : `/v1/models does not list ${missing.join(', ')}; it lists: ${listed.join(', ') || 'nothing'}`;
+export type ListModels = (url: string) => Promise<string[]>;
+
+export const missingModelsMessage = async (
+  options: ArmsOptions,
+  listModels: ListModels,
+): Promise<string | undefined> => {
+  const wanted = new Map<string, string[]>([
+    [options.genkiUrl, [options.baseline.model, options.candidate.model]],
+  ]);
+  if (options.judge)
+    wanted.set(options.judge.url, [...(wanted.get(options.judge.url) ?? []), options.judge.model]);
+  const problems: string[] = [];
+  for (const [url, models] of wanted) {
+    const listed = await listModels(url);
+    const missing = models.filter((model) => !listed.includes(model));
+    if (missing.length > 0)
+      problems.push(
+        `${url}/v1/models does not list ${missing.join(', ')}; it lists: ${listed.join(', ') || 'nothing'}`,
+      );
+  }
+  return problems.length === 0 ? undefined : problems.join('\n');
 };
 
 export const judgeApiKey = (
@@ -567,7 +802,7 @@ export const runArmsCli = async (
   io: ArmsIo,
   load: (file: string) => TestSet,
   connect: (options: ArmsOptions) => ArmsDeps,
-  listModels: (options: ArmsOptions) => Promise<string[]>,
+  listModels: (options: ArmsOptions) => ListModels,
   today: string,
 ): Promise<number> => {
   let options: ArmsOptions;
@@ -593,7 +828,7 @@ export const runArmsCli = async (
   }
   let missing: string | undefined;
   try {
-    missing = missingModelsMessage(options, await listModels(options));
+    missing = await missingModelsMessage(options, listModels(options));
   } catch (error) {
     io.err(`could not list models: ${messageOf(error)}`);
     return 2;
@@ -615,5 +850,5 @@ export const runArmsCli = async (
     ctx,
   );
   for (const line of armsReportLines(report)) io.out(line);
-  return report.notWorse ? 0 : 1;
+  return verdictExitCode[report.verdict];
 };

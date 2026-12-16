@@ -18,7 +18,7 @@ import { draftCapabilityPrefix, evalCapabilityId } from './draft-runner.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { candidateRelease, isCandidate, modelsNamedIn, triesCandidates } from './model-access.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
-import { maxResumes, serviceEval } from './service-eval.js';
+import { maxResumes, serviceEval, threadCases, threadCasesMessage } from './service-eval.js';
 
 export type MatrixStatus = 'queued' | 'running' | 'succeeded' | 'failed';
 
@@ -792,6 +792,11 @@ export const createModelMatrixModule =
           if (planned.length === 0)
             return problem(c, 409, 'Ingen testsett å kjøre', [
               { path: 'current', message: `no service using ${current} has a test set` },
+            ]);
+          const threads = planned.flatMap((p) => threadCases(p.set.spec.cases));
+          if (threads.length > 0)
+            return problem(c, 409, 'Testsettet har samtaler med flere spørsmål', [
+              { path: 'current', message: threadCasesMessage(threads) },
             ]);
           const priced = await estimate(model, current, planned);
           const confirmed = input.confirmedCostNok;

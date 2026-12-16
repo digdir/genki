@@ -98,6 +98,8 @@ export interface RunCounts {
   changed: number;
   deleted: number;
   unchanged: number;
+  /** Changed records a run that may write new records only kept as they are (issue 1656). */
+  held?: number;
 }
 
 export interface RunPlan {

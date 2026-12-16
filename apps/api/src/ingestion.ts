@@ -76,6 +76,10 @@ export interface IngestionReport {
   changed?: number;
   deleted?: number;
   unchanged?: number;
+  /** Changed records an inexact listing kept as they were (issue 1656). */
+  held?: number;
+  /** Whether the listing passed every check exactly, or only within its source's cap (issue 1656). */
+  listing?: 'exact' | 'inexact';
   /** Set when the build that attaches the run's standalone generation went as a `knowledge.build` job. */
   buildSent?: number;
   generation?: string;

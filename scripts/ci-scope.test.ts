@@ -223,6 +223,8 @@ describe('the check every pull request needs', () => {
           DOCLING_IN_SCOPE: 'true',
           REVIEWED: 'success',
           REVIEWED_IN_SCOPE: 'true',
+          DEPS: 'success',
+          DEPS_IN_SCOPE: 'true',
           ...results,
         },
       });
@@ -257,6 +259,19 @@ describe('the check every pull request needs', () => {
     expect(verdict({ REVIEWED: 'failure' })).toBe('fail');
     expect(verdict({ REVIEWED: 'skipped' })).toBe('fail');
     expect(verdict({ REVIEWED: 'skipped', REVIEWED_IN_SCOPE: 'false' })).toBe('pass');
+    expect(verdict({ DEPS: 'failure' })).toBe('fail');
+    expect(verdict({ DEPS: 'skipped' })).toBe('fail');
+    expect(verdict({ DEPS: 'skipped', DEPS_IN_SCOPE: 'false' })).toBe('pass');
+  });
+
+  it('reviews the dependencies a pull request adds and fails on a moderate or worse advisory', () => {
+    const deps = workflow.jobs.deps as Job & { permissions?: Record<string, string> };
+    expect(deps.if).toBe("github.event_name == 'pull_request'");
+    expect(deps.permissions).toEqual({ contents: 'read' });
+    const review = deps.steps.find((s) => s.uses?.startsWith('actions/dependency-review-action@'));
+    expect(review?.uses).toMatch(/@[0-9a-f]{40}$/);
+    expect(review?.with).toEqual({ 'fail-on-severity': 'moderate' });
+    expect(step.env?.DEPS_IN_SCOPE).toBe("${{ github.event_name == 'pull_request' }}");
   });
 
   it('skips the typecheck exactly when the scope leaves out the static checks', () => {

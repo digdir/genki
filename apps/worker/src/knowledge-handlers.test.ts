@@ -187,6 +187,8 @@ const scenario = async (
     deleted?: () => boolean;
     /** Collects, per listing, the run whose kept pages it was given; none when it was given none. */
     listed?: { progress: string | undefined }[];
+    /** While it holds, the listing comes back as an inexact CELLAR listing does: new records only. */
+    inexact?: { now: boolean };
   } = {},
 ) => {
   datasets += 1;
@@ -272,8 +274,12 @@ const scenario = async (
     listingOf: async (pipeline: PipelineSpec, scope, s, _converter, progress) => {
       extra.listed?.push({ progress: (progress as { run?: string } | undefined)?.run });
       const listing = await knowledgeListingOf(pipeline, sourceOptions ?? { folderRoot }, scope, s);
+      const inexact = extra.inexact;
       return {
         ...listing,
+        ...(inexact
+          ? { complete: () => !inexact.now && listing.complete(), newOnly: () => inexact.now }
+          : {}),
         load: async (record) => {
           if (failing.load) throw new Error('the file share went away');
           await extra.loadWait?.();
@@ -552,6 +558,43 @@ describe('knowledge.ingest and knowledge.index', () => {
     const third = await runOnce(s);
     expect(await reportOf(third.run)).toMatchObject({ deleted: 1, unchanged: 2 });
     expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['A']);
+  }, 60_000);
+
+  it('records in the run report whether its listing was exact', async () => {
+    const inexact = { now: false };
+    const s = await scenario({}, undefined, { inexact });
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    const exact = await runOnce(s);
+    expect(await reportOf(exact.run)).toMatchObject({ listing: 'exact' });
+    inexact.now = true;
+    const short = await runOnce(s);
+    expect(await reportOf(short.run)).toMatchObject({ listing: 'inexact' });
+  }, 60_000);
+
+  it('counts the changed records an inexact run holds back as held in its report', async () => {
+    const inexact = { now: false };
+    const s = await scenario({}, undefined, { inexact });
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    await s.file('b.md', '# B\n\nInnhold i b.');
+    const first = await runOnce(s);
+    expect(await reportOf(first.run)).toMatchObject({ new: 2, held: 0 });
+    await s.file('b.md', '# B\n\nNytt innhold i b.');
+    await s.file('c.md', '# C\n\nInnhold i c.');
+    inexact.now = true;
+    const held = await runOnce(s);
+    expect(await reportOf(held.run)).toMatchObject({
+      new: 1,
+      changed: 0,
+      held: 1,
+      unchanged: 1,
+      listing: 'inexact',
+    });
+    // B stays as stored until an exact night writes it.
+    expect((await docsIn(s.generation)).map((d) => d.title).sort()).toEqual(['A', 'B', 'C']);
+    const texts = (await chunkTexts(s.generation)).join('\n');
+    expect(texts).toContain('Innhold i b.');
+    expect(texts).not.toContain('Nytt innhold i b.');
+    expect(held.sent).toHaveLength(1);
   }, 60_000);
 
   it('a handler run twice leaves the same result (knowledge.ingest and knowledge.index)', async () => {

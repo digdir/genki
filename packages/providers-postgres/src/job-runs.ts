@@ -443,8 +443,27 @@ export class PostgresJobRunRecords {
     return started;
   }
 
-  /** Sets a running run's listing counts, or adds its documents' outcomes to them. */
-  async report(id: string, counts: Record<string, number>, mode: 'set' | 'add'): Promise<void> {
+  /** A pipeline's last ended runs as jobs, newest first, push runs left out (issue 1656). */
+  async ended(
+    run: { dataset: string; pipeline: string },
+    limit: number,
+  ): Promise<IngestionExecution[]> {
+    const { rows } = await this.#platform('knowledge-run-history', (client) =>
+      client.query<Row>('select * from ended_job_ingestion_executions($1, $2, $3)', [
+        run.dataset,
+        run.pipeline,
+        limit,
+      ]),
+    );
+    return rows.map(toExecution);
+  }
+
+  /** Sets a running run's listing counts and whether it was exact, or adds its documents' outcomes. */
+  async report(
+    id: string,
+    counts: Record<string, number | string>,
+    mode: 'set' | 'add',
+  ): Promise<void> {
     await this.#platform('knowledge-run-report', (client) =>
       client.query('select report_job_ingestion_execution($1, $2, $3)', [
         id,
