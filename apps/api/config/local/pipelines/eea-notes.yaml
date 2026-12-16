@@ -1,0 +1,25 @@
+dataset: digdir/eea-notes
+id: eea-notes
+spec:
+  name: EØS-notater fra regjeringen.no
+  description: Alle notater i EØS-notatbasen, funnet i regjeringen.no sitt nettstedskart og lest én side i sekundet. CELEX-nummer og departement fra notatets felttabell, EØS-stadium fra sakstrinnet som er valgt. Delt opp ved overskriftene i sidens deler (issue 1307). Inneholder data under NLOD 2.0 tilgjengeliggjort av regjeringen.no.
+  source:
+    kind: website
+    sitemap: https://www.regjeringen.no/globalassets/sitemap/sitemap.xml
+    include:
+      - '**/eos-notatbasen/notatene/**'
+    labels:
+      celex: Celexnr.
+      ministry: Hovedansvarlig(e) departement(er)
+    select:
+      eea_stage: .eos-sakstrinn li.selected
+  chunking:
+    strategy:
+      kind: parts-section
+      splitMaxLength: 4000
+    minimumLength: 1
+    maximumLength: 4000
+  # A note the site no longer has is skipped; the 11 Dec run showed a refusing site fails the run, which keeps the last generation.
+  maxDocumentFailures: 500
+  schedule: none
+  enabled: true

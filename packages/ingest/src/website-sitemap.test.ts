@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { crawlSitemap, websiteFetchPolicy, type SitemapEntry } from './website.js';
+import {
+  crawlSitemap,
+  guardedFetchBytes,
+  websiteFetchPolicy,
+  type SitemapEntry,
+} from './website.js';
 
 const policy = websiteFetchPolicy({ sitemapUrl: 'https://www.example.no/sitemap.xml' });
 const resolve = async () => ['93.184.216.34'];
@@ -59,5 +64,39 @@ describe('website fill sitemap limits', () => {
 
     await expect(crawl(3)).resolves.toHaveLength(3);
     await expect(crawl(2)).rejects.toThrow('Sitemap has more than 2 entries');
+  });
+});
+
+describe('website request headers', () => {
+  it('every website request names genki in its User-Agent, on sitemaps, pages and redirect hops', async () => {
+    const seen: { url: string; agent: string | null }[] = [];
+    const send = (async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: String(url), agent: new Headers(init?.headers).get('user-agent') });
+      if (String(url).endsWith('/gammel'))
+        return new Response(null, { status: 301, headers: { location: '/ny' } });
+      if (String(url).endsWith('sitemap.xml'))
+        return new Response(
+          '<?xml version="1.0"?><urlset><url><loc>https://www.example.no/side</loc></url></urlset>',
+        );
+      return new Response('<p>side</p>');
+    }) as typeof fetch;
+
+    await crawlSitemap('https://www.example.no/sitemap.xml', undefined, policy, {
+      resolve,
+      fetch: send,
+      includeHtml: true,
+    });
+    await guardedFetchBytes('https://www.example.no/gammel', policy, 1000, {
+      resolve,
+      fetch: send,
+    });
+
+    expect(seen.map((s) => s.url)).toEqual([
+      'https://www.example.no/sitemap.xml',
+      'https://www.example.no/gammel',
+      'https://www.example.no/ny',
+    ]);
+    for (const { agent } of seen)
+      expect(agent).toMatch(/^genki\b.*https:\/\/github\.com\/digdir\/genki/);
   });
 });
