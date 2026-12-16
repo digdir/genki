@@ -1,5 +1,5 @@
 import '@digdir/designsystemet-css';
-import '@digdir/designsystemet-theme/digdir.css';
+import '@genai/ui-blocks/digdir-theme.css';
 import '@genai/schema-forms/styles.css';
 import './app.css';
 import { StrictMode } from 'react';
