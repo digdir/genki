@@ -1,5 +1,5 @@
 import type { Input } from '@genai/contracts';
-import type { PluginSchemas } from '@genai/definitions';
+import { askSections, type PluginSchemas } from '@genai/definitions';
 import type {
   Emitted,
   InvocationContext,
@@ -50,6 +50,7 @@ export const builderTurnInput = z.object({
   target: z.enum(['service', 'skill', 'stepflow']),
   tenant: z.string().min(1),
   message: z.string(),
+  section: z.enum(askSections).optional(),
   answers: z.record(z.string(), z.string()).optional(),
   history: z
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string() }))

@@ -8,6 +8,7 @@ import { changeText, type ChangeNames } from '../services/setup-change-text';
 import type { DraftChange } from '../services/setup-diff';
 import { AdvancedV3 } from './AdvancedV3';
 import { AskPane } from './AskPane';
+import { askSectionOf, type AskSection } from './ask-section';
 import {
   ServiceV3Provider,
   type RailControls,
@@ -155,6 +156,7 @@ export const ServiceV3Page = ({
   const [highlighted, setHighlighted] = useState('');
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [askTopic, setAskTopic] = useState<string>();
+  const [askSection, setAskSection] = useState<AskSection>();
   const [askQuestion, setAskQuestion] = useState<string>();
   useEffect(() => () => clearTimeout(highlightTimer.current), []);
   const publishing = publish !== undefined;
@@ -189,6 +191,11 @@ export const ServiceV3Page = ({
     wasOpen.current = open;
   }, [open, routeId]);
   const close = useCallback(() => setOpen(false), [setOpen]);
+  const clearAskTopic = useCallback(() => {
+    setAskTopic(undefined);
+    setAskSection(undefined);
+    setAskQuestion(undefined);
+  }, []);
   const startImprove = base.assistant.startImprove;
   const definitionRef = useRef(base.definition);
   definitionRef.current = base.definition;
@@ -199,8 +206,9 @@ export const ServiceV3Page = ({
       show,
       close,
       toggle: () => setOpen((now) => !now),
-      askAbout: (topic, question, improve) => {
+      askAbout: (section, topic, question, improve) => {
         setAskTopic(topic);
+        setAskSection(askSectionOf(section));
         setAskQuestion(improve ? undefined : question);
         show('ask');
         if (readOnly) return;
@@ -211,6 +219,8 @@ export const ServiceV3Page = ({
         setOpen(true);
       },
       askTopic,
+      askSection,
+      clearAskTopic,
       askQuestion,
       run,
       closeRun: () => setRun(undefined),
@@ -228,6 +238,8 @@ export const ServiceV3Page = ({
       startImprove,
       readOnly,
       askTopic,
+      askSection,
+      clearAskTopic,
       askQuestion,
       run,
       comparing,
@@ -370,6 +382,7 @@ export const ServiceV3Page = ({
           ref={launcher}
           onOpen={() => {
             openedByLauncher.current = true;
+            clearAskTopic();
             show('try');
           }}
         />

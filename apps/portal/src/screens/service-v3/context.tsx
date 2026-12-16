@@ -9,6 +9,7 @@ import type { Edition } from '../service/sections';
 import type { useAssistant, TurnEntry } from '../services/assistant/useAssistant';
 import type { ChangeNames } from '../services/setup-change-text';
 import type { DraftChange } from '../services/setup-diff';
+import type { AskSection } from './ask-section';
 import type { LogView, V3Tab } from './tabs';
 
 export type RailPane = 'try' | 'ask';
@@ -37,8 +38,10 @@ export interface RailControls {
   show: (pane: RailPane) => void;
   close: () => void;
   toggle: () => void;
-  askAbout: (topic: string, question: string, improve?: boolean) => void;
+  askAbout: (section: string, topic: string, question: string, improve?: boolean) => void;
   askTopic: string | undefined;
+  askSection: AskSection | undefined;
+  clearAskTopic: () => void;
   askQuestion: string | undefined;
   showRun: (taskId: string) => void;
   run: string | undefined;

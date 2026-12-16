@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { AskSection } from '@genai/definitions/setup-sections';
 import { describedBlocks } from '@genai/ui-blocks/builder';
 import type { ApiClient } from '../../../api';
 import type {
@@ -278,7 +279,12 @@ export const useAssistant = ({
   };
 
   const lastTurn = useRef<string>(undefined);
-  const send = async (text: string, answers?: Record<string, string>, display?: string) => {
+  const send = async (
+    text: string,
+    answers?: Record<string, string>,
+    display?: string,
+    section?: AskSection,
+  ) => {
     const message = text.trim();
     if (!message || pending || availability.kind !== 'ready') return;
     setAnnounce('');
@@ -286,6 +292,7 @@ export const useAssistant = ({
     const draft = callbacks.current.definition();
     const request: TurnEntry['request'] = {
       message,
+      ...(section ? { section } : {}),
       intent: 'chat',
       ...(answers ? { answers } : {}),
       ...(lastTurn.current ? { previousTurn: lastTurn.current } : {}),
@@ -341,7 +348,7 @@ export const useAssistant = ({
   const answer = (entry: TurnEntry, answers: Record<string, string>) => {
     update(entry.id, { answered: true });
     const display = entry.questions.map((q, i) => `${i + 1}. ${answers[q.id] ?? ''}`).join('\n');
-    void send(display, answers, display);
+    void send(display, answers, display, entry.request.section);
   };
 
   const applyAlternative = (entry: TurnEntry) => {

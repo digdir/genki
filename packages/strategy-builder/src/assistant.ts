@@ -1,4 +1,10 @@
-import { checkFlowSettings, flowSettingsSchema, type PluginSchemas } from '@genai/definitions';
+import {
+  checkFlowSettings,
+  flowSettingsSchema,
+  pathsOutside,
+  sectionFields,
+  type PluginSchemas,
+} from '@genai/definitions';
 import type { ChatMessage, ChatResult, ModelPort, ToolCall, ToolSpec } from '@genai/port-model';
 import { z } from 'zod';
 import { applyPatch, dotted, PatchError } from './patch.js';
@@ -616,6 +622,11 @@ export async function* runTurn(
         ]
       : []),
     `Melding fra brukeren:\n${input.message}`,
+    ...(input.section
+      ? [
+          `Meldingen gjelder delen ${input.section} i oppsettet. Foreslå bare endringer i disse feltene: ${sectionFields[input.section].join(', ')}. Plattformen avviser endringer i andre felt.`,
+        ]
+      : []),
     ...(answers.length > 0
       ? [
           `Svar på spørsmålene:\n${answers.map(([question, answer]) => `- ${question}: ${answer}`).join('\n')}`,
@@ -706,6 +717,20 @@ export async function* runTurn(
     }
     const afterRefusal = checkAfter(draft, after, input.context, owner);
     if (afterRefusal) return { content: refuse(afterRefusal), events: [] };
+    const outside = input.section ? pathsOutside(input.section, draft, after) : [];
+    if (input.section && outside.length > 0) {
+      failures += 1;
+      const entry: RejectedChange = {
+        attempted,
+        reason: 'Endringen gjelder en annen del av oppsettet enn den du spør om.',
+        code: 'OUTSIDE_SECTION',
+      };
+      rejected.push(entry);
+      return {
+        content: `Avvist (OUTSIDE_SECTION): meldingen gjelder delen ${input.section}, men endringen rører ${outside.join(', ')}. Foreslå bare endringer i ${sectionFields[input.section].join(', ')}. Gjelder ønsket en annen del, si hvilken del det gjelder, og be brukeren spørre om den delen. ${retriesLeft()}`,
+        events: [{ type: 'rejected', data: entry }],
+      };
+    }
     const errors = validateCoded(after, plugins);
     const introduced = errors.filter((e) => !baseline.has(errorKey(e)));
     if (introduced.length > 0) {

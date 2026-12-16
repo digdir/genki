@@ -831,6 +831,45 @@ describe('the builder assistant API', () => {
     expect(chatCount()).toBe(0);
   });
 
+  it('a turn asked about Instruksjoner never returns a change to Formål', async () => {
+    const { turn, requests } = await boot([
+      {
+        calls: [
+          {
+            name: 'propose_change',
+            args: {
+              title: 'Bedre formål',
+              patch: [{ op: 'replace', path: '/spec/purpose', value: 'Noe annet' }],
+            },
+          },
+        ],
+      },
+      { text: 'Formål er en annen del.' },
+    ]);
+
+    const body = await json(
+      await turn({
+        message: 'Om: Instruksjoner\n\nGjør formålet tydeligere',
+        section: 'instructions',
+      }),
+    );
+
+    expect(requests[0]?.map((m) => m.content).join('\n')).toContain(
+      '/spec/strategy/config/instructions',
+    );
+    expect(body.proposals).toEqual([]);
+    expect(body.rejected).toMatchObject([{ code: 'OUTSIDE_SECTION' }]);
+  });
+
+  it('refuses a section the setup does not have', async () => {
+    const { turn, chatCount } = await boot([]);
+
+    const res = await turn({ message: 'Hei', section: 'purpose' });
+
+    expect(res.status).toBe(400);
+    expect(chatCount()).toBe(0);
+  });
+
   it('the step flow route proposes level 1 patches against the step flow draft', async () => {
     const { turn } = await boot([
       {

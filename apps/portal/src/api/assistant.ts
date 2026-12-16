@@ -1,3 +1,4 @@
+import type { AskSection } from '@genai/definitions/setup-sections';
 import type { DescribedBlock } from '@genai/ui-blocks/builder';
 import type { ApiContext } from '../api';
 
@@ -129,6 +130,7 @@ export interface AssistantTurn {
 
 export interface AssistantTurnRequest {
   message: string;
+  section?: AskSection;
   draft: { definition: Record<string, unknown> | string };
   answers?: Record<string, string>;
   intent?: AssistantIntent;
