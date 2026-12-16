@@ -218,19 +218,24 @@ const fakeCellar = (fake: FakeCellar) => {
             n: String(asked(sentBefore) ?? Number(rows[0]?.n) + (fake.countOff?.[slice] ?? 0)),
           },
         ];
-      const bindings =
-        fake.terms?.[name] ??
-        rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { value: v }])));
+      const terms = fake.terms?.[name];
+      const found: readonly object[] = terms ?? rows;
       // A query's row count, which no short page changes.
       if (rowCount)
         return json(200, {
           results: {
-            bindings: [{ n: { value: String(asked(sentBefore) ?? bindings.length) } }],
+            bindings: [{ n: { value: String(asked(sentBefore) ?? found.length) } }],
           },
         });
       const from = Math.max(0, offset - (fake.shift?.(name, offset) ?? 0));
-      const page = bindings.slice(from, from + limit);
-      const kept = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
+      const page = found.slice(from, from + limit);
+      const sentRows = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
+      // Only the page's rows are wrapped: wrapping every row for each page took most of a large listing's test.
+      const kept = terms
+        ? sentRows
+        : sentRows.map((r) =>
+            Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { value: v as unknown }])),
+          );
       return json(200, { results: { bindings: kept } });
     }
     // CELLAR answers 404 to a CELEX whose brackets or slashes are not percent-encoded.
