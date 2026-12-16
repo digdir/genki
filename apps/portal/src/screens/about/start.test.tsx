@@ -267,6 +267,40 @@ describe('public header', () => {
     expect(menu.getByRole('button', { name: 'English' }).getAttribute('lang')).toBe('en');
   });
 
+  it('fits a 390 px phone in both languages: the brand, a menu icon and sign in, in that order', async () => {
+    open('#/', undefined, 390);
+    const banner = await screen.findByRole('banner');
+    const bar = banner.querySelector('.about-bar') as HTMLElement;
+
+    expect([...bar.children].map((child) => child.className)).toEqual([
+      'brand about-brand',
+      'about-tools',
+    ]);
+    const menu = within(banner).getByRole('button', { name: 'Meny' });
+    expect(menu.textContent).toBe('');
+    const login = within(banner).getByRole('button', { name: 'Logg inn' });
+    expect(login.getAttribute('tabindex')).toBeNull();
+    expect(menu.compareDocumentPosition(login) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(menu);
+    fireEvent.click(
+      within(document.getElementById('sidemeny') as HTMLElement).getByRole('button', {
+        name: 'English',
+      }),
+    );
+
+    const english = within(screen.getByRole('banner'));
+    expect(english.getByRole('button', { name: 'Menu' }).textContent).toBe('');
+    expect(english.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+  });
+
+  it('shows the menu button with its word again from 420 px', async () => {
+    open('#/', undefined, 420);
+    const banner = within(await screen.findByRole('banner'));
+
+    expect(banner.getByRole('button', { name: 'Meny' }).textContent).toBe('Meny');
+  });
+
   it('marks the public root neutral so headings use neutral text', async () => {
     open('#/');
     await screen.findByRole('heading', { level: 1 });
