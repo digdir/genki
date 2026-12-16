@@ -411,6 +411,7 @@ async function* extractWindow(
 export const extractBlock: Block<z.infer<typeof extractInput>, z.infer<typeof extractParams>> = {
   name: 'extract',
   version: '1',
+  seconds: () => 7,
   models: [{ use: 'primary' }],
   instructionsParam: 'system',
   description:

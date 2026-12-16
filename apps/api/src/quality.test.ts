@@ -738,6 +738,46 @@ describe('a run on a draft that cannot run', () => {
   });
 });
 
+const threaded = parseTestSet({
+  ...testSet,
+  metadata: { ...testSet.metadata, id: 'svar-samtale' },
+  spec: {
+    ...testSet.spec,
+    cases: testSet.spec.cases.map((c) =>
+      c.id === 'o1' ? { ...c, thread: ['Hva gjelder saken?'] } : c,
+    ),
+  },
+});
+
+describe('a test set with a thread case', () => {
+  it('refuses a service eval run on a test set with a thread case, naming the cases', async () => {
+    const env = await boot();
+    await env.platform.evalStores.testSets.put(threaded);
+
+    const refused = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-samtale',
+    });
+    await env.settled();
+
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toContain('cases o1 are threads of several turns');
+    expect((await env.send('GET', `${services}/eval-runs`)).body.data).toEqual([]);
+  });
+
+  it('refuses an improvement on a test set with a thread case, naming the cases', async () => {
+    const env = await boot();
+    await env.platform.evalStores.testSets.put(threaded);
+    await negativeFeedback(env);
+
+    const refused = await env.send('POST', `${services}/improvements`, 'kari', {
+      testSet: 'svar-samtale',
+    });
+
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toContain('flere spørsmål: o1');
+  });
+});
+
 describe('eval runs for a service', () => {
   it('runs the published version and records each case with its output and reason', async () => {
     const env = await boot();

@@ -49,6 +49,10 @@ export interface ChunkSummary {
   snippet?: string;
   /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
   own?: 'conversation' | 'kept';
+  /** The dataset the chunk came from, where the retrieval knows it. */
+  dataset?: string;
+  /** For a kept document: the project's, or the person's own. */
+  keptIn?: 'project' | 'user';
   /** A kept file's name, for the model's view only; steps keep «Eget dokument» (#1528). */
   fileName?: string;
 }

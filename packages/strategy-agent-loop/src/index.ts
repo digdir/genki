@@ -1,6 +1,7 @@
 import {
   figuresPart,
   maxFiguresPerAnswer,
+  modelContextKind,
   textPart,
   type Figure,
   type Input,
@@ -326,6 +327,7 @@ export const agentLoopConfig = z.strictObject({
   noToolCallRetry: z.boolean().optional(),
   noAnswerText: z.string().min(1).max(500).optional(),
   readBeforeDecline: z.boolean().optional(),
+  exitGuards: z.boolean().optional(),
   declineNote: z
     .strictObject({
       searched: z.string().min(1).max(300).optional(),
@@ -567,6 +569,18 @@ export async function* withDeltas<T>(
   return value as T;
 }
 
+/** What the answer call got from the sources, for the audit log and the trace, never a client. */
+const contextNotice = (outcome: ToolOutcome): Emitted[] =>
+  outcome.context?.length
+    ? [
+        {
+          type: 'kernel.notice',
+          audience: 'audit',
+          data: { kind: modelContextKind, items: outcome.context },
+        },
+      ]
+    : [];
+
 export const sourceRecord = (c: Chunk): SourceRecord => ({
   chunkId: c.chunkId,
   ...(c.title === undefined ? {} : { title: c.title }),
@@ -654,6 +668,52 @@ export const declinesUnread = (workspace: Workspace, text: string, noAnswerText?
     !budget.readCharsExhausted &&
     workspace.searches.some((s) => s.chunkIds.length > 0)
   );
+};
+
+export const actNowNudge =
+  'Your last message described a next step or wrote a tool call as text. That text would reach the user as the answer. Do not say what you will do: call the tool now. If you already have what you need, write the answer itself.';
+
+export const searchBeforeDeclineNudge =
+  'You said the sources do not cover the question without searching them. A lookup in a registry or a facts tool is not a search of the documents. Search the knowledge base with the search tool now, and decline only if the results do not answer the question.';
+
+const nextStepAnnouncement =
+  /(?<![\p{L}\p{N}])(?<!(?<![\p{L}\p{N}])(?:at|om|hvis|dersom|if|whether)\s+)(?:(?:jeg|eg)\s+(?:vil|skal)|vil\s+(?:jeg|eg)|skal\s+(?:jeg|eg)|la\s+meg|i\s+will|i'll|let\s+me)\s+(?:(?:nå|no|derfor|først|deretter|now|first|then)\s+)?(?:søke|lese|hente|sjekke|undersøke|sammenligne|slå\s+opp|se\s+på|finne|search|read|look|check|fetch|compare|find|call)(?![\p{L}\p{N}])/iu;
+
+const escapedName = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const announcesNextStep = (text: string, toolNames: readonly string[]): boolean => {
+  if (blank(text)) return false;
+  const statements = text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((sentence) => !sentence.trim().endsWith('?'));
+  if (statements.some((sentence) => nextStepAnnouncement.test(sentence))) return true;
+  if (searchScaffold.test(text)) return true;
+  if (!toolNames.length) return false;
+  const names = toolNames.map(escapedName).join('|');
+  const written = new RegExp(`(?<![\\w])(?:${names})\\s*\\(`);
+  const fenced = [...text.matchAll(/```[\s\S]*?```/g)].map((m) => m[0]);
+  return written.test(text) || fenced.some((block) => new RegExp(`\\b(?:${names})\\b`).test(block));
+};
+
+export const declinesBeforeSearch = (workspace: Workspace, text: string, noAnswerText?: string) =>
+  !blank(text) &&
+  workspace.searches.length === 0 &&
+  workspace.attached.length === 0 &&
+  (soundsLikeRefusal(text) || text.trim() === noAnswerText);
+
+const quotedName = /[«“"]([^«»“”"\n]{8,160})[»”"]/gu;
+
+export const namesUnseenDocument = (workspace: Workspace, text: string): boolean => {
+  const seen = [
+    ...workspace.searches.flatMap((s) => s.summaries.map((h) => h.title ?? '')),
+    ...[...workspace.chunks.values()].map((c) => c.title ?? ''),
+  ]
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  return [...text.matchAll(quotedName)].some((m) => {
+    const name = (m[1] ?? '').trim().toLowerCase();
+    return !seen.some((title) => title.includes(name) || name.includes(title));
+  });
 };
 
 export const citedOnly = (chunks: Chunk[], workspace: Workspace, strict = false): Chunk[] => {
@@ -1115,6 +1175,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     let iteration = 0;
     let lastIteration = 0;
     let readNudges = 0;
+    let exitNudges = 0;
     let planNudges = 0;
     let draftRepairs = 0;
     let writeFailed = false;
@@ -1285,7 +1346,47 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             : [...messages, assistant, { role: 'system', content: noToolCallNudge }];
           continue;
         }
-        const planOpen = cutOff || guard || outOfTime() ? [] : planWaits();
+        const declinedUnsearched =
+          !cutOff &&
+          Boolean(settings.exitGuards) &&
+          Boolean(searchable) &&
+          declinesBeforeSearch(workspace, turn.content, settings.noAnswerText) &&
+          !(await isSmallTalk(query));
+        const announced =
+          !cutOff &&
+          Boolean(settings.exitGuards) &&
+          !declinedUnsearched &&
+          announcesNextStep(
+            turn.content,
+            toolSpecs.map((t) => t.name),
+          );
+        const namedUnseen =
+          !cutOff &&
+          Boolean(settings.exitGuards) &&
+          !declinedUnsearched &&
+          !announced &&
+          soundsLikeRefusal(turn.content) &&
+          namesUnseenDocument(workspace, turn.content);
+        if (
+          ((declinedUnsearched && !guard) || announced) &&
+          exitNudges < 2 &&
+          iteration < toolRounds - 1 &&
+          !outOfTime()
+        ) {
+          exitNudges += 1;
+          messages = [
+            ...messages,
+            assistant,
+            { role: 'system', content: announced ? actNowNudge : searchBeforeDeclineNudge },
+          ];
+          continue;
+        }
+        if (announced && (workspace.searches.length > 0 || toolSources.length > 0)) {
+          fallbackMessages = messages;
+          break;
+        }
+        const planOpen =
+          cutOff || guard || declinedUnsearched || announced || outOfTime() ? [] : planWaits();
         if (planOpen.length) {
           planNudges += 1;
           messages = [
@@ -1350,7 +1451,10 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           }
         }
         answer =
-          guard && (history.length === 0 || searchScaffold.test(turn.content))
+          (guard && (history.length === 0 || searchScaffold.test(turn.content))) ||
+          declinedUnsearched ||
+          announced ||
+          namedUnseen
             ? (noAnswerIn(language) ?? honestMisses[language])
             : turn.content;
         if (!blank(answer)) yield { type: 'kernel.part.delta', data: { text: answer } };
@@ -1447,6 +1551,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           if (call.name === 'generate_response') {
             generated = true;
             drafted = outcome.generated;
+            yield* contextNotice(outcome);
           }
         } else if (sourceFactsOn && call.name === sourceFactsTool.name) {
           const facts = await runSourceFacts(retrieval, args.value, ctx.signal);
@@ -1758,6 +1863,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             { query },
           ),
         );
+        yield* contextNotice(outcome);
         if (strict) yield { type: 'kernel.notice', data: { stage: 'answer-written', iteration } };
         if (refusal) {
           yield refusedNotice(refusal, iteration);
@@ -1875,6 +1981,20 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             answer = stored;
           }
         }
+      }
+    }
+
+    if (settings.exitGuards && !clarification && answer !== undefined && !blank(answer)) {
+      const miss = noAnswerIn(language) ?? honestMisses[language];
+      const unsearched =
+        Boolean(searchable) &&
+        declinesBeforeSearch(workspace, answer, settings.noAnswerText) &&
+        !(await isSmallTalk(query));
+      const unseen = soundsLikeRefusal(answer) && namesUnseenDocument(workspace, answer);
+      if (answer !== miss && (unsearched || unseen)) {
+        yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'exit-guard' } };
+        yield { type: 'kernel.part.delta', data: { text: miss } };
+        answer = miss;
       }
     }
 

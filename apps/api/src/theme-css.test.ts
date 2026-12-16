@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   configSchema,
   generateColorScale as libraryScale,
@@ -130,6 +131,14 @@ describe('the theme stylesheet without the Designsystemet CLI', () => {
       { numRuns: 500 },
     );
     expect(accepted).toBeGreaterThan(50);
+  });
+
+  it('ships the apps the CSS it builds for Digdir’s default theme', () => {
+    const shipped = readFileSync(
+      new URL('../../../packages/ui-blocks/src/digdir-theme.css', import.meta.url),
+      'utf8',
+    );
+    expect(shipped, 'run npm run theme:template').toBe(themeCss(digdirTheme));
   });
 
   it('refuses a template placeholder it does not know', () => {

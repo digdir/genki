@@ -16,6 +16,7 @@ import type { Block, BlockContext } from '../blocks.js';
 import { callModel, withUntrustedNote } from './model.js';
 import { asPlanner, historyText, isRefine, languageOf, planLead } from './plan.js';
 import { retrievalFor } from './retrieval.js';
+import { mergeVersions } from './screen.js';
 import { matchValues, scopeFieldParams, scopeFilters, scopeLookups } from './scope-filters.js';
 
 const scopeInput = z.looseObject({
@@ -35,6 +36,8 @@ const scopeParams = z.strictObject({
   baseSeconds: z.number().int().min(0).max(3600).optional(),
   secondsPerDocument: z.number().int().min(0).max(600).optional(),
   secondsPerQuestion: z.number().int().min(0).max(600).default(0),
+  secondsPerGapRound: z.number().int().min(0).max(600).default(0),
+  mergeVersionsBy: z.array(z.string().min(1)).max(8).optional(),
   screening: z.boolean().default(false),
   temperature: z.number().min(0).max(2).default(0),
   format: z.enum(['auto', ...scopeFormats]).default('auto'),
@@ -203,7 +206,8 @@ export const candidateCount = async (
         retrieval.documents?.({ filters, limit: params.maxDocuments }, ctx.invocation.signal),
       ),
     );
-    return new Set(lists.flatMap((list) => (list ?? []).map((d) => d.id))).size;
+    const found = new Map(lists.flatMap((list) => (list ?? []).map((d) => [d.id, d] as const)));
+    return mergeVersions([...found.values()], params.mergeVersionsBy).documents.length;
   } catch (error) {
     if (ctx.invocation.signal.aborted) throw error;
     return undefined;
@@ -252,6 +256,9 @@ const estimateOf = async (
     (params.baseSeconds ?? cost.seconds.base) +
     (params.secondsPerDocument ?? cost.seconds.perDocument) * documents +
     (reads ? params.secondsPerQuestion * (entities ?? scope.subQuestions.length) : 0) +
+    (reads && entities === undefined && scope.subQuestions.length > 0
+      ? params.secondsPerGapRound
+      : 0) +
     (screened ? screeningCost.seconds : 0);
   return { kr: Math.round(kr * 10) / 10, seconds: Math.round(seconds), exact: kr };
 };
@@ -361,6 +368,7 @@ const scopeOfDraft = (
 export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
   name: 'scope',
   version: '1',
+  seconds: () => 8,
   models: [{ use: 'planner', fallback: 'primary' }],
   description:
     'Scope a research question: brief, term, include and exclude rules, sub-questions, filters, format and an estimate the user edits and starts',

@@ -178,7 +178,9 @@
                 reading, «Leses»; ready; or failed), <code>progress</code> from 0 to 100 while
                 uploading, where a row without it reads «Laster opp …» with no number, and
                 <code>error</code> when it failed: too large, the wrong type, failed, upload not
-                available, or the intake's reasons: encrypted, no text, or read too long.
+                available, the intake's reasons: encrypted, no text, or read too long, or
+                <code>full</code>, the reader has no room for more («Du har ikke plass til flere
+                dokumenter. Slett noen først.»), as a guest over its app's cap gets.
               </li>
               <li>
                 <code>DocumentsInScope</code>: <code>count</code>, the documents the next question
@@ -514,12 +516,13 @@
                 relevance), all ticked until the reader unticks, «Vis 25 til» while more match, and
                 at the foot «Viser 25 av 8 781.», a polite live region, with «Snevre inn for å se
                 alt.» only while «Vis … til» cannot list the rest at once. When the last «Vis … til»
-                goes, the focus moves to the first document it listed. «Henter dokumentene …» while
-                the first page comes, and «Fikk ikke hentet dokumentene.», or the host's own reason
-                in <code>failure</code>, with «Prøv igjen» only when the host gives
-                <code>onRetry</code>; a later page that fails keeps the pages listed, and «Prøv
-                igjen» asks for that page alone. «Ingen dokumenter er med i utvalget.» for an empty
-                one. Once the reader has taken out the most that may go, each ticked box is
+                goes and takes the focus with it, the focus moves to the first document it listed;
+                focus the reader moved elsewhere while the page loaded stays there. «Henter
+                dokumentene …» while the first page comes, and «Fikk ikke hentet dokumentene.», or
+                the host's own reason in <code>failure</code>, with «Prøv igjen» only when the host
+                gives <code>onRetry</code>; a later page that fails keeps the pages listed, and
+                «Prøv igjen» asks for that page alone. «Ingen dokumenter er med i utvalget.» for an
+                empty one. Once the reader has taken out the most that may go, each ticked box is
                 <code>aria-disabled</code> and described by the note at the foot that says why.
               </li>
               <li>The words are the block's own catalogue, in bokmål and English.</li>

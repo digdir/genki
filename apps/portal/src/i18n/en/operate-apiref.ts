@@ -240,7 +240,17 @@ export const apirefArea = {
     'ds-documents.p.q':
       'Text the title or a filter field other than the document id, such as the organisation, must contain',
     'ds-documents.p.limit': 'How many documents on the page, from 1 to 100',
-    'ds-documents.p.offset': 'Where the page starts, a multiple of limit, at most 100000',
+    'ds-documents.p.offset': 'Where the page starts, a multiple of limit, at most 100,000',
+    'ds-documents.e0.title': '400 invalid_request',
+    'ds-documents.e0.text': '"filter", "q", "limit" or "offset" is not valid.',
+    'ds-documents.e1.title': '403 dataset_not_authorized',
+    'ds-documents.e1.text': 'The document collection does not exist, or you may not read it.',
+    'ds-documents.e2.title': '501 documents_not_supported',
+    'ds-documents.e2.text':
+      'The document collection cannot list its documents, or cannot search them with "q".',
+    'ds-documents.e3.title': '502 documents_unavailable',
+    'ds-documents.e3.text':
+      'The search engine did not give the documents. Try again a little later.',
     'inn-catalog.summary': 'List the settings',
     'inn-catalog.desc':
       'All the settings the platform has, with type, limits and which layers can change them.',

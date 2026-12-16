@@ -2,7 +2,7 @@ name: Renovate watch
 
 on:
   schedule:
-    - cron: '15 6 * * *'
+    - cron: '15 * * * *'
   workflow_dispatch:
 
 permissions: {}
@@ -21,6 +21,7 @@ jobs:
       actions: read
       pull-requests: read
       issues: write
+      vulnerability-alerts: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

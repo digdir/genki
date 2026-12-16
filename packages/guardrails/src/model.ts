@@ -7,6 +7,8 @@ export interface ModelGuard {
   restore?: boolean;
   instruction?: string;
   onServed?: (model: string) => void;
+  /** Called when a call was given the instruction: an answer call, while there is one. */
+  onInstructed?: () => void;
 }
 
 const withInstruction = (messages: ChatMessage[], instruction: string): ChatMessage[] => {
@@ -48,9 +50,9 @@ export const modelGuard = (guard: ModelGuard): PayloadGuard => ({
   request: (call, body) => {
     if (call.port !== 'model') return body;
     const { purpose, ...request } = body as ChatRequest;
-    return guard.instruction && purpose === 'answer'
-      ? { ...request, messages: withInstruction(request.messages, guard.instruction) }
-      : request;
+    if (!guard.instruction || purpose !== 'answer') return request;
+    guard.onInstructed?.();
+    return { ...request, messages: withInstruction(request.messages, guard.instruction) };
   },
   result: (call, body) => {
     if (call.port === 'model') guard.onServed?.((body as ChatResult).servedModel);

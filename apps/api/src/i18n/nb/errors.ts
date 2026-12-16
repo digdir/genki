@@ -492,6 +492,8 @@ export const qualityErrors = defineNamespace({
   testSetNotFound: 'Fant ikke testsettet',
   variantNotFound: 'Fant ikke varianten',
   lockedAndOpen: 'Testsettet trenger både låste og åpne testtilfeller',
+  threadCases: 'Testsettet har samtaler med flere spørsmål',
+  threadCasesNamed: 'Testsettet har samtaler med flere spørsmål: {threads}',
   nothingToLearn: 'Ingen negative tilbakemeldinger eller feilede testtilfeller å lære av',
   noModelAvailable: 'Ingen modell er tilgjengelig',
   noImprovement: 'ingen forbedring {id}',

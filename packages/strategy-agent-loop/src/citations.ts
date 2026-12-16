@@ -153,6 +153,12 @@ const pageAttribute = (c: Numberable) => {
 export const documentKey = (c: { chunkId: string; document?: string; url?: string }) =>
   c.document || c.url || c.chunkId;
 
+/** An excerpt's text as the answer call gets it, which the model-context log repeats. */
+export const textAsSent = (c: Numberable, citeBy: CiteBy) =>
+  citeBy === 'excerpt'
+    ? numberSentences(excerptText(c.content))
+    : pageLine(c) + stripPageMarkers(c.content);
+
 export const numberByDocument = <C extends Numberable>(docs: C[]) => {
   const groups = new Map<string, C[]>();
   for (const d of docs) groups.set(documentKey(d), [...(groups.get(documentKey(d)) ?? []), d]);
@@ -161,7 +167,7 @@ export const numberByDocument = <C extends Numberable>(docs: C[]) => {
     context: ordered
       .map((g, i) => {
         const first = g[0] as C;
-        const text = g.map((c) => pageLine(c) + stripPageMarkers(c.content)).join('\n\n');
+        const text = g.map((c) => textAsSent(c, 'document')).join('\n\n');
         return `[${i + 1}] ${untrustedData('source', text, { id: documentKey(first), title: shownTitle(first), publisher: first.publisher })}`;
       })
       .join('\n\n'),
@@ -181,7 +187,7 @@ export const numberByExcerpt = <C extends Numberable>(docs: C[], numberOf?: Exce
     context: ordered
       .map(
         (c, i) =>
-          `[${numbers[i]}] ${untrustedData('source', numberSentences(excerptText(c.content)), { id: documentKey(c), title: shownTitle(c), publisher: c.publisher, ...pageAttribute(c) })}`,
+          `[${numbers[i]}] ${untrustedData('source', textAsSent(c, 'excerpt'), { id: documentKey(c), title: shownTitle(c), publisher: c.publisher, ...pageAttribute(c) })}`,
       )
       .join('\n\n'),
     index: new Map(ordered.map((c, i) => [numbers[i] as number, c.chunkId])) as CitationIndex,

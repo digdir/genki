@@ -854,6 +854,9 @@ describe('batch runs over a document set', () => {
 
     expect(estimate.items).toBe(kept.length - 2);
     expect((estimate.preview as { id: string }[]).map((d) => d.id)).toEqual(kept.slice(2));
+    const run = await runTo(env, { estimate: estimate.id, maxCostNok: 5 });
+    const ran = (run.items as { document: { id: string } }[]).map((i) => i.document.id);
+    expect(ran.sort()).toEqual(kept.slice(2).sort());
   });
 
   it(`refuses more than ${maxLeftOut} left-out documents, or a blank one, on an estimate`, async () => {
@@ -1437,6 +1440,25 @@ describe('choosing the documents for a batch run', () => {
       'd4',
       'd8',
     ]);
+  });
+
+  it('leaves a left-out document out of the run with its older versions, and counts neither as found', async () => {
+    kudosDocs.push(...extra);
+    const env = await boot();
+
+    const estimate = await estimateFor(env, { ...annualReports, leftOut: ['d8'] });
+
+    expect(estimate).toMatchObject({
+      found: 5,
+      items: 4,
+      excluded: {
+        otherYear: [{ id: 'd7', title: 'Årsrapport for Miljødirektoratet for 2022 M-2513' }],
+        duplicates: [],
+      },
+    });
+    const run = await runTo(env, { estimate: estimate.id, maxCostNok: 5 });
+    const ran = (run.items as { document: { id: string } }[]).map((i) => i.document.id);
+    expect(ran.sort()).toEqual(['d1', 'd2', 'd3', 'd4']);
   });
 
   it('keeps every document the person names by id, even an older version', async () => {

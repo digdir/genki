@@ -54,6 +54,7 @@ export const agentLoopPhases: StrategyPhase[] = [
       'context',
       'noToolCallRetry',
       'readBeforeDecline',
+      'exitGuards',
       'stopRule',
     ],
     instructions: 'promptSections.reasoning',

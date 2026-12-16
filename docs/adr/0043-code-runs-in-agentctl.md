@@ -10,7 +10,7 @@ Some tasks do need code: an analysis written for the question, a conversion no s
 
 ## Decision
 
-**The platform does not run code.** No interpreter, shell, `child_process`, `vm` or `worker_threads` in the API, the worker or any package they load. A strategy, step block or tool that would need one is not added to the platform. The dependency rule `no-code-execution-in-the-platform` in `.dependency-cruiser.cjs` enforces it, outside test files.
+**The platform does not run code.** No interpreter, shell, `child_process`, `vm` or `worker_threads` in the API, the worker or any package they load. A strategy, step block or tool that would need one is not added to the platform. The import rule `no-code-execution-in-the-platform` in `eslint.config.js` enforces it, outside test files.
 
 **A service that needs code calls an agent in agentctl,** through the routes of ADR 0028 and nothing new:
 
@@ -35,5 +35,9 @@ Everything ADR 0015 and ADR 0028 keep at the boundary applies unchanged: the gra
 
 - Not built: no agent in agentctl is reachable as an MCP server, A2A agent or `remote-agent/v1` endpoint today. That needs work on the agentctl side, and agentd running on a host the tenant can register, not on a person's own machine.
 - The team that registers an agent is responsible for it as a processor of what it is sent, as for any tool or remote agent (ADR 0028). An agent in agentctl keeps its computer between sessions, so what it is sent can stay there. Its residency declaration and how long it keeps data are part of the registration review.
-- The dependency rule makes a new import of `child_process`, `vm` or `worker_threads` in platform code fail `npm run check`. Scripts under `scripts/` and test files are outside it.
+- The import rule makes a new import of `child_process`, `vm` or `worker_threads` in platform code fail `npm run lint`. Scripts under `scripts/` and test files are outside it.
 - How this platform itself is built, for example with coding agents running in agentctl, is a way of working and not part of this record. CONTRIBUTING.md applies however the code was written.
+
+## Verified by
+
+- Platform code may not import `child_process`, `vm` or `worker_threads`: `scripts/boundaries.test.ts` "the import boundaries in eslint.config.js"

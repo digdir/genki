@@ -36,6 +36,13 @@ import { kudosDocumentTypes } from '../../data/datasets';
 import { useT, type PlainKey } from '../../i18n';
 import { facetLabel } from './Content';
 import {
+  LicenceCard,
+  licenceChange,
+  licenceFormOf,
+  licenceProblems,
+  type LicenceForm,
+} from './LicenceCard';
+import {
   declaredFilters,
   filterChange,
   sortedFilters,
@@ -71,6 +78,7 @@ interface SourceForm {
   searchScope: SearchScope;
   residency: Residency;
   filters: Record<string, FieldFilter>;
+  licence: LicenceForm;
 }
 
 const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): SourceForm => {
@@ -88,6 +96,7 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     searchScope: view.searchScope ?? 'tenant',
     residency: view.residency ?? 'global',
     filters: declaredFilters(view),
+    licence: licenceFormOf(view),
   };
 };
 
@@ -251,7 +260,13 @@ export const SourceSettings = ({
   const save = async () => {
     if (busy) return;
     setTried(true);
-    if (reasonProblem(reason, t) || nameMissing || descriptionCleared || paceProblem(form.pace))
+    if (
+      reasonProblem(reason, t) ||
+      nameMissing ||
+      descriptionCleared ||
+      paceProblem(form.pace) ||
+      Object.keys(licenceProblems(form.licence)).length > 0
+    )
       return;
     setBusy(true);
     setFailure('');
@@ -260,12 +275,14 @@ export const SourceSettings = ({
       const scopeChanged = form.searchScope !== saved.searchScope;
       const residencyChanged = form.residency !== saved.residency;
       const filtersChanged = JSON.stringify(form.filters) !== JSON.stringify(saved.filters);
+      const licence = licenceChange(form.licence, saved.licence);
       if (
         form.name.trim() !== view.name ||
         form.description.trim() !== (view.description ?? '') ||
         scopeChanged ||
         residencyChanged ||
-        filtersChanged
+        filtersChanged ||
+        Object.keys(licence).length > 0
       )
         await api.datasets.rename(
           tenant,
@@ -276,6 +293,7 @@ export const SourceSettings = ({
             ...(scopeChanged ? { searchScope: form.searchScope } : {}),
             ...(residencyChanged ? { residency: form.residency } : {}),
             ...(filtersChanged ? filterChange(view, form.filters, seen) : {}),
+            ...licence,
           },
           why,
         );
@@ -426,6 +444,12 @@ export const SourceSettings = ({
           </>
         ) : null}
       </section>
+      <LicenceCard
+        form={form.licence}
+        set={(patch) => setForm((f) => ({ ...f, licence: { ...f.licence, ...patch } }))}
+        tried={tried}
+        {...(view.licence ? { known: view.licence } : {})}
+      />
       {source ? (
         <section aria-labelledby="innlesing-h" className="source-card">
           <h2 id="innlesing-h" className="card-title">

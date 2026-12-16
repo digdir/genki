@@ -491,6 +491,8 @@ export const qualityErrors = {
   testSetNotFound: 'Could not find the test set',
   variantNotFound: 'Could not find the variant',
   lockedAndOpen: 'The test set needs both locked and open test cases',
+  threadCases: 'The test set has conversations of several questions',
+  threadCasesNamed: 'The test set has conversations of several questions: {threads}',
   nothingToLearn: 'No negative feedback or failed test cases to learn from',
   noModelAvailable: 'No model is available',
   noImprovement: 'no improvement {id}',

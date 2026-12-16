@@ -1,5 +1,5 @@
 import type { Principal } from '@genai/contracts';
-import { MemoryKeptDocuments } from '@genai/jobs';
+import { guestKeptLogin, MemoryKeptDocuments } from '@genai/jobs';
 import type { InvocationContext } from '@genai/kernel';
 import type { KnowledgePort } from '@genai/port-knowledge';
 import type { PrivateHit, PrivateReach } from '@genai/providers-pgvector';
@@ -80,6 +80,8 @@ const setUp = async () => {
   const ingridUser =
     (await store.userOf({ tenant: digdir, issuer, subject: 'ingrid' }, true)) ?? '';
   const kariInNav = (await store.userOf({ tenant: nav, issuer, subject: 'kari' }, true)) ?? '';
+  const guestUser =
+    (await store.userOf(guestKeptLogin(digdir, 'assistent-web', issuer, 'guest-key'), true)) ?? '';
   const kariDoc = await store.add(digdir, {
     id: '11111111-1111-4111-8111-111111111111',
     user: kariUser,
@@ -112,6 +114,13 @@ const setUp = async () => {
       document: '33333333-3333-4333-8333-333333333333',
       position: 0,
       text: 'Ferieplan i Nav',
+    },
+    {
+      tenant: digdir,
+      scope: `user:${guestUser}`,
+      document: '44444444-4444-4444-8444-444444444444',
+      position: 0,
+      text: 'Gjestens søknadsutkast',
     },
   ]);
   const marked: string[] = [];
@@ -232,6 +241,30 @@ describe('searching kept documents in a run', () => {
     expect((await searchFor(context(ingrid), deps)).map((h) => h.text)).toEqual([
       'Ingrid sin ferieplan',
     ]);
+  });
+
+  it('a guest’s own chat turn searches its kept documents, and no one else’s turn does', async () => {
+    const { deps } = await setUp();
+    const guestOf = (client: string, tenant = digdir): Principal => ({
+      kind: 'guest',
+      issuer,
+      subject: 'guest-key',
+      tenant,
+      confinedTo: { tenant, service: 'assistent', client },
+    });
+
+    expect(
+      (await searchFor(context(guestOf('assistent-web')), deps, kept, 'søknadsutkast')).map(
+        (h) => h.text,
+      ),
+    ).toEqual(['Gjestens søknadsutkast']);
+    for (const other of [
+      guestOf('assistent-b'),
+      guestOf('assistent-web', nav),
+      person('guest-key'),
+      { ...guestOf('assistent-web'), confinedTo: { tenant: nav, service: 'assistent' } },
+    ] as Principal[])
+      expect(await searchFor(context(other), deps, kept, 'søknadsutkast')).toEqual([]);
   });
 
   it('a batch, eval, playground or test run never reads kept documents', async () => {
@@ -474,6 +507,7 @@ describe("searching a project's documents in a run (#1188)", () => {
           kept: true,
           keptDocument: '44444444-4444-4444-8444-444444444444',
           own: 'kept',
+          keptScope: 'project',
           page: 4,
         },
       },
@@ -539,6 +573,48 @@ describe("searching a project's documents in a run (#1188)", () => {
     expect(await keptKnowledge(ctx, { uploads: { kept: false } }, deps)).toBeUndefined();
     expect(await keptKnowledge(ctx, {}, deps)).toBeUndefined();
     expect(reads).toEqual([]);
+  });
+});
+
+describe('which scope a kept hit is from', () => {
+  it("marks a project document's hit as kept in the project, and a person's own as theirs", async () => {
+    const store = new MemoryKeptDocuments(() => now);
+    const user = (await store.userOf({ tenant: digdir, issuer, subject: 'kari' }, true)) ?? '';
+    const { space } = privateSpace([
+      {
+        tenant: digdir,
+        scope: `user:${user}`,
+        document: 'own-doc',
+        position: 0,
+        text: 'Ferieplan',
+      },
+      {
+        tenant: digdir,
+        scope: 'project:p1',
+        document: 'project-doc',
+        position: 0,
+        text: 'Ferieplan',
+      },
+    ]);
+    const deps: KeptSearchDeps = {
+      reads: space,
+      store: {
+        userOf: (login, create) => store.userOf(login, create),
+        touch: (...args) => store.touch(...args),
+        list: (tenant, user) => store.list(tenant, user),
+        listProject: (tenant, user, project) => store.listProject(tenant, user, project),
+        deleting: (tenant) => store.deleting(tenant),
+        markTurn: async () => undefined,
+      },
+      now: () => now,
+    };
+
+    const hits = await searchFor(context(kari, { project: 'p1' }), deps);
+
+    expect(hits.map((h) => [h.document, h.fields.keptScope]).sort()).toEqual([
+      ['own-doc', 'user'],
+      ['project-doc', 'project'],
+    ]);
   });
 });
 

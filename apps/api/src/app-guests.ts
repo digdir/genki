@@ -233,6 +233,20 @@ const active = (guest: GuestRecord, at: Date) =>
 
 export const isRemoved = (guest: GuestRecord) => guest.removedAt !== undefined;
 
+export const guestEndedType = 'urn:genai:problem:guest-ended';
+
+export const guestHasEnded = async (
+  store: Pick<AppGuestStore, 'guest'>,
+  principal: Principal | undefined,
+  at: Date,
+) => {
+  if (principal?.kind !== 'guest') return false;
+  const app = principal.confinedTo;
+  if (!app?.client || !app.tenant) return true;
+  const found = await store.guest(app.tenant, app.client, principal.subject);
+  return !found || !active(found, at);
+};
+
 /** How a guest was added that the mode no longer lets in; undefined is every guest, null none. */
 const notLetInBy = (mode: LoginMode) =>
   mode === 'anyone-with-id' ? null : mode === 'invited' ? 'anyone-with-id' : undefined;
@@ -661,11 +675,11 @@ export interface GuestErasure {
   /** What else goes with a deleted conversation: its files, chunks and thread traces. */
   conversationDeleted?: (owner: { tenant: string; user: string }, id: string) => Promise<void>;
   projects?: UserProjectStore;
+  ownData?: (guest: GuestRecord) => Promise<void>;
   warn?: (message: string, fields?: Record<string, string>) => void;
   now?: () => Date;
 }
 
-/** Deletes a guest, its usage and its conversations; its runs stay under the service's retention. */
 export const eraseGuest = async (
   deps: GuestErasure,
   tenant: string,
@@ -687,6 +701,7 @@ export const eraseGuest = async (
     }
   for (const project of (await deps.projects?.list(owner)) ?? [])
     await deps.projects?.delete(owner, project.id);
+  await deps.ownData?.(removed);
   await deps.store.erased(tenant, client, id, now());
   return removed;
 };

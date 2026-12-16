@@ -500,7 +500,7 @@ describe('a dataset defined in git', () => {
 describe('dataset fields a later version adds (expand, then contract)', () => {
   const withServer = async (store: InMemoryConfigEntryStore) =>
     save(store, 'knowledge-endpoint', 'server', knowledgeServer, '2026-11-05T08:26:00Z');
-  const licence = { status: 'unknown', note: 'Spurt 10. des.' };
+  const accessRights = { status: 'unknown', note: 'Spurt 10. des.' };
 
   it("a stored dataset entry with a field this version doesn't know still loads", async () => {
     const store = new InMemoryConfigEntryStore();
@@ -509,7 +509,7 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
       store,
       'dataset',
       'digdir/docs',
-      dataset('server', { name: 'Docs', licence }),
+      dataset('server', { name: 'Docs', accessRights }),
       '2026-11-17T09:22:00Z',
     );
     const registry = registryOn(store);
@@ -518,7 +518,7 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
 
     expect(registry.skipped()).toEqual([]);
     expect(endpointOf(registry, 'digdir/docs')).toBe('server');
-    expect(registry.get('dataset', 'digdir/docs')?.spec.licence).toEqual(licence);
+    expect(registry.get('dataset', 'digdir/docs')?.spec.accessRights).toEqual(accessRights);
   });
 
   it("a save of a dataset keeps a stored field this version doesn't know", async () => {
@@ -528,7 +528,7 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
       store,
       'dataset',
       'digdir/docs',
-      dataset('server', { name: 'Docs', licence }),
+      dataset('server', { name: 'Docs', accessRights }),
       '2026-11-17T09:22:00Z',
     );
     const registry = registryOn(store);
@@ -547,7 +547,7 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
     expect(saved.ok).toBe(true);
     expect(registry.get('dataset', 'digdir/docs')?.spec).toMatchObject({
       name: 'Dokumenter',
-      licence,
+      accessRights,
     });
   });
 
@@ -561,12 +561,12 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
       kind: 'dataset',
       scope: platformScope,
       id: 'digdir/docs',
-      spec: dataset('server', { name: 'Docs', licnce: licence }),
+      spec: dataset('server', { name: 'Docs', accesRights: accessRights }),
       by: 'drift',
       reason: 'test',
     });
 
-    expect(saved).toMatchObject({ ok: false, errors: [{ path: 'spec.licnce' }] });
+    expect(saved).toMatchObject({ ok: false, errors: [{ path: 'spec.accesRights' }] });
   });
 
   const storedWithLicence = async () => {
@@ -576,7 +576,7 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
       store,
       'dataset',
       'digdir/docs',
-      dataset('server', { name: 'Docs', licence }),
+      dataset('server', { name: 'Docs', accessRights }),
       '2026-11-17T09:22:00Z',
     );
     const registry = registryOn(store);
@@ -599,7 +599,7 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
     expect(saved.ok).toBe(true);
     expect(registry.get('dataset', 'digdir/docs')?.spec).toMatchObject({
       name: 'Dokumenter',
-      licence,
+      accessRights,
     });
   });
 
@@ -610,13 +610,13 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
       kind: 'dataset',
       scope: platformScope,
       id: 'digdir/docs',
-      spec: dataset('server', { name: 'Docs', licence: 'invalid' }),
+      spec: dataset('server', { name: 'Docs', accessRights: 'invalid' }),
       by: 'drift',
       reason: 'test',
     });
 
-    expect(saved).toMatchObject({ ok: false, errors: [{ path: 'spec.licence' }] });
-    expect(registry.get('dataset', 'digdir/docs')?.spec.licence).toEqual(licence);
+    expect(saved).toMatchObject({ ok: false, errors: [{ path: 'spec.accessRights' }] });
+    expect(registry.get('dataset', 'digdir/docs')?.spec.accessRights).toEqual(accessRights);
   });
 
   it('a new dataset field named like an object built-in is refused', async () => {
@@ -626,7 +626,7 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
       kind: 'dataset',
       scope: platformScope,
       id: 'digdir/docs',
-      spec: dataset('server', { name: 'Docs', licence, toString: 'x' }),
+      spec: dataset('server', { name: 'Docs', accessRights, toString: 'x' }),
       by: 'drift',
       reason: 'test',
     });
@@ -640,7 +640,7 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
       store,
       'dataset',
       'digdir/docs',
-      { name: 'Docs', ...dataset('server', { description: 'Endret', licence }) },
+      { name: 'Docs', ...dataset('server', { description: 'Endret', accessRights }) },
       '2026-11-17T09:22:00Z',
     );
     await save(
@@ -672,7 +672,7 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
     expect(registry.get('dataset', 'digdir/docs')?.spec).toMatchObject({
       name: 'Dokumenter',
       description: 'Endret',
-      licence,
+      accessRights,
     });
     expect(registry.skipped()).toEqual([]);
   });
@@ -681,7 +681,7 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
     const registry = new CatalogRegistry({
       seed: seedWith({
         endpoints: { server: knowledgeServer },
-        datasets: [{ id: 'digdir/docs', ...dataset('server', { licence }) }],
+        datasets: [{ id: 'digdir/docs', ...dataset('server', { accessRights }) }],
       }),
       store: new InMemoryConfigEntryStore(),
       checks: { models: () => [], knowledge: problemsOf, rerank: () => [] },

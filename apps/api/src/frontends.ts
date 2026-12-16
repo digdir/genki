@@ -122,7 +122,7 @@ export const clientRegistry = (
 });
 
 /** What a hosted assistant calls; a guest gets no MCP and no REST tools. */
-const guestChannels = new Set(['openai', 'conversations', 'feedback']);
+const guestChannels = new Set(['openai', 'conversations', 'feedback', 'facets']);
 
 export type ClaimedOrigin = (tenant: string, client: string, origin: string) => Promise<boolean>;
 
@@ -138,7 +138,11 @@ export const admitConfined = async (
   if (path === '/me' && request.method === 'GET') return true;
   const channel = channelOf(path);
   if (!channel) return false;
-  if (principal.kind === 'guest' && !guestChannels.has(channel)) return false;
+  if (
+    principal.kind === 'guest' &&
+    (!guestChannels.has(channel) || !confined.client || principal.tenant !== confined.tenant)
+  )
+    return false;
   if (!confined.client) return true;
   const client = await clients.get(confined.tenant, confined.client);
   if (!client || client.definition.spec.service !== confined.service) return false;

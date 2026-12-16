@@ -56,6 +56,10 @@ const nb = {
     label: 'Les før avslag',
     help: 'Avslår agenten uten å ha lest noe, bes den lese de beste treffene først.',
   },
+  exitGuards: {
+    label: 'Stopp planer og avslag uten søk',
+    help: 'Et svar som bare sier hva agenten skal gjøre, eller som avslår før et søk i kildene, sendes tilbake til agenten inntil to ganger. Et avslag nevner bare dokumenter søket fant.',
+  },
   declineNote: {
     label: 'Tillegg til avslaget',
     help: 'Legges etter svaret når kildene ikke dekker spørsmålet.',
@@ -208,6 +212,10 @@ const en: Record<keyof typeof nb, LabelText> = {
     label: 'Read before declining',
     help: 'When the agent declines without reading anything, it is asked to read the best hits first.',
   },
+  exitGuards: {
+    label: 'Stop plans and declines without a search',
+    help: 'An answer that only says what the agent will do, or that declines before a search of the sources, goes back to the agent up to twice. A decline names only documents the search found.',
+  },
   declineNote: {
     label: 'Added to a decline',
     help: 'Comes after the answer when the sources do not cover the question.',
@@ -325,6 +333,7 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     effort: { 'x-advanced': true },
     continueCutAnswers: { 'x-advanced': true },
     readBeforeDecline: { 'x-advanced': true },
+    exitGuards: { 'x-advanced': true },
     declineNote: { 'x-advanced': true },
     gapCitations: { 'x-advanced': true },
     noToolCallRetry: { 'x-advanced': true },

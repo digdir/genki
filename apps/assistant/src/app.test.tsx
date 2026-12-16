@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { fromTemplate, turnOff, withSetting } from '@genai/ui-blocks';
 import { LocaleProvider } from '@genai/i18n/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App, withoutGuestBlocks } from './App';
+import { App } from './App';
 import { hostnameOf, inLanguage, isPageLink, showTheme } from './host';
 import { browserLogin, type HostLogin } from './login';
 
@@ -960,6 +960,54 @@ describe('the assistant host', () => {
     expect(asked.some((url) => url.includes('/kept-documents'))).toBe(false);
   });
 
+  it('a guest lists its «Dine dokumenter» and uploads one, as a person of the organisation does', async () => {
+    const stored = [
+      { id: 'k1', name: 'Søknad.pdf', mediaType: 'application/pdf', size: 2048, status: 'ready' },
+    ];
+    const sent: string[] = [];
+    const routes = signedIn(
+      nextLayout,
+      {
+        '/api/v1/models/klarsprak__default/interface': () =>
+          json({ layout: nextLayout, ownDocuments: { maxBytes: 10_485_760 } }),
+      },
+      { ...kari, organisation: null, organisations: [], guest: { owner: 'Digdir' } },
+    );
+    const fetcher: typeof fetch = async (input, init) => {
+      if (!String(input).endsWith('/kept-documents')) return routes(input, init);
+      sent.push(init?.method ?? 'GET');
+      if (init?.method === 'POST') {
+        const added = {
+          id: 'k2',
+          name: 'Vedlegg.pdf',
+          mediaType: 'application/pdf',
+          size: 8,
+          status: 'reading',
+        };
+        stored.push(added);
+        return json(added, 202);
+      }
+      return json({ data: stored });
+    };
+    vi.stubGlobal('fetch', fetcher);
+    render(
+      <LocaleProvider preference="nb">
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+      </LocaleProvider>,
+    );
+
+    const section = (await screen.findByRole('heading', { name: 'Dine dokumenter' })).closest(
+      'section',
+    ) as HTMLElement;
+    expect(await within(section).findByText('Søknad.pdf')).toBeTruthy();
+    fireEvent.change(section.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['%PDF-1.7'], 'Vedlegg.pdf', { type: 'application/pdf' })] },
+    });
+    expect(await within(section).findByText('Vedlegg.pdf')).toBeTruthy();
+    await waitFor(() => expect(sent).toContain('POST'));
+    expect(within(section).queryByText(/mislyktes/u)).toBeNull();
+  });
+
   it('loads the look stylesheet the interface names from genki, and nothing from anywhere else', async () => {
     const css = `/v1/looks/${'a'.repeat(64)}.css`;
     const drawWith = async (looks: unknown, linked = true) => {
@@ -1183,10 +1231,14 @@ describe('the assistant host', () => {
     expect(screen.queryByRole('banner')).toBeNull();
   });
 
-  it('tells a guest in one line whose service it is', async () => {
+  it('a guest sees the same assistant as an employee, with no guest notice', async () => {
+    const layout = fromTemplate('knowledge-assistant-next').layout;
     const fetcher = signedIn(
-      nextLayout,
-      {},
+      layout,
+      {
+        '/api/v1/models': () =>
+          json({ data: [{ id: 'klarsprak__default', _alias_of: 'klarsprak__default' }] }),
+      },
       {
         ...kari,
         organisation: null,
@@ -1200,38 +1252,14 @@ describe('the assistant host', () => {
       </LocaleProvider>,
     );
 
-    expect(
-      await screen.findByText('Du er gjest. Tjenesten tilhører Digitaliseringsdirektoratet.'),
-    ).toBeTruthy();
-  });
-
-  it('gives a guest neither Filter nor the document view, so it asks only the service’s own collection', () => {
-    const layout = {
-      version: 1,
-      zones: {
-        primary: [{ block: 'threads' }, { block: 'filter' }],
-        main: [{ block: 'chat' }],
-        secondary: [{ block: 'sources' }, { block: 'document-view' }],
-      },
-    } as unknown as Parameters<typeof withoutGuestBlocks>[0];
-
-    expect(withoutGuestBlocks(layout).zones).toEqual({
-      primary: [{ block: 'threads' }],
-      main: [{ block: 'chat' }],
-      secondary: [{ block: 'sources' }],
-    });
-  });
-
-  it('shows no guest line to someone of the organisation', async () => {
-    const fetcher = signedIn(nextLayout);
-    render(
-      <LocaleProvider initialPreference="nb">
-        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
-      </LocaleProvider>,
-    );
-
     await screen.findByRole('button', { name: 'Kari Nordmann' });
-    expect(screen.queryByText(/Du er gjest/)).toBeNull();
+    const panels = [...document.querySelectorAll('.uib-shell-side')].map((side) =>
+      side.getAttribute('aria-label'),
+    );
+    expect(panels).toContain('Tråder og filter');
+    expect(document.querySelector('.uib-filter')).toBeTruthy();
+    expect(document.querySelector('[id$="-panel-document-view"]')).toBeTruthy();
+    expect(screen.queryByText(/gjest/i)).toBeNull();
   });
 
   it('names the organisation in the profile menu by the name the login gave', async () => {

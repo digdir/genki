@@ -204,6 +204,34 @@ describe('Tilgang: hvem kan logge inn i appen', () => {
     ]);
   });
 
+  it('sets how many own documents and megabytes each guest may keep, within 500 and 2000', async () => {
+    const { fetch, writes } = setup({ app: withGuests() });
+    await renderAt('#/access/services?open=rapportassistenten', fetch);
+    await loginChoices();
+    fireEvent.change(screen.getByLabelText('Egne dokumenter'), { target: { value: '501' } });
+    fireEvent.change(screen.getByLabelText('Hvorfor endrer du dette? (vises i loggen)'), {
+      target: { value: reasonText },
+    });
+    fireEvent.click(lastSave());
+    expect(screen.getByText('Et helt tall fra 1 til 500.')).toBeTruthy();
+    expect(writes).toEqual([]);
+    fireEvent.change(screen.getByLabelText('Egne dokumenter'), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText('MB egne dokumenter'), { target: { value: '100' } });
+    fireEvent.click(lastSave());
+    await waitFor(() =>
+      expect(writes).toEqual([
+        expect.objectContaining({
+          method: 'PUT',
+          url: expect.stringContaining('/clients/rapport-web/login'),
+          body: {
+            mode: 'invited',
+            guestLimit: { questionsPerDay: 50, keptDocuments: 20, keptMegabytes: 100 },
+          },
+        }),
+      ]),
+    );
+  });
+
   it('lists guests with their end date and removes one after confirming', async () => {
     const { fetch, writes } = setup({ app: withGuests() });
     await renderAt('#/access/services?open=rapportassistenten', fetch);

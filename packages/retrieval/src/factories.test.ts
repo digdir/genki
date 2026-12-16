@@ -936,3 +936,36 @@ describe('documents for step flows', () => {
     expect(p.ranges).toEqual(['lang:0-49', 'lang:50-99', 'lang:100-149']);
   });
 });
+
+describe('where each hit came from', () => {
+  it("names the service's only dataset on every hit it summarizes or reads, and which scope holds a kept document", async () => {
+    const s = stub([], { c3: { own: 'kept', keptScope: 'project', dataset: '@kept' } });
+    const agent = createAgentRetrieval({
+      knowledge: s.knowledge,
+      config: { autoFilter: { enabled: false } },
+      dataset: 'digdir/kudos',
+    });
+
+    const outcome = await agent.search(['årsverk'], {}, signal);
+    const byId = Object.fromEntries(outcome.chunks.map((c) => [c.chunkId, c]));
+    expect(byId.c1).toMatchObject({ dataset: 'digdir/kudos' });
+    expect(byId.c1?.keptIn).toBeUndefined();
+    expect(byId.c3).toMatchObject({ own: 'kept', keptIn: 'project' });
+    expect(byId.c3?.dataset).toBeUndefined();
+
+    const [read] = await agent.read(['c1'], signal);
+    expect(read).toMatchObject({ dataset: 'digdir/kudos' });
+  });
+
+  it('keeps the dataset a combined search tagged a hit with over the fallback', async () => {
+    const s = stub([], { c1: { dataset: 'digdir/kudos-parts' } });
+    const agent = createAgentRetrieval({
+      knowledge: s.knowledge,
+      config: { autoFilter: { enabled: false } },
+      dataset: 'digdir/kudos',
+    });
+
+    const outcome = await agent.search(['årsverk'], {}, signal);
+    expect(outcome.chunks.find((c) => c.chunkId === 'c1')?.dataset).toBe('digdir/kudos-parts');
+  });
+});

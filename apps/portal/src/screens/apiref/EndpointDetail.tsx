@@ -285,7 +285,7 @@ export const EndpointDetail = ({
           {t('apiref.errors')}
         </Heading>
         <dl className="ar-errors">
-          {[...(ep.errors ?? []), ...standardErrors].map(([title, text]) => (
+          {[...(ep.errors ?? []), ...(ep.standard ?? standardErrors)].map(([title, text]) => (
             <div key={title}>
               <dt>{t(title)}</dt>
               <dd>{t(text)}</dd>

@@ -52,6 +52,7 @@ import { datasetTabPath, type DetailTab, type PushedBy } from './model';
 import { SearchEngine } from './SearchEngine';
 import { UsedBy } from './UsedBy';
 import { Uploads } from './Uploads';
+import { LicenceFacts } from './LicenceCard';
 import './search-engine.css';
 
 export const pollMs = 1500;
@@ -891,6 +892,7 @@ const Loaded = ({
                   </Alert>
                 ) : null}
               </section>
+              <LicenceFacts view={view} />
               {view.source === 'upload' && readsContent ? (
                 <Uploads
                   api={api}

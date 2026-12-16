@@ -47,6 +47,22 @@ export interface LastExecution {
   skipped: number | null;
 }
 
+export type LicenceStatus = 'licensed' | 'terms' | 'unknown';
+
+/** A dataset's licence (#1440); the API adds label for a licence address it knows. */
+export interface DatasetLicence {
+  status: LicenceStatus;
+  url?: string;
+  note?: string;
+  credit?: { text: { nb: string; en?: string }; licence?: string; url?: string };
+  label?: string;
+}
+
+export interface DatasetSourceOwner {
+  name: string;
+  orgNumber?: string;
+}
+
 export interface DatasetView {
   id: string;
   fullId: string;
@@ -71,6 +87,8 @@ export interface DatasetView {
   usedByCount?: number;
   searchScope?: SearchScope;
   valueTypes?: Record<string, 'string' | 'integer'>;
+  licence?: DatasetLicence;
+  sourceOwner?: DatasetSourceOwner;
 }
 
 export interface DatasetReader {
@@ -221,6 +239,8 @@ export interface DatasetChange {
   filters?: Record<string, string | string[]>;
   facets?: string[];
   valueTypes?: Record<string, 'string' | 'integer'>;
+  licence?: Omit<DatasetLicence, 'label'> | null;
+  sourceOwner?: DatasetSourceOwner | null;
 }
 
 export interface OriginalFile {

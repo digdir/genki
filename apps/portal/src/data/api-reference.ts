@@ -73,6 +73,8 @@ export interface Endpoint {
   response: unknown;
   status?: number;
   errors?: ErrorRow[];
+  /** The standard errors the route can give, where not all of them apply. */
+  standard?: ErrorRow[];
 }
 
 export const standardErrors: ErrorRow[] = [
@@ -582,6 +584,13 @@ export const endpoints: Endpoint[] = [
       limit: 25,
       offset: 0,
     },
+    errors: [
+      ['apirefData.ds-documents.e0.title', 'apirefData.ds-documents.e0.text'],
+      ['apirefData.ds-documents.e1.title', 'apirefData.ds-documents.e1.text'],
+      ['apirefData.ds-documents.e2.title', 'apirefData.ds-documents.e2.text'],
+      ['apirefData.ds-documents.e3.title', 'apirefData.ds-documents.e3.text'],
+    ],
+    standard: standardErrors.filter(([title]) => title !== 'apirefData.std.e2.title'),
   },
   {
     id: 'inn-catalog',

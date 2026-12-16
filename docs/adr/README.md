@@ -96,7 +96,7 @@ Accepted records from before the rule are listed in [verified-by-baseline.txt](v
 | [0072](0072-operators-own-the-platform.md) | Operators own the platform | Proposed, built |
 | [0073](0073-design-connector-for-claude.md) | Designers send designs from Claude through a connector | Proposed, built, behind `blockStudio` and `GENAI_PUBLIC_API_URL` |
 | [0075](0075-live-co-editing-of-block-drafts.md) | People and Claude edit a block's working draft live | Accepted, partly built |
-| [0076](0076-dependencies-earn-their-place.md) | Dependencies earn their place | Accepted, partly built |
+| [0076](0076-dependencies-earn-their-place.md) | Dependencies earn their place | Accepted, built |
 | [0077](0077-one-upload-intake-two-destinations.md) | One upload intake, two destinations, and kept documents per user | Accepted, partly built |
 | [0078](0078-one-verifier-at-the-end-of-an-agent-run.md) | One verifier at the end of an agent run, per claim, with an abstain policy | Accepted, built behind `verification: final` |
 | [0079](0079-agentic-blocks-and-recipes-inside-a-service.md) | Agentic building blocks and recipes inside a service | Superseded, partly built |
@@ -114,4 +114,5 @@ Accepted records from before the rule are listed in [verified-by-baseline.txt](v
 | [0091](0091-deep-research-per-question.md) | Chat modes per question, deep research first | Proposed, built in `/v1`, `@genai/client`, the hosted assistant and the API |
 | [0092](0092-the-portal-previews-a-service-with-its-own-app.md) | The portal previews a service with its own app | Accepted, partly built |
 | [0093](0093-documents-a-filter-keeps.md) | The documents a filter keeps, and leaving some out | Proposed, built |
+| [0094](0094-dataset-licence-and-source-owner.md) | A dataset's licence and source owner | Proposed, built in the API, the catalog, `knowledge.yaml` and the portal's dataset settings |
 <!-- prettier-ignore-end -->

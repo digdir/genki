@@ -14,7 +14,7 @@
  * keeps its new place, a field keeps its shown result and never its code, and a text box is read at
  * its anchor. Comments, authors and dates are never read. Images get no part.
  */
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, type Element, type Node } from '@xmldom/xmldom';
 import JSZip from 'jszip';
 import { nfc, type ConversionUnit, type PartKind } from '@genai/port-knowledge';
 import {
@@ -83,7 +83,7 @@ const isW = (element: Element, name: string) =>
 const childW = (element: Element | undefined, name: string) =>
   element ? children(element).find((c) => isW(c, name)) : undefined;
 
-/** A `w:` attribute, or null when the element has none: xmldom gives '' for a missing one. */
+/** A `w:` attribute, or null when the element has none, by its namespace or its `w:` prefix. */
 const attrOf = (element: Element | undefined, name: string) =>
   !element
     ? null
@@ -131,18 +131,17 @@ const entryText = (zip: JSZip, name: string, maxBytes: number) => {
 
 /** Parses one XML part, refusing one that is not XML or nests past `maxDepth`. */
 const parseXml = (xml: string): Element => {
-  let failed = false;
-  const document = new DOMParser({
-    errorHandler: {
-      warning: () => undefined,
-      error: () => undefined,
-      fatalError: () => {
-        failed = true;
-      },
-    },
-  }).parseFromString(xml, 'application/xml');
-  const root = document?.documentElement;
-  if (failed || !root) throw new DocxRefused('conversion_failed');
+  let root: Element | null;
+  try {
+    // A warning or an error is not reported; a fatal error throws xmldom's ParseError.
+    root = new DOMParser({ onError: () => undefined }).parseFromString(
+      xml,
+      'application/xml',
+    ).documentElement;
+  } catch {
+    throw new DocxRefused('conversion_failed');
+  }
+  if (!root) throw new DocxRefused('conversion_failed');
   const stack: [Element, number][] = [[root, 0]];
   for (let next = stack.pop(); next; next = stack.pop()) {
     const [element, depth] = next;
@@ -236,7 +235,7 @@ interface Read {
 }
 
 /** Elements whose content Word never shows, or that this derivation never reads. */
-const skipped = new Set([
+const skipped: ReadonlySet<string | null> = new Set([
   'del',
   'moveFrom',
   'delText',

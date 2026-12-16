@@ -9,9 +9,13 @@ import {
   segmentAnswer,
   stripPageMarkers,
   truncatedNotes,
+  unsupportedSegments,
   verdictBatches,
   verifiedAnswer,
   verifierRequest,
+  type AnswerLine,
+  type SupportRules,
+  type Verdict,
 } from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import type { Block, BlockContext } from '../blocks.js';
@@ -86,6 +90,35 @@ const markedInOrder = (text: string, chunks: FlowChunk[], citeBy: 'document' | '
   };
 };
 
+const referring =
+  /^[*_"«(]*(?:den|det|de|dette|disse|denne|dei|etaten|virksomheten|verksemda|rapporten|dokumentet|evalueringen|evalueringa|utredningen|direktoratet|departementet|kommunen|organisasjonen|hun|han|ho|her|it|its|they|their|this|these|he|she|the (?:agency|report|document|evaluation|organisation|organization|directorate|ministry))(?![\p{L}\d])/iu;
+
+const orphansOf = (lines: AnswerLine[], unsupported: ReadonlySet<number>) => {
+  const orphans = new Set<number>();
+  for (const line of lines) {
+    let after = false;
+    for (const segment of line.segments) {
+      if (unsupported.has(segment.id)) after = true;
+      else if (after && referring.test(segment.text.trim())) orphans.add(segment.id);
+      else after = false;
+    }
+  }
+  return orphans;
+};
+
+const withoutOrphans = (text: string, verdict: Verdict, rules: SupportRules): Verdict => {
+  const lines = segmentAnswer(text);
+  const orphans = orphansOf(lines, unsupportedSegments(lines, verdict, rules).unsupported);
+  if (orphans.size === 0) return verdict;
+  return {
+    ...verdict,
+    segments: [
+      ...verdict.segments.filter((s) => !orphans.has(s.id)),
+      ...[...orphans].map((id) => ({ id, claim: true, supported: false, excerpts: [] })),
+    ],
+  };
+};
+
 const markersByPosition = (
   text: string,
   citations: { index: number; chunkId: string }[],
@@ -102,6 +135,7 @@ const markersByPosition = (
 export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof checkParams>> = {
   name: 'source-check',
   version: '1',
+  seconds: () => 22,
   models: [{ use: 'verifier', fallback: 'primary' }],
   description: 'Check each claim in a text against the sources and keep only what they support',
   input: checkInput,
@@ -134,17 +168,13 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
       );
       verdicts.push({ lines: batch, verdict: parseVerdict(reply.content, evidence) });
     }
-    const verdict = mergeVerdicts(verdicts);
-    const checked = verifiedAnswer(
-      written,
-      verdict,
-      {
-        evidence: new Set(evidence.map((e) => e.id)),
-        keyOf: (id) => id,
-        markerKeys: (text) => parseCitations(text, index).map((c) => c.chunkId),
-      },
-      input.query ?? '',
-    );
+    const rules: SupportRules = {
+      evidence: new Set(evidence.map((e) => e.id)),
+      keyOf: (id) => id,
+      markerKeys: (text) => parseCitations(text, index).map((c) => c.chunkId),
+    };
+    const verdict = withoutOrphans(written, mergeVerdicts(verdicts), rules);
+    const checked = verifiedAnswer(written, verdict, rules, input.query ?? '');
     const outcome =
       checked.outcome === 'partial' && params.abstain === 'not-covered'
         ? 'not-covered'

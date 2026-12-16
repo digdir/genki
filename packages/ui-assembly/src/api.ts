@@ -373,6 +373,7 @@ const refusals: Partial<Record<string, UploadError>> = {
   document_encrypted: 'encrypted',
   document_no_text: 'no-text',
   document_conversion_timeout: 'timeout',
+  kept_cap_reached: 'full',
 };
 
 const ownDocumentOf = (d: KeptDocument): OwnDocument => ({

@@ -82,6 +82,11 @@ export const maxGuestKrPerDay = 10_000;
 export const defaultGuestQuestionsPerDay = 50;
 export const maxGuestRunsAtOnce = 2;
 
+export const defaultGuestKeptDocuments = 50;
+export const maxGuestKeptDocuments = 500;
+export const defaultGuestKeptMegabytes = 200;
+export const maxGuestKeptMegabytes = 2000;
+
 const guestLimit = z.strictObject({
   questionsPerDay: z
     .number()
@@ -90,9 +95,16 @@ const guestLimit = z.strictObject({
     .max(maxGuestQuestionsPerDay)
     .default(defaultGuestQuestionsPerDay),
   krPerDay: z.number().positive().max(maxGuestKrPerDay).optional(),
+  keptDocuments: z.number().int().min(1).max(maxGuestKeptDocuments).optional(),
+  keptMegabytes: z.number().int().min(1).max(maxGuestKeptMegabytes).optional(),
 });
 
 export type GuestLimit = z.output<typeof guestLimit>;
+
+export const guestKeptCap = (limit: GuestLimit | undefined) => ({
+  documents: limit?.keptDocuments ?? defaultGuestKeptDocuments,
+  bytes: (limit?.keptMegabytes ?? defaultGuestKeptMegabytes) * 1024 * 1024,
+});
 
 export const clientDefinition = z
   .strictObject({
