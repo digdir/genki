@@ -30,6 +30,14 @@ describe('the Grensesnitt tab’s stylesheet', () => {
     );
   });
 
+  it('puts a template’s picture above its name when the list is too narrow for the longest name beside it', () => {
+    expect(rule('.blocks-templates')).toContain('container: templates / inline-size;');
+    expect(css.replace(/\s+/g, ' ')).toContain(
+      '@container templates (max-width: 359px) { .blocks-template { flex-direction: column; }',
+    );
+    expect(rule('.blocks-template > .stack-xs')).toBe('min-width: 0; overflow-wrap: anywhere;');
+  });
+
   it('lifts the 1240px section cap from the builder, its menu row and the full-screen preview only, never from notices or dialogs', () => {
     expect(
       rule(

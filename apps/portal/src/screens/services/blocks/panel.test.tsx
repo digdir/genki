@@ -8,12 +8,12 @@ import {
   listedTemplateIds,
   optionOfferOf,
   zones,
-  type AssistantLayout,
   type ServiceFacts,
 } from '@genai/ui-blocks/builder';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BlocksPanel } from './BlocksPanel';
 import { useBlocksState } from './BlocksStep';
+import { draftStart } from './layoutStore';
 import { draftChannels } from './channels';
 import { blocksUi as enBlocks } from '../../../i18n/en/build-blocksUi';
 import { blocksUi as nbBlocks } from '../../../i18n/nb/build-blocksUi';
@@ -226,8 +226,13 @@ describe('the templates', () => {
 
   it('open a layout stored from the Kunnskapsassistenten left out of the list with its own blocks', () => {
     const stored = fromTemplate('knowledge-assistant').layout;
+    const start = draftStart(stored);
+    if (start === 'foreign' || start === undefined)
+      throw new Error('the stored layout did not load');
+    expect(start.template).toBe('knowledge-assistant');
+    expect(start.layout).toEqual(stored);
     const Stored = () => {
-      const blocks = useBlocksState(() => ({ layout: stored, template: 'knowledge-assistant' }));
+      const blocks = useBlocksState(() => start);
       return (
         <>
           <TemplatesPanel current={blocks.template} onPick={blocks.pick} />
@@ -266,9 +271,17 @@ describe('the templates', () => {
   });
 
   it('draw no two templates with the same picture', () => {
-    const shape = (layout: AssistantLayout) =>
-      JSON.stringify(zones.map((zone) => blocksIn(layout, zone)));
-    const shapes = listedTemplateIds.map((id) => shape(fromTemplate(id).layout));
+    const { container } = render(<WithTemplates />);
+    // What an owner sees: which panels are drawn, how many bars each has, and which sit at the foot.
+    const shapes = [...container.querySelectorAll<HTMLElement>('.blocks-stamp')].map((picture) =>
+      JSON.stringify(
+        [...picture.querySelectorAll<HTMLElement>('.blocks-stamp-panel')].map((panel) => [
+          panel.dataset.zone,
+          [...panel.children].map((bar) => (bar as HTMLElement).dataset.bottom),
+        ]),
+      ),
+    );
+    expect(shapes).toHaveLength(listedTemplateIds.length);
     expect(new Set(shapes).size).toBe(shapes.length);
   });
 
