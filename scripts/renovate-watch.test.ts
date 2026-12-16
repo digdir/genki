@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  github,
   issueAction,
   issueBody,
   issueLabel,
+  overdueAlerts,
   redSince,
   stuckPulls,
   watch,
+  type Alert,
   type Api,
   type Pull,
+  type Severity,
   type WorkflowRun,
 } from './renovate-watch.ts';
 
@@ -33,6 +37,15 @@ const run = (
   status: conclusion === null ? 'in_progress' : 'completed',
   conclusion,
   created_at: hoursAgo(hours),
+  ...over,
+});
+
+const alert = (hours: number, severity: Severity, over: Partial<Alert> = {}): Alert => ({
+  number: 42,
+  html_url: 'https://github.com/digdir/genki/security/dependabot/42',
+  created_at: hoursAgo(hours),
+  security_advisory: { severity },
+  dependency: { package: { name: 'hono' }, scope: 'runtime' },
   ...over,
 });
 
@@ -107,6 +120,39 @@ describe('which Renovate pull requests are stuck', () => {
   });
 });
 
+describe('which Dependabot alerts are past their target', () => {
+  it.each([
+    ['critical', 6],
+    ['high', 48],
+    ['medium', 14 * 24],
+    ['low', 28 * 24],
+  ] as const)('a %s alert is due %i hours after it opened', (severity, hours) => {
+    expect(overdueAlerts([alert(hours - 1, severity)], now)).toEqual([]);
+    expect(overdueAlerts([alert(hours + 1, severity)], now)).toEqual([
+      expect.objectContaining({ number: 42, severity, dueAt: hoursAgo(1) }),
+    ]);
+  });
+
+  it('treats an alert of unknown severity as critical', () => {
+    const unknown = alert(7, 'moderate' as Severity);
+    expect(overdueAlerts([unknown], now)).toHaveLength(1);
+  });
+
+  it('opens the issue for an overdue alert even when no pull request is stuck', () => {
+    const overdue = overdueAlerts([alert(7, 'critical')], now);
+    expect(issueAction([], undefined, overdue)).toBe('open');
+    expect(issueBody([], overdue)).toContain('`hono`: critical, runtime scope');
+  });
+
+  it('closes the issue once no alert is past its target', () => {
+    const overdue = overdueAlerts([alert(7, 'critical')], now);
+    const body = issueBody([], overdue);
+    expect(issueAction([], { number: 7, body }, overdueAlerts([alert(5, 'critical')], now))).toBe(
+      'close',
+    );
+  });
+});
+
 describe('the one Renovate issue', () => {
   const stuck = stuckPulls([{ pull: pull(), runs: [run(60, 'failure')] }], now);
 
@@ -140,12 +186,22 @@ describe('the one Renovate issue', () => {
 });
 
 describe('watching through the GitHub API', () => {
-  const fakeApi = (openIssues: { number: number; body: string }[], runs: WorkflowRun[]) => {
-    const calls: { path: string; method: string; body?: unknown }[] = [];
+  const fakeApi = (
+    openIssues: { number: number; body: string }[],
+    runs: WorkflowRun[],
+    alerts: Alert[] | { message: string } = [],
+  ) => {
+    const calls: { path: string; method: string; body?: unknown; allPages?: boolean }[] = [];
     const api: Api = async (path, init = {}) => {
-      calls.push({ path, method: init.method ?? 'GET', body: init.body });
+      calls.push({
+        path,
+        method: init.method ?? 'GET',
+        body: init.body,
+        ...(init.allPages ? { allPages: true } : {}),
+      });
       if (path.includes('/pulls?')) return [pull(), pull({ number: 9, head: { ref: 'feature' } })];
       if (path.includes('/actions/runs?')) return { workflow_runs: runs };
+      if (path.includes('/dependabot/alerts?')) return alerts;
       if (path.includes('/issues?')) return openIssues;
       return {};
     };
@@ -170,5 +226,67 @@ describe('watching through the GitHub API', () => {
       method: 'PATCH',
       body: { state: 'closed', state_reason: 'completed' },
     });
+  });
+
+  it('reads the open Dependabot alerts and opens the issue for an overdue one', async () => {
+    const { api, calls } = fakeApi([], [run(1, 'success')], [alert(7, 'critical')]);
+    const result = await watch(api, 'digdir/genki', now);
+    expect(result.action).toBe('open');
+    expect(result.overdue).toHaveLength(1);
+    expect(calls.map((c) => c.path)).toContain(
+      '/repos/digdir/genki/dependabot/alerts?state=open&sort=created&direction=asc&per_page=100',
+    );
+    expect(calls.find((c) => c.path.includes('/dependabot/alerts?'))?.allPages).toBe(true);
+  });
+
+  it('still watches the pull requests when the token cannot read alerts', async () => {
+    const { api } = fakeApi([], [run(60, 'failure')], { message: 'Resource not accessible' });
+    const result = await watch(api, 'digdir/genki', now);
+    expect(result).toMatchObject({ action: 'open', alertsRead: false, overdue: [] });
+    expect(result.stuck).toHaveLength(1);
+  });
+
+  it('reads every page of alerts, oldest first, so an overdue one past the first 100 is not lost', async () => {
+    const first = 'https://api.github.com/repos/digdir/genki/dependabot/alerts?state=open';
+    const second = `${first}&after=abc`;
+    const urls: string[] = [];
+    const send = (async (url: string) => {
+      urls.push(url);
+      const last = url === second;
+      return new Response(
+        JSON.stringify([alert(last ? 1 : 900, 'low', { number: last ? 2 : 1 })]),
+        {
+          headers: last ? {} : { link: `<${second}>; rel="next", <${first}>; rel="first"` },
+        },
+      );
+    }) as typeof fetch;
+    const alerts = (await github('t', send)('/repos/digdir/genki/dependabot/alerts?state=open', {
+      allPages: true,
+    })) as Alert[];
+    expect(urls).toEqual([first, second]);
+    expect(alerts.map((a) => a.number)).toEqual([1, 2]);
+  });
+
+  it('hands back a 403 on the alerts instead of failing, when the caller allows it', async () => {
+    const send = (async () =>
+      new Response('{"message":"Resource not accessible"}', { status: 403 })) as typeof fetch;
+    expect(
+      await github('t', send)('/repos/digdir/genki/dependabot/alerts', {
+        allPages: true,
+        allow: [403],
+      }),
+    ).toEqual({ message: 'Resource not accessible' });
+  });
+
+  it('never follows a next link off the GitHub API', async () => {
+    const urls: string[] = [];
+    const send = (async (url: string) => {
+      urls.push(url);
+      return new Response('[]', { headers: { link: '<https://example.com/x>; rel="next"' } });
+    }) as typeof fetch;
+    expect(
+      await github('t', send)('/repos/digdir/genki/dependabot/alerts', { allPages: true }),
+    ).toEqual([]);
+    expect(urls).toHaveLength(1);
   });
 });

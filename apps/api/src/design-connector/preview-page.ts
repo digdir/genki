@@ -21,7 +21,7 @@ const stylesheet = () => {
     const require = createRequire(import.meta.url);
     styles = [
       readFileSync(require.resolve('@digdir/designsystemet-css'), 'utf8'),
-      readFileSync(require.resolve('@digdir/designsystemet-theme/digdir.css'), 'utf8'),
+      readFileSync(require.resolve('@genai/ui-blocks/digdir-theme.css'), 'utf8'),
       readFileSync(
         new URL('../../../../packages/ui-blocks/src/declarative/declarative.css', import.meta.url),
         'utf8',

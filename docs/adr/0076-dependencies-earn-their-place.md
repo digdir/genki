@@ -1,6 +1,6 @@
 # 0076 Dependencies earn their place
 
-Status: accepted, 2026-12-06 (partly built; theme CSS without the Designsystemet CLI at run time, #1179, 2026-11-30; import rules in ESLint without dependency-cruiser, #1174, 2026-12-16). Proposed 2026-11-30
+Status: accepted, 2026-12-06 (built, 2026-12-16; theme CSS without the Designsystemet CLI at run time, #1179, 2026-11-30; import rules in ESLint without dependency-cruiser, #1174, 2026-12-16). Proposed 2026-11-30
 
 ## Context
 
@@ -29,7 +29,7 @@ The fewer packages we carry, the fewer updates wait, the fewer advisories reach 
 - Built in #1179: the API builds theme CSS from genki's own template without the Designsystemet CLI at run time, so `@digdir/designsystemet` is a dev dependency of the API only (ADR 0063).
 - Built in #1174: dependency-cruiser gave way to ESLint and a small script of our own. Its path rules are `no-restricted-syntax` rules under their old names in `eslint.config.js`, and `npm run imports:check` (`scripts/import-graph.ts`) finds runtime import cycles and imports that do not resolve. The script also found a runtime cycle through `apps/api/src/kept-documents.ts` that dependency-cruiser missed, because a type import closed a shorter path; it is broken. 31 packages left the lock file.
 - Built in the image trims: the API and worker image installs with `--omit=optional`, so the `@napi-rs/canvas` binary that pdf.js only needs for rendering is gone; PDF text extraction without it is held by `packages/providers-documents/src/pdf-without-canvas.test.ts`.
-- Not built yet, tracked in issue #1174: a look at `hyparquet-compressors`, and a dependency review check in CI.
+- Built with the Renovate gates: CI's `deps` job runs GitHub's dependency review on every pull request and fails on a moderate or worse advisory, and `check` waits for it. Renovate leaves the root `overrides` alone, groups runtime and dev updates apart, and opens a security update at once. The hourly Renovate watch also lists Dependabot alerts past their target (critical 6 hours, high 48 hours, medium 2 weeks, low 4 weeks), read with the workflow token's `vulnerability-alerts: read`; on a 403 it skips the alerts and says so in its log.
 
 ## Verified by
 
@@ -37,3 +37,6 @@ The fewer packages we carry, the fewer updates wait, the fewer advisories reach 
 - The vendor SDK and provider rules refuse a violating import: `scripts/boundaries.test.ts` "the import boundaries in eslint.config.js"
 - A runtime import cycle fails the import check: `scripts/import-graph.test.ts` "reports a runtime cycle even when a type import closes a shorter one"
 - PDF text extraction works without the optional canvas package: `packages/providers-documents/src/pdf-without-canvas.test.ts` "reads the text layer of a PDF with a bitmap Type3 font, whose glyphs pdf.js draws with DOMMatrix"
+- A pull request that adds a vulnerable dependency fails CI: `scripts/ci-scope.test.ts` "reviews the dependencies a pull request adds and fails on a moderate or worse advisory"
+- Renovate leaves the root overrides alone: `scripts/renovate-config.test.ts` "leaves the root overrides alone"
+- An overdue alert opens the Renovate issue: `scripts/renovate-watch.test.ts` "opens the issue for an overdue alert even when no pull request is stuck"

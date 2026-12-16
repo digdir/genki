@@ -12,9 +12,9 @@
   "dependencies": {
     "@digdir/designsystemet-css": "~1.24.1",
     "@digdir/designsystemet-react": "~1.24.1",
-    "@digdir/designsystemet-theme": "^1.11.0",
     "@genai/docs-content": "0.0.0",
     "@genai/docs-site": "0.0.0",
+    "@genai/ui-blocks": "0.0.0",
     "@navikt/aksel-icons": "^8.24.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

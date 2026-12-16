@@ -19,6 +19,7 @@ import {
 } from './platform-services.js';
 import {
   casesIn,
+  threadCases,
   runDetail,
   type CaseResult,
   type ServiceEval,
@@ -352,6 +353,13 @@ export const improvements = (deps: ModuleDeps, evals: ServiceEval) => {
     if (!set) return refused(404, 'Fant ikke testsettet', 'testSet');
     if (casesIn(set, 'locked').length === 0 || casesIn(set, 'open').length === 0)
       return refused(409, 'Testsettet trenger både låste og åpne testtilfeller', 'testSet');
+    const threads = threadCases(set.spec.cases);
+    if (threads.length > 0)
+      return refused(
+        409,
+        `Testsettet har samtaler med flere spørsmål: ${threads.join(', ')}`,
+        'testSet',
+      );
     const completed = await evals.latestCompleted(tenant, service, set.metadata.id);
     const latest = completed && runDetail(completed.run, set, await evals.answersOf(completed.run));
     const evidence: ImprovementEvidence = {

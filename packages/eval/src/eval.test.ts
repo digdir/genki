@@ -1005,6 +1005,35 @@ describe('eval runner', () => {
     ]);
   });
 
+  it('refuses a thread case before asking anything, since a platform run sends one turn', async () => {
+    const kernel = kernelWith([answering()], [answerCapability]);
+    const asked: string[] = [];
+    const set = setOf();
+    const threaded = {
+      ...set,
+      spec: {
+        ...set.spec,
+        cases: set.spec.cases.map((c, i) => (i === 1 ? { ...c, thread: ['Første spørsmål'] } : c)),
+      },
+    };
+
+    await expect(
+      runEval({
+        testSet: threaded,
+        evaluators,
+        provenance: { commit: 'abc', data: 'd' },
+        target: {
+          ...kernelTarget(kernel, kari, 'answer'),
+          invoke: async (input) => {
+            asked.push(JSON.stringify(input));
+            return kernelTarget(kernel, kari, 'answer').invoke(input);
+          },
+        },
+      }),
+    ).rejects.toThrow(/cases b are threads of several turns/);
+    expect(asked).toEqual([]);
+  });
+
   it('reports each finished case once with its progress, never the cases before it again', async () => {
     const kernel = kernelWith([answering()], [answerCapability]);
     const reported: [number, string | undefined][] = [];

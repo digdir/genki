@@ -13,6 +13,7 @@ import { format, resolveConfig } from 'prettier';
 import { fillThemeTemplate } from '../apps/api/src/theme-css.js';
 
 const target = new URL('../apps/api/src/theme-template.ts', import.meta.url);
+const digdirCss = new URL('../packages/ui-blocks/src/digdir-theme.css', import.meta.url);
 const colorLine = new RegExp(
   `^(\\s*--ds-color-(${themeColorNames.join('|')})-([a-z-]+): )#[0-9a-fA-F]{6};$`,
 );
@@ -105,7 +106,9 @@ const main = async () => {
   ].join('\n');
   const options = await resolveConfig(target.pathname);
   writeFileSync(target, await format(source, { ...options, filepath: target.pathname }));
+  writeFileSync(digdirCss, fillWithLibrary(template, digdirTheme));
   console.log(`wrote ${target.pathname} from @digdir/designsystemet ${version}`);
+  console.log(`wrote ${digdirCss.pathname}`);
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();
