@@ -367,6 +367,47 @@ describe('the worker and the knowledge queues', () => {
     expect(await platformStates(second.id)).toEqual(['created']);
   }, 90_000);
 
+  it("reads a pipeline's ended runs, newest first", async () => {
+    const at = pipeline();
+    const other = pipeline();
+    const insert = async (
+      where: { dataset: string; pipeline: string },
+      status: string,
+      startedAt: string,
+      push = false,
+    ) => {
+      const id = crypto.randomUUID();
+      await api.pool.query(
+        `insert into ingestion_executions (id, scope, dataset, pipeline, pipeline_version, backend,
+           status, started_by, started_at, ended_at, runs_as_jobs, push, report)
+         values ($1, $2, $3, $4, 1, 'index-writer', $5, 'test', $6, $7, true, $8, $9)`,
+        [
+          id,
+          ORG,
+          where.dataset,
+          where.pipeline,
+          status,
+          startedAt,
+          status === 'running' ? null : startedAt,
+          push,
+          JSON.stringify({ listing: 'inexact' }),
+        ],
+      );
+      return id;
+    };
+    const oldest = await insert(at, 'succeeded', '2026-12-13T02:00:00.000Z');
+    const failed = await insert(at, 'failed', '2026-12-14T02:00:00.000Z');
+    const newest = await insert(at, 'cancelled', '2026-12-15T02:00:00.000Z');
+    await insert(at, 'succeeded', '2026-12-15T12:00:00.000Z', true);
+    await insert(at, 'running', '2026-12-16T02:00:00.000Z');
+    await insert(other, 'succeeded', '2026-12-16T02:00:00.000Z');
+    const ended = await records.ended(at, 10);
+    // A push run lists nothing, and a running one has not ended: neither is read.
+    expect(ended.map((r) => r.id)).toEqual([newest, failed, oldest]);
+    expect(ended[0]?.report).toMatchObject({ listing: 'inexact' });
+    expect((await records.ended(at, 2)).map((r) => r.id)).toEqual([newest, failed]);
+  });
+
   it("a push run's end starts no queued run, and a queued run starts beside a running push run", async () => {
     const at = pipeline();
     const pushRuns = new PostgresJobRuns(api.runtimePool, {

@@ -56,6 +56,12 @@ export interface Listing<Loaded = SourceDocument> {
   documents(): AsyncIterable<ListedDocument>;
   /** After `documents()` is read: every page came back without error and any total matched. */
   complete(): boolean;
+  /**
+   * After `documents()` is read: the run may write new records only, and keeps every changed record
+   * as it is, because the source's own lists disagreed with each other (issue 1656). Without it an
+   * incomplete listing still writes new and changed records.
+   */
+  newOnly?(): boolean;
   /** A source document to convert and chunk, or for a copy, one with its chunks as they are (#366). */
   load(record: Record<string, unknown>): Promise<Loaded>;
   /**
@@ -118,16 +124,23 @@ const missesBeforeDelete: Record<DeleteRule, number> = { listed: 2, crawled: 3, 
  * Compares a listing with the records its pipeline owns (ADR 0042, "Ingestion runs"). A new id, a
  * changed file hash or metadata hash, or a record its generation does not hold at its current
  * change is processed; any other listed record is only seen. An incomplete listing deletes nothing.
+ * A listing that may write new records only keeps a changed record as seen, and counts it as held.
  */
 export const planRun = (
   listed: ListedDocument[],
   owned: OwnedRecord[],
-  options: { complete: boolean; deletes: DeleteRule; now?: Date },
+  options: { complete: boolean; deletes: DeleteRule; newOnly?: boolean; now?: Date },
 ): RunPlan => {
   const byId = new Map(owned.map((r) => [r.id, r]));
   const writes: RecordWrite[] = [];
   const process: string[] = [];
-  const counts: RunCounts = { new: 0, changed: 0, deleted: 0, unchanged: 0 };
+  const counts: RunCounts = {
+    new: 0,
+    changed: 0,
+    deleted: 0,
+    unchanged: 0,
+    ...(options.newOnly ? { held: 0 } : {}),
+  };
   const listedIds = new Set<string>();
   for (const doc of listed) {
     if (listedIds.has(doc.id)) continue;
@@ -143,6 +156,13 @@ export const planRun = (
       record.metadataHash !== hash ||
       !sameFiles(record.files, doc.files)
     ) {
+      if (options.newOnly) {
+        // Kept as stored until a listing the source vouches for: this one may lack the change's parts.
+        writes.push({ kind: 'seen', id: doc.id });
+        if (record.applied !== record.change) process.push(doc.id);
+        counts.held = (counts.held ?? 0) + 1;
+        continue;
+      }
       // A copied record is taken over as changed, so the pipeline writes it again as its own (#366).
       writes.push({ kind: 'changed', listed: doc, metadataHash: hash, read: record.change });
       process.push(doc.id);
@@ -536,7 +556,7 @@ const partsChunksOf = (
 
 export interface IngestListingOptions {
   records: DocumentRecords;
-  listing: Pick<Listing, 'deletes' | 'documents' | 'complete'>;
+  listing: Pick<Listing, 'deletes' | 'documents' | 'complete' | 'newOnly'>;
   dataset: string;
   pipeline: string;
   generation: string;
@@ -560,6 +580,7 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
   const plan = planRun(listed, owned, {
     complete: options.listing.complete(),
     deletes: options.listing.deletes,
+    newOnly: options.listing.newOnly?.() ?? false,
   });
   await options.onPlan?.(plan);
   await options.records.apply(

@@ -253,6 +253,33 @@ describe('planRun', () => {
     expect(plan.counts).toEqual({ new: 1, changed: 1, deleted: 0, unchanged: 1 });
     expect(plan.process).toEqual(['new', 'changed']);
   });
+
+  it('an incomplete listing that does not ask for new only still writes changed records', () => {
+    // As a Kudos or Stortinget listing that came back short: it writes what changed, deletes nothing.
+    const plan = planRun(
+      [listed('new'), listed('changed', 'sha-other')],
+      [owned('changed'), owned('gone')],
+      { complete: false, deletes: 'listed' },
+    );
+    expect(plan.counts).toEqual({ new: 1, changed: 1, deleted: 0, unchanged: 0 });
+    expect(plan.writes.map((w) => w.kind)).toEqual(['new', 'changed']);
+    expect(plan.process).toEqual(['new', 'changed']);
+  });
+
+  it('a listing that may write new records only keeps a changed record as seen and counts it as held', () => {
+    const plan = planRun(
+      [listed('new'), listed('changed', 'sha-other'), listed('same')],
+      [owned('changed'), owned('same'), owned('gone', { missing: 1 })],
+      { complete: false, deletes: 'listed', newOnly: true },
+    );
+    expect(plan.counts).toEqual({ new: 1, changed: 0, deleted: 0, unchanged: 1, held: 1 });
+    expect(plan.writes).toEqual([
+      expect.objectContaining({ kind: 'new' }),
+      { kind: 'seen', id: 'changed' },
+      { kind: 'seen', id: 'same' },
+    ]);
+    expect(plan.process).toEqual(['new']);
+  });
 });
 
 describe('a pipeline taking over a copied dataset', () => {
