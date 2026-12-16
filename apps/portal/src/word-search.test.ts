@@ -1,29 +1,38 @@
 import { describe, expect, it } from 'vitest';
 import { matches, origins, type Entry } from './screens/catalogue/entries';
-import { findWord, matchesQuery, stem } from './word-search';
+import { findWord, matchesWords, stem } from './word-search';
 
 const kudos = 'Rapporter, tildelingsbrev, evalueringer og utredninger fra statlige virksomheter.';
 
 describe('searching for a source by the words people type', () => {
   it('finds a text by a compound whose last part is a word of the text («årsrapport» finds «Rapporter»)', () => {
-    expect(matchesQuery('årsrapport', kudos)).toBe(true);
+    expect(matchesWords('årsrapport', kudos)).toBe(true);
   });
 
   it('finds a text by another form of its words («rapport», «årsrapporter», «evaluering»)', () => {
-    expect(matchesQuery('rapport', kudos)).toBe(true);
-    expect(matchesQuery('årsrapporter', kudos)).toBe(true);
-    expect(matchesQuery('Evaluering', kudos)).toBe(true);
-    expect(matchesQuery('tildelingsbrevet', kudos)).toBe(true);
+    expect(matchesWords('rapport', kudos)).toBe(true);
+    expect(matchesWords('årsrapporter', kudos)).toBe(true);
+    expect(matchesWords('Evaluering', kudos)).toBe(true);
+    expect(matchesWords('tildelingsbrevet', kudos)).toBe(true);
   });
 
   it('misses a text that holds none of the words', () => {
-    expect(matchesQuery('sykkel', kudos)).toBe(false);
-    expect(matchesQuery('årsrapport sykkel', kudos)).toBe(false);
+    expect(matchesWords('sykkel', kudos)).toBe(false);
+    expect(matchesWords('årsrapport sykkel', kudos)).toBe(false);
   });
 
   it('does not let a short word of the text end every compound («og» does not make «katalog» hit)', () => {
-    expect(matchesQuery('katalog', kudos)).toBe(false);
-    expect(matchesQuery('persondata', 'Åpne data fra kommunene.')).toBe(false);
+    expect(matchesWords('katalog', kudos)).toBe(false);
+    expect(matchesWords('persondata', 'Åpne data fra kommunene.')).toBe(false);
+  });
+
+  it('does not let a word form hit inside an unrelated word («helse» does not find «Helsingfors»)', () => {
+    expect(matchesWords('helse', 'Møter i Helsingfors.')).toBe(false);
+    expect(matchesWords('kommunene', 'Kommunikasjon og presse.')).toBe(false);
+  });
+
+  it('finds a compound in the text by a word form of its last part («rapportene» finds «årsrapporter»)', () => {
+    expect(matchesWords('rapportene', 'Alle årsrapporter fra 2025.')).toBe(true);
   });
 
   it('keeps short words whole when it strips an ending', () => {
@@ -38,7 +47,7 @@ describe('searching for a source by the words people type', () => {
   });
 });
 
-describe('searching Katalog', () => {
+describe('matching a Katalog entry', () => {
   const entry: Entry = {
     group: 'knowledge',
     kind: 'dataset',

@@ -164,6 +164,18 @@ describe('the portal against a real API', () => {
   });
 });
 
+describe('searching Katalog', () => {
+  it('finds a collection by a compound of a word in its description, and not by an unrelated word', async () => {
+    await open('#/building-blocks?view=all&q=%C3%A5rsrapport', {});
+    expect(await screen.findByText('Kudos-rapporter')).toBeTruthy();
+    expect(screen.queryByText('Veiledere og rundskriv')).toBeNull();
+    cleanup();
+    await open('#/building-blocks?view=all&q=sykkel', {});
+    expect((await screen.findAllByText('Ingen treff.')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Kudos-rapporter')).toBeNull();
+  });
+});
+
 describe('techniques in Katalog', () => {
   const flags = { techniques: true };
   const draftPut = (calls: Call[], service: RegExp) =>

@@ -15,7 +15,7 @@ import { usePortalFormat } from '../../format';
 import { useT } from '../../i18n';
 import { platformToolBlock } from '../../data/platform-tools';
 import { datasetName, platformToolReason } from '../services/SetupTab';
-import { findWord, matchesQuery, queryWords } from '../../word-search';
+import { findWord, matchesWords, queryWords } from '../../word-search';
 import { useServiceV3, type DatasetOption, type ToolOption } from './context';
 import { SetupRow, SetupSection } from './setup-parts';
 
@@ -60,7 +60,7 @@ const Picker = ({ kind }: { kind: 'knowledge' | 'tools' }) => {
   const pickerId = useId();
   const chosenSets = new Set(datasetsOf(definition.spec).map((d) => d.dataset));
   const chosenTools = new Set(toolRefsOf(definition.spec));
-  const hit = (...texts: string[]) => matchesQuery(query, texts.join('\n'));
+  const hit = (...texts: string[]) => matchesWords(query, texts.join('\n'));
   const freeSets = kind === 'knowledge' ? datasets.filter((d) => !chosenSets.has(d.id)) : [];
   // A platform tool the strategy cannot call is not offered (#669).
   const blockOf = (x: ToolOption) =>
