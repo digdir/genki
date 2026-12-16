@@ -10,10 +10,7 @@ export interface ListedPipeline {
   availability?: { available: boolean; reason?: string };
 }
 
-/**
- * «Innlesing på» for a dataset with one pipeline that is not an upload (issue 1436): saved as the
- * pipeline's enabled with a reason, on the pipeline read again, so nothing else in it changes.
- */
+/** «Innlesing på» for a dataset's one pipeline, saved as enabled with a reason (issue 1436). */
 export const PipelinePause = ({
   api,
   base,

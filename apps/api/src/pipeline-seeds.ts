@@ -47,10 +47,7 @@ const withoutEnabled = (spec: object) => {
   return rest;
 };
 
-/**
- * Whether a person changed the pipeline beyond turning it off or on since the seed last wrote it
- * (issue 1436): a pause keeps the pipeline on git.
- */
+/** Whether a person changed more than enabled since the seed last wrote it (issue 1436). */
 const changedByHand = async (ingestion: Pipelines, current: Pipeline) => {
   if (current.by === pipelineSeedActor) return false;
   const seeded = (await ingestion.versions(platformScope, current.dataset, current.id))

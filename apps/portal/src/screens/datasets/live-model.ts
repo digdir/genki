@@ -308,8 +308,7 @@ export const sizeText = (t: T, f: Format, bytes: number) =>
     ? t('datasets.sizeMb', { value: f.decimal(bytes / 1048576, 1) })
     : t('datasets.sizeKb', { value: f.number(Math.max(1, Math.round(bytes / 1024))) });
 
-/** A refusal's own words: its errors, else its detail, else its title. */
-/** The API's words as a sentence: «innlesingen er slått av» becomes «Innlesingen er slått av.» */
+/** The API's words as a sentence, capitalised and ending in a full stop. */
 export const sentence = (text: string) => {
   const trimmed = text.trim();
   if (!trimmed) return trimmed;
@@ -317,6 +316,7 @@ export const sentence = (text: string) => {
   return /[.!?]$/.test(capital) ? capital : `${capital}.`;
 };
 
+/** A refusal's own words: its errors, else its detail, else its title. */
 export const refusalText = (t: T, error: unknown) => {
   const problem = error instanceof ApiError ? error.problem : undefined;
   const listed = problem?.errors?.map((e) => e.message).join(' ');
