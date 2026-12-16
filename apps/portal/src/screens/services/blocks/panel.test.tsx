@@ -303,9 +303,9 @@ describe('the templates', () => {
     const count = screen.getAllByRole('button', { name: /^Bruk / }).length;
     expect(count).toBe(listedTemplateIds.length);
     for (let i = 0; i < count; i++) {
-      const button = screen.getAllByRole('button', { name: /^Bruk / })[i]!;
+      const button = screen.getAllByRole('button', { name: /^Bruk / })[i] as HTMLElement;
       fireEvent.click(button);
-      const picture = button.querySelector<HTMLElement>('.blocks-stamp')!;
+      const picture = button.querySelector('.blocks-stamp') as HTMLElement;
       const solid = zones.map((zone) =>
         [
           ...picture.querySelectorAll<HTMLElement>(
