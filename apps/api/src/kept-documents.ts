@@ -37,9 +37,17 @@ import { enterTenant } from './access.js';
 import { routeOnlyActions } from './admin.js';
 import { uploadName } from './dataset-uploads.js';
 import { guestEndedType } from './app-guests.js';
+import {
+  keptCapType,
+  keptLoginsOnlyType,
+  keptUnavailableType,
+  uploadEncryptedType,
+} from './openapi/kept-documents.js';
 import { changeReasonOf } from './http.js';
 import { t } from './i18n/index.js';
 import type { PlatformModule, PlatformModuleFactory } from './platform-modules.js';
+
+export { keptCapType, keptLoginsOnlyType, keptUnavailableType, uploadEncryptedType };
 
 /** What the kept-document routes need beyond the module deps: the rows, and the worker's two queues. */
 export interface KeptDocumentsService {
@@ -49,10 +57,6 @@ export interface KeptDocumentsService {
   now?: () => Date;
 }
 
-export const keptLoginsOnlyType = 'urn:genai:problem:kept-documents-logins-only';
-export const uploadEncryptedType = 'urn:genai:problem:upload-encrypted';
-export const keptUnavailableType = 'urn:genai:problem:kept-documents-unavailable';
-export const keptCapType = 'urn:genai:problem:kept-documents-cap';
 /** Every other error of the kept-document routes; its `code` says which. */
 export const keptProblemType = 'urn:genai:problem:kept-documents';
 

@@ -95,7 +95,7 @@ jobs:
       - if: needs.scope.outputs.static == 'true'
         run: npm run lint
       - if: needs.scope.outputs.static == 'true'
-        run: npm run boundaries
+        run: npm run imports:check
       - if: needs.scope.outputs.static == 'true'
         run: npm run definitions:compat
       - if: needs.scope.outputs.static == 'true'

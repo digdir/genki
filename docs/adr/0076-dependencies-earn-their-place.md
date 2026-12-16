@@ -1,6 +1,6 @@
 # 0076 Dependencies earn their place
 
-Status: accepted, 2026-12-06 (partly built; theme CSS without the Designsystemet CLI at run time, #1179, 2026-11-30). Proposed 2026-11-30
+Status: accepted, 2026-12-06 (partly built; theme CSS without the Designsystemet CLI at run time, #1179, 2026-11-30; import rules in ESLint without dependency-cruiser, #1174, 2026-12-16). Proposed 2026-11-30
 
 ## Context
 
@@ -13,7 +13,7 @@ A dependency, whether a library, a service or a tool, has to earn its place.
 - **The platform first.** Node 24's standard library and the browser come before a package: `fetch`, `Intl`, `crypto.subtle` and `node:util`, and CSS transitions with `@starting-style` instead of an animation library.
 - **Small libraries we use a sliver of are written by us,** as a small function with tests against the behaviour we need.
 - **Libraries stay where writing our own is the risk:** parsing untrusted input (PDF, Word, YAML, HTML, Parquet), crypto and tokens, protocols, and the frameworks the platform is built on (React, Hono, Zod, pg, pg-boss, Designsystemet's components).
-- **Vendor SDKs stay fenced** in `packages/providers-*`, and only composition roots import those providers. The `vendor-sdks-only-in-providers` and `vendor-providers-only-in-composition` rules in `.dependency-cruiser.cjs` hold it.
+- **Vendor SDKs stay fenced** in `packages/providers-*`, and only composition roots import those providers. The `vendor-sdks-only-in-providers` and `vendor-providers-only-in-composition` rules in `eslint.config.js` hold it.
 - **A run-time dependency is not a dev tool.** A formatter, a CLI or a build tool is a dev dependency of the root or the app that runs it, never a `dependencies` entry of a package other code imports.
 - **A pull request that adds a dependency says why** under "What and why": what it does for us, what the platform alternative was, and how much of it we use. Renovate's updates are exempt.
 
@@ -27,8 +27,11 @@ The fewer packages we carry, the fewer updates wait, the fewer advisories reach 
 - Built with this record: `prettier` left `@genai/block-export`, which now writes indented code itself (`needs no third-party package at run time` in `packages/block-export/src/react-export.test.ts`); `motion` left `@genai/docs-site` for CSS transitions and `useExitThenEnter`; `globals` left the ESLint config for a four-name map. `framer-motion`, `motion`, `motion-dom`, `motion-utils` and `globals` are gone from the lock file.
 - Built alongside it: our own model HTTP client replaced the OpenAI and Anthropic SDKs (#1177).
 - Built in #1179: the API builds theme CSS from genki's own template without the Designsystemet CLI at run time, so `@digdir/designsystemet` is a dev dependency of the API only (ADR 0063).
-- Not built yet, tracked in issue #1174: a look at `dependency-cruiser` and `hyparquet-compressors`, and a dependency review check in CI.
+- Built in #1174: dependency-cruiser gave way to ESLint and a small script of our own. Its path rules are `no-restricted-syntax` rules under their old names in `eslint.config.js`, and `npm run imports:check` (`scripts/import-graph.ts`) finds runtime import cycles and imports that do not resolve. The script also found a runtime cycle through `apps/api/src/kept-documents.ts` that dependency-cruiser missed, because a type import closed a shorter path; it is broken. 31 packages left the lock file.
+- Not built yet, tracked in issue #1174: a look at `hyparquet-compressors`, and a dependency review check in CI.
 
 ## Verified by
 
 - The block export needs no third-party package at run time: `packages/block-export/src/react-export.test.ts` "needs no third-party package at run time"
+- The vendor SDK and provider rules refuse a violating import: `scripts/boundaries.test.ts` "the import boundaries in eslint.config.js"
+- A runtime import cycle fails the import check: `scripts/import-graph.test.ts` "reports a runtime cycle even when a type import closes a shorter one"

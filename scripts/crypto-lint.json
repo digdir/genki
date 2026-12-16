@@ -87,13 +87,13 @@
     "file": "packages/kernel/src/kernel.ts",
     "literal": "SHA-256",
     "count": 1,
-    "reason": "kernel may import only contracts (.dependency-cruiser.cjs); a content hash, not a secret"
+    "reason": "kernel may import only contracts (eslint.config.js); a content hash, not a secret"
   },
   {
     "file": "packages/kernel/src/media.ts",
     "literal": "SHA-256",
     "count": 1,
-    "reason": "kernel may import only contracts (.dependency-cruiser.cjs); a content hash, not a secret"
+    "reason": "kernel may import only contracts (eslint.config.js); a content hash, not a secret"
   },
   {
     "file": "packages/operations/src/module.ts",

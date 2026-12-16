@@ -407,7 +407,7 @@ export const verifySteps = ({
     steps.push(
       ...lintSteps(),
       npmStep('typecheck', ['run', 'typecheck']),
-      npmStep('boundaries', ['run', 'boundaries']),
+      npmStep('imports', ['run', 'imports:check']),
       npmStep('definitions compat', ['run', 'definitions:compat']),
       npmStep('api compat', ['run', 'api:compat', '--', base]),
       npmStep('atlas', ['run', 'atlas:build', '--', '--check']),
