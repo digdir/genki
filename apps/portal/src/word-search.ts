@@ -13,7 +13,7 @@ export interface Span {
   end: number;
 }
 
-/** Where a query word hits: as typed, or when its stem and a text word's stem are one, or one ends the other. */
+/** Where a query word hits: as typed, when one stem ends the other, or when it ends in a word of the text. */
 export const findWord = (word: string, text: string): Span | undefined => {
   const lower = text.toLowerCase();
   const typed = word.toLowerCase();
@@ -22,7 +22,11 @@ export const findWord = (word: string, text: string): Span | undefined => {
   const root = stem(typed);
   for (const m of lower.matchAll(/[\p{L}\p{N}]+/gu)) {
     const tail = stem(m[0]);
-    if (tail.endsWith(root) || (tail.length >= shortestTail && root.endsWith(tail)))
+    if (
+      tail.endsWith(root) ||
+      (tail.length >= shortestTail && root.endsWith(tail)) ||
+      (m[0].length >= shortestTail && typed.endsWith(m[0]))
+    )
       return { at: m.index, end: m.index + m[0].length };
   }
   return undefined;
