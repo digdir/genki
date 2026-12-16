@@ -206,7 +206,8 @@ export const RunsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
             : undefined,
       };
     },
-    [env.api, env.tenant, item.id],
+    // A pause saved in Katalog's settings changes the item's status, so the runs are read again.
+    [env.api, env.tenant, item.id, item.status],
   );
   if (state.status !== 'ready' || !state.data) return null;
   const { pipeline, runs, refusal } = state.data;
