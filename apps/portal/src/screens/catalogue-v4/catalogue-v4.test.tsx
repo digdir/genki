@@ -292,6 +292,13 @@ describe('changing collections and blocks in Katalog', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Veiledere 2027' })).toBeTruthy();
   });
 
+  it("Katalog's settings of a one-pipeline website collection offer the ingestion switch", async () => {
+    await openAs('#/building-blocks/knowledge/nettsider', editor);
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre Innstillinger' }));
+    const card = await settingsCard();
+    expect(await within(card).findByRole('switch', { name: 'Innlesing på' })).toBeTruthy();
+  });
+
   it("Katalog shows a shared collection's licence and source owner read only", async () => {
     await openAs(kudos, ['use-services']);
     const card = (
