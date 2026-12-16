@@ -238,7 +238,7 @@ The Client may instead name its own Ansattporten client in `oidc`, which then lo
 
 **The assistant assembly.** A frontend that runs elsewhere loads the assistant from genki (ADR 0061, [frontend.md](api/frontend.md#genkis-assistant-in-a-frontend-of-your-own)). `node scripts/assembly-build.ts` builds it into `apps/api/dist/assembly`, as the API image does; the API reads it there at start, and without it leaves `assembly` out of the interface answer.
 
-**Tests.** `npm run check` runs prettier, eslint, the type check, dependency boundaries, the apps' size budgets, the `/v1` API and definition compatibility checks ([API changes](api/README.md#api-changes), one file per entry in `docs/api/changes/`) and every test. `npm run size` builds the portal, console, assistant and docs and fails when an app's first load, its entry and the chunks that entry imports up front, grows past its gzip budget in `scripts/size-budget.ts`. Docker must be running: the database suites start containers with Testcontainers. Run a part with `npx vitest run <paths>` from the repository root, with paths from the root, and narrow it to one test with `-t "<name>"`. Run from inside an app, Vitest misses the root `vitest.config.ts` and fails with `Cannot find package '@genai/...'`. When Docker is not running, the container suites fail with `Could not find a working container runtime strategy`; that is Docker, not the test. Tests never call real models; the live suites skip themselves unless their settings are set.
+**Tests.** `npm run check` runs prettier, eslint with its import boundaries, the type check, the import cycle check, the apps' size budgets, the `/v1` API and definition compatibility checks ([API changes](api/README.md#api-changes), one file per entry in `docs/api/changes/`) and every test. `npm run size` builds the portal, console, assistant and docs and fails when an app's first load, its entry and the chunks that entry imports up front, grows past its gzip budget in `scripts/size-budget.ts`. Docker must be running: the database suites start containers with Testcontainers. Run a part with `npx vitest run <paths>` from the repository root, with paths from the root, and narrow it to one test with `-t "<name>"`. Run from inside an app, Vitest misses the root `vitest.config.ts` and fails with `Cannot find package '@genai/...'`. When Docker is not running, the container suites fail with `Could not find a working container runtime strategy`; that is Docker, not the test. Tests never call real models; the live suites skip themselves unless their settings are set.
 
 **Layout check.** With the portal on mock data (`VITE_API=mock npm run dev -w apps/portal`), `node scripts/layout-check.ts --url http://localhost:5173` signs in, follows every link it finds and reports each screen that scrolls sideways at 390, 768, 990 and 1280 px, in light and dark, with the elements that cause it, in `layout-check/report.json` and screenshots. `--dialogs` also opens the dialogs and side panels on each screen and reports one that scrolls as a whole instead of its list; `--only services,log` limits the screens. It needs a Chromium for `playwright-core`, or Chrome installed.
 
@@ -289,7 +289,7 @@ A bigger feature ships turned off and is switched on per organisation or person 
 
 Model provider APIs and catalog options are documented in [providers.md](providers.md).
 
-Vendor SDKs live only in `packages/providers-*`, and only composition roots may import those providers. `npm run boundaries` enforces both.
+Vendor SDKs live only in `packages/providers-*`, and only composition roots may import those providers. The `vendor-sdks-only-in-providers` and `vendor-providers-only-in-composition` rules in `eslint.config.js` enforce both (`npm run lint`).
 
 ### Dependencies
 
@@ -298,7 +298,7 @@ A dependency has to earn its place ([ADR 0076](adr/0076-dependencies-earn-their-
 ## Quality
 
 ```sh
-npm run check   # prettier, eslint, typecheck, dependency boundaries, size budgets, all tests
+npm run check   # prettier, eslint and its import boundaries, typecheck, import cycles, size budgets, all tests
 ```
 
 Tests use Vitest; the database suites start containers with Testcontainers, so Docker must be running. CI (`.github/workflows/ci.yml`) runs the steps of `npm run check` plus the System Atlas check (`npm run atlas:build -- --check`), the comment check (`npm run comments:check`, below) and actionlint, with the typecheck in its own job and, unless a pull request changes only docs, every test split over six runners, plus a gitleaks scan (of the pull request's own commits on a pull request, of all of HEAD's history in the merge queue) and a Docker image build, without pushing. On a pull request it also checks that the model review ran ([review.md](review.md)). In the merge queue the test shards stop at the first failing test, while a pull request shows every failure. The run on a push to `main` skips the tests, the size budgets and the Docling tests when the merge queue's `check` passed on that same commit, and keeps the static checks, typecheck, gitleaks and image build, which also fill the caches pull requests start from.

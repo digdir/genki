@@ -273,7 +273,7 @@ describe('the steps verify runs', () => {
       'lint',
       'lint type-aware',
       'typecheck',
-      'boundaries',
+      'imports',
       'definitions compat',
       'api compat',
       'atlas',
