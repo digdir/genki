@@ -124,7 +124,7 @@ const exportTarget = (exports: unknown, subpath: string): string | undefined => 
     ) {
       const target = pickTarget(map[key]);
       const middle = subpath.slice(prefix.length, subpath.length - suffix.length);
-      if (target) return target.replace('*', middle);
+      if (target) return target.replaceAll('*', middle);
     }
   }
   return undefined;

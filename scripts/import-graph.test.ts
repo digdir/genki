@@ -91,6 +91,22 @@ describe('the import graph check', () => {
     expect(checkImports(root).cycles).toEqual([['packages/a/src/a.ts', 'packages/b/src/sub.ts']]);
   });
 
+  it('puts the matched part of a wildcard export into every * of its target', () => {
+    const root = repo({
+      'packages/a/package.json': JSON.stringify({ exports: { '.': { source: './src/a.ts' } } }),
+      'packages/a/src/a.ts': "import '@t/b/sub';",
+      'packages/b/package.json': JSON.stringify({ exports: { './*': { source: './src/*/*.ts' } } }),
+      'packages/b/src/sub/sub.ts': "import '@t/a';",
+    });
+    mkdirSync(join(root, 'node_modules/@t'), { recursive: true });
+    symlinkSync(join(root, 'packages/a'), join(root, 'node_modules/@t/a'));
+    symlinkSync(join(root, 'packages/b'), join(root, 'node_modules/@t/b'));
+    expect(checkImports(root)).toEqual({
+      cycles: [['packages/a/src/a.ts', 'packages/b/src/sub/sub.ts']],
+      unresolved: [],
+    });
+  });
+
   it('reports an import that does not resolve, unless a bundler resolves it with ?inline', () => {
     const root = repo({
       'apps/web/src/a.ts': [
