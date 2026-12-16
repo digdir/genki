@@ -125,3 +125,16 @@ describe('bordered tables', () => {
     expect(css('screens/buildingblocks.css')).not.toMatch(/\.bb-calltypes t[hd]:first-child/);
   });
 });
+
+describe('the public header', () => {
+  it('lets the brand shrink and wrap below 760 px, so sign in stays inside the window', () => {
+    const sheet = css('screens/about/about.css');
+    expect(sheet).toMatch(/\.about-brand \{\s*flex: none;/);
+    expect(sheet).toMatch(/\.about-brand \+ \.about-tools \{\s*margin-inline-start: auto;/);
+    expect(queryHolding(sheet, '.about-brand')).toEqual(['@media (max-width: 759px)']);
+    expect(queryHolding(sheet, '.about-brand .brand-name')).toEqual(['@media (max-width: 759px)']);
+    expect(sheet).toMatch(
+      /@media \(max-width: 759px\) \{\s*\.about-brand \{\s*flex: 0 1 auto;\s*min-width: 0;\s*\}\s*\.about-brand \.brand-name \{\s*white-space: normal;/,
+    );
+  });
+});

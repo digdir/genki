@@ -195,6 +195,7 @@ import {
   uploadDoclingOptions,
 } from './upload-convert.js';
 import { startQueueStats } from './queue-stats.js';
+import { warnInexactListings } from './inexact-listings.js';
 import { reconcileKnowledgeRuns } from './reconciler.js';
 import { hostProgress, runProgress } from './run-progress.js';
 import { scheduleUsagePolls, usagePollWork, type PolledSource } from './usage-poll.js';
@@ -1461,6 +1462,12 @@ const reconcilePass = async (
           error: error instanceof Error ? error.name : typeof error,
         });
       }
+  // Three inexact listings in a row delete nothing a source dropped: say so (issue 1656).
+  await warnInexactListings({ records, log }, pass.ended).catch((error: unknown) =>
+    log('the inexact listing check failed', {
+      error: error instanceof Error ? error.name : typeof error,
+    }),
+  );
   if (pass.sentBack + pass.ended.length + pass.started.length + pass.dropped > 0)
     log('knowledge runs reconciled', {
       sentBack: pass.sentBack,

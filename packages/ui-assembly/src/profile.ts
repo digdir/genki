@@ -103,6 +103,9 @@ export interface AssistantProfile {
   settingsNote?: string | undefined;
 }
 
+/** genki's own trial «Tekniske detaljer»; it wins over a profile trial with the same id. */
+export const technicalDetailsFlag = 'technical-details';
+
 export interface AssistantExperiment {
   id: string;
   title: string;

@@ -162,7 +162,8 @@ export interface KnowledgeHandlerDeps {
   };
   /** The run's counts on the platform server. */
   runs: {
-    report(id: string, counts: Record<string, number>, mode: 'set' | 'add'): Promise<void>;
+    /** Sets a run's listing counts and words, or adds numbers to them; only 'set' takes a word. */
+    report(id: string, counts: Record<string, number | string>, mode: 'set' | 'add'): Promise<void>;
   };
   /** The pipeline's spec at the version the run was started with. */
   pipeline(run: IngestionExecution): Promise<unknown>;
@@ -753,7 +754,18 @@ export const knowledgeWork = (
         dataset: run.dataset,
         pipeline: run.pipeline,
         generation,
-        onPlan: (plan) => deps.runs.report(run.id, { ...plan.counts, ...skips() }, 'set'),
+        // Whether the listing was exact, and the changes an inexact one held back (issue 1656).
+        onPlan: (plan) =>
+          deps.runs.report(
+            run.id,
+            {
+              ...plan.counts,
+              held: plan.counts.held ?? 0,
+              listing: listing.complete() ? 'exact' : 'inexact',
+              ...skips(),
+            },
+            'set',
+          ),
         send: sendRecord(run, job.data.tenant, generation, chunking, kept),
       });
     },

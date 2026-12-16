@@ -298,7 +298,7 @@ export const PublicSite = ({
   const { locale, setPreference } = useLocale();
   const narrow = useBelow(1120);
   const short = useBelow(760);
-  const tiny = useBelow(360);
+  const tiny = useBelow(420);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useSearchShortcut();
   const [scheme, toggleScheme] = useScheme();
@@ -388,7 +388,7 @@ export const PublicSite = ({
               </span>
             </span>
           </a>
-          {narrow ? <div className="header-spacer" /> : nav('about-nav')}
+          {narrow ? null : nav('about-nav')}
           <div className="about-tools">
             {narrow ? (
               <Button

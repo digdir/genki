@@ -13,6 +13,7 @@ RUN mkdir -p /out && \
       mkdir -p "/out/$dir" && cp "$dir/package.json" "/out/$dir/" && \
       if [ -d "$dir/dist" ]; then cp -r "$dir/dist" "/out/$dir/"; fi; \
     done && \
+    find /out/packages /out/apps -path '*/dist/*' \( -name '*.d.ts' -o -name '*.map' \) -delete && \
     for asset in $(cat docker/runtime-assets); do \
       mkdir -p "/out/$(dirname "$asset")" && cp -r "$asset" "/out/$asset" || exit 1; \
     done && \
@@ -23,7 +24,7 @@ RUN mkdir -p /out && \
 FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 COPY --from=build /out/ ./
-RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+RUN npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund \
     --workspace @genai/api --workspace @genai/worker
 
 FROM ${NODE_IMAGE} AS node-runtime
