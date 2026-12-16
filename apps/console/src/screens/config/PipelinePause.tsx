@@ -41,8 +41,15 @@ export const PipelinePause = ({
     setBusy(true);
     setFailed(false);
     try {
-      const current = (await api.getJson(path)) as { spec: Record<string, unknown> };
-      await api.configSave(path, { ...current.spec, enabled }, { reason: why });
+      const current = (await api.getJson(path)) as {
+        version: number;
+        spec: Record<string, unknown>;
+      };
+      await api.configSave(
+        path,
+        { ...current.spec, enabled },
+        { reason: why, ifVersion: current.version },
+      );
       setStored(enabled);
       onSaved(enabled);
     } catch {

@@ -121,7 +121,7 @@ export const publicDatasetState = async (
       ),
     ),
   );
-  // Outside clients read a published list of states (ADR 0017): a pause is not one of them yet.
+  // Outside clients read the states listed in docs/frontend-contract.md: a pause is not one yet.
   return state === 'paused' ? 'configured' : state;
 };
 

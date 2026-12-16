@@ -14,6 +14,7 @@ interface Call {
   path: string;
   body: unknown;
   reason?: string | null;
+  ifMatch?: string | null;
 }
 
 type Answer = [number, unknown];
@@ -30,6 +31,7 @@ const platform = (routes: Routes) => {
       path,
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
       reason: ((r) => r && decodeURIComponent(r))(new Headers(init?.headers).get('change-reason')),
+      ifMatch: new Headers(init?.headers).get('if-match'),
     };
     calls.push(call);
     const handler = routes[`${method} ${path}`];
@@ -634,7 +636,7 @@ describe('pausing a dataset in the console (issue 1436)', () => {
     await waitFor(() => expect(label.nextElementSibling?.textContent).toBe('Satt på pause'));
   });
 
-  it("turning ingestion off on the console's Innlesinger tab saves enabled false with the reason", async () => {
+  it("turning ingestion off on the console's Innlesinger tab saves enabled false with the reason and the version it read", async () => {
     at(`/datasets?id=${encoded}&tab=ingestions`);
     let stored = kudosPipeline(true);
     const { api, calls } = platform(
@@ -670,6 +672,7 @@ describe('pausing a dataset in the console (issue 1436)', () => {
     expect(put?.path).toBe(`${pipelinesPath}/kudos`);
     expect(put?.body).toMatchObject({ name: 'Kudos', schedule: 'daily', enabled: false });
     expect(put?.reason).toBe('Kudos bytter API i to uker');
+    expect(put?.ifMatch).toBe('"4"');
     await waitFor(() => expect(within(pause).queryByRole('button', { name: 'Lagre' })).toBeNull());
     const after = await screen.findByRole('switch', { name: 'Innlesing på' });
     expect((after as HTMLInputElement).checked).toBe(false);

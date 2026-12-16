@@ -198,6 +198,7 @@ export const SourceSettings = ({
   view,
   pipeline,
   onlyPipeline = false,
+  focusSwitch = false,
   onSaved,
   onDirty,
   active = true,
@@ -210,6 +211,8 @@ export const SourceSettings = ({
   pipeline: PipelineView | undefined;
   /** The dataset has this one pipeline: only then can ingestion be turned off here (issue 1436). */
   onlyPipeline?: boolean;
+  /** Put focus on the ingestion switch when the tab opens, for the link from a refused run. */
+  focusSwitch?: boolean;
   onSaved: (text: string) => void;
   onDirty: (dirty: boolean) => void;
   active?: boolean;
@@ -229,6 +232,10 @@ export const SourceSettings = ({
   const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
   const source = pipeline?.spec.source;
   const pausable = onlyPipeline && source !== undefined && source.kind !== 'upload';
+  const switchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (active && focusSwitch && pausable) switchRef.current?.focus();
+  }, [active, focusSwitch, pausable]);
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const nameMissing = !form.name.trim();
   const descriptionCleared = !form.description.trim() && !!view.description;
@@ -470,6 +477,7 @@ export const SourceSettings = ({
           </h2>
           {pausable ? (
             <Switch
+              ref={switchRef}
               label={t('datasets.ingestionOn')}
               description={t('datasets.ingestionOnHelp')}
               checked={form.enabled}

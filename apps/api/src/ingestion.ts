@@ -1206,7 +1206,8 @@ export class IngestionService {
     );
     const firedAt = (fired?.spec as { firedAt?: string } | undefined)?.firedAt ?? pipeline.at;
     // A pipeline turned back on counts from that moment, so the slots it was off for never run.
-    const turnedOn = await this.#turnedOnAt(scope, pipeline);
+    // Only a save after the last firing can have turned it on, so only then is its history read.
+    const turnedOn = pipeline.at > firedAt ? await this.#turnedOnAt(scope, pipeline) : undefined;
     const base = turnedOn && turnedOn > firedAt ? turnedOn : firedAt;
     return nextRun(parseCron(scheduleCron[schedule]), new Date(base)).toISOString();
   }

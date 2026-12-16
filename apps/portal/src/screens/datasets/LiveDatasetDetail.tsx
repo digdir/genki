@@ -50,7 +50,7 @@ import {
   uploadAccept,
   sentence,
 } from './live-model';
-import { datasetTabPath, type DetailTab, type PushedBy } from './model';
+import { datasetTabPath, toIngestionSwitch, type DetailTab, type PushedBy } from './model';
 import { SearchEngine } from './SearchEngine';
 import { UsedBy } from './UsedBy';
 import { Uploads } from './Uploads';
@@ -152,12 +152,15 @@ export const LiveDatasetDetail = ({
   tenantName,
   id,
   tab,
+  toSwitch = false,
 }: {
   api: ApiClient;
   tenant: string;
   tenantName: string;
   id: string;
   tab: DetailTab;
+  /** The address asks for the ingestion switch on Innstillinger (issue 1436). */
+  toSwitch?: boolean;
 }) => {
   const t = useT();
   const [detail, retryDetail] = useAsync(
@@ -200,6 +203,7 @@ export const LiveDatasetDetail = ({
       tenantName={tenantName}
       initial={detail.data}
       tab={tab}
+      toSwitch={toSwitch}
       onTab={(next) => navigate(datasetTabPath(id, next))}
     />
   );
@@ -224,12 +228,14 @@ const Loaded = ({
   tenantName,
   initial,
   tab,
+  toSwitch,
   onTab,
 }: {
   api: ApiClient;
   tenant: string;
   tenantName: string;
   initial: DatasetDetailView;
+  toSwitch: boolean;
   tab: DetailTab;
   onTab: (tab: DetailTab) => void;
 }) => {
@@ -349,7 +355,7 @@ const Loaded = ({
   const starting = useRef(false);
   /** Starts a run after `before`, unless `before` started a push run to watch instead. */
   const run = async (before?: () => Promise<{ pushed?: string }>) => {
-    if (!pipeline || refusal || running || starting.current) return;
+    if (!pipeline || refusal !== undefined || running || starting.current) return;
     starting.current = true;
     setFailure('');
     setFlash('');
@@ -463,7 +469,7 @@ const Loaded = ({
     (r.report?.failedDocuments ?? 0) > 0;
 
   const uploadAndRun = async (files: File[]) => {
-    if (!files.length || uploading || refusal) return;
+    if (!files.length || uploading || refusal !== undefined) return;
     setUploading(true);
     try {
       await run(async () => {
@@ -628,7 +634,7 @@ const Loaded = ({
             <Paragraph data-size="sm" id="run-refusal">
               {sentence(refusal)}
             </Paragraph>
-            <Link href={`#${datasetTabPath(view.fullId, 'source')}`}>
+            <Link href={`#${datasetTabPath(view.fullId, 'source', toIngestionSwitch)}`}>
               {t('datasets.turnOnInSettings')}
             </Link>
           </div>
@@ -861,6 +867,7 @@ const Loaded = ({
               view={view}
               pipeline={pipeline}
               onlyPipeline={pipelines.status === 'ready' && pipelines.data.length === 1}
+              focusSwitch={toSwitch}
               onDirty={onDirty}
               active={tab === 'source'}
               onSaved={(text) => {

@@ -1348,13 +1348,49 @@ describe('pausing a dataset (issue 1436)', () => {
     expect(screen.queryByRole('heading', { name: /feilet/ })).toBeNull();
     expect(
       screen.getByRole('link', { name: 'Slå den på under Innstillinger' }).getAttribute('href'),
-    ).toBe(`${nettsider}/source`);
+    ).toBe(`${nettsider}/source?til=innlesing`);
 
     cleanup();
-    await renderLive(nettsider, paused().fetch);
+    const katalog = paused();
+    await renderLive(nettsider, katalog.fetch);
     const readNow = await screen.findByRole('button', { name: 'Les inn nå' });
-    expect((readNow as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/^Innlesingen er slått av\./)).toBeTruthy();
+    expect(readNow.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(readNow);
+    expect(katalog.calls.some((c) => c.url.endsWith('/execute'))).toBe(false);
+    const why = document.getElementById(readNow.getAttribute('aria-describedby') ?? '');
+    expect(why?.textContent).toMatch(/^Innlesingen er slått av\./);
+    expect(
+      within(why as HTMLElement)
+        .getByRole('link', { name: 'Slå den på under Innstillinger' })
+        .getAttribute('href'),
+    ).toBe('#/datasets/nettsider/source?til=innlesing');
+  });
+
+  it('a pipeline the API says is unavailable without a reason starts no run either', async () => {
+    const { calls, fetch } = recorded({ datasets: [nettsiderView()] }, (url, method) =>
+      method === 'GET' && /\/datasets\/nettsider\/pipelines$/.test(url)
+        ? new Response(
+            JSON.stringify({
+              data: [{ ...websitePipeline(true), availability: { available: false } }],
+            }),
+            { headers: { 'content-type': 'application/json' } },
+          )
+        : undefined,
+    );
+    await renderLive(`${nettsider}/ingestions`, fetch);
+    const run = await screen.findByRole('button', { name: 'Les inn på nytt' });
+    await waitFor(() => expect(run.getAttribute('aria-disabled')).toBe('true'));
+    fireEvent.click(run);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls.some((c) => c.url.endsWith('/execute'))).toBe(false);
+  });
+
+  it('the link to the switch lands on the switch, not at the top of the settings', async () => {
+    const { fetch } = paused();
+    await renderLive(`${nettsider}/ingestions`, fetch);
+    fireEvent.click(await screen.findByRole('link', { name: 'Slå den på under Innstillinger' }));
+    const toggle = await screen.findByRole('switch', { name: 'Innlesing på' });
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
   });
 
   it("an upload dataset's settings offer no ingestion switch", async () => {

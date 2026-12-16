@@ -13,7 +13,7 @@ import type { DatasetDocument, ExecutionStatus } from '../../api/datasets';
 import { useAsync } from '../../hooks';
 import type { CatItem, Version } from '../../mock/catalogue-v4';
 import type { Tx } from '../techniques/text';
-import { datasetTabPath } from '../datasets/model';
+import { datasetTabPath, toIngestionSwitch } from '../datasets/model';
 import { sentence } from '../datasets/live-model';
 import { MoreMenu } from './actions';
 import { useCatalogueEnv } from './env';
@@ -219,8 +219,11 @@ export const RunsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
           <Button
             data-size="sm"
             variant="tertiary"
-            disabled={busy || running || refusal !== undefined}
+            disabled={busy || running}
+            aria-disabled={refusal !== undefined || undefined}
+            aria-describedby={refusal !== undefined ? 'c4-run-refusal' : undefined}
             onClick={async () => {
+              if (refusal !== undefined) return;
               setBusy(true);
               setFailed(false);
               try {
@@ -239,9 +242,11 @@ export const RunsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
       </div>
       <div className="c4-card2-body">
         {own && refusal !== undefined ? (
-          <Paragraph data-size="sm">
+          <Paragraph data-size="sm" id="c4-run-refusal">
             {sentence(refusal)}{' '}
-            <Link href={`#${datasetTabPath(item.id, 'source')}`}>{t('cat4.turnOnInSettings')}</Link>
+            <Link href={`#${datasetTabPath(item.id, 'source', toIngestionSwitch)}`}>
+              {t('cat4.turnOnInSettings')}
+            </Link>
           </Paragraph>
         ) : null}
         {failed ? (

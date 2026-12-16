@@ -122,6 +122,7 @@ export const failedRunsToday = (service: string, now: Date) =>
   `#/log/runs?status=failed&service=${encodeURIComponent(service)}&date=${localDate(now)}`;
 
 const partlyRead = (d: DatasetView) =>
+  d.state !== 'paused' &&
   d.lastExecution !== null &&
   !failedRecently(d) &&
   !isRunning(d) &&

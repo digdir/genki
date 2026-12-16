@@ -81,3 +81,53 @@ describe('cancelling an ingestion run', () => {
     );
   });
 });
+
+describe('pausing a pipeline while it runs (issue 1436)', () => {
+  it('a run that is running when its pipeline is paused goes on to its end', async () => {
+    const { promise: running, resolve: onRun } = Promise.withResolvers<() => void>();
+    const backend: IngestionBackend = {
+      name: 'test',
+      available: true,
+      run: () =>
+        new Promise((resolve) => onRun(() => resolve({ stored: 2, skipped: 0, failed: [] }))),
+    };
+    const executions = new InMemoryExecutionStore();
+    const service = new IngestionService({
+      store: new InMemoryConfigEntryStore(),
+      executions,
+      backend,
+    });
+    const spec = {
+      name: 'Nettsidene',
+      source: { kind: 'website' as const, sitemap: 'https://www.digdir.no/sitemap.xml' },
+      chunking: { minimumLength: 1 },
+      schedule: 'none',
+    };
+    const saved = await service.save({
+      scope: tenant,
+      dataset,
+      id: 'nettsider',
+      spec,
+      by: 'kari',
+      reason: 'Test',
+    });
+    if (!saved.ok) throw new Error(JSON.stringify(saved.errors));
+    const started = await service.execute({ pipeline: saved.value, target, by: 'kari' });
+    if (!started.ok) throw new Error(JSON.stringify(started.errors));
+
+    const paused = await service.save({
+      scope: tenant,
+      dataset,
+      id: 'nettsider',
+      spec: { ...spec, enabled: false },
+      by: 'kari',
+      reason: 'Nettstedet bygges om',
+      ifVersion: saved.value.version,
+    });
+    expect(paused.ok).toBe(true);
+    (await running)();
+
+    await expect(started.done).resolves.toMatchObject({ status: 'succeeded' });
+    expect(await executions.get(started.value.id)).toMatchObject({ status: 'succeeded' });
+  });
+});

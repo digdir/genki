@@ -140,6 +140,7 @@ export const LiveDatasets = (props: ScreenProps) => {
         tenantName={tenantName}
         id={id}
         tab={detailTabOf(route)}
+        toSwitch={route.query.get('til') === 'innlesing'}
       />
     );
   return <List {...props} />;
