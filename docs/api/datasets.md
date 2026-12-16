@@ -2,6 +2,8 @@
 
 Datasets and what fills and serves them: ingestion pipelines and their runs, file uploads, enrichment with hypothetical questions, the search engine behind a dataset and switches between engines, knowledge endpoints, the tenant catalogue, and the models a caller may use (`GET /models`).
 
+For an organisation that publishes data, [Make your data usable in genki](../make-your-data-usable-in-genki.md) says which formats genki reads and how to add the source.
+
 `GET /models` lists the enabled models the caller may use, with `price`, `contextWindow` and `releaseDate` when the model list has them, and `recommended` (the setting `models.recommended`, else `services.defaultModel`). A model the tenant's building block policy refuses or holds for approval is left out; `?all=true` lists it with `available: false` and `reason` (`not_allowed` or `requires_approval`). A model that is not released yet is listed only to an operator, with `candidate: true`.
 
 ## Rights
