@@ -37,6 +37,19 @@
   white-space: nowrap;
 }
 
+@media (max-width: 759px) {
+  .about-brand {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .about-brand .brand-name {
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 419px) {
   .about-bar {
     gap: var(--ds-size-2);
@@ -77,6 +90,10 @@
   align-items: center;
   gap: var(--ds-size-2);
   flex: none;
+}
+
+.about-brand + .about-tools {
+  margin-inline-start: auto;
 }
 
 .about-menu-button[aria-expanded='true'] {

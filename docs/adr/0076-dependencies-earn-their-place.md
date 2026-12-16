@@ -28,6 +28,7 @@ The fewer packages we carry, the fewer updates wait, the fewer advisories reach 
 - Built alongside it: our own model HTTP client replaced the OpenAI and Anthropic SDKs (#1177).
 - Built in #1179: the API builds theme CSS from genki's own template without the Designsystemet CLI at run time, so `@digdir/designsystemet` is a dev dependency of the API only (ADR 0063).
 - Built in #1174: dependency-cruiser gave way to ESLint and a small script of our own. Its path rules are `no-restricted-syntax` rules under their old names in `eslint.config.js`, and `npm run imports:check` (`scripts/import-graph.ts`) finds runtime import cycles and imports that do not resolve. The script also found a runtime cycle through `apps/api/src/kept-documents.ts` that dependency-cruiser missed, because a type import closed a shorter path; it is broken. 31 packages left the lock file.
+- Built in the image trims: the API and worker image installs with `--omit=optional`, so the `@napi-rs/canvas` binary that pdf.js only needs for rendering is gone; PDF text extraction without it is held by `packages/providers-documents/src/pdf-without-canvas.test.ts`.
 - Not built yet, tracked in issue #1174: a look at `hyparquet-compressors`, and a dependency review check in CI.
 
 ## Verified by
@@ -35,3 +36,4 @@ The fewer packages we carry, the fewer updates wait, the fewer advisories reach 
 - The block export needs no third-party package at run time: `packages/block-export/src/react-export.test.ts` "needs no third-party package at run time"
 - The vendor SDK and provider rules refuse a violating import: `scripts/boundaries.test.ts` "the import boundaries in eslint.config.js"
 - A runtime import cycle fails the import check: `scripts/import-graph.test.ts` "reports a runtime cycle even when a type import closes a shorter one"
+- PDF text extraction works without the optional canvas package: `packages/providers-documents/src/pdf-without-canvas.test.ts` "reads the text layer of a PDF with a bitmap Type3 font, whose glyphs pdf.js draws with DOMMatrix"

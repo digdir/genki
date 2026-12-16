@@ -881,6 +881,19 @@ describe('switching a dataset into the knowledge database', () => {
     expect(ready.progress).toMatchObject({ percent: 100, documents: 3, total: 3 });
   });
 
+  it('a switch counts the changes an inexact fill held back in its total, since it writes them into its generation', async () => {
+    const booted = await boot();
+    await folderDataset(booted, 'holdt');
+    const opened = await started(booted, 'holdt');
+    await booted.worker.end(runOf(booted.worker, opened.id), 'succeeded', {
+      new: 2,
+      held: 1,
+      stored: 3,
+    });
+    const ready = await followed(booted, 'holdt', opened.sid);
+    expect(ready.progress).toMatchObject({ percent: 100, documents: 3, total: 3 });
+  });
+
   it("an admitted login in lockdown starts a switch's runs", async () => {
     const booted = await boot({ lockdown: true, as: 'entra' });
     await folderDataset(booted, 'laast');
