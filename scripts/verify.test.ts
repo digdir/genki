@@ -1,14 +1,17 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, matchesGlob } from 'node:path';
+import { ESLint } from 'eslint';
 import { afterEach, describe, expect, it } from 'vitest';
 import { scopeOf } from './ci-scope.ts';
 import {
+  cachedLintIgnores,
   changesSince,
   diskTests,
   diskTestsToRun,
   fileReadingTests,
+  git,
   gitleaksStep,
   hasOwnChanges,
   mergeBase,
@@ -25,6 +28,7 @@ import {
   stampBase,
   stampFresh,
   testReporter,
+  typeAwareLint,
   verifySteps,
   vitestWorkers,
   withoutRepoGitVars,
@@ -267,6 +271,7 @@ describe('the steps verify runs', () => {
       'component changes',
       'comments',
       'lint',
+      'lint type-aware',
       'typecheck',
       'boundaries',
       'definitions compat',
@@ -275,6 +280,57 @@ describe('the steps verify runs', () => {
       'size',
       'tests',
     ]);
+  });
+
+  it("checks the format with a content-keyed cache in prettier's default place under node_modules/.cache", () => {
+    const step = verifySteps(plan()).find((s) => s.name === 'format');
+    expect(step?.display).toBe('npm run format:check -- --cache --cache-strategy content');
+  });
+
+  it('lints with a content-keyed cache under node_modules/.cache, but never caches the type-aware lint', () => {
+    const steps = verifySteps(plan());
+    const lint = steps.find((s) => s.name === 'lint');
+    const typeAware = steps.find((s) => s.name === 'lint type-aware');
+    expect(lint?.args).toEqual(
+      expect.arrayContaining([
+        '--cache',
+        '--cache-strategy',
+        'content',
+        '--cache-location',
+        'node_modules/.cache/eslint/',
+      ]),
+    );
+    expect(typeAware?.args.some((arg) => arg.startsWith('--cache'))).toBe(false);
+  });
+
+  it('lints every file once, with the cache unless eslint.config.js gives it type-aware rules', async () => {
+    const lintable = /\.[cm]?[jt]sx?$/;
+    const paths = git(
+      repoRoot,
+      ['ls-files', '--', 'apps', 'packages/kernel', 'scripts'],
+      withoutRepoGitVars(process.env),
+    )
+      .split('\n')
+      .filter((path) => lintable.test(path));
+    const config = new ESLint({ cwd: repoRoot });
+    const cached = new ESLint({ cwd: repoRoot, ignorePatterns: cachedLintIgnores });
+    const uncached = new ESLint({ cwd: repoRoot, ignorePatterns: typeAwareLint.ignores });
+    const runs = await Promise.all(
+      paths.map(async (path) => {
+        const resolved = await config.calculateConfigForFile(path);
+        return {
+          path,
+          typeAware: !!resolved?.languageOptions?.parserOptions?.projectService,
+          cached: !(await cached.isPathIgnored(path)),
+          uncached:
+            typeAwareLint.files.some((glob) => matchesGlob(path, glob)) &&
+            !(await uncached.isPathIgnored(path)),
+        };
+      }),
+    );
+    expect(runs.filter((run) => run.typeAware).length).toBeGreaterThan(100);
+    for (const run of runs)
+      expect(run).toEqual({ ...run, cached: !run.typeAware, uncached: run.typeAware });
   });
 
   it('runs the type check that covers test files, never tsc -b alone', () => {
