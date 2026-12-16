@@ -212,6 +212,18 @@
   margin-top: auto;
 }
 
+/* What the service cannot back yet: picking the template holds it, so «Plasser» leaves it out for now. */
+.blocks-stamp-panel[data-held='true'] {
+  background: none;
+  border: 1px dashed var(--ds-color-neutral-border-default);
+}
+
+.blocks-stamp-panel > span[data-held='true'] {
+  box-sizing: border-box;
+  background: none;
+  border: 1px dashed var(--ds-color-accent-border-default);
+}
+
 .service-preview {
   display: flex;
   flex-direction: column;

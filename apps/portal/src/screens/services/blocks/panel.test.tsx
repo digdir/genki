@@ -285,6 +285,53 @@ describe('the templates', () => {
     expect(new Set(shapes).size).toBe(shapes.length);
   });
 
+  it('draw dashed what a draft cannot back yet, so the rest of each picture is what picking it draws', () => {
+    const Picked = () => {
+      const blocks = useBlocksState(undefined, plainChat);
+      return (
+        <>
+          <TemplatesPanel current={blocks.template} onPick={blocks.pick} facts={blocks.facts} />
+          <output aria-label="Tegnes">
+            {JSON.stringify(zones.map((zone) => blocksIn(blocks.layout, zone)))}
+          </output>
+        </>
+      );
+    };
+    render(<Picked />);
+    screen.getByText(String(nbBlocks.builderBlocks.templatesHeld));
+    let dashed = 0;
+    const count = screen.getAllByRole('button', { name: /^Bruk / }).length;
+    expect(count).toBe(listedTemplateIds.length);
+    for (let i = 0; i < count; i++) {
+      const button = screen.getAllByRole('button', { name: /^Bruk / })[i]!;
+      fireEvent.click(button);
+      const picture = button.querySelector<HTMLElement>('.blocks-stamp')!;
+      const solid = zones.map((zone) =>
+        [
+          ...picture.querySelectorAll<HTMLElement>(
+            `.blocks-stamp-panel[data-zone='${zone}'] > span:not([data-held])`,
+          ),
+        ].map((bar) => bar.dataset.block),
+      );
+      expect(solid, picture.dataset.template).toEqual(
+        JSON.parse(screen.getByRole('status', { name: 'Tegnes' }).textContent ?? ''),
+      );
+      for (const panel of picture.querySelectorAll<HTMLElement>('.blocks-stamp-panel'))
+        expect(
+          panel.dataset.held === 'true',
+          `${picture.dataset.template} ${panel.dataset.zone}`,
+        ).toBe([...panel.children].every((bar) => (bar as HTMLElement).dataset.held === 'true'));
+      dashed += picture.querySelectorAll('[data-held]').length;
+    }
+    expect(dashed).toBeGreaterThan(0);
+  });
+
+  it('draw nothing dashed, and say nothing of it, when the draft can back every block', () => {
+    const { container } = render(<WithTemplates />);
+    expect(container.querySelectorAll('[data-held]')).toHaveLength(0);
+    expect(screen.queryByText(String(nbBlocks.builderBlocks.templatesHeld))).toBeNull();
+  });
+
   it('say what a structure is and what picking one replaces, in two sentences at most', () => {
     const sentences = (text: string) => text.split(/[.!?](?:\s|$)/).filter((part) => part.trim());
     render(<WithTemplates />);

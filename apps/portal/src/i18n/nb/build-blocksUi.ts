@@ -47,6 +47,7 @@ export const blocksUi = {
     optionsFor: 'Valg for {block}',
     templatesIntro:
       'En struktur er en ferdig plassering av designelementene i feltene. Velger du en, erstatter den oppsettet du har nå.',
+    templatesHeld: 'Stiplede designelementer vises først når tjenesten har det de trenger.',
     templateUse: 'Bruk {name}',
     templateNone: 'Ingen',
     previewTitle: 'Forhåndsvisning av tjenesten',

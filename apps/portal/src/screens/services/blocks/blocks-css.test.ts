@@ -38,6 +38,15 @@ describe('the Grensesnitt tab’s stylesheet', () => {
     expect(rule('.blocks-template > .stack-xs')).toBe('min-width: 0; overflow-wrap: anywhere;');
   });
 
+  it('draws dashed, in a template’s picture, a block the draft cannot back yet and a panel of only such blocks', () => {
+    expect(rule(".blocks-stamp-panel > span[data-held='true']")).toBe(
+      'box-sizing: border-box; background: none; border: 1px dashed var(--ds-color-accent-border-default);',
+    );
+    expect(rule(".blocks-stamp-panel[data-held='true']")).toBe(
+      'background: none; border: 1px dashed var(--ds-color-neutral-border-default);',
+    );
+  });
+
   it('lifts the 1240px section cap from the builder, its menu row and the full-screen preview only, never from notices or dialogs', () => {
     expect(
       rule(

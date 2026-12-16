@@ -48,6 +48,7 @@ export const blocksUi = {
     optionsFor: 'Options for {block}',
     templatesIntro:
       'A structure is a ready-made placement of the design elements in the areas. Picking one replaces the layout you have now.',
+    templatesHeld: 'Dashed design elements show once the service has what they need.',
     templateUse: 'Use {name}',
     templateNone: 'None',
     previewTitle: 'Preview of the service',
