@@ -128,10 +128,7 @@ const originOf = (url: string) => {
   }
 };
 
-/**
- * The Crawl-delay robots.txt asks of genki, in milliseconds: from a group naming genki's product
- * token when there is one (RFC 9309: it replaces the `User-agent: *` group), else from that group.
- */
+/** genki's robots.txt Crawl-delay in ms: a `genki` group replaces the `*` group (RFC 9309). */
 export const crawlDelayOf = (robots: string): number | undefined => {
   let agents: string[] = [];
   let inRules = false;
