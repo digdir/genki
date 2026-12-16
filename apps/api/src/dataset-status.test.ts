@@ -5,7 +5,7 @@ import { IndexWriterRouter } from '@genai/port-knowledge';
 import { memoryEngine } from '@genai/port-knowledge/testing';
 import type { CatalogItem } from './catalog-registry.js';
 import { InMemoryConfigEntryStore } from './config-store.js';
-import { datasetStatus, lastImportAt, publicDatasetState } from './dataset-status.js';
+import { datasetState, datasetStatus, lastImportAt, publicDatasetState } from './dataset-status.js';
 import { indexIngestionBackend, uploadPrefix } from './index-ingestion.js';
 import {
   InMemoryExecutionStore,
@@ -217,6 +217,31 @@ describe('the status of a dataset', () => {
 
     expect(await publicDatasetState(ingestion, tenant, dataset, true)).toBe('external');
     expect(await publicDatasetState(ingestion, tenant, dataset)).toBe('needs-pipeline');
+  });
+
+  it('a dataset whose only pipeline is off is shown as paused, not as configured', () => {
+    expect(datasetState(['disabled'])).toBe('paused');
+    expect(datasetState(['disabled', 'disabled'])).toBe('paused');
+  });
+
+  it('a dataset with one pipeline off and one on is not shown as paused', () => {
+    expect(datasetState(['disabled', 'ready'])).toBe('configured');
+    expect(datasetState(['disabled', 'configured'])).toBe('configured');
+  });
+
+  it('the public dataset status of a paused dataset stays configured', async () => {
+    const { ingestion } = boot();
+    const saved = await ingestion.save({
+      scope: tenant,
+      dataset,
+      id: 'filer',
+      spec: { name: 'Filer', source: { kind: 'upload' }, enabled: false },
+      by: 'kari',
+      reason: 'Pause',
+    });
+    expect(saved.ok).toBe(true);
+
+    expect(await publicDatasetState(ingestion, tenant, dataset)).toBe('configured');
   });
 });
 

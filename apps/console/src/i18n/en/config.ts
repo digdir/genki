@@ -74,6 +74,12 @@ export const config = {
   ingestionConflict:
     'The ingestion was not started because another ingestion or change to the document collection is under way.',
   ingestionFailed: 'Could not start the ingestion. Try again.',
+  ingestionOn: 'Ingestion on',
+  ingestionOnHelp:
+    'When off, the document collection is not ingested, neither on schedule nor when someone asks, and its documents stay. Turned on again, it is ingested at the next scheduled time.',
+  ingestionOnReason: 'Why ingestion is turned off or on. It goes in the change log.',
+  ingestionOnFailed: 'Could not save. Try again.',
+  save: 'Save',
   loadingPipelines: 'Loading ingestion setups',
   pipelines: 'Ingestion setups',
   runs: 'Ingestions',

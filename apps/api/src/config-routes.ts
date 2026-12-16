@@ -40,6 +40,7 @@ import {
 import { platformScope } from './config-store.js';
 import { keyReachesDataset } from './tenant-gate.js';
 import {
+  pipelineOffMessage,
   unboundedKudos,
   unboundedKudosMessage,
   type IngestionService,
@@ -1384,7 +1385,15 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       const say = (text: string) => (locale ? translateMessage(text, locale) : text);
       const chunking = await deps.ingestion.chunking(guard.scope, item.id);
       return c.json({
-        data: await Promise.all(pipelines.map((p) => withNextRun(guard.scope, p))),
+        data: await Promise.all(
+          pipelines.map(async (p) => ({
+            ...(await withNextRun(guard.scope, p)),
+            // Whether a run would start, and why not, before anyone asks for one (issue 1436).
+            availability: p.spec.enabled
+              ? { available: true }
+              : { available: false, reason: say(pipelineOffMessage) },
+          })),
+        ),
         backend: deps.ingestion.availability(ingestionTarget(item)),
         chunking: {
           ...chunking,

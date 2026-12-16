@@ -13,6 +13,7 @@ import type {
 } from '../../types';
 import { ChunkingPicker, strategyIncomplete } from './ChunkingPicker';
 import { ErrorState, Loading } from '../../states';
+import { PipelinePause, type ListedPipeline } from './PipelinePause';
 import { PipelineRuns } from './PipelineRuns';
 import { Registry } from './Registry';
 
@@ -173,6 +174,7 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
   const [state, retry] = useAsync(
     async (signal) =>
       (await api.getJson(base, signal, locale)) as {
+        data?: ListedPipeline[];
         backend?: IngestionBackend;
         chunking?: PipelineChunking;
       },
@@ -186,10 +188,14 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
     retry();
   }, [locale, retry]);
   const strategies = useSchema(api.getJson, 'ChunkStrategy');
+  // A pause saved above the list reads the list again, so its JSON shows the new enabled.
+  const [paused, setPaused] = useState(0);
   if (state.status === 'loading')
     return <Loading label={t('config.loadingPipelines')} shape="list" onRetry={retry} />;
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
-  const { backend, chunking } = state.data;
+  const { backend, chunking, data = [] } = state.data;
+  // As in the portal: one pipeline, not an upload (issue 1436).
+  const only = data.length === 1 && data[0]?.spec.source?.kind !== 'upload' ? data[0] : undefined;
   return (
     <section className="stack-sm" aria-label={t('config.ingestion')}>
       <Heading level={4} data-size="2xs">
@@ -202,7 +208,20 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
           </Tag>
         </Paragraph>
       ) : null}
+      {only ? (
+        <PipelinePause
+          key={`${only.id}-${paused}`}
+          api={api}
+          base={base}
+          pipeline={only}
+          onSaved={() => {
+            setPaused((n) => n + 1);
+            retry();
+          }}
+        />
+      ) : null}
       <Registry
+        key={paused}
         api={api}
         label={t('config.pipelines')}
         paths={{

@@ -13,6 +13,7 @@ interface Call {
   method: string;
   path: string;
   body: unknown;
+  reason?: string | null;
 }
 
 type Answer = [number, unknown];
@@ -24,7 +25,12 @@ const platform = (routes: Routes) => {
     const url = new URL(String(input), 'http://localhost');
     const path = `${url.pathname.replace(/^\/api/, '')}${url.search}`;
     const method = init?.method ?? 'GET';
-    const call = { method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined };
+    const call = {
+      method,
+      path,
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      reason: ((r) => r && decodeURIComponent(r))(new Headers(init?.headers).get('change-reason')),
+    };
     calls.push(call);
     const handler = routes[`${method} ${path}`];
     const [status, body] = handler ? await handler(call) : [404, { title: 'Not found' }];
@@ -596,5 +602,70 @@ describe('Katalog without datasets', () => {
 
     await screen.findByRole('tab', { name: 'Modellendepunkter' });
     expect(screen.queryByRole('tab', { name: 'Dokumentsamlinger' })).toBeNull();
+  });
+});
+
+describe('pausing a dataset in the console (issue 1436)', () => {
+  const kudosPipeline = (enabled: boolean) => ({
+    id: 'kudos',
+    version: 4,
+    spec: {
+      name: 'Kudos',
+      source: { kind: 'kudos', types: ['Årsrapport'] },
+      schedule: 'daily',
+      enabled,
+    },
+  });
+  const pipelinesPath = `/operator/datasets/${encoded}/pipelines`;
+
+  it("the console shows a paused dataset's next run as paused", async () => {
+    at(`/datasets?id=${encoded}`);
+    const { api } = platform(
+      platformRoutes({
+        'GET /operator/datasets': () => [
+          200,
+          { data: [{ ...kudosHealth, state: 'paused', nextRunAt: null }, guideHealth] },
+        ],
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    const label = await screen.findByText('Neste innlesing');
+    await waitFor(() => expect(label.nextElementSibling?.textContent).toBe('Satt på pause'));
+  });
+
+  it("turning ingestion off on the console's Innlesinger tab saves enabled false with the reason", async () => {
+    at(`/datasets?id=${encoded}&tab=ingestions`);
+    let stored = kudosPipeline(true);
+    const { api, calls } = platform(
+      platformRoutes({
+        [`GET ${pipelinesPath}`]: () => [200, { data: [stored] }],
+        [`GET ${pipelinesPath}/kudos`]: () => [200, stored],
+        [`PUT ${pipelinesPath}/kudos`]: (call) => {
+          stored = {
+            ...stored,
+            version: stored.version + 1,
+            spec: call.body as typeof stored.spec,
+          };
+          return [200, stored];
+        },
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    const toggle = await screen.findByRole('switch', { name: 'Innlesing på' });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(toggle);
+    const pause = toggle.closest('section') as HTMLElement;
+    fireEvent.change(within(pause).getByLabelText('Begrunnelse', { exact: false }), {
+      target: { value: 'Kudos bytter API i to uker' },
+    });
+    fireEvent.click(within(pause).getByRole('button', { name: 'Lagre' }));
+
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    const put = calls.find((c) => c.method === 'PUT');
+    expect(put?.path).toBe(`${pipelinesPath}/kudos`);
+    expect(put?.body).toMatchObject({ name: 'Kudos', schedule: 'daily', enabled: false });
+    expect(put?.reason).toBe('Kudos bytter API i to uker');
   });
 });

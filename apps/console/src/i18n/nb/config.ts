@@ -74,6 +74,12 @@ export const config = defineNamespace({
     'Innlesingen ble ikke startet fordi en annen innlesing eller endring av dokumentsamlingen er i gang.',
   ingestionFailed: 'Kunne ikke starte innlesingen. Prøv igjen.',
   loadingPipelines: 'Henter innlesingsoppsett',
+  ingestionOn: 'Innlesing på',
+  ingestionOnHelp:
+    'Slått av leses dokumentsamlingen ikke inn, verken etter planen eller når noen ber om det, og dokumentene blir liggende. Slått på igjen leses den inn ved neste planlagte tidspunkt.',
+  ingestionOnReason: 'Hvorfor innlesingen slås av eller på. Står i endringsloggen.',
+  ingestionOnFailed: 'Kunne ikke lagre. Prøv igjen.',
+  save: 'Lagre',
   pipelines: 'Innlesingsoppsett',
   runs: 'Innlesinger',
   runsLoading: 'Henter innlesingene',

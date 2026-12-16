@@ -18,7 +18,7 @@ export const kinds: Kind[] = [
 export type Sub = 'technique' | 'step' | 'safety' | 'evaluation' | 'hook' | 'shared';
 export type Owner = 'own' | 'digdir' | 'other';
 export type Status =
-  'needsApproval' | 'waiting' | 'notAllowed' | 'update' | 'draft' | 'outsideNorway';
+  'needsApproval' | 'waiting' | 'notAllowed' | 'update' | 'draft' | 'outsideNorway' | 'paused';
 export type Sharing = 'us' | 'selected' | 'all';
 
 export type Creatable =

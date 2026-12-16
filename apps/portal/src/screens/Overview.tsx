@@ -53,9 +53,10 @@ const pollMs = 5000;
 const millions = (f: Format, n: number) => f.number(n / 1_000_000, { maximumFractionDigits: 1 });
 
 const failedRecently = (d: DatasetView) =>
-  d.state === 'degraded' ||
-  d.lastExecution?.status === 'failed' ||
-  d.lastExecution?.status === 'cancelled';
+  d.state !== 'paused' &&
+  (d.state === 'degraded' ||
+    d.lastExecution?.status === 'failed' ||
+    d.lastExecution?.status === 'cancelled');
 
 const isRunning = (d: DatasetView) => d.state === 'running' || isOpen(d.lastExecution);
 

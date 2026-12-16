@@ -91,6 +91,7 @@ const foreignStatus: Partial<Record<NonNullable<DatasetView['state']>, DatasetSt
   running: 'Innlesing pågår',
   degraded: 'Delvis lest inn',
   ready: 'Klar',
+  paused: 'Satt på pause',
 };
 
 export const isOwnEndpoint = (view: Pick<DatasetView, 'source' | 'editable'>) =>
@@ -116,6 +117,8 @@ export const datasetStatus = (
   if (view.state === 'external')
     return isOwnEndpoint(view) ? 'Eget endepunkt' : 'Utenfor plattformen';
   if (isForeign(view)) return (view.state && foreignStatus[view.state]) ?? 'Ikke lest inn';
+  // The API's state: a paused dataset is paused whatever its last run did (issue 1436).
+  if (view.state === 'paused') return 'Satt på pause';
   const last = view.lastExecution;
   return last ? runDatasetStatus(last) : 'Ikke lest inn';
 };
@@ -130,7 +133,7 @@ export const needsFollowUp = (view: DatasetView) =>
   needsAttention({ status: datasetStatus(view), needsSource: lacksSource(view) });
 
 const noteOf = (t: T, view: DatasetView) => {
-  if (isForeign(view)) return undefined;
+  if (isForeign(view) || view.state === 'paused') return undefined;
   const last = view.lastExecution;
   if (view.state !== 'external' && !last && needsSource(view)) return t('datasets.sourceNone');
   if (last?.status === 'failed') return t('datasets.noteFailed');
@@ -306,6 +309,14 @@ export const sizeText = (t: T, f: Format, bytes: number) =>
     : t('datasets.sizeKb', { value: f.number(Math.max(1, Math.round(bytes / 1024))) });
 
 /** A refusal's own words: its errors, else its detail, else its title. */
+/** The API's words as a sentence: «innlesingen er slått av» becomes «Innlesingen er slått av.» */
+export const sentence = (text: string) => {
+  const trimmed = text.trim();
+  if (!trimmed) return trimmed;
+  const capital = trimmed.charAt(0).toLocaleUpperCase('nb') + trimmed.slice(1);
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+};
+
 export const refusalText = (t: T, error: unknown) => {
   const problem = error instanceof ApiError ? error.problem : undefined;
   const listed = problem?.errors?.map((e) => e.message).join(' ');
