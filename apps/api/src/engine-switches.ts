@@ -1144,7 +1144,16 @@ export const createEngineSwitchesModule =
         : { state: 'failed', error: { message, percent: s.progress.percent } };
 
     type Count =
-      'new' | 'changed' | 'unchanged' | 'deleted' | 'stored' | 'skipped' | 'failedDocuments';
+      | 'new'
+      | 'changed'
+      | 'held'
+      | 'unchanged'
+      | 'deleted'
+      | 'stored'
+      | 'skipped'
+      | 'failedDocuments';
+    // A held change is written into a new generation, which lacks it, so it counts as listed (issue 1656).
+    const listedCounts: Count[] = ['new', 'changed', 'held', 'unchanged', 'deleted'];
     const countOfReports = (runs: Execution[], keys: Count[]) =>
       runs.reduce((sum, r) => sum + keys.reduce((n, k) => n + (r.report?.[k] ?? 0), 0), 0);
 
@@ -1371,7 +1380,7 @@ export const createEngineSwitchesModule =
                   ).filter((r) => r !== undefined),
                 )
               : undefined;
-          const listed = countOfReports(runs, ['new', 'changed', 'unchanged', 'deleted']);
+          const listed = countOfReports(runs, listedCounts);
           const comparing = await update(
             scope,
             entry.id,
@@ -1399,7 +1408,7 @@ export const createEngineSwitchesModule =
         }
         if (spec.state !== 'running') continue;
         const reports = runs;
-        const total = countOfReports(reports, ['new', 'changed', 'unchanged', 'deleted']);
+        const total = countOfReports(reports, listedCounts);
         const documents = countOfReports(reports, ['stored', 'skipped', 'failedDocuments']);
         const percent = total > 0 ? Math.min(99, Math.floor((documents / total) * 100)) : 0;
         if (percent === spec.progress.percent && documents === spec.progress.documents) continue;

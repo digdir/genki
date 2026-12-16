@@ -37,6 +37,7 @@ responsibilities:
   - Hand a running knowledge.ingest job back on shutdown, and give way to one that comes while the worker starts, without using a retry, at most 10 hand-backs per run; keep a listing's pages in listing_pages so the run's next attempt reads on, deleted when the run ends, its dataset is dropped or after 2 days (issue 1416)
   - End a knowledge run with VACUUM (ANALYZE), and send a run's documents as fill jobs past knowledge.heavyThreshold
   - Cancel a knowledge run whose document dead letters reach its pipeline's failure budget
+  - Warn as knowledge listing inexact in a row when a pipeline's last three succeeded runs all had an inexact listing, which deletes nothing (issue 1656)
   - Check that the knowledge server is bound to its platform server, and answer /readyz with 503 while it is not
   - Work kept.read - read a person's kept document with the upload intake's reader, chunk it, embed it through the model gate as the worker's system user, and write it into the organisation's private space, refusing it after 15 minutes; and kept.delete - chunks, then files, then the audit event, then the content key and the row, failing to be tried again while an upload may still store the file of a document whose folder is empty (ADR 0077)
 files:
@@ -49,6 +50,7 @@ files:
   - apps/worker/src/platform-work.ts
   - apps/worker/src/knowledge-jobs.ts
   - apps/worker/src/reconciler.ts
+  - apps/worker/src/inexact-listings.ts
   - apps/worker/src/knowledge-handlers.ts
   - apps/worker/src/conversion-seed.ts
   - apps/worker/src/conversion-rederive.ts
