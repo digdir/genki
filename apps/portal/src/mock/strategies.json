@@ -223,6 +223,7 @@
             "context",
             "noToolCallRetry",
             "readBeforeDecline",
+            "exitGuards",
             "stopRule"
           ],
           "instructions": "promptSections.reasoning",
