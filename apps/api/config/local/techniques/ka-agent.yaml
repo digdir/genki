@@ -223,6 +223,7 @@ spec:
               searched: Jeg søkte etter {queries}.
               closest: Det nærmeste Kudos har, er {documents}.
             instructionsInAnswer: true
+            followUpSources: true
             sources: cited
             strictAnswers: true
             vocabulary: &recommendedVocabulary
@@ -276,6 +277,7 @@ spec:
             exitGuards: true
             declineNote: *declineNote
             instructionsInAnswer: true
+            followUpSources: true
             sources: cited
             strictAnswers: true
             continueCutAnswers: true
@@ -312,6 +314,7 @@ spec:
             declineNote: *declineNote
             gapCitations: judge
             instructionsInAnswer: true
+            followUpSources: true
             sources: cited
             strictAnswers: true
             vocabulary: *recommendedVocabulary

@@ -47,6 +47,10 @@ const nb = {
     label: 'Fortsett et svar som ble kuttet',
     help: 'Et svar som når lengdegrensen, bes én gang om å fortsette der det stoppet.',
   },
+  followUpSources: {
+    label: 'Ta med kildene fra forrige svar',
+    help: 'Et oppfølgingsspørsmål starter med utdragene forrige svar viste til, allerede lest.',
+  },
   evaluatorTemperature: { label: 'Temperatur for egenvurderingen' },
   noToolCallRetry: {
     label: 'Krev søk før svar',
@@ -203,6 +207,10 @@ const en: Record<keyof typeof nb, LabelText> = {
     label: 'Continue an answer that was cut',
     help: 'An answer that reaches the length limit is asked once to continue where it stopped.',
   },
+  followUpSources: {
+    label: 'Carry the sources of the last answer',
+    help: 'A follow-up question starts with the excerpts the last answer cited, already read.',
+  },
   evaluatorTemperature: { label: 'Temperature for the self-check' },
   noToolCallRetry: {
     label: 'Require a search before answering',
@@ -332,6 +340,7 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     maxOutputTokens: { 'x-advanced': true },
     effort: { 'x-advanced': true },
     continueCutAnswers: { 'x-advanced': true },
+    followUpSources: { 'x-advanced': true },
     readBeforeDecline: { 'x-advanced': true },
     exitGuards: { 'x-advanced': true },
     declineNote: { 'x-advanced': true },
