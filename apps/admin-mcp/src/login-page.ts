@@ -89,7 +89,7 @@ const designsystemet = (() => {
     try {
       css = [
         require.resolve('@digdir/designsystemet-css'),
-        require.resolve('@digdir/designsystemet-theme/digdir.css'),
+        require.resolve('@genai/ui-blocks/digdir-theme.css'),
       ]
         .map((file) => readFileSync(file, 'utf8'))
         .join('\n');

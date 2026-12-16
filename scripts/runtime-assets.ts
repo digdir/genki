@@ -23,6 +23,29 @@ export const codeRelativePaths = (source: string, sourceDir: string): string[] =
   return found;
 };
 
+export const urlRelativePaths = (source: string, sourceDir: string): string[] =>
+  [...source.matchAll(/new URL\(\s*'(\.{1,2}\/[^']*)'\s*,\s*import\.meta\.url\s*\)/g)].map((m) =>
+    posix.join(sourceDir, m[1] as string),
+  );
+
+const exportTarget = (entry: unknown): string | undefined =>
+  typeof entry === 'string'
+    ? entry
+    : typeof entry === 'object' && entry !== null && 'default' in entry
+      ? exportTarget((entry as { default: unknown }).default)
+      : undefined;
+
+export const workspaceExportPaths = (source: string): string[] =>
+  [...source.matchAll(/require\.resolve\(\s*'@genai\/([^'/]+)\/([^']+)'\s*\)/g)].flatMap((m) => {
+    const workspace = workspaceOf(`@genai/${m[1] as string}`);
+    if (!workspace) return [];
+    const pkg = JSON.parse(readFileSync(join(repo, workspace, 'package.json'), 'utf8')) as {
+      exports?: Record<string, unknown>;
+    };
+    const target = exportTarget(pkg.exports?.[`./${m[2] as string}`]);
+    return target && !target.startsWith('./dist/') ? [posix.join(workspace, target)] : [];
+  });
+
 const workspaceOf = (name: string) =>
   ['packages', 'apps']
     .map((d) => `${d}/${name.replace('@genai/', '')}`)
@@ -63,8 +86,13 @@ export const runtimeAssetReads = (): { file: string; path: string }[] =>
     sourceFiles(join(repo, workspace, 'src'))
       .filter((file) => !notShipped.test(relativePosix(repo, file)))
       .flatMap((file) =>
-        codeRelativePaths(readFileSync(file, 'utf8'), dirname(file).split(sep).join('/'))
-          .map((path) => relativePosix(repo, path))
+        [
+          ...[
+            ...codeRelativePaths(readFileSync(file, 'utf8'), dirname(file).split(sep).join('/')),
+            ...urlRelativePaths(readFileSync(file, 'utf8'), dirname(file).split(sep).join('/')),
+          ].map((path) => relativePosix(repo, path)),
+          ...workspaceExportPaths(readFileSync(file, 'utf8')),
+        ]
           .filter((path) => !path.split('/').some((part) => part.startsWith('.')))
           .filter((path) => !relativePosix(repo, file).startsWith(`${path}/`) && path !== '')
           .filter((path) => existsSync(join(repo, path)))

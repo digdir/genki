@@ -472,7 +472,7 @@ body{margin:0;font-family:var(--ds-font-family,system-ui,sans-serif);background:
 export const elementCss = (): string =>
   [
     inlineImports(require.resolve('@digdir/designsystemet-css')),
-    inlineImports(join(repoRoot, 'node_modules/@digdir/designsystemet-theme/brand/digdir.css')),
+    inlineImports(join(repoRoot, 'packages/ui-blocks/src/digdir-theme.css')),
     inlineImports(join(repoRoot, 'packages/ui-blocks/src/ui-blocks.css')),
     pageCss,
   ].join('\n');
