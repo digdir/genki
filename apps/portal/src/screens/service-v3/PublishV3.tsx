@@ -65,8 +65,7 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const answerChanges = changes.filter(changesAnswers);
   const riskClass = definition.spec.riskClass;
   const riskStep = useFlag('riskStep');
-  // While the risk step is off, a service with no risk class still picks one here, and keeps the
-  // choice in view after the first pick.
+  // A service with no risk class picks one here, and keeps the radios after the first pick.
   const [askRiskFor, setAskRiskFor] = useState(() => (riskClass ? undefined : id));
   if (!riskClass && askRiskFor !== id) setAskRiskFor(id);
   const askRisk = askRiskFor === id;
