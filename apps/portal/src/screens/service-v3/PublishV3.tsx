@@ -1,4 +1,5 @@
 import {
+  Alert,
   Button,
   Fieldset,
   Heading,
@@ -72,7 +73,7 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const [riskConfirmedHere, setRiskConfirmedHere] = useState<string>();
   const riskConfirmedNow =
     riskConfirmedHere === id && !!riskClass && riskConfirmedFor(definition.spec);
-  const riskConfirmedRef = useRef<HTMLParagraphElement>(null);
+  const riskConfirmedRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (riskConfirmedNow) riskConfirmedRef.current?.focus();
   }, [riskConfirmedNow]);
@@ -344,9 +345,16 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
             </div>
           ) : null}
           {riskConfirmedNow ? (
-            <Paragraph data-size="sm" role="status" tabIndex={-1} ref={riskConfirmedRef}>
+            <Alert
+              data-color="success"
+              data-size="sm"
+              // ds-ok: the status role sits on Designsystemet's own Alert, so the confirm is announced
+              role="status"
+              tabIndex={-1}
+              ref={riskConfirmedRef}
+            >
               {t('v3Publish.riskConfirmed')}
-            </Paragraph>
+            </Alert>
           ) : null}
           <div className="stack-sm">
             <Heading level={3} data-size="2xs" id="v3-publish-audience">
