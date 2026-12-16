@@ -6,6 +6,7 @@ import {
   Skeleton,
   Tabs,
   Tag,
+  Link,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -627,9 +628,9 @@ const Loaded = ({
             <Paragraph data-size="sm" id="run-refusal">
               {sentence(refusal)}
             </Paragraph>
-            <a href={`#${datasetTabPath(view.fullId, 'source')}`}>
+            <Link href={`#${datasetTabPath(view.fullId, 'source')}`}>
               {t('datasets.turnOnInSettings')}
-            </a>
+            </Link>
           </div>
         ) : null}
         {view.effective ? <EffectiveMismatch effective={view.effective} /> : null}

@@ -241,7 +241,7 @@ export const RunsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
         {own && refusal !== undefined ? (
           <Paragraph data-size="sm">
             {sentence(refusal)}{' '}
-            <a href={`#${datasetTabPath(item.id, 'source')}`}>{t('cat4.turnOnInSettings')}</a>
+            <Link href={`#${datasetTabPath(item.id, 'source')}`}>{t('cat4.turnOnInSettings')}</Link>
           </Paragraph>
         ) : null}
         {failed ? (
