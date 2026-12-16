@@ -79,6 +79,8 @@ export const config = defineNamespace({
     'Slått av leses dokumentsamlingen ikke inn, verken etter planen eller når noen ber om det, og dokumentene blir liggende. Slått på igjen leses den inn ved neste planlagte tidspunkt.',
   ingestionOnReason: 'Hvorfor innlesingen slås av eller på. Står i endringsloggen.',
   ingestionOnFailed: 'Kunne ikke lagre. Prøv igjen.',
+  ingestionTurnedOff: 'Innlesingen er satt på pause.',
+  ingestionTurnedOn: 'Innlesingen er slått på igjen.',
   save: 'Lagre',
   pipelines: 'Innlesingsoppsett',
   runs: 'Innlesinger',

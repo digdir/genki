@@ -167,7 +167,16 @@ const PipelineDetail = ({ api, base, id }: { api: ApiClient; base: string; id: s
   );
 };
 
-export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
+export const Pipelines = ({
+  api,
+  base,
+  onPaused,
+}: {
+  api: ApiClient;
+  base: string;
+  /** After «Innlesing på» is saved, with what to say, so the dataset's status is read again. */
+  onPaused?: (message: string) => void;
+}) => {
   const t = useT();
   const { locale } = useLocale();
   // In the person's language, so the reasons in chunking read as the rest of the screen.
@@ -210,13 +219,14 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
       ) : null}
       {only ? (
         <PipelinePause
-          key={`${only.id}-${paused}`}
+          key={only.id}
           api={api}
           base={base}
           pipeline={only}
-          onSaved={() => {
+          onSaved={(enabled) => {
             setPaused((n) => n + 1);
             retry();
+            onPaused?.(t(enabled ? 'config.ingestionTurnedOn' : 'config.ingestionTurnedOff'));
           }}
         />
       ) : null}

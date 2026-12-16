@@ -660,6 +660,9 @@ describe('pausing a dataset in the console (issue 1436)', () => {
     fireEvent.change(within(pause).getByLabelText('Begrunnelse', { exact: false }), {
       target: { value: 'Kudos bytter API i to uker' },
     });
+    const statusReads = () =>
+      calls.filter((c) => c.method === 'GET' && c.path === '/operator/datasets').length;
+    const readsBeforeSave = statusReads();
     fireEvent.click(within(pause).getByRole('button', { name: 'Lagre' }));
 
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
@@ -667,5 +670,9 @@ describe('pausing a dataset in the console (issue 1436)', () => {
     expect(put?.path).toBe(`${pipelinesPath}/kudos`);
     expect(put?.body).toMatchObject({ name: 'Kudos', schedule: 'daily', enabled: false });
     expect(put?.reason).toBe('Kudos bytter API i to uker');
+    await waitFor(() => expect(within(pause).queryByRole('button', { name: 'Lagre' })).toBeNull());
+    const after = await screen.findByRole('switch', { name: 'Innlesing på' });
+    expect((after as HTMLInputElement).checked).toBe(false);
+    await waitFor(() => expect(statusReads()).toBeGreaterThan(readsBeforeSave));
   });
 });

@@ -79,6 +79,8 @@ export const config = {
     'When off, the document collection is not ingested, neither on schedule nor when someone asks, and its documents stay. Turned on again, it is ingested at the next scheduled time.',
   ingestionOnReason: 'Why ingestion is turned off or on. It goes in the change log.',
   ingestionOnFailed: 'Could not save. Try again.',
+  ingestionTurnedOff: 'Ingestion is paused.',
+  ingestionTurnedOn: 'Ingestion is on again.',
   save: 'Save',
   loadingPipelines: 'Loading ingestion setups',
   pipelines: 'Ingestion setups',

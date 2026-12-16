@@ -4,6 +4,12 @@ import type { ApiClient } from '../../api';
 import { useT } from '../../i18n';
 import { useReason } from '../../reason';
 
+/** The API's words as a sentence, capitalised and ending in a full stop. */
+const sentence = (text: string) => {
+  const capital = text.charAt(0).toLocaleUpperCase('nb') + text.slice(1);
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+};
+
 export interface ListedPipeline {
   id: string;
   spec: Record<string, unknown> & { enabled?: boolean; source?: { kind?: string } };
@@ -20,10 +26,10 @@ export const PipelinePause = ({
   api: ApiClient;
   base: string;
   pipeline: ListedPipeline;
-  onSaved: () => void;
+  onSaved: (enabled: boolean) => void;
 }) => {
   const t = useT();
-  const stored = pipeline.spec.enabled !== false;
+  const [stored, setStored] = useState(pipeline.spec.enabled !== false);
   const [enabled, setEnabled] = useState(stored);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -37,7 +43,8 @@ export const PipelinePause = ({
     try {
       const current = (await api.getJson(path)) as { spec: Record<string, unknown> };
       await api.configSave(path, { ...current.spec, enabled }, { reason: why });
-      onSaved();
+      setStored(enabled);
+      onSaved(enabled);
     } catch {
       setFailed(true);
     } finally {
@@ -53,7 +60,7 @@ export const PipelinePause = ({
         onChange={(e) => setEnabled(e.target.checked)}
       />
       {pipeline.availability?.available === false && pipeline.availability.reason ? (
-        <Paragraph data-size="sm">{pipeline.availability.reason}</Paragraph>
+        <Paragraph data-size="sm">{sentence(pipeline.availability.reason)}</Paragraph>
       ) : null}
       {enabled !== stored ? (
         <>

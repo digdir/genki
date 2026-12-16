@@ -561,7 +561,7 @@ const Detail = ({
             ) : x.id === 'search' ? (
               <DatasetSearch api={api} base={datasetBase} entry={entry} drafts={drafts} />
             ) : x.id === 'ingestions' ? (
-              <Pipelines api={api} base={`${datasetBase}/pipelines`} />
+              <Pipelines api={api} base={`${datasetBase}/pipelines`} onPaused={onSaved} />
             ) : x.id === 'settings' ? (
               <Editor
                 key={`${entry.id}@${entry.version}`}
