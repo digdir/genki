@@ -258,8 +258,11 @@ const hopAgent = (parsed: URL, addresses: string[], policy: FetchPolicy) => {
   return { agent, kept: true };
 };
 
+/** The product token robots.txt names genki by, in a `User-agent:` line. */
+export const robotsProductToken = 'genki';
+
 /** Names genki on every website request, so a site can tell it apart and let it through (issue 1307). */
-export const websiteUserAgent = 'genki (+https://github.com/digdir/genki)';
+export const websiteUserAgent = `${robotsProductToken} (+https://github.com/digdir/genki)`;
 
 /** Consume a guarded response with backpressure, without buffering the full body. */
 export const guardedFetchStream = async (

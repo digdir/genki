@@ -149,7 +149,7 @@ datasets:
       date: range
   - id: digdir/eea-notes
     name: EØS-notater
-    description: EØS-notatbasen på regjeringen.no, på bokmål. Ett notat per EU-rettsakt, skrevet av ansvarlig departement, om hva rettsakten betyr for Norge og hvor den står i EØS-prosessen. Lest fra regjeringen.no sitt nettstedskart, og et notat leses på nytt når siden er endret. Delt opp etter overskrifter, og kan avgrenses på CELEX-nummer, departement, EØS-stadium og sist endret. Egner seg til spørsmål om EØS-status og norsk vurdering av en EU-rettsakt; samme CELEX-nummer finner rettsakten i EU-dokumenter. Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av regjeringen.no.
+    description: EØS-notatbasen på regjeringen.no, på bokmål. Ett notat per EU-rettsakt, skrevet av ansvarlig departement, om hva rettsakten betyr for Norge og hvor den står i EØS-prosessen. Lest fra regjeringen.no sitt nettstedskart når noen kjører innlesingen, ikke etter en timeplan; da leses et notat på nytt bare når siden er endret, så EØS-stadiet er det notatet hadde ved siste innlesing. Tomt til innlesingen har kjørt. Delt opp etter overskrifter, og kan avgrenses på CELEX-nummer, departement, EØS-stadium og sist endret. Egner seg til spørsmål om EØS-status og norsk vurdering av en EU-rettsakt; samme CELEX-nummer finner rettsakten i EU-dokumenter. Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av regjeringen.no.
     endpoint: kunnskapsserveren
     licence:
       status: licensed
@@ -158,7 +158,7 @@ datasets:
       credit:
         text:
           nb: 'Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av regjeringen.no'
-          en: 'Contains data under the Norwegian Licence for Open Government Data (NLOD) made available by regjeringen.no'
+          en: 'Contains data under the Norwegian licence for Open Government data (NLOD) distributed by regjeringen.no'
         licence: https://data.norge.no/nlod/no/2.0
         url: https://www.regjeringen.no/no/sub/eos-notatbasen/
     sourceOwner: { name: Departementenes digitaliseringsorganisasjon, orgNumber: '932931311' }

@@ -3,6 +3,7 @@ import { retryAfterMs } from './kudos.js';
 import {
   guardedFetchText,
   HttpStatusError,
+  robotsProductToken,
   websiteFetchPolicy,
   type GuardedFetchOptions,
   type WebPace,
@@ -127,10 +128,16 @@ const originOf = (url: string) => {
   }
 };
 
-/** The Crawl-delay robots.txt asks of every client (the `User-agent: *` group), in milliseconds. */
+/**
+ * The Crawl-delay robots.txt asks of genki, in milliseconds: from a group naming genki's product
+ * token when there is one (RFC 9309: it replaces the `User-agent: *` group), else from that group.
+ */
 export const crawlDelayOf = (robots: string): number | undefined => {
   let agents: string[] = [];
   let inRules = false;
+  let namesGenki = false;
+  let genki: number | undefined;
+  let everyone: number | undefined;
   for (const raw of robots.split(/\r?\n/)) {
     const line = raw.replace(/#.*/, '').trim();
     const colon = line.indexOf(':');
@@ -140,16 +147,19 @@ export const crawlDelayOf = (robots: string): number | undefined => {
     if (key === 'user-agent') {
       if (inRules) agents = [];
       inRules = false;
-      agents.push(value);
+      agents.push(value.toLowerCase());
+      if (value.toLowerCase() === robotsProductToken) namesGenki = true;
       continue;
     }
     inRules = true;
-    if (key !== 'crawl-delay' || !agents.includes('*')) continue;
+    if (key !== 'crawl-delay') continue;
     const seconds = Number(value);
-    if (Number.isFinite(seconds) && seconds > 0)
-      return Math.min(seconds * 1000, longestCrawlDelayMs);
+    if (!Number.isFinite(seconds) || seconds <= 0) continue;
+    if (agents.includes(robotsProductToken)) genki ??= seconds;
+    if (agents.includes('*')) everyone ??= seconds;
   }
-  return undefined;
+  const seconds = namesGenki ? genki : everyone;
+  return seconds === undefined ? undefined : Math.min(seconds * 1000, longestCrawlDelayMs);
 };
 
 /** A sure answer about robots.txt: the host has none, refuses it, or sends it elsewhere. */

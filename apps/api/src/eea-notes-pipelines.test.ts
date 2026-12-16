@@ -45,6 +45,7 @@ describe('EØS notes pipelines', () => {
         credit: {
           text: {
             nb: 'Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av regjeringen.no',
+            en: 'Contains data under the Norwegian licence for Open Government data (NLOD) distributed by regjeringen.no',
           },
           licence: nlod,
           url: 'https://www.regjeringen.no/no/sub/eos-notatbasen/',

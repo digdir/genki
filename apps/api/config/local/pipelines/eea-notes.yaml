@@ -19,7 +19,8 @@ spec:
       splitMaxLength: 4000
     minimumLength: 1
     maximumLength: 4000
-  # A note the site no longer has is skipped; the 11 Dec run showed a refusing site fails the run, which keeps the last generation.
+  # A note that answers 404 or 410 is skipped, and deleted when it does so again on a later run.
+  # At 500 failed notes the run ends cancelled; the notes it already replaced stay, and no earlier generation is kept.
   maxDocumentFailures: 500
   schedule: none
   enabled: true
