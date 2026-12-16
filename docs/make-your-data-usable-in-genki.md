@@ -13,6 +13,8 @@ genki reads a source into a **document collection** (a dataset in the API). A se
 | Files you have yourself                           | One document per file           | An `upload` source: PDF, Word (`.docx`), text, Markdown, HTML or XHTML                                       |
 | A search you run yourself                         | Hits, searched live, not copied | A dataset searched at your endpoint ([API](api/datasets.md#a-dataset-searched-at-an-organisations-endpoint)) |
 
+genki also has sources for a database, an Episerver site and a folder on genki's own servers. They are not added in the portal, and this guide does not cover them: ask the genki team.
+
 What genki does not read today:
 
 - **JSON and CSV files.** An uploaded file of either kind is skipped as `unsupported_type`, and so is one on a website, unless the server sends it as `text/plain`: then it is read as plain text, with no rows or fields. Publish the same records as Parquet instead.
@@ -62,27 +64,29 @@ A Parquet file is read as one document per row. You choose which columns are the
 - **Fields.** Up to 30 more columns become fields, which a collection can declare as filters. A list column stays a list.
 - **Limits.** 50,000 rows by default, at most 200,000 per pipeline. A row whose record is over 1 MiB is skipped as `too_large`. Pages compressed with LZ4 or LZO fail the run; Snappy, gzip, Brotli, ZSTD and uncompressed pages are read.
 
-A mapping looks like this:
+A mapping names the columns: `id`, `title` and `text` are required, `url` is optional, and `metadata` lists the columns kept as fields, each by its own name or renamed with `{ "column": "...", "as": "..." }`.
+
+### Planned example: KI Norge's guidance
+
+KI Norge plans to publish its guidance as `https://ki.norge.no/data/veiledninger.parquet`, one row per guidance page. **The file is not published yet**, so no genki collection reads it. Its columns are `id`, `url`, `type`, `veiledning`, `del_nr`, `del`, `steg_nr`, `forrige`, `neste`, `tittel`, `ingress`, `tekst` (Markdown), `sprak` (`nb` or `nn`), `publisert` and `endret`. A pipeline for it would take this source:
 
 ```json
 {
   "kind": "parquet",
-  "url": "https://www.example.no/data/veiledninger.parquet",
+  "url": "https://ki.norge.no/data/veiledninger.parquet",
   "mapping": {
     "fields": {
       "id": "id",
       "title": "tittel",
-      "text": ["innhold"],
-      "url": "lenke",
-      "metadata": ["veiledning", "del", { "column": "stegnummer", "as": "step" }]
+      "url": "url",
+      "text": ["ingress", "tekst"],
+      "metadata": ["veiledning", "del", "steg_nr", "sprak", "endret"]
     }
   }
 }
 ```
 
-### Planned example: KI Norge's guidance
-
-KI Norge plans to publish its guidance on ki.norge.no as a Parquet file with one row per guidance page, and the guide, part and step number as columns, so a service can filter on a guide and cite the right step. **The file is not published yet**, so no genki collection reads it. When it is published, the mapping above is the shape its pipeline takes, with the column names the file uses.
+Each page is then one document with its lead and text, linked to its page on ki.norge.no, and a service can filter on the guide, part, step number, language and last change.
 
 ## Add the source in genki
 
