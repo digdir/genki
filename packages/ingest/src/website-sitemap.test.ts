@@ -96,7 +96,6 @@ describe('website request headers', () => {
       'https://www.example.no/gammel',
       'https://www.example.no/ny',
     ]);
-    for (const { agent } of seen)
-      expect(agent).toMatch(/^genki\b.*https:\/\/github\.com\/digdir\/genki/);
+    for (const { agent } of seen) expect(agent).toBe('genki (+https://github.com/digdir/genki)');
   });
 });
