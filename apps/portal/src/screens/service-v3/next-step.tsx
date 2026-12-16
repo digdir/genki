@@ -5,11 +5,7 @@ import { useT } from '../../i18n';
 import { useServiceV3 } from './context';
 import { tryKey, useTryState } from './try-store';
 
-/**
- * What a never-published service should do next. Oppsett ends with it and the header's
- * primary button shows it, so the two never point different ways. Utforming is not a step:
- * a chat service publishes fine on the recommended layout.
- */
+/** A never-published service's next step, shown at the end of Oppsett and in the header. */
 export type NextStep = { kind: 'try' } | { kind: 'publish'; href: string };
 
 export const nextStepOf = ({
