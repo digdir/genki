@@ -563,6 +563,113 @@ describe('Publiser while the risk step is off', () => {
       expect(screen.getByRole('radio', { name: 'Begrenset risiko' })).toBeTruthy();
     },
   );
+
+  it(
+    'says the risk level is confirmed, and moves focus there, when it was picked on the page',
+    { timeout: 30000 },
+    async () => {
+      await publishing({ riskClass: undefined, riskConfirmation: undefined });
+      fireEvent.click(
+        await screen.findByRole('radio', { name: 'Begrenset risiko' }, { timeout: 12000 }),
+      );
+      fireEvent.click(
+        await screen.findByRole('button', { name: /^Bekreft risikonivå/ }, { timeout: 12000 }),
+      );
+      const done = await screen.findByText('Risikonivået er bekreftet.', {}, { timeout: 12000 });
+      expect(done.getAttribute('role')).toBe('status');
+      await waitFor(() => expect(document.activeElement).toBe(done));
+      expect(screen.getAllByText('Risikonivået er bekreftet.')).toHaveLength(1);
+    },
+  );
+
+  it(
+    'draws the confirm in the list of what must be fixed as a link, like «Gå dit» beside it',
+    { timeout: 30000 },
+    async () => {
+      await publishing({ riskClass: 'limited', riskConfirmation: undefined });
+      const confirm = await screen.findByRole(
+        'button',
+        { name: /^Bekreft risikonivå/ },
+        { timeout: 12000 },
+      );
+      expect(confirm.classList.contains('ds-link')).toBe(true);
+      expect(confirm.classList.contains('link-button')).toBe(false);
+    },
+  );
+
+  it(
+    'sends a risk level the check refuses to Avansert, Risiko og sikkerhet, where the level is set',
+    { timeout: 30000 },
+    async () => {
+      const answer = checksSay([]);
+      await renderLive(
+        publishPage,
+        withDraft({ riskClass: 'high', riskConfirmation: undefined }),
+        (url, method) =>
+          method === 'POST' && /\/definitions\/validate$/.test(url)
+            ? new Response(
+                JSON.stringify({
+                  title: 'Invalid definition',
+                  status: 422,
+                  errors: [
+                    { path: 'spec.riskClass', message: 'high-risk services are not offered yet' },
+                  ],
+                }),
+                { status: 422, headers: { 'content-type': 'application/problem+json' } },
+              )
+            : answer(url, method),
+      );
+      const refused = (
+        await screen.findByText(
+          'Risiko og KI-forordningen: high-risk services are not offered yet',
+          {},
+          { timeout: 12000 },
+        )
+      ).closest('li') as HTMLElement;
+      expect(
+        within(refused)
+          .getByRole('link', { name: /^Gå dit/ })
+          .getAttribute('href'),
+      ).toBe('#/services/rapportassistenten/advanced/access');
+    },
+  );
+
+  it(
+    'leaves out «Du må bekrefte» under Avansert for a minimal service, which publishes without',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(
+        '#/services/rapportassistenten/advanced/access',
+        withDraft({ riskClass: 'minimal', riskConfirmation: undefined }),
+      );
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Velg et annet nivå/ }, { timeout: 12000 }),
+      );
+      await screen.findByRole('radio', { name: 'Minimal risiko' }, { timeout: 12000 });
+      expect(screen.queryByText('Du må bekrefte før tjenesten kan publiseres.')).toBeNull();
+    },
+  );
+
+  it(
+    'keeps «Du må bekrefte» under Avansert for a limited service, which must confirm',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(
+        '#/services/rapportassistenten/advanced/access',
+        withDraft({ riskClass: 'limited', riskConfirmation: undefined }),
+      );
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Velg et annet nivå/ }, { timeout: 12000 }),
+      );
+      expect(
+        await screen.findByText(
+          'Du må bekrefte før tjenesten kan publiseres.',
+          {},
+          { timeout: 12000 },
+        ),
+      ).toBeTruthy();
+    },
+  );
 });
 
 describe('what the publish page says is missing', () => {

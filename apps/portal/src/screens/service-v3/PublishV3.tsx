@@ -70,10 +70,12 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   if (!riskClass && askRiskFor !== id) setAskRiskFor(id);
   const askRisk = askRiskFor === id;
   const [riskConfirmedHere, setRiskConfirmedHere] = useState<string>();
+  const riskConfirmedNow =
+    riskConfirmedHere === id && !!riskClass && riskConfirmedFor(definition.spec);
   const riskConfirmedRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (riskConfirmedHere === id) riskConfirmedRef.current?.focus();
-  }, [riskConfirmedHere, id]);
+    if (riskConfirmedNow) riskConfirmedRef.current?.focus();
+  }, [riskConfirmedNow]);
   const audience = (definition.spec.audience ?? []) as string[];
   const store = useQualityStore();
   const stale = measuredStale(store.comparison.stale, runNeeded, inUseVersion !== undefined);
@@ -275,7 +277,6 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
                       <Link asChild>
                         <button
                           type="button"
-                          className="link-button"
                           aria-disabled={b.action.disabled || undefined}
                           onClick={() => !b.action?.disabled && b.action?.onClick?.()}
                         >
@@ -335,13 +336,14 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
                       />
                     ))}
                   </Fieldset>
-                  {riskClass && riskConfirmedFor(definition.spec) ? (
+                  {riskClass && riskConfirmedFor(definition.spec) && !riskConfirmedNow ? (
                     <Paragraph data-size="sm">{t('v3Publish.riskConfirmed')}</Paragraph>
                   ) : null}
                 </>
               )}
             </div>
-          ) : riskConfirmedHere === id ? (
+          ) : null}
+          {riskConfirmedNow ? (
             <Paragraph data-size="sm" role="status" tabIndex={-1} ref={riskConfirmedRef}>
               {t('v3Publish.riskConfirmed')}
             </Paragraph>

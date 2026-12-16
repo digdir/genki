@@ -106,6 +106,7 @@ import {
   withPromptSection,
   type PromptSection,
 } from '../../data/strategies';
+import { useFlag } from '../../flags';
 import { useAsync, type AsyncState } from '../../hooks';
 import type { CatalogModel } from '../../api/models';
 import { ModelPicker } from '../../components/ModelPicker';
@@ -755,6 +756,7 @@ export const SetupTab = ({
   const needsDatasetText = t('v3Setup.platformToolNeedsDataset');
   const userName = useUserName();
   const rights = useRights();
+  const riskStep = useFlag('riskStep');
   const canManage = rights.has('manage-services');
   const canCreateDataset = rights.has('manage-datasets');
   const modelList = modelCatalog ?? models;
@@ -965,7 +967,9 @@ export const SetupTab = ({
               >
                 {t('setup.confirmRisk')}
               </Button>
-              <span className="small">{t('setup.confirmFirst')}</span>
+              {riskStep || riskNeedsConfirming(s) ? (
+                <span className="small">{t('setup.confirmFirst')}</span>
+              ) : null}
             </>
           )}
         </div>

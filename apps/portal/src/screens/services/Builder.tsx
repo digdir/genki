@@ -1754,7 +1754,9 @@ export const Builder = ({
           ? `#${servicePath(routeId, 'setup', `/${area}`)}`
           : area && (advancedItems as readonly string[]).includes(area)
             ? `#${servicePath(routeId, 'advanced', `/${area}`)}`
-            : `#${servicePath(routeId, 'setup', '/publish')}`,
+            : area === 'risk' && !riskStep
+              ? `#${servicePath(routeId, 'advanced', '/access')}`
+              : `#${servicePath(routeId, 'setup', '/publish')}`,
     };
   };
   const listed: Left[] = [
