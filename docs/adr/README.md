@@ -114,4 +114,5 @@ Accepted records from before the rule are listed in [verified-by-baseline.txt](v
 | [0091](0091-deep-research-per-question.md) | Chat modes per question, deep research first | Proposed, built in `/v1`, `@genai/client`, the hosted assistant and the API |
 | [0092](0092-the-portal-previews-a-service-with-its-own-app.md) | The portal previews a service with its own app | Accepted, partly built |
 | [0093](0093-documents-a-filter-keeps.md) | The documents a filter keeps, and leaving some out | Proposed, built |
+| [0094](0094-dataset-licence-and-source-owner.md) | A dataset's licence and source owner | Proposed, built in the API, the catalog, `knowledge.yaml` and the portal's dataset settings |
 <!-- prettier-ignore-end -->

@@ -6,6 +6,7 @@ import type { CatItem } from '../../mock/catalogue-v4';
 import { useRights } from '../../Shell';
 import { ErrorState, Loading } from '../../states';
 import { DeleteDatasetDialog, SourceSettings, Technical } from '../datasets/DatasetSettings';
+import { LicenceFacts } from '../datasets/LicenceCard';
 import { countText } from '../datasets/live-model';
 import { SearchEngine } from '../datasets/SearchEngine';
 import { useCatalogueEnv } from './env';
@@ -104,4 +105,10 @@ export const DeleteCollection = ({ item, onClose }: { item: CatItem; onClose: ()
       }}
     />
   );
+};
+
+/** The collection's licence and source owner on its Katalog page, read only (#1440). */
+export const CollectionLicence = ({ item }: { item: CatItem }) => {
+  const [state] = useCollection(item.id, false);
+  return state.status === 'ready' ? <LicenceFacts view={state.data[0]} catalogue /> : null;
 };

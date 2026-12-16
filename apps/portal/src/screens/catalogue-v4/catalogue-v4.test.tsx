@@ -292,6 +292,32 @@ describe('changing collections and blocks in Katalog', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Veiledere 2027' })).toBeTruthy();
   });
 
+  it("Katalog shows a shared collection's licence and source owner read only", async () => {
+    await openAs(kudos, ['use-services']);
+    const card = (
+      await screen.findByRole('heading', { level: 2, name: 'Lisens og kildeeier' })
+    ).closest('section') as HTMLElement;
+
+    expect(within(card).queryByRole('radio')).toBeNull();
+    expect(card.textContent).toContain('Vilkår uten lisens');
+    expect(card.textContent).toContain('https://kudos.dfo.no/apne-data');
+    expect(card.textContent).toContain(
+      'Direktoratet for forvaltning og økonomistyring (DFØ) · 986252932',
+    );
+  });
+
+  it("the owner sees the known licence's name in Katalog and in the licence card", async () => {
+    await openAs(veiledere, editor);
+    const read = (
+      await screen.findByRole('heading', { level: 2, name: 'Lisens og kildeeier' })
+    ).closest('section') as HTMLElement;
+    expect(read.textContent).toContain('Lisens: NLOD 2.0');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre Innstillinger' }));
+    const card = await settingsCard();
+    expect(await within(card).findByText('Kjent lisens: NLOD 2.0')).toBeTruthy();
+  });
+
   it('an editor deletes the collection only after typing its name and a reason', async () => {
     const { calls } = await openAs(veiledere, editor);
     await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' });

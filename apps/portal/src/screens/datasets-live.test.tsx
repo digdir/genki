@@ -932,6 +932,100 @@ describe('live dataset detail', () => {
   });
 });
 
+describe("a dataset's licence and source owner", () => {
+  const card = () => screen.findByRole('region', { name: 'Lisens og kildeeier' });
+  const saveWith = (reason: string) => {
+    const bar = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    fireEvent.change(within(bar).getByLabelText('Begrunnelse'), { target: { value: reason } });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Lagre endringene' }));
+  };
+
+  it('the licence card asks for the fields its state needs', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    const licence = await card();
+
+    fireEvent.click(within(licence).getByRole('radio', { name: 'Ukjent' }));
+    expect(within(licence).queryByLabelText('Adresse til lisensen')).toBeNull();
+    fireEvent.change(within(licence).getByLabelText('Kildeeier'), {
+      target: { value: 'Datatilsynet' },
+    });
+    saveWith('Lisensen er ikke avklart');
+    expect(await within(licence).findByText('Skriv hva som er kjent om lisensen')).toBeTruthy();
+
+    fireEvent.click(within(licence).getByRole('radio', { name: 'Vilkår uten lisens' }));
+    expect(within(licence).getByLabelText('Adresse til vilkårene')).toBeTruthy();
+    fireEvent.change(within(licence).getByLabelText('Adresse til vilkårene'), {
+      target: { value: 'ikke en adresse' },
+    });
+    saveWith('Lisensen er ikke avklart');
+    expect(
+      await within(licence).findByText(/Skriv en adresse som begynner med https/),
+    ).toBeTruthy();
+
+    fireEvent.click(within(licence).getByRole('radio', { name: 'Lisens' }));
+    fireEvent.change(within(licence).getByLabelText('Adresse til lisensen'), {
+      target: { value: 'https://data.norge.no/nlod/no/2.0' },
+    });
+    fireEvent.change(within(licence).getByLabelText('Organisasjonsnummer', { exact: false }), {
+      target: { value: '974761468' },
+    });
+    saveWith('Lisensen er ikke avklart');
+    expect(await within(licence).findByText(/ikke et gyldig organisasjonsnummer/)).toBeTruthy();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('the licence card saves only what changed', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    const licence = await card();
+
+    fireEvent.click(within(licence).getByRole('radio', { name: 'Ukjent' }));
+    fireEvent.change(within(licence).getByLabelText('Merknad', { exact: false }), {
+      target: { value: 'Spurt Datatilsynet 10. des., ikke svar' },
+    });
+    fireEvent.change(within(licence).getByLabelText('Kildeeier'), {
+      target: { value: 'Datatilsynet' },
+    });
+    fireEvent.change(within(licence).getByLabelText('Organisasjonsnummer', { exact: false }), {
+      target: { value: '974761467' },
+    });
+    saveWith('Lisensen er ikke avklart');
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+
+    const put = calls.filter((c) => c.method === 'PUT').at(-1);
+    expect(put?.url).toMatch(/\/datasets\/nettsider$/);
+    const description = 'Alle offentlige sider på testetaten.example.no.';
+    expect(put?.body).toEqual({
+      name: 'Nettsidene til Testetaten',
+      description,
+      licence: { status: 'unknown', note: 'Spurt Datatilsynet 10. des., ikke svar' },
+      sourceOwner: { name: 'Datatilsynet', orgNumber: '974761467' },
+    });
+
+    const about = screen.getByRole('region', { name: 'Om dokumentsamlingen' });
+    fireEvent.change(within(about).getByLabelText('Navn'), { target: { value: 'Nettsidene' } });
+    saveWith('Kortere navn');
+    const datasetPuts = () =>
+      calls.filter((c) => c.method === 'PUT' && /\/datasets\/nettsider$/.test(c.url));
+    await waitFor(() => expect(datasetPuts().length).toBe(2));
+    const renamed = datasetPuts().at(-1);
+    expect(renamed?.body).toEqual({ name: 'Nettsidene', description });
+  });
+
+  it('a member who cannot edit the dataset sees the licence card read only', async () => {
+    const { fetch } = recorded();
+    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}/source`, fetch);
+    const licence = await card();
+
+    expect(within(licence).queryByRole('radio')).toBeNull();
+    expect(licence.textContent).toContain('Vilkår uten lisens');
+    expect(licence.textContent).toContain('https://kudos.dfo.no/apne-data');
+    expect(licence.textContent).toContain('Direktoratet for forvaltning og økonomistyring (DFØ)');
+    expect(licence.textContent).toContain('986252932');
+  });
+});
+
 describe('deleting a live dataset', () => {
   it('asks for the dataset name and a reason before deleting, and says what stays', async () => {
     const { calls, fetch } = recorded();

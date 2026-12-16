@@ -20,6 +20,7 @@ export * from './right-names.js';
 export * from './run-errors.js';
 export * from './schema-meta.js';
 export * from './scope.js';
+export * from './org-number.js';
 export * from './source-links.js';
 
 export type JSONSchema = Record<string, unknown>;
