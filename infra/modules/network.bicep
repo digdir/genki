@@ -16,7 +16,7 @@ param natGatewayName string
 param outboundIpName string
 
 // Standard: Container Apps does not support a StandardV2 NAT gateway, and Standard NAT takes only Standard IPs.
-resource outboundIp 'Microsoft.Network/publicIPAddresses@2024-05-01' = {
+resource outboundIp 'Microsoft.Network/publicIPAddresses@2024-10-01' = {
   name: outboundIpName
   location: location
   tags: tags
@@ -27,7 +27,7 @@ resource outboundIp 'Microsoft.Network/publicIPAddresses@2024-05-01' = {
   }
 }
 
-resource natGateway 'Microsoft.Network/natGateways@2024-05-01' = {
+resource natGateway 'Microsoft.Network/natGateways@2024-10-01' = {
   name: natGatewayName
   location: location
   tags: tags
@@ -59,7 +59,7 @@ var endpointsSubnet = {
   properties: { addressPrefix: endpointsSubnetPrefix }
 }
 
-resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+resource vnet 'Microsoft.Network/virtualNetworks@2024-10-01' = {
   name: name
   location: location
   tags: tags

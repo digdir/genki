@@ -27,8 +27,12 @@ The fewer packages we carry, the fewer updates wait, the fewer advisories reach 
 - Built with this record: `prettier` left `@genai/block-export`, which now writes indented code itself (`needs no third-party package at run time` in `packages/block-export/src/react-export.test.ts`); `motion` left `@genai/docs-site` for CSS transitions and `useExitThenEnter`; `globals` left the ESLint config for a four-name map. `framer-motion`, `motion`, `motion-dom`, `motion-utils` and `globals` are gone from the lock file.
 - Built alongside it: our own model HTTP client replaced the OpenAI and Anthropic SDKs (#1177).
 - Built in #1179: the API builds theme CSS from genki's own template without the Designsystemet CLI at run time, so `@digdir/designsystemet` is a dev dependency of the API only (ADR 0063).
-- Not built yet, tracked in issue #1174: a look at `dependency-cruiser` and `hyparquet-compressors`, and a dependency review check in CI.
+- Built with the Renovate gates: CI's `deps` job runs GitHub's dependency review on every pull request and fails on a moderate or worse advisory, and `check` waits for it. Renovate leaves the root `overrides` alone, groups runtime and dev updates apart, and opens a security update at once. The Renovate watch also lists Dependabot alerts past their target (critical 6 hours, high 48 hours, medium 2 weeks, low 4 weeks).
+- Not built yet, tracked in issue #1174: a look at `dependency-cruiser`.
 
 ## Verified by
 
 - The block export needs no third-party package at run time: `packages/block-export/src/react-export.test.ts` "needs no third-party package at run time"
+- A pull request that adds a vulnerable dependency fails CI: `scripts/ci-scope.test.ts` "reviews the dependencies a pull request adds and fails on a moderate or worse advisory"
+- Renovate leaves the root overrides alone: `scripts/renovate-config.test.ts` "leaves the root overrides alone"
+- An overdue alert opens the Renovate issue: `scripts/renovate-watch.test.ts` "opens the issue for an overdue alert even when no pull request is stuck"

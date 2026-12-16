@@ -26,21 +26,22 @@ const workflow = parse(text) as {
 };
 const job = workflow.jobs.watch;
 
-describe('the daily Renovate watch workflow', () => {
-  it('runs once a day on main, and by hand', () => {
+describe('the hourly Renovate watch workflow', () => {
+  it('runs every hour on main, and by hand', () => {
     expect(Object.keys(workflow.on).sort()).toEqual(['schedule', 'workflow_dispatch']);
     expect(workflow.on.schedule).toHaveLength(1);
-    expect(workflow.on.schedule?.[0]?.cron).toMatch(/^\d+ \d+ \* \* \*$/);
+    expect(workflow.on.schedule?.[0]?.cron).toMatch(/^\d+ \* \* \* \*$/);
     expect(job?.if).toBe("github.ref == 'refs/heads/main'");
   });
 
-  it('gets only the token rights it needs: read runs and pull requests, write issues', () => {
+  it('gets only the token rights it needs: read runs, pull requests and alerts, write issues', () => {
     expect(workflow.permissions).toEqual({});
     expect(job?.permissions).toEqual({
       contents: 'read',
       actions: 'read',
       'pull-requests': 'read',
       issues: 'write',
+      'vulnerability-alerts': 'read',
     });
   });
 

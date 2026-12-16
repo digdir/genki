@@ -3,11 +3,14 @@ import {
   issueAction,
   issueBody,
   issueLabel,
+  overdueAlerts,
   redSince,
   stuckPulls,
   watch,
+  type Alert,
   type Api,
   type Pull,
+  type Severity,
   type WorkflowRun,
 } from './renovate-watch.ts';
 
@@ -33,6 +36,15 @@ const run = (
   status: conclusion === null ? 'in_progress' : 'completed',
   conclusion,
   created_at: hoursAgo(hours),
+  ...over,
+});
+
+const alert = (hours: number, severity: Severity, over: Partial<Alert> = {}): Alert => ({
+  number: 42,
+  html_url: 'https://github.com/digdir/genki/security/dependabot/42',
+  created_at: hoursAgo(hours),
+  security_advisory: { severity },
+  dependency: { package: { name: 'hono' }, scope: 'runtime' },
   ...over,
 });
 
@@ -107,6 +119,39 @@ describe('which Renovate pull requests are stuck', () => {
   });
 });
 
+describe('which Dependabot alerts are past their target', () => {
+  it.each([
+    ['critical', 6],
+    ['high', 48],
+    ['medium', 14 * 24],
+    ['low', 28 * 24],
+  ] as const)('a %s alert is due %i hours after it opened', (severity, hours) => {
+    expect(overdueAlerts([alert(hours - 1, severity)], now)).toEqual([]);
+    expect(overdueAlerts([alert(hours + 1, severity)], now)).toEqual([
+      expect.objectContaining({ number: 42, severity, dueAt: hoursAgo(1) }),
+    ]);
+  });
+
+  it('treats an alert of unknown severity as critical', () => {
+    const unknown = alert(7, 'moderate' as Severity);
+    expect(overdueAlerts([unknown], now)).toHaveLength(1);
+  });
+
+  it('opens the issue for an overdue alert even when no pull request is stuck', () => {
+    const overdue = overdueAlerts([alert(7, 'critical')], now);
+    expect(issueAction([], undefined, overdue)).toBe('open');
+    expect(issueBody([], overdue)).toContain('`hono`: critical, runtime scope');
+  });
+
+  it('closes the issue once no alert is past its target', () => {
+    const overdue = overdueAlerts([alert(7, 'critical')], now);
+    const body = issueBody([], overdue);
+    expect(issueAction([], { number: 7, body }, overdueAlerts([alert(5, 'critical')], now))).toBe(
+      'close',
+    );
+  });
+});
+
 describe('the one Renovate issue', () => {
   const stuck = stuckPulls([{ pull: pull(), runs: [run(60, 'failure')] }], now);
 
@@ -140,12 +185,17 @@ describe('the one Renovate issue', () => {
 });
 
 describe('watching through the GitHub API', () => {
-  const fakeApi = (openIssues: { number: number; body: string }[], runs: WorkflowRun[]) => {
+  const fakeApi = (
+    openIssues: { number: number; body: string }[],
+    runs: WorkflowRun[],
+    alerts: Alert[] = [],
+  ) => {
     const calls: { path: string; method: string; body?: unknown }[] = [];
     const api: Api = async (path, init = {}) => {
       calls.push({ path, method: init.method ?? 'GET', body: init.body });
       if (path.includes('/pulls?')) return [pull(), pull({ number: 9, head: { ref: 'feature' } })];
       if (path.includes('/actions/runs?')) return { workflow_runs: runs };
+      if (path.includes('/dependabot/alerts?')) return alerts;
       if (path.includes('/issues?')) return openIssues;
       return {};
     };
@@ -170,5 +220,15 @@ describe('watching through the GitHub API', () => {
       method: 'PATCH',
       body: { state: 'closed', state_reason: 'completed' },
     });
+  });
+
+  it('reads the open Dependabot alerts and opens the issue for an overdue one', async () => {
+    const { api, calls } = fakeApi([], [run(1, 'success')], [alert(7, 'critical')]);
+    const result = await watch(api, 'digdir/genki', now);
+    expect(result.action).toBe('open');
+    expect(result.overdue).toHaveLength(1);
+    expect(calls.map((c) => c.path)).toContain(
+      '/repos/digdir/genki/dependabot/alerts?state=open&per_page=100',
+    );
   });
 });

@@ -410,7 +410,7 @@ resource existingStorage 'Microsoft.Storage/storageAccounts@2023-05-01' existing
 resource existingPostgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' existing = {
   name: postgresServerName
 }
-resource existingOutboundIp 'Microsoft.Network/publicIPAddresses@2024-05-01' existing = {
+resource existingOutboundIp 'Microsoft.Network/publicIPAddresses@2024-10-01' existing = {
   name: outboundIpName
 }
 
