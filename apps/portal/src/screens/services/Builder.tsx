@@ -206,8 +206,7 @@ const areaOfSection: Partial<Record<string, SetupArea>> = {
   start: 'channels',
 };
 
-/** Where a publish problem is fixed. A missing document collection is fixed under Kunnskap,
- * also when the API names the technique. */
+/** Where a problem is fixed: a missing document collection under Kunnskap. */
 const problemArea = (p: { path: string; message: string }): SetupArea | undefined =>
   needsDataset(p) ? 'sources' : areaOfPath(p.path);
 

@@ -31,11 +31,7 @@ const requiredWithoutDefault = (recipe: Recipe) => {
 
 export const startsWithoutChoices = (recipe: Recipe) => requiredWithoutDefault(recipe).length === 0;
 
-/**
- * The technique a new service starts on. One with a required setting and no default is never
- * picked: it cannot publish until someone makes that choice, so the service starts on the
- * template's own strategy instead.
- */
+/** A technique that needs a choice cannot publish as it starts, so it is never the default. */
 export const firstReadyRecipe = (recipes: Recipe[]): Recipe | undefined =>
   recipes.find((r) => r.origin === 'shared' && startsWithoutChoices(r)) ??
   recipes.find(startsWithoutChoices);
