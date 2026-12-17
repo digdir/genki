@@ -169,7 +169,9 @@
               </li>
               <li>
                 <code>modes</code> (each <code>{ id, label, on, onChange }</code>, one chip per mode
-                of the chat block), <code>followUps</code>, <code>onScrollToBottom</code>,
+                of the chat block), <code>quote</code> (<code>{ text, onRemove }</code>: text chosen
+                in an answer, as a light chip with a cross over the field, sent with the next
+                question), <code>followUps</code>, <code>onScrollToBottom</code>,
                 <code>actions</code> (a slot beside the send button, for the variant picker),
                 <code>assistantName</code>, <code>placeholder</code>, <code>showDisclaimer</code>,
                 <code>shortcut</code> and <code>sticky</code>. Docked with <code>sticky</code>, the
@@ -300,6 +302,31 @@
                   <td><code>--genai-composer-attachments-gap</code></td>
                   <td><code>--ds-size-2</code></td>
                   <td>gap between attachments</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-composer-quote-color</code></td>
+                  <td><code>--ds-color-text-default</code></td>
+                  <td>the words and cross of the chip with chosen text</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-composer-quote-background</code></td>
+                  <td><code>--ds-color-surface-tinted</code></td>
+                  <td>behind that chip</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-composer-quote-background-hover</code></td>
+                  <td><code>--ds-color-surface-hover</code></td>
+                  <td>behind that chip under the pointer</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-composer-quote-background-active</code></td>
+                  <td><code>--ds-color-surface-active</code></td>
+                  <td>behind that chip while pressed</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-composer-quote-border-color</code></td>
+                  <td><code>--ds-color-border-subtle</code></td>
+                  <td>that chip's border</td>
                 </tr>
                 <tr>
                   <td><code>--genai-composer-controls-gap</code></td>

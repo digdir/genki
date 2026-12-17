@@ -4,6 +4,8 @@ import type { PageRun } from '../answer/referenceList.js';
 export interface NoteSource {
   /** The document's key: the same document from two answers is one source. */
   key: string;
+  /** The document in the collection, for Dokumentvisning; a web page has only its address. */
+  documentId?: string | undefined;
   title: string;
   year?: number | undefined;
   publisher?: string | undefined;
@@ -20,15 +22,25 @@ export interface NoteOrigin {
   turnId: string;
   /** The words as they stand in the answer, without its footnotes: what the answer marks. */
   text: string;
+  /** The keys of the documents the text cites: listed while the text is in the note. */
+  sources?: readonly string[] | undefined;
 }
+
+/** Chosen text cut to a chip's length, on a word, with an ellipsis when cut. */
+export const quoteLabel = (text: string, max = 60) => {
+  const words = text.replace(/\s+/g, ' ').trim();
+  if (words.length <= max) return `«${words}»`;
+  const cut = words.slice(0, max);
+  return `«${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : max)} …»`;
+};
 
 /** Text chosen in an answer, as the answer hands it to the note. */
 export interface NoteExcerpt {
-  /** Clean HTML: the blocks the note allows, with each footnote as `<sup data-source="key">`. */
+  /** Clean HTML: the blocks the note allows, without footnotes. */
   html: string;
   /** The words, without footnotes, for the answer to find them again. */
   text: string;
-  /** The documents its footnotes cite, in the order they first appear. */
+  /** The documents its footnotes cited, in the order they first appear. */
   sources: readonly NoteSource[];
 }
 
@@ -36,7 +48,7 @@ export interface Note {
   id: string;
   /** Clean HTML, as the editor holds it. */
   html: string;
-  /** Every document the note has cited, by key; the list shows the ones its text still cites. */
+  /** Every document the note has cited, by key; the list shows those of text still in it. */
   sources: Readonly<Record<string, NoteSource>>;
   /** What was brought in, by the index each section's `data-origin` names. */
   origins: readonly NoteOrigin[];
@@ -88,6 +100,7 @@ const readSource = (key: string, value: unknown): NoteSource | undefined => {
   const url = str(value.url);
   return {
     key,
+    ...(str(value.documentId) ? { documentId: str(value.documentId) } : {}),
     title: str(value.title) ?? '',
     ...(year === undefined ? {} : { year }),
     ...(str(value.publisher) ? { publisher: str(value.publisher) } : {}),
@@ -103,7 +116,12 @@ const readOrigin = (value: unknown): NoteOrigin[] => {
   const text = str(value.text);
   if (!turnId || text === undefined) return [];
   const threadId = str(value.threadId);
-  return [{ turnId, text, ...(threadId ? { threadId } : {}) }];
+  const sources = Array.isArray(value.sources)
+    ? value.sources.filter((key): key is string => typeof key === 'string')
+    : [];
+  return [
+    { turnId, text, ...(threadId ? { threadId } : {}), ...(sources.length ? { sources } : {}) },
+  ];
 };
 
 /** Reads a stored note book, leaving out what it cannot read; the editor cleans the HTML. */
@@ -169,6 +187,9 @@ export const addExcerpt = (
     ...note,
     html: `${note.html}<section data-origin="${attribute(String(at))}">${excerpt.html}</section>`,
     sources,
-    origins: [...note.origins, { ...origin, text: excerpt.text }],
+    origins: [
+      ...note.origins,
+      { ...origin, text: excerpt.text, sources: excerpt.sources.map((source) => source.key) },
+    ],
   };
 };

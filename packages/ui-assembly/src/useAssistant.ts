@@ -60,6 +60,7 @@ import {
   type NoteBook,
   type NoteExcerpt,
   type NoteOrigin,
+  type NoteSource,
   type OwnDocument,
   type ProjectDraft,
   type ProjectItem,
@@ -281,6 +282,8 @@ interface Asking {
   about?: DocumentQuestion | undefined;
   /** Files sent with it, from the field's chips (#1170). */
   files?: readonly File[] | undefined;
+  /** Text chosen in an answer that it asks about, sent to the model before the question. */
+  quote?: string | undefined;
   /** The edited plan it starts. */
   plan?: AnswerPlan | undefined;
   /** The earlier answer it rewrites. */
@@ -1447,6 +1450,8 @@ export const useAssistant = ({
     [models, model],
   );
   const [picked, setPicked] = useState<readonly PickedFile[]>([]);
+  // «Spør om dette»: text chosen in an answer, waiting in the field for the question about it.
+  const [quote, setQuote] = useState<string>();
   const pickedCount = useRef(0);
   const addFiles = (files: File[]) => {
     if (!uploads) return;
@@ -1522,12 +1527,15 @@ export const useAssistant = ({
       ? picked.flatMap((one) => (one.file ? [one.file] : []))
       : undefined;
     if (options.fromField && picked.length) setPicked([]);
+    const quoted = options.quote ?? (options.fromField ? quote : undefined);
+    if (options.fromField && quote) setQuote(undefined);
     const chosen = options.mode ?? (offered(chosenMode) ? chosenMode : undefined);
     if (chosenMode) setChosenMode(undefined);
     const asking = {
       question,
       ...options,
       ...(files?.length ? { files } : {}),
+      ...(quoted ? { quote: quoted } : {}),
       ...(chosen ? { mode: chosen } : {}),
     };
     if (!working && models && ownerKnown && view !== 'loading') {
@@ -1554,6 +1562,7 @@ export const useAssistant = ({
     fromField,
     about,
     files,
+    quote: quoted,
     plan,
     refine,
     mode: asMode,
@@ -1575,6 +1584,8 @@ export const useAssistant = ({
     const question = aboutTitle
       ? t('assembly.aboutDocument', { title: aboutTitle, question: typed })
       : typed;
+    // The model reads the chosen text with the question; the thread shows it as a chip.
+    const sent = quoted ? t('assembly.aboutQuote', { quote: quoted, question }) : question;
     // A field with every value it lists chosen narrows nothing, so it is neither sent nor said.
     const narrowed = filterOn ? narrowing(selection, facets ?? baseFacets) : undefined;
     const narrowedTo =
@@ -1615,6 +1626,7 @@ export const useAssistant = ({
       question,
       askedAt: Date.now(),
       ...(files?.length ? { attachments: files.map((file) => file.name) } : {}),
+      ...(quoted ? { quote: quoted } : {}),
       ...(plan || refine
         ? { steering: { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } }
         : {}),
@@ -1675,7 +1687,7 @@ export const useAssistant = ({
       sourceFromWire(raw, corpusProfile, at);
     try {
       for await (const event of api.ask({
-        question,
+        question: sent,
         model,
         conversationId: startedIn,
         ...(inProject ? { projectId: inProject } : {}),
@@ -1905,6 +1917,7 @@ export const useAssistant = ({
                   // A started plan sends its sub-questions, which its card shows; the person pressed «Start».
                   text: turn.steering?.plan ? t('assembly.planStarted') : turn.question,
                   ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
+                  ...(turn.quote ? { quote: turn.quote } : {}),
                 },
               ]
             : []),
@@ -2256,6 +2269,15 @@ export const useAssistant = ({
           setTool('notes');
         },
         noted: (turnId: string) => notedByTurn.get(turnId),
+        // A source in the note opens in Dokumentvisning, in the thread it was brought in from.
+        open: (source: NoteSource) => {
+          const origin = [...currentNote(latestBook.current).origins]
+            .reverse()
+            .find((one) => one.sources?.includes(source.key));
+          if (!origin || !source.documentId) return;
+          if (origin.threadId && origin.threadId !== currentId) go(origin.threadId);
+          openDocument(origin.turnId, { documentId: source.documentId }, 'answer');
+        },
         // «Vis i svaret»: to its thread when it is another, then the text in view.
         show: (origin: NoteOrigin) => {
           if (origin.threadId && origin.threadId !== currentId) go(origin.threadId);
@@ -2600,6 +2622,8 @@ export const useAssistant = ({
     draft,
     setDraft,
     fieldRef,
+    quote,
+    setQuote,
     // sources and approach
     active,
     activeAnswer,

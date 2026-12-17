@@ -1,7 +1,9 @@
-// The note keeps only the answer's formatting and footnotes; everything else becomes its words.
+import type { NoteOrigin } from './model.js';
+
+// The note keeps only the answer's formatting; everything else becomes its words.
 
 const blocks = new Set(['p', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'pre', 'section']);
-const inline = new Set(['strong', 'em', 'code', 'a', 'br', 'sup']);
+const inline = new Set(['strong', 'em', 'code', 'a', 'br']);
 const renamed: Record<string, string> = {
   h1: 'h2',
   h5: 'h4',
@@ -43,18 +45,8 @@ const cleanInto = (from: Node, into: Node, doc: Document) => {
           ? 'div'
           : 'p'
         : (renamed[raw] ?? raw);
-    if (tag === 'sup') {
-      // Only a footnote of the note: a key, and its number drawn by `numberSources`.
-      const key = child.getAttribute('data-source');
-      if (key) {
-        const sup = doc.createElement('sup');
-        sup.setAttribute('data-source', key);
-        sup.setAttribute('contenteditable', 'false');
-        sup.textContent = child.textContent ?? '';
-        into.appendChild(sup);
-      }
-      continue;
-    }
+    // No footnotes in the note: its sources are listed under it.
+    if (tag === 'sup') continue;
     if (!blocks.has(tag) && !inline.has(tag)) {
       cleanInto(child, into, doc);
       continue;
@@ -109,40 +101,28 @@ export const cleanHtml = (html: string) => {
   return toHtml(cleanFragment(template.content));
 };
 
-/** Numbers the footnotes by document in order of first use, and gives the documents' keys. */
-export const numberSources = (root: ParentNode): string[] => {
+/** The keys of the documents behind the brought-in text still in the note, in its order. */
+export const citedSources = (root: ParentNode, origins: readonly NoteOrigin[]): string[] => {
   const order: string[] = [];
-  for (const sup of root.querySelectorAll<HTMLElement>('sup[data-source]')) {
-    const key = sup.dataset.source ?? '';
-    if (!order.includes(key)) order.push(key);
-    const number = String(order.indexOf(key) + 1);
-    if (sup.textContent !== number) sup.textContent = number;
-  }
+  for (const section of root.querySelectorAll<HTMLElement>('section[data-origin]'))
+    for (const key of origins[Number(section.dataset.origin)]?.sources ?? [])
+      if (!order.includes(key)) order.push(key);
   return order;
 };
 
-/** The note's text for a plain paste: each footnote as `[1]`, blocks on lines of their own. */
+/** The note's text for a plain paste, blocks on lines of their own. */
 export const plainText = (root: HTMLElement) => {
   const copy = root.cloneNode(true) as HTMLElement;
-  for (const sup of copy.querySelectorAll('sup[data-source]'))
-    sup.textContent = `[${sup.textContent}]`;
   for (const li of copy.querySelectorAll('li')) li.prepend('- ');
   for (const block of copy.querySelectorAll('p, h2, h3, h4, li, blockquote, pre, hr'))
     block.append('\n');
   return (copy.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim();
 };
 
-/** A paste, cleaned, without footnotes of documents the note does not know. */
-export const pastedHtml = (
-  html: string,
-  text: string,
-  known: Readonly<Record<string, unknown>>,
-) => {
+/** A paste, cleaned. */
+export const pastedHtml = (html: string, text: string) => {
   const template = document.createElement('template');
   if (html) template.innerHTML = html;
   else template.content.append(text);
-  const clean = cleanFragment(template.content);
-  for (const sup of clean.querySelectorAll<HTMLElement>('sup[data-source]'))
-    if (!Object.hasOwn(known, sup.dataset.source ?? '')) sup.remove();
-  return toHtml(clean);
+  return toHtml(cleanFragment(template.content));
 };

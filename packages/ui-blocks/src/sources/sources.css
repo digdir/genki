@@ -2,6 +2,12 @@
 @layer ds.theme, ds.base, ds.components, genai.components;
 
 @layer genai.components {
+  .uib-sources-leave-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--genai-sources-leave-actions-gap, var(--ds-size-2));
+  }
+
   .uib-sources {
     display: flex;
     flex-direction: column;

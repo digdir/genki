@@ -6,7 +6,7 @@
     <title>Notes · Components</title>
     <meta
       name="description"
-      content="Lets the user collect excerpts from sources in their own notes, keeping the footnote and source list."
+      content="Lets the user collect excerpts from sources in their own notes, with the list of their sources."
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -34,12 +34,14 @@
               ><span class="badge">Tools</span>
             </div>
             <p class="summary">
-              Lets the user collect excerpts from sources in their own notes, keeping the footnote
-              and source list.
+              Lets the user collect excerpts from sources in their own notes, with the list of their
+              sources.
             </p>
             <dl class="facts">
               <dt>UI name</dt>
-              <dd>«Notater»; the button under chosen text says «Legg til i notat»</dd>
+              <dd>
+                «Notater»; the buttons over chosen text say «Spør om dette» and «Legg til i notat»
+              </dd>
               <dt>Sits in</dt>
               <dd>The tools panel (right panel); its button, under text chosen in an answer</dd>
               <dt>Issue</dt>
@@ -103,8 +105,8 @@
                 was brought in
               </li>
               <li>
-                <a href="footnotes.html">Footnotes</a>: the note keeps the footnotes of the text it
-                brings in, and lists their documents
+                <a href="footnotes.html">Footnotes</a>: the note lists the documents the footnotes
+                of the text it brings in cite
               </li>
               <li><a href="sources.html">Sources</a>: the documents the footnotes cite</li>
             </ul>
@@ -120,11 +122,15 @@
                 No cards: brought-in text goes straight into the text.
               </li>
               <li>
-                <code>AddToNote</code>: «Legg til i notat» under text chosen in a finished answer,
-                once the choosing is done. It takes the footnotes in the chosen text, or, when there
-                are none, the footnote that ends the sentence, so a sentence chosen without its mark
-                keeps its source. Everything but the note's own formatting is left out, as are list
-                items with no words, so no stray bullet or separator comes along.
+                <code>AddToNote</code>: «Spør om dette» and «Legg til i notat», neutral, in a box
+                over text chosen in a finished answer, once the choosing is done (under it when
+                there is no room above). «Spør om dette» puts the text in the field as a chip, and
+                the question shows the chip over its words. «Legg til i notat» takes the documents
+                the chosen text's footnotes cite, or, when there are none, the one whose footnote
+                ends the sentence, so a sentence chosen without its mark keeps its source. The
+                footnotes themselves are left out: the note has none. Everything but the note's own
+                formatting is left out, as are list items with no words, so no stray bullet or
+                separator comes along.
               </li>
               <li>
                 In <code>Answer</code>: <code>onAddToNote</code> offers the button,
@@ -133,10 +139,12 @@
                 more strongly for a moment.
               </li>
               <li>
-                «Vis i svaret» leads from the text the cursor is in back to the answer it came from,
-                in another thread too. «Kopier notatet» copies it whole, as formatted text and as
-                plain text with footnotes as <code>[1]</code>, with its sources. «Last ned notatet»
-                downloads it as a web page that Word and the browser both open.
+                Kilder under the note lists the documents behind the brought-in text still in it,
+                each brought-in section keeping its own. A document in the collection opens in
+                Dokumentvisning; a web page with only its address asks first, in Designsystemet's
+                Dialog, before it opens outside the service. «Kopier notatet» copies it whole, as
+                formatted text and as plain text, with its sources as links to the originals. «Last
+                ned notatet» downloads it as a web page that Word and the browser both open.
               </li>
               <li>
                 The note is the reader's across threads, kept in the browser for whoever is signed
@@ -175,7 +183,7 @@
                   <tr>
                     <td><code>--genai-notes-quiet-color</code></td>
                     <td><code>--ds-color-text-subtle</code></td>
-                    <td>the hint, the empty text, the footnote numbers and the source list</td>
+                    <td>the empty text and the source list</td>
                   </tr>
                   <tr>
                     <td><code>--genai-notes-editor-min-block-size</code></td>
@@ -200,7 +208,7 @@
                   <tr>
                     <td><code>--genai-notes-editor-radius</code></td>
                     <td><code>--ds-border-radius-xl</code></td>
-                    <td>the corners of the note and of «Legg til i notat»</td>
+                    <td>the corners of the note</td>
                   </tr>
                   <tr>
                     <td><code>--genai-notes-editor-background</code></td>
@@ -248,44 +256,29 @@
                     <td>the width of the bar beside a quote</td>
                   </tr>
                   <tr>
-                    <td><code>--genai-notes-mark-size</code></td>
-                    <td><code>1.25em</code></td>
-                    <td>the least width of a footnote's round mark</td>
-                  </tr>
-                  <tr>
-                    <td><code>--genai-notes-mark-margin</code></td>
-                    <td><code>--ds-size-1</code></td>
-                    <td>beside a footnote</td>
-                  </tr>
-                  <tr>
-                    <td><code>--genai-notes-mark-padding</code></td>
-                    <td><code>--ds-size-1</code></td>
-                    <td>inside a footnote's mark</td>
-                  </tr>
-                  <tr>
-                    <td><code>--genai-notes-mark-radius</code></td>
-                    <td><code>--ds-border-radius-full</code></td>
-                    <td>a footnote mark's corners</td>
-                  </tr>
-                  <tr>
-                    <td><code>--genai-notes-mark-background</code></td>
-                    <td><code>--ds-color-surface-tinted</code></td>
-                    <td>behind a footnote's number</td>
-                  </tr>
-                  <tr>
-                    <td><code>--genai-notes-mark-font-size</code></td>
-                    <td><code>--ds-font-size-1</code></td>
-                    <td>a footnote's number</td>
-                  </tr>
-                  <tr>
                     <td><code>--genai-notes-add-layer</code></td>
                     <td><code>1000</code></td>
-                    <td>«Legg til i notat» over the page</td>
+                    <td>«Spør om dette» and «Legg til i notat» over the page</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-add-padding</code></td>
+                    <td><code>--ds-size-2</code></td>
+                    <td>around the two buttons</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-add-background</code></td>
+                    <td><code>--ds-color-neutral-background-default</code></td>
+                    <td>behind the two buttons, so no text shows through «Legg til i notat»</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-add-radius</code></td>
+                    <td><code>--ds-border-radius-xl</code></td>
+                    <td>the corners of the box and of its buttons</td>
                   </tr>
                   <tr>
                     <td><code>--genai-notes-add-shadow</code></td>
                     <td><code>--ds-shadow-md</code></td>
-                    <td>the shadow under «Legg til i notat»</td>
+                    <td>the shadow under the two buttons</td>
                   </tr>
                   <tr>
                     <td><code>--genai-notes-noted</code></td>
@@ -295,7 +288,7 @@
                   <tr>
                     <td><code>--genai-notes-noted-shown</code></td>
                     <td><code>--ds-color-warning-surface-active</code></td>
-                    <td>that text, for a moment, when «Vis i svaret» finds it</td>
+                    <td>that text, for a moment, when it is shown</td>
                   </tr>
                 </tbody>
               </table>

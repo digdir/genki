@@ -19,6 +19,7 @@ import {
   type RefObject,
 } from 'react';
 import { classes, hasFiles } from '../dom.js';
+import { quoteLabel } from '../notes/model.js';
 import { AttachmentList, useAttachmentText, useUploadAnnouncement } from './Attachments.js';
 import { useT } from './i18n.js';
 import { shortcutModifier, useComposerShortcut } from './shortcut.js';
@@ -53,6 +54,8 @@ export interface ComposerProps {
   actions?: ReactNode;
   /** A line right under the field, docked with it, such as what the next question reads from. */
   note?: ReactNode;
+  /** Text chosen in an answer that the next question is about, as a chip the reader can remove. */
+  quote?: { text: string; onRemove: () => void } | undefined;
   /** Ctrl+/ or Cmd+/ anywhere on the page puts the caret in the field. On unless switched off. */
   shortcut?: boolean | undefined;
   /**
@@ -121,6 +124,7 @@ export const Composer = ({
   onScrollToBottom,
   actions,
   note,
+  quote,
   shortcut = true,
   sticky = false,
   color = 'neutral',
@@ -330,6 +334,24 @@ export const Composer = ({
           <ArrowDownIcon aria-hidden />
           {t('composer.scrollToBottom')}
         </Button>
+      ) : null}
+
+      {quote ? (
+        <div className="uib-composer-attachments">
+          <Chip.Removable
+            className="uib-composer-quote"
+            // Pinned to neutral, as kunnskapsassistenten draws a table's cells: what is asked about.
+            data-color="neutral"
+            data-size="sm"
+            aria-label={t('composer.removeQuote', { quote: quoteLabel(quote.text) })}
+            onClick={() => {
+              quote.onRemove();
+              focusField();
+            }}
+          >
+            {quoteLabel(quote.text)}
+          </Chip.Removable>
+        </div>
       ) : null}
 
       {attachments ? (

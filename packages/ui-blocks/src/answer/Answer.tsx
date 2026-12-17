@@ -147,6 +147,8 @@ export interface AnswerProps {
   color?: string | undefined;
   /** Offers «Legg til i notat» under text chosen in the finished answer, with its sources. */
   onAddToNote?: ((excerpt: NoteExcerpt) => void) | undefined;
+  /** «Spør om dette» beside «Legg til i notat»: the chosen text goes to the field. */
+  onAskAbout?: ((excerpt: NoteExcerpt) => void) | undefined;
   /** Text the reader has brought into a note, marked in the answer. */
   noted?: readonly string[] | undefined;
   /** Text to scroll to and mark for a moment, as the note's «Vis i svaret»; a new object each time. */
@@ -354,6 +356,7 @@ export const Answer = ({
   variant = 'card',
   className,
   onAddToNote,
+  onAskAbout,
   noted,
   reveal,
 }: AnswerProps) => {
@@ -647,6 +650,7 @@ export const Answer = ({
     const url = source.url?.trim();
     return {
       key: source.documentId ?? url ?? source.title ?? keys[at] ?? item,
+      ...(source.documentId ? { documentId: source.documentId } : {}),
       title: names[at] ?? source.title ?? '',
       ...(Number.isNaN(year) ? {} : { year }),
       ...(source.publisher ? { publisher: source.publisher } : {}),
@@ -738,6 +742,14 @@ export const Answer = ({
               const excerpt = root ? noteExcerpt(range, root, noteSourceOf) : undefined;
               if (excerpt) onAddToNote(excerpt);
             }}
+            onAsk={
+              onAskAbout &&
+              ((range) => {
+                const root = textRoot();
+                const excerpt = root ? noteExcerpt(range, root, noteSourceOf) : undefined;
+                if (excerpt) onAskAbout(excerpt);
+              })
+            }
           />
         ) : null}
         {/* The app's live region says it in words, so this line is for the eye. */}

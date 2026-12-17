@@ -200,6 +200,20 @@ export const chatLook = {
     },
     '--genai-composer-attachment-gap': { type: 'size', default: 'size.1' },
     '--genai-composer-attachments-gap': { type: 'size', default: 'size.2' },
+    '--genai-composer-quote-color': { type: 'textColor', default: 'color.text-default' },
+    '--genai-composer-quote-background': {
+      type: 'surfaceColor',
+      default: 'color.surface-tinted',
+    },
+    '--genai-composer-quote-background-hover': {
+      type: 'surfaceColor',
+      default: 'color.surface-hover',
+    },
+    '--genai-composer-quote-background-active': {
+      type: 'surfaceColor',
+      default: 'color.surface-active',
+    },
+    '--genai-composer-quote-border-color': { type: 'borderColor', default: 'color.border-subtle' },
     '--genai-composer-controls-gap': { type: 'size', default: 'size.2' },
     '--genai-composer-disclaimer-color': { type: 'textColor', default: 'color.text-subtle' },
     '--genai-composer-drop-hint-color': { type: 'textColor', default: 'color.accent.text-subtle' },
@@ -607,6 +621,7 @@ export const chatLook = {
     'composer.attachSoonLabel': [],
     'composer.attachments': [],
     'composer.remove': ['name'],
+    'composer.removeQuote': ['quote'],
     'composer.retry': [],
     'composer.retryLabel': ['name'],
     'composer.dropHint': [],

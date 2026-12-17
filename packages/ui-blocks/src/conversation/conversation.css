@@ -45,6 +45,11 @@
     max-inline-size: var(--genai-conversation-question-max-inline-size, 85%);
     overflow-wrap: anywhere;
   }
+  .uib-conversation-quote {
+    justify-self: end;
+    inline-size: fit-content;
+    cursor: default;
+  }
   .uib-conversation-attachments {
     margin-block-start: var(--genai-conversation-attachments-spacing, var(--ds-size-1));
     color: var(--genai-conversation-attachments-color, var(--ds-color-text-subtle));

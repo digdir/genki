@@ -14,7 +14,6 @@
     gap: var(--genai-notes-actions-gap, var(--ds-size-2));
   }
 
-  .uib-notes-hint,
   .uib-notes-empty {
     margin: 0;
     color: var(--genai-notes-quiet-color, var(--ds-color-text-subtle));
@@ -70,18 +69,14 @@
       var(--genai-notes-border-color, var(--ds-color-border-subtle));
   }
 
-  /* The note's footnotes, drawn as the answer's: a small number in a round mark. */
-  .uib-notes-editor sup[data-source] {
-    display: inline-block;
-    min-inline-size: var(--genai-notes-mark-size, 1.25em);
-    margin-inline: var(--genai-notes-mark-margin, var(--ds-size-1));
-    padding-inline: var(--genai-notes-mark-padding, var(--ds-size-1));
-    border-radius: var(--genai-notes-mark-radius, var(--ds-border-radius-full));
-    background: var(--genai-notes-mark-background, var(--ds-color-surface-tinted));
-    color: var(--genai-notes-quiet-color, var(--ds-color-text-subtle));
-    font-size: var(--genai-notes-mark-font-size, var(--ds-font-size-1));
-    text-align: center;
-    user-select: all;
+  /* A link that opens Dokumentvisning: a button, drawn as the link it reads as. */
+  .uib-notes-source-open {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
   }
 
   .uib-notes-sources {
@@ -99,9 +94,27 @@
   .uib-add-to-note {
     position: fixed;
     z-index: var(--genai-notes-add-layer, 1000);
+    display: flex;
+    gap: var(--genai-notes-actions-gap, var(--ds-size-2));
+    padding: var(--genai-notes-add-padding, var(--ds-size-2));
+    background-color: var(--genai-notes-add-background, var(--ds-color-neutral-background-default));
     translate: -100% 0;
-    border-radius: var(--genai-notes-editor-radius, var(--ds-border-radius-xl));
+    /* The buttons' own corners. */
+    border-radius: var(--genai-notes-add-radius, var(--ds-border-radius-xl));
     box-shadow: var(--genai-notes-add-shadow, var(--ds-shadow-md));
+  }
+  /* Solid, so the text behind never shows through the secondary button. */
+  .uib-add-to-note .ds-button[data-variant='secondary'] {
+    --dsc-button-background: var(
+      --genai-notes-add-background,
+      var(--ds-color-neutral-background-default)
+    );
+  }
+  .uib-add-to-note .ds-button {
+    --dsc-button-border-radius: var(--genai-notes-add-radius, var(--ds-border-radius-xl));
+  }
+  .uib-add-to-note[data-above] {
+    translate: -100% -100%;
   }
 }
 

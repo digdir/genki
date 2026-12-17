@@ -2,7 +2,7 @@ import { Button, Card, Heading, Paragraph } from '@digdir/designsystemet-react';
 import { ArrowsCirclepathIcon, MagnifyingGlassIcon } from '@navikt/aksel-icons';
 import { useFormat } from '@genai/i18n/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import type { NoteExcerpt } from '../notes/model.js';
+import { quoteLabel, type NoteExcerpt } from '../notes/model.js';
 import { Answer, type AnswerTarget } from '../answer/Answer.js';
 import { finishedText } from '../answer/copy.js';
 import type { MarkdownHighlight } from '../markdown/Markdown.js';
@@ -117,6 +117,8 @@ export interface ConversationProps {
   sourcesUsed?: boolean | undefined;
   /** `Answer`'s `onAddToNote`: «Legg til i notat» under text chosen in that answer. */
   onAddToNote?: ((turn: ConversationAnswer, excerpt: NoteExcerpt) => void) | undefined;
+  /** `Answer`'s `onAskAbout`: «Spør om dette» under text chosen in that answer. */
+  onAskAbout?: ((turn: ConversationAnswer, excerpt: NoteExcerpt) => void) | undefined;
   /** `Answer`'s `noted`: the text of that answer the reader has brought into a note. */
   noted?: ((turn: ConversationAnswer) => readonly string[] | undefined) | undefined;
   /** `Answer`'s `reveal`, in the answer it names; a new object each time. */
@@ -264,6 +266,7 @@ export const Conversation = ({
   sourcesUsed,
   onCopyReferences,
   onAddToNote,
+  onAskAbout,
   noted,
   reveal,
   documentFootnotes,
@@ -636,6 +639,12 @@ export const Conversation = ({
         <li key={turn.id} className="uib-conversation-turn" data-kind="question">
           <span className="ds-sr-only">{t('conversation.youWrote')}</span>
           <Card className="uib-conversation-question" data-color={questionColor} variant="tinted">
+            {/* ds-ok: Designsystemet has no chip that only shows; this is the composer's, without its cross. */}
+            {turn.quote ? (
+              <span className="ds-chip uib-conversation-quote" data-color="neutral" data-size="sm">
+                {quoteLabel(turn.quote)}
+              </span>
+            ) : null}
             <Paragraph variant="long" lang={turn.lang}>
               {turn.text}
             </Paragraph>
@@ -725,6 +734,7 @@ export const Conversation = ({
           sourcesUsed={sourcesUsed}
           onCopyReferences={onCopyReferences && ((markdown) => onCopyReferences(turn, markdown))}
           onAddToNote={onAddToNote && ((excerpt) => onAddToNote(turn, excerpt))}
+          onAskAbout={onAskAbout && ((excerpt) => onAskAbout(turn, excerpt))}
           noted={noted?.(turn)}
           reveal={reveal?.turnId === turn.id ? reveal : undefined}
           documentFootnotes={documentFootnotes}

@@ -3,6 +3,7 @@ import { defineTranslations } from '@genai/i18n/react';
 
 export const nbNotes = defineNamespace({
   addToNote: 'Legg til i notat',
+  askAbout: 'Spør om dette',
   editorLabel: 'Notatet ditt',
   empty:
     'Marker tekst i et svar og velg «Legg til i notat». Teksten kommer hit med kildene sine, og du kan skrive videre i den.',
@@ -10,13 +11,12 @@ export const nbNotes = defineNamespace({
   copy: 'Kopier notatet',
   copied: 'Kopiert',
   download: 'Last ned notatet',
-  showInAnswer: 'Vis i svaret',
-  showInAnswerHelp: 'Sett markøren i tekst du har hentet inn, for å finne den i svaret.',
   fileName: 'notat',
 });
 
 export const enNotes = {
   addToNote: 'Add to note',
+  askAbout: 'Ask about this',
   editorLabel: 'Your note',
   empty:
     'Select text in an answer and choose «Add to note». The text comes here with its sources, and you can keep writing in it.',
@@ -24,8 +24,6 @@ export const enNotes = {
   copy: 'Copy the note',
   copied: 'Copied',
   download: 'Download the note',
-  showInAnswer: 'Show in the answer',
-  showInAnswerHelp: 'Put the cursor in text you brought in, to find it in the answer.',
   fileName: 'note',
 } satisfies Translation<typeof nbNotes>;
 

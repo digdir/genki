@@ -1,6 +1,6 @@
-import { Button, Heading, Link, List, Paragraph } from '@digdir/designsystemet-react';
+import { Button, Divider, Heading, Link, List, Paragraph } from '@digdir/designsystemet-react';
 import { useLocale } from '@genai/i18n/react';
-import { DownloadIcon, FilesIcon, ArrowUndoIcon } from '@navikt/aksel-icons';
+import { DownloadIcon, FilesIcon } from '@navikt/aksel-icons';
 import {
   useEffect,
   useId,
@@ -12,16 +12,17 @@ import {
 } from 'react';
 import { referenceParts } from '../answer/referenceList.js';
 import { classes } from '../dom.js';
-import { cleanHtml, numberSources, pastedHtml, plainText } from './clean.js';
+import { citedSources, cleanHtml, pastedHtml, plainText } from './clean.js';
+import { useLeaveWarning } from '../sources/LeaveDialog.js';
 import { useT } from './i18n.js';
-import type { Note, NoteOrigin, NoteSource } from './model.js';
+import type { Note, NoteSource } from './model.js';
 
 export interface NotesProps {
   note: Note;
   /** The reader wrote in the note: the note as it now stands. */
   onChange: (note: Note) => void;
-  /** «Vis i svaret»: leads to the answer brought-in text came from; no button without it. */
-  onShowOrigin?: ((origin: NoteOrigin) => void) | undefined;
+  /** A source in the list opens in Dokumentvisning; copied or saved, it links to the original. */
+  onOpenSource?: ((source: NoteSource) => void) | undefined;
   headingLevel?: 2 | 3 | 4 | undefined;
   className?: string | undefined;
 }
@@ -49,7 +50,7 @@ const sourceLines = (sources: readonly NoteSource[], locale: 'nb' | 'en') =>
 const listHtml = (heading: string, lines: ReturnType<typeof sourceLines>) =>
   lines.length === 0
     ? ''
-    : `<h2>${escapeHtml(heading)}</h2><ol>${lines
+    : `<h2>${escapeHtml(heading)}</h2><ul>${lines
         .map(({ source, author, year, title, pages }) => {
           const named = source.url
             ? `<a href="${escapeHtml(source.url)}"><em>${escapeHtml(title)}</em></a>`
@@ -63,25 +64,25 @@ const listHtml = (heading: string, lines: ReturnType<typeof sourceLines>) =>
             .filter(Boolean)
             .join(' ')}</li>`;
         })
-        .join('')}</ol>`;
+        .join('')}</ul>`;
 
 const listText = (heading: string, lines: ReturnType<typeof sourceLines>) =>
   lines.length === 0
     ? ''
     : `\n\n${heading}\n${lines
         .map(
-          ({ source, author, year, title, pages }, i) =>
-            `${i + 1}. ${[author, year, title, pages && `${pages}.`, source.url]
+          ({ source, author, year, title, pages }) =>
+            `- ${[author, year, title, pages && `${pages}.`, source.url]
               .filter(Boolean)
               .join(' ')}`,
         )
         .join('\n')}`;
 
-/** The reader's note: one editable text with its footnotes, and the documents it cites under it. */
+/** The reader's note: one editable text, and the documents behind it listed under it. */
 export const Notes = ({
   note,
   onChange,
-  onShowOrigin,
+  onOpenSource,
   headingLevel = 3,
   className,
 }: NotesProps) => {
@@ -93,14 +94,14 @@ export const Notes = ({
   latest.current = note;
   const [order, setOrder] = useState<string[]>([]);
   const [empty, setEmpty] = useState(true);
-  const [origin, setOrigin] = useState<NoteOrigin>();
   const [copied, setCopied] = useState(false);
   const helpId = useId();
+  const leave = useLeaveWarning();
 
   const measure = () => {
     const root = editor.current;
     if (!root) return;
-    setOrder(numberSources(root));
+    setOrder(citedSources(root, latest.current.origins));
     setEmpty(!root.textContent?.trim());
   };
 
@@ -129,27 +130,9 @@ export const Notes = ({
     const html = pastedHtml(
       event.clipboardData.getData('text/html'),
       event.clipboardData.getData('text/plain'),
-      latest.current.sources,
     );
     document.execCommand('insertHTML', false, html);
   };
-
-  // «Vis i svaret» for the text the caret is in, when it was brought in.
-  useEffect(() => {
-    if (!onShowOrigin) return;
-    const follow = () => {
-      const root = editor.current;
-      const at = document.getSelection()?.anchorNode;
-      if (!root || !at || !root.contains(at)) return;
-      const section = (at instanceof Element ? at : at.parentElement)?.closest('section');
-      // A section with no origin, as one pasted in, leads nowhere.
-      const raw = section?.getAttribute('data-origin');
-      const index = raw ? Number(raw) : Number.NaN;
-      setOrigin(latest.current.origins[index]);
-    };
-    document.addEventListener('selectionchange', follow);
-    return () => document.removeEventListener('selectionchange', follow);
-  }, [onShowOrigin]);
 
   const sources = order.flatMap((key) => (note.sources[key] ? [note.sources[key]] : []));
   const lines = sourceLines(sources, locale);
@@ -204,13 +187,28 @@ export const Notes = ({
         <Heading level={(headingLevel + 1) as 3 | 4 | 5} data-size="2xs" id={`${helpId}-sources`}>
           {t('notes.sourcesHeading')}
         </Heading>
-        <List.Ordered data-size="sm" className="uib-notes-source-list">
+        <List.Unordered data-size="sm" className="uib-notes-source-list">
           {lines.map(({ source, author, year, title, pages }) => (
             <li key={source.key}>
               {author ? `${author} ` : null}
               {year ? `${year} ` : null}
-              {source.url ? (
-                <Link href={source.url} target="_blank" rel="noopener noreferrer">
+              {onOpenSource && source.documentId ? (
+                <Link asChild>
+                  <button
+                    type="button"
+                    className="uib-notes-source-open"
+                    onClick={() => onOpenSource(source)}
+                  >
+                    <em>{title}</em>
+                  </button>
+                </Link>
+              ) : source.url ? (
+                <Link
+                  href={source.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={leave.ask(source.url)}
+                >
                   <em>{title}</em>
                 </Link>
               ) : (
@@ -219,43 +217,14 @@ export const Notes = ({
               {pages ? ` ${pages}.` : null}
             </li>
           ))}
-        </List.Ordered>
+        </List.Unordered>
       </section>
     );
 
   return (
     <div className={classes('uib-notes', className)}>
-      <div className="uib-notes-actions">
-        <Button variant="secondary" data-size="sm" onClick={copy} disabled={empty}>
-          <FilesIcon aria-hidden />
-          {copied ? t('notes.copied') : t('notes.copy')}
-        </Button>
-        <Button variant="secondary" data-size="sm" onClick={download} disabled={empty}>
-          <DownloadIcon aria-hidden />
-          {t('notes.download')}
-        </Button>
-        {onShowOrigin ? (
-          <Button
-            variant="tertiary"
-            data-size="sm"
-            disabled={!origin}
-            aria-describedby={origin ? undefined : helpId}
-            // Keeps the caret in the note.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => origin && onShowOrigin(origin)}
-          >
-            <ArrowUndoIcon aria-hidden />
-            {t('notes.showInAnswer')}
-          </Button>
-        ) : null}
-      </div>
-      {onShowOrigin && !empty ? (
-        <Paragraph id={helpId} data-size="xs" className="uib-notes-hint">
-          {t('notes.showInAnswerHelp')}
-        </Paragraph>
-      ) : null}
       {empty ? (
-        <Paragraph data-size="sm" className="uib-notes-empty">
+        <Paragraph data-size="sm" data-color="neutral" className="uib-notes-empty">
           {t('notes.empty')}
         </Paragraph>
       ) : null}
@@ -275,6 +244,18 @@ export const Notes = ({
         data-empty={empty || undefined}
       />
       {list}
+      <Divider />
+      <div className="uib-notes-actions">
+        <Button variant="secondary" data-size="sm" onClick={copy} disabled={empty}>
+          <FilesIcon aria-hidden />
+          {copied ? t('notes.copied') : t('notes.copy')}
+        </Button>
+        <Button variant="secondary" data-size="sm" onClick={download} disabled={empty}>
+          <DownloadIcon aria-hidden />
+          {t('notes.download')}
+        </Button>
+      </div>
+      {leave.dialog}
     </div>
   );
 };

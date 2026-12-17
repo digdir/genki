@@ -2,11 +2,20 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Answer } from '../answer/Answer.js';
-import { cleanHtml, numberSources, pastedHtml, plainText } from './clean.js';
+import { citedSources, cleanHtml, pastedHtml, plainText } from './clean.js';
 import { noteExcerpt } from './excerpt.js';
 import { quoteRanges } from './highlight.js';
 import { addExcerpt, emptyNote, readBook, type NoteSource } from './model.js';
 import { Notes } from './Notes.js';
+
+// jsdom has no modal dialog: open and close set the attribute, as a browser does.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+  this.removeAttribute('open');
+  this.dispatchEvent(new Event('close'));
+};
 
 afterEach(() => {
   cleanup();
@@ -56,10 +65,12 @@ describe('the note’s HTML', () => {
     );
   });
 
-  it('keeps a footnote only as the note’s own, naming its document, and never editable', () => {
+  it('keeps no footnote, its own or pasted: the documents are listed under the note', () => {
     expect(cleanHtml('<p>Tekst<sup data-source="doc-a">9</sup><sup>3</sup></p>')).toBe(
-      '<p>Tekst<sup data-source="doc-a" contenteditable="false">9</sup></p>',
+      '<p>Tekst</p>',
     );
+    expect(pastedHtml('<p>A<sup data-source="doc-a">1</sup> B</p>', '')).toBe('<p>A B</p>');
+    expect(pastedHtml('', 'Bare tekst')).toBe('Bare tekst');
   });
 
   it('makes a line the reader typed, which the browser wraps in a div, a paragraph of its own', () => {
@@ -69,31 +80,22 @@ describe('the note’s HTML', () => {
     expect(cleanHtml('<div><p>Inni</p></div>')).toBe('<p>Inni</p>');
   });
 
-  it('drops a pasted footnote of a document the note does not know', () => {
-    expect(
-      pastedHtml('<p>A<sup data-source="doc-a">1</sup> B<sup data-source="other">2</sup></p>', '', {
-        'doc-a': report,
-      }),
-    ).toBe('<p>A<sup data-source="doc-a" contenteditable="false">1</sup> B</p>');
-    expect(pastedHtml('', 'Bare tekst', {})).toBe('Bare tekst');
-  });
-
-  it('numbers footnotes by document in the order the text first cites them', () => {
+  it('names the documents of the brought-in text still in the note, once each, in its order', () => {
     const root = document.createElement('div');
     root.innerHTML =
-      '<p>A<sup data-source="doc-b"></sup> B<sup data-source="doc-a"></sup> C<sup data-source="doc-b"></sup></p>';
-    expect(numberSources(root)).toEqual(['doc-b', 'doc-a']);
-    expect([...root.querySelectorAll('sup')].map((sup) => sup.textContent)).toEqual([
-      '1',
-      '2',
-      '1',
-    ]);
+      '<section data-origin="1"><p>B</p></section><p>Skrevet</p><section data-origin="0"><p>A</p></section>';
+    const origins = [
+      { turnId: 't1', text: 'A', sources: ['doc-a', 'doc-b'] },
+      { turnId: 't2', text: 'B', sources: ['doc-b'] },
+      { turnId: 't3', text: 'Slettet', sources: ['doc-c'] },
+    ];
+    expect(citedSources(root, origins)).toEqual(['doc-b', 'doc-a']);
   });
 
-  it('copies as plain text with each footnote as [n] and each list item on its own line', () => {
+  it('copies as plain text with each list item on its own line', () => {
     const root = document.createElement('div');
-    root.innerHTML = '<p>Tekst<sup data-source="doc-a">1</sup></p><ul><li>Ett</li><li>To</li></ul>';
-    expect(plainText(root)).toBe('Tekst[1]\n- Ett\n- To');
+    root.innerHTML = '<p>Tekst</p><ul><li>Ett</li><li>To</li></ul>';
+    expect(plainText(root)).toBe('Tekst\n- Ett\n- To');
   });
 });
 
@@ -103,9 +105,7 @@ describe('text chosen in an answer', () => {
     const p = root.querySelector('p') as HTMLElement;
     const excerpt = noteExcerpt(rangeOver(p, 0, p, p.childNodes.length), root, sourceOf);
     expect(excerpt?.sources.map((s) => s.key)).toEqual(['doc-b', 'doc-a']);
-    expect(excerpt?.html).toBe(
-      '<p>Først<sup data-source="doc-b" contenteditable="false"></sup> og så<sup data-source="doc-a" contenteditable="false"></sup>.</p>',
-    );
+    expect(excerpt?.html).toBe('<p>Først og så.</p>');
     expect(excerpt?.text).toBe('Først og så.');
   });
 
@@ -114,9 +114,7 @@ describe('text chosen in an answer', () => {
     const text = root.querySelector('p')?.firstChild as Text;
     const excerpt = noteExcerpt(rangeOver(text, 0, text, 19), root, sourceOf);
     expect(excerpt?.sources).toEqual([report]);
-    expect(excerpt?.html).toBe(
-      '<p>Norge har syv etisk<sup data-source="doc-a" contenteditable="false"></sup></p>',
-    );
+    expect(excerpt?.html).toBe('<p>Norge har syv etisk</p>');
   });
 
   it('keeps a list a list when the choice runs over its items', () => {
@@ -161,8 +159,8 @@ describe('the note book', () => {
     );
     expect(second.sources['doc-a']?.pages).toEqual([[10, 12]]);
     expect(second.origins).toEqual([
-      { turnId: 't1', threadId: 'th1', text: 'A' },
-      { turnId: 't2', text: 'B' },
+      { turnId: 't1', threadId: 'th1', text: 'A', sources: ['doc-a'] },
+      { turnId: 't2', text: 'B', sources: ['doc-a'] },
     ]);
   });
 
@@ -174,14 +172,14 @@ describe('the note book', () => {
           id: 'n',
           html: '<p>x</p>',
           sources: { d: { title: 'T', url: 'javascript:x', pages: [[1, 2], 'bad'] } },
-          origins: [{ turnId: 't', text: 'x' }, { text: 'no turn' }],
+          origins: [{ turnId: 't', text: 'x', sources: ['d', 3] }, { text: 'no turn' }],
         },
       ],
       current: 'missing',
     });
     expect(book.current).toBe('n');
     expect(book.notes[0]?.sources.d).toEqual({ key: 'd', title: 'T', pages: [[1, 2]] });
-    expect(book.notes[0]?.origins).toEqual([{ turnId: 't', text: 'x' }]);
+    expect(book.notes[0]?.origins).toEqual([{ turnId: 't', text: 'x', sources: ['d'] }]);
   });
 });
 
@@ -194,42 +192,55 @@ describe('the Notes block', () => {
     ).toBe(true);
   });
 
-  it('lists only the documents the text still cites, numbered as its footnotes', () => {
+  it('lists only the documents of the brought-in text still in the note', () => {
     const note = {
       ...emptyNote(),
-      html: '<p>B<sup data-source="doc-b"></sup> A<sup data-source="doc-a"></sup></p>',
+      html: '<section data-origin="1"><p>B</p></section><section data-origin="0"><p>A</p></section>',
       sources: {
         'doc-a': report,
         'doc-b': strategy,
         'doc-c': { ...strategy, key: 'doc-c', title: 'Fjernet' },
       },
+      origins: [
+        { turnId: 't1', text: 'A', sources: ['doc-a'] },
+        { turnId: 't2', text: 'B', sources: ['doc-b'] },
+        { turnId: 't3', text: 'C', sources: ['doc-c'] },
+      ],
     };
     render(<Notes note={note} onChange={vi.fn()} />);
     const items = screen.getAllByRole('listitem').map((li) => li.textContent);
     expect(items).toEqual(['Digitaliseringsstrategien.', '(2024). Årsrapport 2024. s. 10.']);
   });
 
-  it('leads «Vis i svaret» only from text brought in, and never from a section with no origin', () => {
-    const onShowOrigin = vi.fn();
-    const note = {
-      ...emptyNote(),
-      html: '<section data-origin="0"><p>Hentet</p></section><section><p>Limt inn</p></section>',
-      origins: [{ turnId: 't1', threadId: 'th1', text: 'Hentet' }],
-    };
-    render(<Notes note={note} onChange={vi.fn()} onShowOrigin={onShowOrigin} />);
-    const show = screen.getByRole('button', { name: 'Vis i svaret' }) as HTMLButtonElement;
-    const caretIn = (text: string) =>
-      act(() => {
-        const node = screen.getByText(text).firstChild as Text;
-        document.getSelection()?.collapse(node, 1);
-        document.dispatchEvent(new Event('selectionchange'));
-      });
-    caretIn('Limt inn');
-    expect(show.disabled).toBe(true);
-    caretIn('Hentet');
-    expect(show.disabled).toBe(false);
-    fireEvent.click(show);
-    expect(onShowOrigin).toHaveBeenCalledWith(note.origins[0]);
+  const withSources = (sources: Record<string, NoteSource>) => ({
+    ...emptyNote(),
+    html: '<section data-origin="0"><p>A</p></section>',
+    sources,
+    origins: [{ turnId: 't1', text: 'A', sources: Object.keys(sources) }],
+  });
+
+  it('opens a document of the collection in Dokumentvisning from the list', () => {
+    const onOpenSource = vi.fn();
+    const doc = { ...report, documentId: 'doc-a', url: 'https://digdir.no/a' };
+    render(
+      <Notes note={withSources({ 'doc-a': doc })} onChange={vi.fn()} onOpenSource={onOpenSource} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Årsrapport 2024.' }));
+    expect(onOpenSource).toHaveBeenCalledWith(doc);
+  });
+
+  it('asks before a web page outside the service opens, and opens it only on «Åpne lenken»', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const page = { ...strategy, url: 'https://www.regjeringen.no/strategi' };
+    render(
+      <Notes note={withSources({ 'doc-b': page })} onChange={vi.fn()} onOpenSource={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole('link', { name: /Digitaliseringsstrategien/ }));
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByText(/åpner www.regjeringen.no i en ny fane/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Åpne lenken' }));
+    expect(open).toHaveBeenCalledWith(page.url, '_blank', 'noopener,noreferrer');
+    open.mockRestore();
   });
 });
 
@@ -246,7 +257,7 @@ describe('«Legg til i notat» in an answer', () => {
   const choose = (text: string) =>
     act(() => {
       Range.prototype.getClientRects = () =>
-        [{ width: 10, height: 10, bottom: 20, right: 300 }] as unknown as DOMRectList;
+        [{ width: 10, height: 10, top: 10, bottom: 20, right: 300 }] as unknown as DOMRectList;
       const node = screen.getByText(text, { exact: false }).firstChild as Text;
       const range = document.createRange();
       range.setStart(node, 0);
@@ -272,6 +283,26 @@ describe('«Legg til i notat» in an answer', () => {
     const [excerpt] = onAddToNote.mock.calls[0] ?? [];
     expect(excerpt.text).toBe('Klarspråk');
     expect(excerpt.sources.map((s: NoteSource) => s.key)).toEqual(['doc-a']);
+  });
+
+  it('offers «Spør om dette» beside it only when the host asks about chosen text', () => {
+    const onAskAbout = vi.fn();
+    const { rerender } = render(
+      <Answer text="Klarspråk er viktig for alle [1]." sources={sources} onAddToNote={vi.fn()} />,
+    );
+    choose('Klarspråk er viktig');
+    expect(screen.queryByRole('button', { name: 'Spør om dette' })).toBeNull();
+    rerender(
+      <Answer
+        text="Klarspråk er viktig for alle [1]."
+        sources={sources}
+        onAddToNote={vi.fn()}
+        onAskAbout={onAskAbout}
+      />,
+    );
+    choose('Klarspråk er viktig');
+    fireEvent.click(screen.getByRole('button', { name: 'Spør om dette' }));
+    expect(onAskAbout.mock.calls[0]?.[0].text).toBe('Klarspråk');
   });
 
   it('offers nothing in an answer that did not finish', () => {

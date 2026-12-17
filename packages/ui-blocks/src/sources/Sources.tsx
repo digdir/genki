@@ -37,6 +37,7 @@ import { excerptMarkdown, headingText } from './excerptMarkdown.js';
 import { ExcerptTool } from './ExcerptTool.js';
 import { isOwn } from './own.js';
 import { useT } from './i18n.js';
+import { useLeaveWarning } from './LeaveDialog.js';
 import {
   documentKeys,
   pairCitations,
@@ -591,6 +592,7 @@ export const DocumentLink = ({
   onFollow,
   linkClassName,
   noLinkClassName,
+  warnOnLeave = false,
 }: {
   source: SourceDocument;
   title: string;
@@ -598,8 +600,11 @@ export const DocumentLink = ({
   onFollow?: (() => void) | undefined;
   linkClassName: string;
   noLinkClassName: string;
+  /** «Du forlater tjenesten» before the page opens. */
+  warnOnLeave?: boolean | undefined;
 }) => {
   const t = useT();
+  const leave = useLeaveWarning();
   if (isOwn(source) || !source.url)
     return (
       <Paragraph data-size="xs" className={noLinkClassName}>
@@ -617,21 +622,27 @@ export const DocumentLink = ({
       : corpus
         ? t('sources.readDocumentOn', { corpus })
         : t('sources.readDocument');
+  // Named in one piece: a hidden box after the words makes a browser read a space before a comma.
   return (
-    // Named in one piece: a hidden box after the words makes a browser read a space before a comma.
-    <Link
-      href={source.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      data-size="sm"
-      className={linkClassName}
-      onClick={onFollow}
-      aria-label={`${readDocument}, ${title} ${t('sources.opensInNewTab')}`}
-    >
-      {/* The words in a span, so Designsystemet sets the icon off from them. */}
-      <span>{readDocument}</span>
-      <ExternalLinkIcon aria-hidden />
-    </Link>
+    <>
+      <Link
+        href={source.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-size="sm"
+        className={linkClassName}
+        onClick={(event) => {
+          onFollow?.();
+          if (warnOnLeave && source.url) leave.ask(source.url)(event);
+        }}
+        aria-label={`${readDocument}, ${title} ${t('sources.opensInNewTab')}`}
+      >
+        {/* The words in a span, so Designsystemet sets the icon off from them. */}
+        <span>{readDocument}</span>
+        <ExternalLinkIcon aria-hidden />
+      </Link>
+      {warnOnLeave ? leave.dialog : null}
+    </>
   );
 };
 

@@ -47,15 +47,10 @@ export const noteExcerpt = (
   };
   const scratch = document.createElement('div');
   scratch.appendChild(holder);
+  // The documents are kept with the excerpt; the footnotes themselves are left out.
   for (const sup of scratch.querySelectorAll<HTMLElement>(footnoteSelector)) {
-    const key = keyOf(Number(sup.dataset.citation));
-    if (key === undefined) {
-      sup.remove();
-      continue;
-    }
-    const mark = document.createElement('sup');
-    mark.setAttribute('data-source', key);
-    sup.replaceWith(mark);
+    keyOf(Number(sup.dataset.citation));
+    sup.remove();
   }
 
   // The sentence's own footnote, just after what was chosen.
@@ -67,15 +62,7 @@ export const noteExcerpt = (
       const after = [...block.querySelectorAll<HTMLElement>(footnoteSelector)].find(
         (sup) => range.comparePoint(sup, 0) > 0,
       );
-      const key = after ? keyOf(Number(after.dataset.citation)) : undefined;
-      if (key !== undefined) {
-        const mark = document.createElement('sup');
-        mark.setAttribute('data-source', key);
-        const last =
-          [...scratch.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, blockquote, pre')].at(-1) ??
-          scratch;
-        last.appendChild(mark);
-      }
+      if (after) keyOf(Number(after.dataset.citation));
     }
   }
 
