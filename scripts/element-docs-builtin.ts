@@ -45,6 +45,7 @@ const names: Record<string, Localised> = {
   approach: { nb: 'Fremgangsmåte', en: 'Approach' },
   'document-view': { nb: 'Dokumentvisning', en: 'Document view' },
   projects: { nb: 'Prosjekter', en: 'Projects' },
+  notes: { nb: 'Notater', en: 'Notes' },
 };
 
 const manifestModule = '@genai/contracts/block-look-manifests';
