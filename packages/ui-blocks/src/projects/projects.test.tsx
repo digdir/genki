@@ -34,64 +34,22 @@ const utredning: ProjectItem = {
 const tildeling: ProjectItem = { id: 'p2', name: 'Tildelingsbrev 2025', goal: 'Svar kort.' };
 
 describe('«Prosjekter» in the side panel', () => {
-  it('lists the reader’s projects under «Prosjekter», with «Nytt prosjekt» last, and opens what is clicked', () => {
+  it('is one link to the projects page, with no list of projects and no «Nytt prosjekt»', () => {
     const onOpen = vi.fn();
-    const onOpenProject = vi.fn();
-    const onNewProject = vi.fn();
-    render(
-      <Projects
-        onOpen={onOpen}
-        projects={[utredning, tildeling]}
-        onOpenProject={onOpenProject}
-        onNewProject={onNewProject}
-      />,
-    );
-    const link = screen.getByRole('button', { name: 'Prosjekter' });
-    expect(link.getAttribute('aria-current')).toBeNull();
-    const items = within(screen.getByRole('list', { name: 'Prosjekter' })).getAllByRole('button');
-    expect(items.map((item) => item.textContent)).toEqual([
-      utredning.name,
-      tildeling.name,
-      'Nytt prosjekt',
-    ]);
-    fireEvent.click(link);
-    fireEvent.click(screen.getByRole('button', { name: tildeling.name }));
-    fireEvent.click(screen.getByRole('button', { name: 'Nytt prosjekt' }));
+    render(<Projects onOpen={onOpen} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Prosjekter' }));
     expect(onOpen).toHaveBeenCalled();
-    expect(onOpenProject).toHaveBeenCalledWith(tildeling);
-    expect(onNewProject).toHaveBeenCalled();
-  });
-
-  it('names «Prosjekter» once for a screen reader: on the link and its list, with no region of its own', () => {
-    render(<Projects onOpen={() => {}} projects={[utredning]} onOpenProject={() => {}} />);
-    expect(screen.queryByRole('region')).toBeNull();
-    expect(screen.getByRole('list', { name: 'Prosjekter' })).toBeTruthy();
-  });
-
-  it('is one link to the projects page while the host gives no projects', () => {
-    render(<Projects onOpen={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Prosjekter' })).toBeTruthy();
     expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Nytt prosjekt' })).toBeNull();
+    expect(screen.queryByRole('region')).toBeNull();
   });
 
-  it('marks «Prosjekter» on the projects page, and the project or «Nytt prosjekt» where the reader is', () => {
-    const props = {
-      onOpen: () => {},
-      projects: [utredning],
-      onOpenProject: () => {},
-      onNewProject: () => {},
-    };
-    const current = (name: string) =>
-      screen.getByRole('button', { name }).getAttribute('aria-current');
-    const { rerender } = render(<Projects {...props} current="page" />);
-    expect(current('Prosjekter')).toBe('page');
-    expect(current(utredning.name)).toBeNull();
-    rerender(<Projects {...props} currentProjectId="p1" />);
-    expect(current('Prosjekter')).toBeNull();
-    expect(current(utredning.name)).toBe('page');
-    rerender(<Projects {...props} newCurrent />);
-    expect(current('Nytt prosjekt')).toBe('page');
-    expect(current(utredning.name)).toBeNull();
+  it('marks «Prosjekter» where the reader is on the projects page or one of its projects', () => {
+    const { rerender } = render(<Projects onOpen={() => {}} current="page" />);
+    const link = () => screen.getByRole('button', { name: 'Prosjekter' });
+    expect(link().getAttribute('aria-current')).toBe('page');
+    rerender(<Projects onOpen={() => {}} />);
+    expect(link().getAttribute('aria-current')).toBeNull();
   });
 });
 

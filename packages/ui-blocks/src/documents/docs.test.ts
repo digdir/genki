@@ -13,6 +13,9 @@ describe('the Documents page', () => {
     ['Documents.tsx', 'OwnDocumentsProps'],
     ['InScope.tsx', 'DocumentInScope'],
     ['InScope.tsx', 'DocumentsInScopeProps'],
+    ['WorkFiles.tsx', 'WorkFile'],
+    ['WorkFiles.tsx', 'WorkFilesProps'],
+    ['WorkFiles.tsx', 'WorkFilesLinkProps'],
   ])('names every field of %s’s %s', (file, name) => {
     expect(propsMissingFromPage(read(file), name, page)).toEqual([]);
   });

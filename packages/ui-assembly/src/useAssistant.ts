@@ -53,6 +53,7 @@ import {
   type ModelRow,
   type Need,
   type OwnDocument,
+  type WorkFile,
   type ProjectDraft,
   type ProjectItem,
   type ShellLayout,
@@ -80,6 +81,7 @@ import {
   type AssistantApi,
   type DatasetRef,
   type KeptDocumentsApi,
+  type WorkFilesApi,
   type ProjectDocumentsApi,
   type ProjectsApi,
   type ThreadRow,
@@ -93,6 +95,7 @@ import { withOwnNames } from './own-names.js';
 import {
   profileOf,
   technicalDetailsFlag,
+  workFilesFlag,
   type AssistantExperiment,
   type AssistantProfile,
   type FieldSpec,
@@ -224,6 +227,8 @@ export interface AssistantOptions {
   projects?: ProjectsApi | undefined;
   /** «Dine dokumenter», where the service keeps documents (`uploads.kept`). Without it, none is drawn. */
   keptDocuments?: KeptDocumentsApi | undefined;
+  /** «Arbeidsfiler»'s rows. Without it, the page says the reader has none yet. */
+  workFiles?: WorkFilesApi | undefined;
   /** False where the goal reaches no answer (a design preview): the project's page says so. */
   projectGoalInAnswers?: boolean | undefined;
   /** The thread on screen changed: its id, or `undefined` for a new one. */
@@ -243,7 +248,7 @@ const ownPlace = '@kept';
 
 /** What a file sent with a question offers: it is in «Dine dokumenter», or it can be put there. */
 export type AttachmentKeep = { saved: true } | { save: () => void };
-export type Page = 'chat' | 'settings' | 'project';
+export type Page = 'chat' | 'settings' | 'project' | 'work-files';
 
 /** What the main column shows of the reader's projects: all of them, one's page, or its form. */
 export type ProjectView =
@@ -482,6 +487,7 @@ export const useAssistant = ({
   onDelete,
   projects: projectsApi,
   keptDocuments: keptApi,
+  workFiles: workFilesApi,
   projectGoalInAnswers = true,
   onThreadChange,
   openThread,
@@ -564,6 +570,46 @@ export const useAssistant = ({
   // A footnote goes to Kilder, or without it to Dokumentvisning; with neither, there are none.
   const footnotes = chatOn && option('chat', 'footnotes') && (sourcesOn || documentOn);
   const urlThreads = threadInUrl && threadsOn;
+
+  // The trials the reader turned on, of those the profile offers.
+  const [flagList, setFlagList] = useStoredValue<readonly string[]>(storage, 'flags', (stored) =>
+    Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
+  );
+  // genki's own trials beside the profile's, only for readers who turn them on: the step frames,
+  // and «Arbeidsfiler» where the service has chat and threads.
+  const experiments: readonly AssistantExperiment[] = [
+    ...(profile?.experiments ?? []).filter(
+      (e) => e.id !== technicalDetailsFlag && e.id !== workFilesFlag,
+    ),
+    ...(approachOn
+      ? [
+          {
+            id: technicalDetailsFlag,
+            title: t('assembly.technicalDetails'),
+            description: t('assembly.technicalDetailsDescription'),
+          },
+        ]
+      : []),
+    ...(chatOn && threadsOn
+      ? [
+          {
+            id: workFilesFlag,
+            title: t('assembly.workFiles'),
+            description: t('assembly.workFilesDescription'),
+          },
+        ]
+      : []),
+  ];
+  const offered = new Set(experiments.map((e) => e.id));
+  const flags: ReadonlySet<string> = new Set(
+    settingsOn ? flagList.filter((id) => offered.has(id)) : [],
+  );
+  const setFlag = (id: string, on: boolean) =>
+    setFlagList(on ? [...new Set([...flagList, id])] : flagList.filter((f) => f !== id));
+  /** «Slå av alle»: every trial the profile offers off, in one write. */
+  const flagsOff = () => setFlagList(flagList.filter((id) => !offered.has(id)));
+  // «Arbeidsfiler», a trial for now: its page, and its link over the threads.
+  const workFilesOn = flags.has(workFilesFlag);
 
   const assistantName = profile?.assistantName ?? facts?.title ?? service;
 
@@ -934,9 +980,34 @@ export const useAssistant = ({
       ? projectsOn && projectView
         ? 'project'
         : 'chat'
-      : settingsOn
-        ? pageShown
-        : 'chat';
+      : pageShown === 'work-files'
+        ? workFilesOn
+          ? 'work-files'
+          : 'chat'
+        : settingsOn
+          ? pageShown
+          : 'chat';
+  // «Arbeidsfiler»'s rows, read each time the page opens. Without the interface, there are none.
+  const [workFileRows, setWorkFileRows] = useState<readonly WorkFile[] | undefined>(undefined);
+  const [workFilesFailed, setWorkFilesFailed] = useState(false);
+  const [workFilesAttempt, setWorkFilesAttempt] = useState(0);
+  useEffect(() => {
+    if (page !== 'work-files') return;
+    if (!workFilesApi) {
+      setWorkFileRows([]);
+      return;
+    }
+    let live = true;
+    setWorkFilesFailed(false);
+    setWorkFileRows(undefined);
+    workFilesApi.list().then(
+      (rows) => live && setWorkFileRows(rows),
+      () => live && setWorkFilesFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [page, workFilesApi, workFilesAttempt]);
   const documentsShown =
     documentsApi && page === 'project' && projectView?.kind === 'page' ? projectView.id : undefined;
   useEffect(() => {
@@ -1954,7 +2025,12 @@ export const useAssistant = ({
   const threadTitle = repeatsQuestion ? shortTitle(cutFromQuestion ? asked : heading) : heading;
   useLayoutEffect(() => {
     if (!threadInUrl) return;
-    const name = page === 'settings' ? t('settings.title') : threadTitle;
+    const name =
+      page === 'settings'
+        ? t('settings.title')
+        : page === 'work-files'
+          ? t('assembly.workFiles')
+          : threadTitle;
     document.title = t('assembly.tabTitle', { page: name, assistant: assistantName });
   }, [threadInUrl, page, threadTitle, assistantName, t]);
 
@@ -2174,31 +2250,6 @@ export const useAssistant = ({
     'displayLevel',
     (stored) => (isDisplayLevel(stored) ? stored : undefined),
   );
-  // The trials the reader turned on, of those the profile offers.
-  const [flagList, setFlagList] = useStoredValue<readonly string[]>(storage, 'flags', (stored) =>
-    Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
-  );
-  // genki's own trial beside the profile's: the step frames, only for readers who turn them on.
-  const experiments: readonly AssistantExperiment[] = [
-    ...(profile?.experiments ?? []).filter((e) => e.id !== technicalDetailsFlag),
-    ...(approachOn
-      ? [
-          {
-            id: technicalDetailsFlag,
-            title: t('assembly.technicalDetails'),
-            description: t('assembly.technicalDetailsDescription'),
-          },
-        ]
-      : []),
-  ];
-  const offered = new Set(experiments.map((e) => e.id));
-  const flags: ReadonlySet<string> = new Set(
-    settingsOn ? flagList.filter((id) => offered.has(id)) : [],
-  );
-  const setFlag = (id: string, on: boolean) =>
-    setFlagList(on ? [...new Set([...flagList, id])] : flagList.filter((f) => f !== id));
-  /** «Slå av alle»: every trial the profile offers off, in one write. */
-  const flagsOff = () => setFlagList(flagList.filter((id) => !offered.has(id)));
   // Without Innstillinger, the setup's level stands.
   const level = (settingsOn ? chosenLevel : undefined) ?? defaultLevel;
 
@@ -2319,6 +2370,16 @@ export const useAssistant = ({
     showProjects: () => {
       setProjectView({ kind: 'list' });
       setPage('project');
+      setRequest({ action: 'close-drawers' });
+    },
+    // «Arbeidsfiler»
+    workFilesOn,
+    workFiles: page === 'work-files' ? workFileRows : undefined,
+    workFilesFailed,
+    reloadWorkFiles: () => setWorkFilesAttempt((n) => n + 1),
+    /** «Arbeidsfiler»: the work files page, from the side panel. */
+    showWorkFiles: () => {
+      setPage('work-files');
       setRequest({ action: 'close-drawers' });
     },
     showProject: (id: string, created?: boolean) => {

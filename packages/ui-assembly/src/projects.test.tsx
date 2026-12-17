@@ -5,6 +5,7 @@ import {
   type AssistantLayout,
   type ModelRow,
   type OwnDocument,
+  type WorkFile,
 } from '@genai/ui-blocks';
 import type { StreamEvent } from '@genai/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +17,7 @@ import {
   type ProjectDocumentsApi,
   type ProjectsApi,
   type ThreadRow,
+  type WorkFilesApi,
 } from './api.js';
 import { Assistant } from './Assistant.js';
 
@@ -145,10 +147,19 @@ const draw = (
   layout = withProjects(),
   onNotice?: (text: string) => void,
   goalInAnswers?: boolean,
+  flags: readonly string[] = [],
+  workFiles?: WorkFilesApi,
 ) => {
+  const kept = new Map<string, unknown>([['flags', flags]]);
   render(
     <Assistant
       {...(goalInAnswers === undefined ? {} : { projectGoalInAnswers: goalInAnswers })}
+      {...(workFiles ? { workFiles } : {})}
+      storage={{
+        read: (key) => kept.get(key),
+        write: (key, value) => void kept.set(key, value),
+        remove: (key) => void kept.delete(key),
+      }}
       onNotice={onNotice}
       api={given.api}
       projects={given.projectsApi}
@@ -181,28 +192,24 @@ const openProject = async (name = utredning.name) => {
 };
 
 describe('projects in the hosted assistant', () => {
-  it('puts «Ny tråd» first in the side panel, then «Prosjekter» with the reader’s projects, then the threads', async () => {
-    draw();
+  it('puts «Ny tråd» first in the side panel, then «Prosjekter» as one link, then the threads, with no projects and no «Nytt prosjekt»', async () => {
+    const given = draw();
     const link = await projectsLink();
-    const project = await within(nav()).findByRole('button', { name: utredning.name });
     const first = await within(threadList()).findByRole('link', { name: 'En gammel tråd' });
     const newThread = within(nav()).getByRole('link', { name: 'Ny tråd' });
     expect(newThread.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(link.compareDocumentPosition(project) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(project.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(nav()).getByRole('button', { name: 'Nytt prosjekt' })).toBeTruthy();
+    expect(link.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(given.projectsApi.list).toHaveBeenCalled());
+    expect(within(nav()).queryByRole('button', { name: utredning.name })).toBeNull();
+    expect(within(nav()).queryByRole('button', { name: 'Nytt prosjekt' })).toBeNull();
   });
 
-  it('a project in the side panel opens its page, with its name in the top bar, and is marked there', async () => {
+  it('a project’s page has its name in the top bar, and «Prosjekter» in the side panel is marked there', async () => {
     draw();
-    fireEvent.click(await within(nav()).findByRole('button', { name: utredning.name }));
-    const title = await screen.findByRole('heading', { level: 1, name: utredning.name });
+    const title = await openProject();
     expect(title.classList.contains('uib-shell-title')).toBe(true);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(
-      within(nav()).getByRole('button', { name: utredning.name }).getAttribute('aria-current'),
-    ).toBe('page');
-    expect((await projectsLink()).getAttribute('aria-current')).toBeNull();
+    expect((await projectsLink()).getAttribute('aria-current')).toBe('page');
   });
 
   it('puts «Legg i prosjekt» on the line of the thread’s title', async () => {
@@ -227,7 +234,7 @@ describe('projects in the hosted assistant', () => {
     expect(screen.queryByRole('link', { name: utredning.name })).toBeNull();
     fireEvent.click(within(card).getByRole('button', { name: utredning.name }));
     expect(await screen.findByRole('heading', { level: 1, name: utredning.name })).toBeTruthy();
-    expect((await projectsLink()).getAttribute('aria-current')).toBeNull();
+    expect((await projectsLink()).getAttribute('aria-current')).toBe('page');
   });
 
   it('a project’s card shows the later of its own last change and its newest thread', async () => {
@@ -545,7 +552,7 @@ describe('projects in the hosted assistant', () => {
     });
     const { asked } = draw(given);
     await waitFor(() => expect(given.api.loadThread).toHaveBeenCalledWith('gone'));
-    fireEvent.click(await within(nav()).findByRole('button', { name: utredning.name }));
+    await openProject();
     const field = await screen.findByRole('textbox', { name: 'Start en tråd i prosjektet' });
     fireEvent.change(field, { target: { value: 'Hva er fristen?' } });
     fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
@@ -563,7 +570,7 @@ describe('projects in the hosted assistant', () => {
     });
     const { asked } = draw(given);
     await waitFor(() => expect(calls).toBe(1));
-    fireEvent.click(await within(nav()).findByRole('button', { name: utredning.name }));
+    await openProject();
     const field = await screen.findByRole('textbox', { name: 'Start en tråd i prosjektet' });
     fireEvent.change(field, { target: { value: 'Hva er fristen?' } });
     fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
@@ -947,5 +954,48 @@ describe("a project's own documents in the hosted assistant", () => {
       ['p2', to],
     ]);
     expect(await screen.findByRole('heading', { name: 'Egne dokumenter, 2' })).toBeTruthy();
+  });
+});
+
+describe('«Arbeidsfiler», a trial in the hosted assistant', () => {
+  const workFilesLink = () => within(nav()).findByRole('button', { name: 'Arbeidsfiler' });
+
+  it('is not in the side panel while the trial is off', async () => {
+    draw();
+    await projectsLink();
+    expect(within(nav()).queryByRole('button', { name: 'Arbeidsfiler' })).toBeNull();
+  });
+
+  it('puts «Arbeidsfiler» over «Prosjekter» when the trial is on, and opens its page, marked there', async () => {
+    draw(fakes(), withProjects(), undefined, undefined, ['work-files']);
+    const link = await workFilesLink();
+    expect(
+      link.compareDocumentPosition(await projectsLink()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(link);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Arbeidsfiler' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Arbeidsfiler' })).toBeTruthy();
+    expect((await workFilesLink()).getAttribute('aria-current')).toBe('page');
+    expect((await projectsLink()).getAttribute('aria-current')).toBeNull();
+  });
+
+  it('says the reader has no work files yet where the host gives no work files', async () => {
+    draw(fakes(), withProjects(), undefined, undefined, ['work-files']);
+    fireEvent.click(await workFilesLink());
+    expect(
+      await within(mainArea()).findByText(/Tabeller og figurer assistenten lager for deg/),
+    ).toBeTruthy();
+  });
+
+  it('lists the host’s work files', async () => {
+    const list = vi.fn(async (): Promise<WorkFile[]> => [
+      { id: 'w1', name: 'Tall på gevinster', kind: 'table', changedAt: now },
+    ]);
+    draw(fakes(), withProjects(), undefined, undefined, ['work-files'], { list });
+    fireEvent.click(await workFilesLink());
+    expect(
+      await within(mainArea()).findByRole('button', { name: 'Tall på gevinster' }),
+    ).toBeTruthy();
+    expect(list).toHaveBeenCalledTimes(1);
   });
 });

@@ -1848,18 +1848,21 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       expect(screen.getByText('Ingen valg her ennå.')).toBeTruthy();
     });
 
-    it('lists the profile’s trials and genki’s «Tekniske detaljer» on «Beta-funksjoner», counts those on in the menu, and turns them all off at once', async () => {
+    it('lists the profile’s trials and genki’s «Tekniske detaljer» and «Arbeidsfiler» on «Beta-funksjoner», counts those on in the menu, and turns them all off at once', async () => {
       kept.set('flags', ['year-ranges', 'compact-filter-chips']);
       drawSettings();
       await screen.findByRole('heading', { level: 1, name: 'Generelt' });
       go(/^Beta-funksjoner ?\(2 slått på\)$/);
       await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
       expect(document.querySelector('.uib-settings-count')?.textContent).toContain(
-        '2 av 3 slått på',
+        '2 av 4 slått på',
       );
       expect(
         screen.getByRole<HTMLInputElement>('switch', { name: 'Tekniske detaljer' }).checked,
       ).toBe(false);
+      expect(screen.getByRole<HTMLInputElement>('switch', { name: 'Arbeidsfiler' }).checked).toBe(
+        false,
+      );
       expect(screen.getByRole('link', { name: 'Gi tilbakemelding' }).getAttribute('href')).toBe(
         '/tilbakemelding',
       );
@@ -1869,11 +1872,12 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
         false,
         false,
         false,
+        false,
       ]);
       expect(within(settingsNav()).getByRole('button', { name: 'Beta-funksjoner' })).toBeTruthy();
     });
 
-    it('lists only genki’s «Tekniske detaljer» when the profile offers a trial with the same id', async () => {
+    it('lists only genki’s «Tekniske detaljer» and «Arbeidsfiler» when the profile offers trials with the same ids', async () => {
       history.replaceState(null, '', '/#innstillinger');
       render(
         <Assistant
@@ -1883,7 +1887,10 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
           tenant="digdir"
           profile={{
             ...settingsProfile,
-            experiments: [{ id: 'technical-details', title: 'Rammene' }],
+            experiments: [
+              { id: 'technical-details', title: 'Rammene' },
+              { id: 'work-files', title: 'Filene' },
+            ],
           }}
           storage={storage}
           threadInUrl
@@ -1894,9 +1901,11 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       await screen.findByRole('heading', { level: 1, name: 'Generelt' });
       go(/^Beta-funksjoner/);
       await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
-      expect(screen.getAllByRole('switch')).toHaveLength(1);
+      expect(screen.getAllByRole('switch')).toHaveLength(2);
       expect(screen.getByRole('switch', { name: 'Tekniske detaljer' })).toBeTruthy();
+      expect(screen.getByRole('switch', { name: 'Arbeidsfiler' })).toBeTruthy();
       expect(screen.queryByText('Rammene')).toBeNull();
+      expect(screen.queryByText('Filene')).toBeNull();
     });
 
     it('ends «Generelt» and «Beta-funksjoner» with the profile’s note, not the pages kept outside the browser', async () => {

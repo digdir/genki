@@ -140,6 +140,16 @@
                 <strong>In scope, open or folded:</strong> the count, and the documents with a tick
                 each where the host has them.
               </li>
+              <li>
+                <strong>Arbeidsfiler, empty:</strong> the heading, the lead, and «Du har ingen
+                arbeidsfiler ennå. Tabeller og figurer assistenten lager for deg i trådene, kommer
+                her.» No search and no table.
+              </li>
+              <li>
+                <strong>Arbeidsfiler, with files:</strong> «Søk i arbeidsfilene» over a table of
+                Navn, Type, Brukt i and Endret, the newest first. A search that keeps none says
+                «Ingen arbeidsfiler passer med søket.»
+              </li>
             </ul>
           </div>
           <div>
@@ -202,6 +212,24 @@
                 <code>leftOut</code> and <code>maxLeftOut</code>, how many the reader has taken out
                 and the most they may.
               </li>
+              <li>
+                <code>WorkFiles</code>, «Arbeidsfiler»: <code>files</code>, the reader's work files,
+                newest first, undefined while they load; <code>failed</code> and
+                <code>onRetry</code> for «Prøv igjen»; <code>onOpen</code>, called with the file
+                whose name is clicked; <code>notes</code>, the place under the list where the notes
+                block goes once it is built; <code>now</code>, which «I dag» is reckoned from; and
+                <code>headingLevel</code>, 1 by default, 2 under a host's own title.
+              </li>
+              <li>
+                A work file is <code>id</code>, <code>name</code>, <code>kind</code> (table, figure
+                or note: «Tabell», «Figur», «Notat»), <code>usedIn</code>, the thread or project it
+                was made or used in, <code>changedAt</code> in milliseconds, and <code>href</code>,
+                where it opens; without one its name is a button.
+              </li>
+              <li>
+                <code>WorkFilesLink</code>: «Arbeidsfiler» in the side panel, with
+                <code>current</code>, <code>page</code> on the page, and <code>onOpen</code>.
+              </li>
             </ul>
             <h2>Where it goes</h2>
             <ul>
@@ -218,6 +246,15 @@
                 gives it the reader's kept documents: in the filter above «Dokumentene som blir
                 med», or at the foot of the primary panel when there is no filter. A project's page
                 draws it as the project's «Egne dokumenter».
+              </li>
+              <li>
+                In the UI assembly, <code>WorkFiles</code> is a page of its own, opened by
+                <code>WorkFilesLink</code> over «Prosjekter» under «Ny tråd», while the reader has
+                the trial «Arbeidsfiler» on under «Beta-funksjoner». genki offers the trial where
+                the service has chat and threads; it is meant to become the default there. Its rows
+                come from the host's <code>workFiles</code> interface, which genki does not give
+                yet, so the page says the reader has none. «Dine dokumenter» is not on it: those are
+                files the reader uploaded, not files made in their work.
               </li>
             </ul>
             <h2>Related</h2>
@@ -452,6 +489,56 @@
                   <td><code>--ds-border-radius-xl</code></td>
                   <td>a type tag's corners</td>
                 </tr>
+                <tr>
+                  <td><code>--genai-documents-work-gap</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>the space between «Arbeidsfiler»'s parts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-documents-work-width</code></td>
+                  <td><code>60rem</code></td>
+                  <td>the page's widest</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-documents-work-padding</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>the page's padding</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-documents-work-lead-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>the space over the lead</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-documents-work-search-width</code></td>
+                  <td><code>26rem</code></td>
+                  <td>the search field's widest</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-documents-work-icon-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>the space after the side panel link's icon</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-documents-work-icon-size</code></td>
+                  <td><code>--ds-font-size-5</code></td>
+                  <td>the side panel link's icon</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-documents-work-link-padding-block</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>the side panel link's padding above and below</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-documents-work-link-padding-inline</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>the side panel link's padding at the sides</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-documents-work-link-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the side panel link's corners</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -588,6 +675,13 @@
                 dokument» when the page does not know it. A document marked for deletion is gone
                 from the next answer at once.
               </li>
+              <li>
+                <strong><code>WorkFiles</code>, «Arbeidsfiler»:</strong> the page, its empty,
+                loading and failed states, the search by name and the table, with the type «Notat»
+                ready for the notes block. Nothing gives it rows yet: listing the tables and figures
+                made in a reader's threads needs an interface in genki, and opening one needs a view
+                of its own on the page.
+              </li>
             </ul>
           </div>
           <div class="wide">
@@ -635,6 +729,14 @@
           <div class="wide open-questions">
             <h2>Open questions</h2>
             <ul>
+              <li>
+                Where should «Dine dokumenter» live in the long run, now that «Arbeidsfiler» has a
+                page of its own and keeps uploads out?
+              </li>
+              <li>
+                What makes a table or a figure a work file: every one the assistant draws, or only
+                those the reader keeps?
+              </li>
               <li>
                 «Lagret» follows the file's name, so another file with the same name also reads
                 «Lagret». Kept as is in genki#1171; a mark stored on the turn would need a new

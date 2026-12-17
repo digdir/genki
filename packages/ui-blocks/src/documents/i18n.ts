@@ -72,6 +72,25 @@ export const nbDocuments = defineNamespace({
   inScopeLeftOutMax:
     'Du har tatt ut {max} dokumenter, som er det meste. Huk av et igjen for å ta ut et annet.',
   pages: { one: '{count} side', other: '{count} sider' },
+  // «Arbeidsfiler»: what the reader made while working, apart from «Dine dokumenter» (uploads).
+  work: 'Arbeidsfiler',
+  workLead:
+    'Tabeller og figurer assistenten har laget for deg, og etter hvert notatene dine. Du kan åpne dem og jobbe videre med dem.',
+  workEmpty:
+    'Du har ingen arbeidsfiler ennå. Tabeller og figurer assistenten lager for deg i trådene, kommer her.',
+  workLoading: 'Henter arbeidsfilene',
+  workFailed: 'Vi fikk ikke hentet arbeidsfilene.',
+  workRetry: 'Prøv igjen',
+  workSearch: 'Søk i arbeidsfilene',
+  workNoMatch: 'Ingen arbeidsfiler passer med søket.',
+  workName: 'Navn',
+  workKind: 'Type',
+  workUsedIn: 'Brukt i',
+  workChanged: 'Endret',
+  workToday: 'I dag',
+  workKindTable: 'Tabell',
+  workKindFigure: 'Figur',
+  workKindNote: 'Notat',
 });
 
 export const enDocuments = {
@@ -141,6 +160,24 @@ export const enDocuments = {
   inScopeLeftOutMax:
     'You have left out {max} documents, which is the most. Tick one again to leave out another.',
   pages: { one: '{count} page', other: '{count} pages' },
+  work: 'Work files',
+  workLead:
+    'Tables and figures the assistant made for you, and in time your notes. You can open them and keep working on them.',
+  workEmpty:
+    'You have no work files yet. Tables and figures the assistant makes for you in your threads will show here.',
+  workLoading: 'Fetching your work files',
+  workFailed: 'We could not fetch your work files.',
+  workRetry: 'Try again',
+  workSearch: 'Search your work files',
+  workNoMatch: 'No work files match the search.',
+  workName: 'Name',
+  workKind: 'Type',
+  workUsedIn: 'Used in',
+  workChanged: 'Changed',
+  workToday: 'Today',
+  workKindTable: 'Table',
+  workKindFigure: 'Figure',
+  workKindNote: 'Note',
 } satisfies Translation<typeof nbDocuments>;
 
 /** The documents' own catalogue, with the collection's words, apart from the shared one. */

@@ -98,11 +98,11 @@
             <h2>Variants</h2>
             <ul>
               <li>
-                <code>Projects</code> (P1 to P3): «Prosjekter» in the side panel under «Ny tråd»,
-                which opens the projects page, then the reader's projects, each with a folder, and
-                «Nytt prosjekt» last. The project on screen, or «Nytt prosjekt» while its form is,
-                is marked. Without the projects from the host it is one link with a folder. The
-                folded panel has only «Ny tråd»: no «Prosjekter» folder.
+                <code>Projects</code>: «Prosjekter» in the side panel under «Ny tråd», one link with
+                a folder to the projects page, beside «Arbeidsfiler» where that is on (VS-2). It is
+                marked on the projects page, a project's page and the form. The panel lists no
+                projects and makes none: «Nytt prosjekt» is on the projects page. The folded panel
+                has only «Ny tråd»: no «Prosjekter» folder.
               </li>
               <li>
                 <code>ProjectList</code> («Prosjektene dine»): the projects page «Prosjekter» opens:
@@ -252,10 +252,8 @@
                 project is made.
               </li>
               <li>
-                <code>Projects</code>: <code>current</code>, <code>page</code> on the projects page;
-                <code>onOpen</code>; <code>projects</code>, the reader's projects, left out for the
-                link alone; <code>currentProjectId</code> and <code>newCurrent</code>, what is
-                marked; <code>onOpenProject</code> and <code>onNewProject</code>.
+                <code>Projects</code>: <code>current</code>, <code>page</code> on the projects page
+                or one of its projects; and <code>onOpen</code>.
               </li>
               <li>
                 <code>ProjectList</code>: <code>projects</code>, undefined while they load, each a
@@ -421,11 +419,6 @@
                   <td>gap between the projects page's heading and «Nytt prosjekt»</td>
                 </tr>
                 <tr>
-                  <td><code>--genai-projects-heading-size</code></td>
-                  <td><code>--ds-font-size-1</code></td>
-                  <td>«Prosjekter» over the projects in the side panel</td>
-                </tr>
-                <tr>
                   <td><code>--genai-projects-icon-color</code></td>
                   <td><code>--ds-color-neutral-text-subtle</code></td>
                   <td>the folder before «Prosjekter»</td>
@@ -441,27 +434,9 @@
                   <td>size of the folder</td>
                 </tr>
                 <tr>
-                  <td><code>--genai-projects-item-current-surface</code></td>
-                  <td><code>--ds-color-neutral-surface-active</code></td>
-                  <td>
-                    the project in the side panel that is on screen, and «Nytt prosjekt» while its
-                    form is
-                  </td>
-                </tr>
-                <tr>
                   <td><code>--genai-projects-item-padding-block</code></td>
                   <td><code>--ds-size-1</code></td>
-                  <td>padding above and below a project in the side panel</td>
-                </tr>
-                <tr>
-                  <td><code>--genai-projects-item-padding-inline</code></td>
-                  <td><code>--ds-size-2</code></td>
-                  <td>padding before and after a project in the side panel</td>
-                </tr>
-                <tr>
-                  <td><code>--genai-projects-item-radius</code></td>
-                  <td><code>--ds-border-radius-xl</code></td>
-                  <td>corners of a project in the side panel</td>
+                  <td>padding above and below a thread in the project form</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-lead-gap</code></td>
@@ -496,7 +471,7 @@
                 <tr>
                   <td><code>--genai-projects-list-gap</code></td>
                   <td><code>--ds-size-1</code></td>
-                  <td>gap between the projects in the side panel</td>
+                  <td>space above «Nytt prosjekt» in «Legg i prosjekt»</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-list-width</code></td>
@@ -617,10 +592,10 @@
                 don't change.
               </li>
               <li>
-                The newest board (P1 to P3, «Prosjektene dine») lists the projects under
-                «Prosjekter» in the side panel again, and keeps the cards page, so the projects are
-                one click away and the goals are on the cards. It replaces the left panel board's
-                single link (V1, V3).
+                The P1 to P3 boards listed the projects under «Prosjekter» in the side panel, with
+                «Nytt prosjekt» last. The side panel board (VS-2, VS-3) goes back to one link, as
+                «Arbeidsfiler» beside it is: the panel stays short, and a project is made where the
+                projects are, on the projects page.
               </li>
               <li>
                 A chunk carries one scope, so a project's documents are kept documents of their own,
