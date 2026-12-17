@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import {
   blockCatalogue,
   fromTemplate,
+  turnOff,
   type AssistantLayout,
   type ModelRow,
   type PlacedBlock,
@@ -172,28 +173,28 @@ describe('the block registry', () => {
   it('draws a placeholder in the primary panel for a ref this host has no component for, also without one', async () => {
     draw(
       withEntry(fromTemplate('chat-only').layout, 'primary', {
-        block: 'notes',
-        ref: '991825827/notes@1',
+        block: 'kart',
+        ref: '991825827/kart@1',
       }),
     );
 
     const panel = await screen.findByRole('navigation', { hidden: true });
     expect(
-      within(panel).getByText('Denne verten har ingen innebygd blokk for 991825827/notes@1.'),
+      within(panel).getByText('Denne verten har ingen innebygd blokk for 991825827/kart@1.'),
     ).toBeTruthy();
   });
 
   it("draws a placeholder under the primary panel's blocks for a ref this host has no component for", async () => {
     draw(
       withEntry(fromTemplate('knowledge-assistant').layout, 'primary', {
-        block: 'notes',
-        ref: '991825827/notes@1',
+        block: 'kart',
+        ref: '991825827/kart@1',
       }),
     );
 
     const panel = await screen.findByRole('navigation', { hidden: true });
     expect(
-      within(panel).getByText('Denne verten har ingen innebygd blokk for 991825827/notes@1.'),
+      within(panel).getByText('Denne verten har ingen innebygd blokk for 991825827/kart@1.'),
     ).toBeTruthy();
     expect(within(panel).getAllByText('Filtrering').length).toBeGreaterThan(0);
   });
@@ -439,7 +440,8 @@ describe('the block registry', () => {
       render(
         <Assistant
           api={sourced}
-          layout={withEntry(fromTemplate('knowledge-assistant-next').layout, 'main', {
+          // Without Notater: Kilder and Dokumentvisning are the panel's two tools, as tabs.
+          layout={withEntry(turnOff(fromTemplate('knowledge-assistant-next'), 'notes').layout, 'main', {
             block: 'ref',
             ref,
           })}

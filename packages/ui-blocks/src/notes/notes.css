@@ -1,0 +1,115 @@
+/* After Designsystemet's layers, every token read through a --genai-notes-* variable. */
+@layer ds.theme, ds.base, ds.components, genai.components;
+
+@layer genai.components {
+  .uib-notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-notes-gap, var(--ds-size-3));
+  }
+
+  .uib-notes-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--genai-notes-actions-gap, var(--ds-size-2));
+  }
+
+  .uib-notes-hint,
+  .uib-notes-empty {
+    margin: 0;
+    color: var(--genai-notes-quiet-color, var(--ds-color-text-subtle));
+  }
+
+  /* A writing surface, quieter than the answer: no card, a thin border to show where to write. */
+  .uib-notes-editor {
+    min-block-size: var(--genai-notes-editor-min-block-size, 12rem);
+    padding: var(--genai-notes-editor-padding, var(--ds-size-3));
+    border: var(--genai-notes-border-width, var(--ds-border-width-default)) solid
+      var(--genai-notes-border-color, var(--ds-color-border-subtle));
+    border-radius: var(--genai-notes-editor-radius, var(--ds-border-radius-md));
+    background: var(--genai-notes-editor-background, var(--ds-color-background-default));
+    overflow-wrap: anywhere;
+  }
+
+  .uib-notes-editor:focus-visible {
+    outline: var(--genai-notes-focus-width, var(--ds-border-width-focus)) solid
+      var(--genai-notes-focus-color, var(--ds-color-focus-outer));
+  }
+
+  .uib-notes-editor > :first-child,
+  .uib-notes-editor > section:first-child > :first-child {
+    margin-block-start: 0;
+  }
+
+  .uib-notes-editor :is(p, ul, ol, blockquote, pre, h2, h3, h4) {
+    margin-block: 0 var(--genai-notes-block-gap, var(--ds-size-2));
+  }
+
+  .uib-notes-editor h2 {
+    font-size: var(--genai-notes-heading-large-size, var(--ds-font-size-5));
+  }
+
+  .uib-notes-editor h3 {
+    font-size: var(--genai-notes-heading-medium-size, var(--ds-font-size-4));
+  }
+
+  .uib-notes-editor h4 {
+    font-size: var(--genai-notes-heading-small-size, var(--ds-font-size-3));
+  }
+
+  .uib-notes-editor blockquote {
+    margin-inline: 0;
+    padding-inline-start: var(--genai-notes-quote-indent, var(--ds-size-3));
+    border-inline-start: var(--genai-notes-quote-rule, var(--ds-border-width-focus)) solid
+      var(--genai-notes-border-color, var(--ds-color-border-subtle));
+  }
+
+  .uib-notes-editor hr {
+    border: 0;
+    border-block-start: var(--genai-notes-border-width, var(--ds-border-width-default)) solid
+      var(--genai-notes-border-color, var(--ds-color-border-subtle));
+  }
+
+  /* The note's footnotes, drawn as the answer's: a small number in a round mark. */
+  .uib-notes-editor sup[data-source] {
+    display: inline-block;
+    min-inline-size: var(--genai-notes-mark-size, 1.25em);
+    margin-inline: var(--genai-notes-mark-margin, var(--ds-size-1));
+    padding-inline: var(--genai-notes-mark-padding, var(--ds-size-1));
+    border-radius: var(--genai-notes-mark-radius, var(--ds-border-radius-full));
+    background: var(--genai-notes-mark-background, var(--ds-color-surface-tinted));
+    color: var(--genai-notes-quiet-color, var(--ds-color-text-subtle));
+    font-size: var(--genai-notes-mark-font-size, var(--ds-font-size-1));
+    text-align: center;
+    user-select: all;
+  }
+
+  .uib-notes-sources {
+    padding-block-start: var(--genai-notes-gap, var(--ds-size-3));
+    border-block-start: var(--genai-notes-border-width, var(--ds-border-width-default)) solid
+      var(--genai-notes-border-color, var(--ds-color-border-subtle));
+  }
+
+  .uib-notes-source-list {
+    margin-block-start: var(--genai-notes-actions-gap, var(--ds-size-2));
+    color: var(--genai-notes-quiet-color, var(--ds-color-text-subtle));
+  }
+
+  /* «Legg til i notat», over the page under the chosen text, its right edge at the text's end. */
+  .uib-add-to-note {
+    position: fixed;
+    z-index: var(--genai-notes-add-layer, 1000);
+    translate: -100% 0;
+    border-radius: var(--genai-notes-editor-radius, var(--ds-border-radius-md));
+    box-shadow: var(--genai-notes-add-shadow, var(--ds-shadow-md));
+  }
+}
+
+/* What the reader has brought into the note, in the answer, and the one «Vis i svaret» found. */
+::highlight(uib-noted) {
+  background-color: var(--genai-notes-noted, var(--ds-color-warning-surface-tinted));
+}
+
+::highlight(uib-noted-shown) {
+  background-color: var(--genai-notes-noted-shown, var(--ds-color-warning-surface-active));
+}

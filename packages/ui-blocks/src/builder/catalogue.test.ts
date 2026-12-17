@@ -193,10 +193,9 @@ describe('the block catalogue', () => {
     expect(settings?.slot).toBe('foot');
   });
 
-  it('marks Notes as not built', () => {
-    expect(blockCatalogue.filter((s) => s.status === 'planned').map((s) => s.id)).toEqual([
-      'notes',
-    ]);
+  it('has every block built, Notes last of them', () => {
+    expect(blockCatalogue.filter((s) => s.status === 'planned').map((s) => s.id)).toEqual([]);
+    expect(blockSpec('notes')).toMatchObject({ status: 'built', zones: ['secondary'] });
   });
 
   it('puts Projects first in the primary panel, above Threads', () => {

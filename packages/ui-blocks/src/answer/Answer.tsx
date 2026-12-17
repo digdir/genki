@@ -2,7 +2,15 @@ import { Button, Card, Link, Paragraph, Skeleton, Spinner } from '@digdir/design
 import type { Figure } from '@genai/contracts/figures';
 import { useFormat } from '@genai/i18n/react';
 import { ArrowsCirclepathIcon, InformationSquareIcon } from '@navikt/aksel-icons';
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import {
   Markdown,
   type CiteRenderer,
@@ -10,6 +18,10 @@ import {
   type TableFacts,
 } from '../markdown/Markdown.js';
 import { AnswerFigure, type FigureCellSources } from '../figure/Figure.js';
+import { AddToNote } from '../notes/AddToNote.js';
+import { noteExcerpt } from '../notes/excerpt.js';
+import { flashNoted, markNoted, quoteRanges } from '../notes/highlight.js';
+import type { NoteExcerpt, NoteSource } from '../notes/model.js';
 import { documentKeys, readingOrder } from '../sources/pairing.js';
 import { distinctNames, isOwn } from '../sources/Sources.js';
 import type { SourceDocument, SourceTarget } from '../sources/types.js';
@@ -133,6 +145,15 @@ export interface AnswerProps {
   headingLevel?: 2 | 3 | 4 | undefined;
   /** Designsystemet's `data-color` for the card, set only when given. */
   color?: string | undefined;
+  /**
+   * Offers «Legg til i notat» under text the reader chooses in the finished answer: the text, with
+   * the documents its footnotes cite, or the footnote that ends its sentence.
+   */
+  onAddToNote?: ((excerpt: NoteExcerpt) => void) | undefined;
+  /** Text the reader has brought into a note, marked in the answer. */
+  noted?: readonly string[] | undefined;
+  /** Text to scroll to and mark for a moment, as the note's «Vis i svaret»; a new object each time. */
+  reveal?: { text: string } | undefined;
   variant?: 'card' | 'plain' | undefined;
   className?: string | undefined;
 }
@@ -224,7 +245,7 @@ const Footnote = ({
   footnotes,
   current,
 }: FootnoteProps) => (
-  <sup className="uib-answer-footnote">
+  <sup className="uib-answer-footnote" data-citation={citation}>
     {href === undefined && onOpen === undefined ? (
       <span
         id={id}
@@ -335,6 +356,9 @@ export const Answer = ({
   color,
   variant = 'card',
   className,
+  onAddToNote,
+  noted,
+  reveal,
 }: AnswerProps) => {
   const t = useT();
   const f = useFormat();
@@ -614,6 +638,50 @@ export const Answer = ({
     [plain, sources, pairing, documentFootnotes, numberEachFootnote],
   );
 
+  // The document a footnote cites, as a note keeps it: keyed by the document, not by this answer,
+  // so the same document from two answers is one source in the note.
+  const noteSourceOf = (citation: number): NoteSource | undefined => {
+    const item = pairing.targets[citation];
+    if (item === undefined) return undefined;
+    const at = byExcerpt ? documentOf(item) : keys.indexOf(item);
+    const source = at === undefined || at < 0 ? undefined : sources?.[at];
+    if (!source || at === undefined) return undefined;
+    const excerpt = byExcerpt ? source.excerpts.find((e) => e.chunkId === item) : undefined;
+    const year = source.publishedAt ? new Date(source.publishedAt).getUTCFullYear() : Number.NaN;
+    const url = source.url?.trim();
+    return {
+      key: source.documentId ?? url ?? source.title ?? keys[at] ?? item,
+      title: names[at] ?? source.title ?? '',
+      ...(Number.isNaN(year) ? {} : { year }),
+      ...(source.publisher ? { publisher: source.publisher } : {}),
+      ...(url && /^https?:\/\//i.test(url) ? { url } : {}),
+      pages:
+        excerpt?.page === undefined
+          ? []
+          : [[excerpt.page, Math.max(excerpt.page, excerpt.pageEnd ?? excerpt.page)]],
+    };
+  };
+  const body = useRef<HTMLDivElement>(null);
+  const textRoot = useCallback(() => body.current?.querySelector('.uib-answer-text'), []);
+  // What the reader brought into a note, marked where it stands in the answer.
+  useEffect(() => {
+    const root = textRoot();
+    if (!root || !noted?.length) return;
+    return markNoted(root, quoteRanges(root, noted));
+  }, [noted, text, status, textRoot]);
+  // «Vis i svaret»: the text in view, marked more strongly for a moment.
+  useEffect(() => {
+    const root = textRoot();
+    if (!root || !reveal) return;
+    const [range] = quoteRanges(root, [reveal.text]);
+    if (!range) return;
+    range.startContainer.parentElement?.scrollIntoView?.({
+      behavior: stillMotion() ? 'auto' : 'smooth',
+      block: 'center',
+    });
+    flashNoted(range);
+  }, [reveal, textRoot]);
+
   const told =
     failed && failure ? failureText(t, failure, assistantName ?? t('answer.assistant')) : undefined;
   const again =
@@ -634,7 +702,7 @@ export const Answer = ({
       // Not `data-variant`, which is the card's own (`default`, `tinted`).
       data-plain={plain || undefined}
     >
-      <Card.Block className="uib-answer-body">
+      <Card.Block ref={body} className="uib-answer-body">
         <span className="ds-sr-only">
           {assistantName ? t('answer.said', { name: assistantName }) : t('answer.saidUnnamed')}
         </span>
@@ -666,6 +734,16 @@ export const Answer = ({
             highlight={highlight}
           />
         )}
+        {onAddToNote && complete && !empty && !noAnswer ? (
+          <AddToNote
+            within={textRoot}
+            onAdd={(range) => {
+              const root = textRoot();
+              const excerpt = root ? noteExcerpt(range, root, noteSourceOf) : undefined;
+              if (excerpt) onAddToNote(excerpt);
+            }}
+          />
+        ) : null}
         {/* The app's live region says it in words, so this line is for the eye. */}
         {streaming && !empty ? (
           <p aria-hidden="true" className="uib-answer-writing">

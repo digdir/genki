@@ -33,6 +33,10 @@ import {
   targetPosition,
   zoneOf,
   zonesOf,
+  addExcerpt,
+  currentNote,
+  readBook,
+  withNote,
   type AssistantLayout,
   type BlockId,
   type Channel,
@@ -52,6 +56,10 @@ import {
   type FilterSelection,
   type ModelRow,
   type Need,
+  type Note,
+  type NoteBook,
+  type NoteExcerpt,
+  type NoteOrigin,
   type OwnDocument,
   type ProjectDraft,
   type ProjectItem,
@@ -2202,9 +2210,57 @@ export const useAssistant = ({
   // Without Innstillinger, the setup's level stands.
   const level = (settingsOn ? chosenLevel : undefined) ?? defaultLevel;
 
+  // ── Notes ──
+  // The reader's note, across threads: kept in this browser for whoever is signed in, so another
+  // person on the same machine does not see it. Nothing past the page without storage.
+  const notesOn = has('notes');
+  const [noteBook, setNoteBook] = useStoredValue<NoteBook>(
+    storage,
+    draftOwner ? `notes.${draftOwner}` : 'notes',
+    readBook,
+  );
+  const note = currentNote(noteBook);
+  const latestBook = useRef(noteBook);
+  latestBook.current = noteBook;
+  const [noteReveal, setNoteReveal] = useState<{ turnId: string; text: string }>();
+  // Per answer, the text brought from it: the same arrays while the note's origins stand.
+  const notedByTurn = useMemo(() => {
+    const byTurn = new Map<string, string[]>();
+    for (const origin of note.origins)
+      byTurn.set(origin.turnId, [...(byTurn.get(origin.turnId) ?? []), origin.text]);
+    return byTurn;
+  }, [note.origins]);
+  const notes = notesOn
+    ? {
+        note,
+        change: (next: Note) => setNoteBook(withNote(latestBook.current, next)),
+        add: (turnId: string, excerpt: NoteExcerpt) => {
+          const book = latestBook.current;
+          setNoteBook(
+            withNote(
+              book,
+              addExcerpt(currentNote(book), excerpt, {
+                turnId,
+                ...(currentId ? { threadId: currentId } : {}),
+              }),
+            ),
+          );
+          setTool('notes');
+        },
+        noted: (turnId: string) => notedByTurn.get(turnId),
+        // «Vis i svaret»: to its thread when it is another, then the text in view.
+        show: (origin: NoteOrigin) => {
+          if (origin.threadId && origin.threadId !== currentId) go(origin.threadId);
+          setNoteReveal({ turnId: origin.turnId, text: origin.text });
+        },
+        reveal: noteReveal,
+      }
+    : undefined;
+
   return {
     // what is placed
     layout,
+    notes,
     // The layout's look: `next` draws the dev boards' frame, titles and profile menu.
     look,
     facts,

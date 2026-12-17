@@ -132,7 +132,7 @@ describe('the layout rules', () => {
     expect(placeIn(empty, 'sources', 'main')).toBe(empty);
   });
 
-  it('starts from every built block in its default zone, and none that is not built', () => {
+  it('starts from every built block in its default zone', () => {
     expect(blocksIn(defaultLayout, 'primary')).toEqual([
       'projects',
       'threads',
@@ -140,7 +140,7 @@ describe('the layout rules', () => {
       'settings',
     ]);
     expect(blocksIn(defaultLayout, 'main')).toEqual(['approach', 'chat']);
-    expect(blocksIn(defaultLayout, 'secondary')).toEqual(['sources', 'document-view']);
+    expect(blocksIn(defaultLayout, 'secondary')).toEqual(['sources', 'document-view', 'notes']);
   });
 });
 
@@ -346,8 +346,8 @@ describe('the checks on a layout (V2-0006)', () => {
     ).toContainEqual({ rule: 'placed-twice', block: 'chat' });
   });
 
-  it('finds a block that is not built yet', () => {
-    expect(layoutProblems(layout({ secondary: [{ block: 'notes' }] }))).toContainEqual({
+  it('finds no unbuilt block in a layout with Notes, now that every block is built', () => {
+    expect(layoutProblems(layout({ secondary: [{ block: 'notes' }] }))).not.toContainEqual({
       rule: 'not-built',
       block: 'notes',
     });

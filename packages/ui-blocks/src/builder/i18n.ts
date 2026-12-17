@@ -26,7 +26,7 @@ export const nbBuilder = defineNamespace({
   documentView: 'Dokumentvisning',
   documentViewHelp: 'Dokumentet åpnet på utdraget svaret bygger på',
   notes: 'Notater',
-  notesHelp: 'Hent inn utdrag og skriv med kildene på slep',
+  notesHelp: 'Legg tekst fra svarene i et notat, med kildene, og skriv videre i det',
 
   chatFootnotes: 'Fotnoter',
   chatFootnotesHelp:
@@ -133,7 +133,7 @@ export const enBuilder = {
   documentView: 'Document view',
   documentViewHelp: 'The document opened at the excerpt the answer builds on',
   notes: 'Notes',
-  notesHelp: 'Collect excerpts and write with the sources in tow',
+  notesHelp: 'Add text from the answers to a note, with its sources, and keep writing in it',
 
   chatFootnotes: 'Footnotes',
   chatFootnotesHelp:

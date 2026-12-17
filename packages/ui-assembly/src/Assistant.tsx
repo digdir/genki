@@ -31,6 +31,7 @@ import {
   Shell,
   ShellProfile,
   ShellTools,
+  Notes,
   SignedIn,
   Sources,
   Suggestions,
@@ -50,6 +51,7 @@ import {
   type BlockId,
   type AnswerFeedbackStatus,
   type ConversationAnswer,
+  type NoteExcerpt,
   type SettingsPageId,
   type ShellPanel,
   type ShellProfileProps,
@@ -756,6 +758,14 @@ const AssistantLayout = ({
                         : {}),
                     }
                   : {}),
+              }
+            : {})}
+          {...(a.notes
+            ? {
+                onAddToNote: (turn: ConversationAnswer, excerpt: NoteExcerpt) =>
+                  a.notes?.add(turn.id, excerpt),
+                noted: (turn: ConversationAnswer) => a.notes?.noted(turn.id),
+                reveal: a.notes.reveal,
               }
             : {})}
           onRegenerate={(turn, question) => {
@@ -1475,6 +1485,18 @@ const AssistantLayout = ({
     ...(approachTool ? { approach: approachPanel } : {}),
     ...(chatZone === 'secondary' ? { chat: chat(true, false) } : {}),
     ...(sourcesOn ? { sources: sourcesView(false) } : {}),
+    ...(a.notes
+      ? {
+          notes: (
+            <Notes
+              note={a.notes.note}
+              onChange={a.notes.change}
+              onShowOrigin={chatZone ? a.notes.show : undefined}
+              headingLevel={3}
+            />
+          ),
+        }
+      : {}),
     ...(a.documentZone === 'secondary'
       ? {
           'document-view': (
