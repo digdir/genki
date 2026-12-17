@@ -455,6 +455,31 @@ describe('the sources of the whole thread in Kilder (dev-kilder-hoyre-h1b)', () 
     expect(document.querySelector('.uib-sources-document')).not.toBeNull();
   });
 
+  it('draws no answer pager in the tool for a document the shown answer cites nowhere', () => {
+    const first = { question: 'Hva?', sources: [r2021], citations: cite('kudos::2021-1') };
+    const asked = { question: 'Og?', sources: [r2021, r2023], citations: cite('kudos::2021-1') };
+    render(
+      <Sources
+        variant="tool"
+        title={false}
+        disclaimer={false}
+        sources={asked.sources}
+        citations={asked.citations}
+        answerStatus="complete"
+        thread={[first, asked]}
+        answerIndex={1}
+        answerCount={2}
+        onAnswerChange={() => {}}
+        footnote={undefined}
+        onFootnoteChange={() => {}}
+        target={{ documentId: 'kudos::2023' }}
+      />,
+    );
+    expect(document.querySelector('.uib-sources-document')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forrige svar' })).toBeNull();
+    expect(screen.queryByText('Kilder til svar 2 av 2')).toBeNull();
+  });
+
   it('opens a row of another answer at that answer, and steps across the answers', () => {
     render(<ThreadHost />);
     fireEvent.click(screen.getByRole('radio', { name: 'Hele tråden' }));

@@ -1382,7 +1382,7 @@ export const useAssistant = ({
         : undefined,
     [activeAnswer, footnotes],
   );
-  const answered = useMemo(() => turns.filter((t) => t.answer), [turns]);
+  const answered = useMemo(() => namedTurns.filter((t) => t.answer), [namedTurns]);
   const shownIndex = Math.max(
     0,
     answered.findIndex((t) => t.id === active?.id),

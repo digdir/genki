@@ -1301,7 +1301,9 @@ export const Sources = ({
       : undefined;
   // The thread in the tool: every answer's excerpts, the shown one's from the sources passed now.
   const threadView = threadable && !askedUncited;
-  const stepping = !threadView && onAnswerChange !== undefined && answerCount > 1;
+  // The tool steps through the answers in its thread view only, never with the old pager.
+  const stepping =
+    !threadView && variant !== 'tool' && onAnswerChange !== undefined && answerCount > 1;
   const back: ItemProps['back'] =
     onShowUse || citationHref
       ? {
