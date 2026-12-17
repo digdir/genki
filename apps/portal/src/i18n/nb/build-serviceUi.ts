@@ -62,7 +62,7 @@ export const serviceUi = {
     residencyEu: 'EU/EØS',
     residencyGlobal: 'global region, kan være utenfor EU/EØS',
     notAvailable: 'Ikke tilgjengelig',
-    needsYou: 'Trenger deg nå',
+    needsYou: 'Det som trenger din oppmerksomhet',
     costAtLeast: 'minst {cost}',
     selectedOnly: {
       one: 'Bare utvalgte: {count} person',
