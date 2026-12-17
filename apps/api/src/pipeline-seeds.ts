@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { platformScope } from './config-store.js';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
-import { pipelineSpec, type IngestionService } from './ingestion.js';
+import { pipelineSpec, type IngestionService, type Pipeline } from './ingestion.js';
 
 export const pipelineSeedActor = 'platform:seed';
 
@@ -39,7 +39,22 @@ export type PipelineSeedOutcome = {
   errors?: { path: string; message: string }[];
 };
 
-type Pipelines = Pick<IngestionService, 'get' | 'save'>;
+type Pipelines = Pick<IngestionService, 'get' | 'save' | 'versions'>;
+
+const withoutEnabled = (spec: object) => {
+  const rest: Record<string, unknown> = { ...spec };
+  delete rest.enabled;
+  return rest;
+};
+
+/** Whether a person changed more than enabled since the seed last wrote it (issue 1436). */
+const changedByHand = async (ingestion: Pipelines, current: Pipeline) => {
+  if (current.by === pipelineSeedActor) return false;
+  const seeded = (await ingestion.versions(platformScope, current.dataset, current.id))
+    .filter((v) => v.by === pipelineSeedActor && !v.deleted)
+    .at(-1);
+  return !seeded || !isDeepStrictEqual(withoutEnabled(seeded.spec), withoutEnabled(current.spec));
+};
 
 export const seedPipelines = async (
   ingestion: Pipelines,
@@ -49,11 +64,13 @@ export const seedPipelines = async (
   const outcomes: PipelineSeedOutcome[] = [];
   for (const seed of seeds) {
     const current = await ingestion.get(platformScope, seed.dataset, seed.id);
-    if (current && isDeepStrictEqual(current.spec, seed.spec)) {
+    // A pipeline that exists keeps whether it is on: turning it off or on is the owner's.
+    const spec = current ? { ...seed.spec, enabled: current.spec.enabled } : seed.spec;
+    if (current && isDeepStrictEqual(current.spec, spec)) {
       outcomes.push({ dataset: seed.dataset, id: seed.id, state: 'present' });
       continue;
     }
-    if (current && current.by !== pipelineSeedActor) {
+    if (current && (await changedByHand(ingestion, current))) {
       outcomes.push({ dataset: seed.dataset, id: seed.id, state: 'kept' });
       continue;
     }
@@ -61,7 +78,7 @@ export const seedPipelines = async (
       scope: platformScope,
       dataset: seed.dataset,
       id: seed.id,
-      spec: seed.spec,
+      spec,
       by: pipelineSeedActor,
       reason,
       ...(current ? { ifVersion: current.version } : {}),

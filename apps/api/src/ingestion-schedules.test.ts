@@ -23,7 +23,7 @@ const boot = (clock: { now: Date }, store = new InMemoryConfigEntryStore()) => {
   return { service, backend, executions, store };
 };
 
-const save = async (service: IngestionService, schedule: string) => {
+const save = async (service: IngestionService, schedule: string, enabled = true) => {
   const saved = await service.save({
     scope: tenant,
     dataset,
@@ -33,6 +33,7 @@ const save = async (service: IngestionService, schedule: string) => {
       source: { kind: 'website', sitemap: 'https://www.digdir.no/sitemap.xml' },
       chunking: { minimumLength: 1 },
       schedule,
+      enabled,
     },
     by: 'kari',
     reason: 'Test',
@@ -107,5 +108,39 @@ describe('scheduled ingestion', () => {
     expect(await executions.list(dataset, 'nettsider')).toEqual([
       expect.objectContaining({ status: 'failed', error: 'the dataset is gone' }),
     ]);
+  });
+
+  it('a daily pipeline turned back on runs at its next scheduled slot, not at once', async () => {
+    const clock = { now: new Date('2026-10-07T10:00:00Z') };
+    const { service, backend } = boot(clock);
+    await save(service, 'daily');
+    clock.now = new Date('2026-10-08T01:00:30Z');
+    expect(await service.runDue(() => target, 'platform')).toHaveLength(1);
+
+    clock.now = new Date('2026-10-08T09:00:00Z');
+    await save(service, 'daily', false);
+    clock.now = new Date('2026-10-09T01:00:30Z');
+    expect(await service.runDue(() => target, 'platform')).toEqual([]);
+
+    clock.now = new Date('2026-10-11T13:00:00Z');
+    const resumed = await save(service, 'daily');
+    expect(await service.nextRunAt(tenant, resumed)).toBe('2026-10-12T01:00:00.000Z');
+    clock.now = new Date('2026-10-11T13:01:00Z');
+    expect(await service.runDue(() => target, 'platform')).toEqual([]);
+
+    clock.now = new Date('2026-10-12T01:00:30Z');
+    expect(await service.runDue(() => target, 'platform')).toHaveLength(1);
+    expect(backend.jobs).toHaveLength(2);
+  });
+
+  it('a missed slot stays due after a save that does not turn the pipeline on', async () => {
+    const clock = { now: new Date('2026-10-07T10:00:00Z') };
+    const { service } = boot(clock);
+    await save(service, 'daily');
+    clock.now = new Date('2026-10-08T01:00:30Z');
+    expect(await service.runDue(() => target, 'platform')).toHaveLength(1);
+    clock.now = new Date('2026-10-09T01:30:00Z');
+    const edited = await save(service, 'daily');
+    expect(await service.nextRunAt(tenant, edited)).toBe('2026-10-09T01:00:00.000Z');
   });
 });

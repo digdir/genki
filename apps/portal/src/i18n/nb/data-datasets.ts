@@ -29,6 +29,7 @@ export const datasets = defineNamespace({
   statusFailed: 'Feilet',
   statusRunning: 'Innlesing pågår',
   statusNotRead: 'Ikke lest inn',
+  statusPaused: 'Satt på pause',
   statusExternal: 'Delt, lest inn utenfor plattformen',
   sourceExternal: '{endpoint}, samling {collection}',
   lastExternal: 'Ukjent, utenfor plattformen',
@@ -265,6 +266,12 @@ export const datasets = defineNamespace({
   scheduleLineDaily: 'Dokumentsamlingen leses inn på nytt hver natt.',
   scheduleLineWeekly: 'Dokumentsamlingen leses inn på nytt hver uke, natt til mandag.',
   scheduleLineManual: 'Dokumentsamlingen leses bare inn når noen ber om det.',
+  scheduleLinePaused:
+    'Innlesingen er satt på pause. Dokumentsamlingen leses ikke inn før innlesingen slås på igjen.',
+  ingestionOn: 'Innlesing på',
+  ingestionOnHelp:
+    'Slått av leses dokumentsamlingen ikke inn, verken etter planen eller når noen ber om det, og dokumentene blir liggende. Slått på igjen leses den inn ved neste planlagte tidspunkt.',
+  turnOnInSettings: 'Slå den på under Innstillinger',
   scheduleLineUpload:
     'Dokumentsamlingen leses inn når noen ber om det, for eksempel etter at dere har lastet opp filer. Ligger den på kunnskapsserveren og er lest inn én gang, leses opplastede filer inn med en gang.',
   nextRunAt: 'Neste innlesing: {when}.',

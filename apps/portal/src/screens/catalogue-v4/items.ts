@@ -117,6 +117,7 @@ const datasetItems = (
       owner: own ? 'own' : digdir ? 'digdir' : 'other',
       ownerName: own ? tenantName : digdir ? 'Digdir' : (d.owner?.name ?? ''),
       version: 1,
+      ...(d.state === 'paused' ? { status: 'paused' as Status } : {}),
       usedIn: (d.usedBy ?? [])
         .filter((u) => u.kind === 'service')
         .map((u) => ({ id: u.id, name: u.name, href: serviceHref(u.id, 'omrade-sources') })),

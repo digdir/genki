@@ -371,6 +371,8 @@ const kind = 'ingestion-pipeline';
 /** Why a saved pipeline on the knowledge database keeps its chunking (issue 139). */
 export const chunkingLockMessage =
   "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with";
+/** Why a pipeline that is off starts no run; the pipelines list says it before anyone asks (issue 1436). */
+export const pipelineOffMessage = 'the pipeline is turned off';
 const scheduleKind = 'ingestion-schedule';
 const deleteHoldKind = 'dataset-delete';
 const scheduleActor = 'platform:ingestion-schedule';
@@ -954,7 +956,7 @@ export class IngestionService {
         errors: [{ path: 'backend', message: status.reason ?? 'ingestion is not available' }],
       };
     if (!input.pipeline.spec.enabled)
-      return { ok: false, errors: [{ path: 'enabled', message: 'the pipeline is turned off' }] };
+      return { ok: false, errors: [{ path: 'enabled', message: pipelineOffMessage }] };
     const jobs = this.options.jobs;
     if (jobs?.runsAsJobs(input.pipeline.dataset)) {
       const now = this.#now();
@@ -1202,8 +1204,22 @@ export class IngestionService {
     const fired = (await this.options.store.history(scheduleKind, scope, scheduleId(pipeline))).at(
       -1,
     );
-    const base = (fired?.spec as { firedAt?: string } | undefined)?.firedAt ?? pipeline.at;
+    const firedAt = (fired?.spec as { firedAt?: string } | undefined)?.firedAt ?? pipeline.at;
+    // Turned back on after its last firing, a pipeline counts from that moment (issue 1436).
+    const turnedOn = pipeline.at > firedAt ? await this.#turnedOnAt(scope, pipeline) : undefined;
+    const base = turnedOn && turnedOn > firedAt ? turnedOn : firedAt;
     return nextRun(parseCron(scheduleCron[schedule]), new Date(base)).toISOString();
+  }
+
+  /** When the pipeline's latest stretch of enabled versions began, if one before it was off. */
+  async #turnedOnAt(scope: string, pipeline: Pipeline): Promise<string | undefined> {
+    const versions = await this.options.store.history(kind, scope, scheduleId(pipeline));
+    let since: string | undefined;
+    for (const version of [...versions].reverse()) {
+      if (version.deleted || (version.spec as PipelineSpec).enabled === false) return since;
+      since = version.at;
+    }
+    return undefined;
   }
 
   async runDue(
