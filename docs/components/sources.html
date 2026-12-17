@@ -1129,6 +1129,14 @@
                 www.stortinget.no. The committee's «vedtak:» stays text, not a heading, so the
                 proposed decision is in the same excerpt as the recommendation it ends (#1322).
               </li>
+              <li>
+                The EØS notes on regjeringen.no print their CELEX number, ministry and EEA stage on
+                the page, not in meta tags, so <code>digdir/eea-notes</code> reads them from the
+                page's labels and its selected stage. A fill read about 9,550 note pages and then
+                got <code>403</code> from the site's Cloudflare on every request; website fills sent
+                no User-Agent then. Every request through the website guard now names genki, and a
+                robots.txt group for <code>genki</code> sets its Crawl-delay (#1307).
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
@@ -1150,6 +1158,11 @@
               <li>
                 A Stortinget excerpt opens its innstilling's page at the top, not at the cited
                 section. Should it open there too, as the EU acts wait to (#1322)?
+              </li>
+              <li>
+                A fill whose host refuses every page runs on until its failure budget ends it: the
+                EØS notes' fill on 11 December made 25,821 requests that all got <code>403</code>.
+                Should a fill stop early when a host refuses every page (#1307)?
               </li>
             </ul>
           </div>

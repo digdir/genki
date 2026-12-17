@@ -147,6 +147,31 @@ datasets:
       minister: multiselect
       title: text
       date: range
+  - id: digdir/eea-notes
+    name: EØS-notater
+    description: EØS-notatbasen på regjeringen.no, på bokmål. Ett notat per EU-rettsakt, skrevet av ansvarlig departement, om hva rettsakten betyr for Norge og hvor den står i EØS-prosessen. Lest fra regjeringen.no sitt nettstedskart når noen kjører innlesingen, ikke etter en timeplan; da leses et notat på nytt bare når siden er endret, så EØS-stadiet er det notatet hadde ved siste innlesing. Tomt til innlesingen har kjørt. Delt opp etter overskrifter, og kan avgrenses på CELEX-nummer, departement, EØS-stadium og sist endret. Egner seg til spørsmål om EØS-status og norsk vurdering av en EU-rettsakt; samme CELEX-nummer finner rettsakten i EU-dokumenter. Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av regjeringen.no.
+    endpoint: kunnskapsserveren
+    licence:
+      status: licensed
+      url: https://data.norge.no/nlod/no/2.0
+      note: regjeringen.no svarte 10. desember 2026 at åpne data fra nettstedet er under NLOD 2.0 med denne kreditteringen.
+      credit:
+        text:
+          nb: 'Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av regjeringen.no'
+          en: 'Contains data under the Norwegian licence for Open Government data (NLOD) distributed by regjeringen.no'
+        licence: https://data.norge.no/nlod/no/2.0
+        url: https://www.regjeringen.no/no/sub/eos-notatbasen/
+    sourceOwner: { name: Departementenes digitaliseringsorganisasjon, orgNumber: '932931311' }
+    # The generation genki-test's dataset of the same id is read by; the eea-notes pipeline fills it.
+    generation: g-20261205-a63101
+    residency: global
+    embedding: { model: foundry/text-embedding-3-small, dimensions: 1536 }
+    filters:
+      celex: multiselect
+      ministry: multiselect
+      eea_stage: multiselect
+      title: text
+      lastmod: range
   - id: digdir/genki-docs
     name: GenKI-dokumentasjon
     description: Dokumentasjonen til GenKI-plattformen, på engelsk. Oversikt, arkitekturbeslutninger, sikkerhet, utviklerveiledning og API-dokumentasjon, lest inn fra koden når noen kjører innlesingen. Egner seg til spørsmål om hvordan GenKI virker og er bygget.
