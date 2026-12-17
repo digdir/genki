@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
 import { v3AdvancedItems } from '../screens/service-v3/tabs';
+import { tryKey, tryStore } from '../screens/service-v3/try-store';
 import { crawl } from './crawl.test-utils';
 
 const id = 'aldri-publisert';
@@ -22,6 +23,14 @@ const seedUnpublished = async (fetch: typeof globalThis.fetch) => {
       files: {},
       revision: 0,
     }),
+  });
+  // Tried once, so the next step is Gå til publisering and the crawl can reach it.
+  tryStore.add(tryKey('999888777', id), {
+    id: 'svar-1',
+    question: 'Hva kan du hjelpe med?',
+    at: 1,
+    primary: 'test',
+    sides: { test: { edition: 'test', status: 'done', text: 'Svar', steps: [], model: 'm' } },
   });
 };
 

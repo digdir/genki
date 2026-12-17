@@ -13,6 +13,7 @@ import {
 } from './recommended-setup';
 import { AboutSection, HowSection } from './setup-how';
 import { BigEditor, InstructionsSection } from './setup-instructions';
+import { SetupNextStep, type NextStep } from './next-step';
 import { ModelSection } from './setup-model';
 import { useModelName } from './setup-models';
 import {
@@ -42,7 +43,7 @@ const noRuns: EvalRun[] = [];
 const keptNotices = new Map<string, SetupNotice>();
 export const forgetSetupNotices = () => keptNotices.clear();
 
-export const SetupV3 = () => {
+export const SetupV3 = ({ next }: { next?: NextStep | undefined } = {}) => {
   const t = useT();
   const service = useServiceV3();
   const { api, tenant, id, isNew, live, detail, definition, patch, readOnly } = service;
@@ -154,6 +155,7 @@ export const SetupV3 = () => {
             runs={runs.status === 'ready' && Array.isArray(runs.data) ? runs.data : noRuns}
             marker={markerFor('model', rec)}
           />
+          {next ? <SetupNextStep step={next} /> : null}
         </V3Layout>
       </OpenRowContext.Provider>
     </NoticeContext.Provider>

@@ -89,6 +89,11 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const [reasonError, setReasonError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const blockersRef = useRef<HTMLHeadingElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    // A link that opened this step and went away with Oppsett leaves focus on the page itself.
+    if (document.activeElement === document.body) titleRef.current?.focus();
+  }, []);
   const name = definition.metadata.name || id;
   const qualityHref = v3Href(routeId, 'quality');
   const setupHref = v3Href(routeId, 'setup');
@@ -247,7 +252,7 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
     <div className="v3-publish">
       <header className="v3-publish-header">
         <BackLink label={t('v3Publish.back')} href={setupHref} />
-        <Heading level={2} data-size="sm">
+        <Heading ref={titleRef} tabIndex={-1} level={2} data-size="sm">
           {t('v3Publish.title', { name })}
         </Heading>
         <Paragraph>{t('v3Publish.lead')}</Paragraph>
