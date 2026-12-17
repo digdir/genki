@@ -142,7 +142,9 @@ describe('a smooth portal', () => {
     await renderAt('#/overview', held.fetch);
     await settle();
 
-    const attention = await screen.findByRole('region', { name: 'Det som trenger din oppmerksomhet' });
+    const attention = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     expect(within(attention).getByLabelText('Sjekker hva som trenger deg')).toBeTruthy();
     await held.release();
     await waitFor(() =>

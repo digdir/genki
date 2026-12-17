@@ -79,7 +79,10 @@ describe('Oversikt', () => {
   it('leads with what needs you now, before the most used services and the usage', async () => {
     await renderAt('#/overview', withUsage(normalUsage));
 
-    const attention = await screen.findByRole('heading', { level: 2, name: 'Det som trenger din oppmerksomhet' });
+    const attention = await screen.findByRole('heading', {
+      level: 2,
+      name: 'Det som trenger din oppmerksomhet',
+    });
     const top = screen.getByRole('heading', { level: 2, name: 'Mest brukt siste 7 dager' });
     expect(attention.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Ny tjeneste' }).getAttribute('href')).toBe(
@@ -170,7 +173,9 @@ describe('Oversikt', () => {
     const { container } = await renderAt('#/overview', held.fetch);
 
     const loading = await screen.findByRole('status', { name: 'Henter oversikten' });
-    expect(within(loading).getByRole('heading', { level: 2, name: 'Det som trenger din oppmerksomhet' })).toBeTruthy();
+    expect(
+      within(loading).getByRole('heading', { level: 2, name: 'Det som trenger din oppmerksomhet' }),
+    ).toBeTruthy();
     expect(container.querySelector('main .ds-spinner')).toBeNull();
     await held.release();
   });
@@ -354,7 +359,9 @@ describe('Oversikt', () => {
     ]);
     await renderAt('#/overview', fetch);
 
-    const attention = await screen.findByRole('region', { name: 'Det som trenger din oppmerksomhet' });
+    const attention = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     const rows = await within(attention).findAllByText('Feil i dag');
     expect(rows).toHaveLength(2);
     expect(within(attention).getByRole('link', { name: 'Klarspråk' }).getAttribute('href')).toBe(
@@ -371,7 +378,9 @@ describe('Oversikt', () => {
   it('lists a run that waits for approval, with a link that answers it on the run page', async () => {
     await renderAt('#/overview');
 
-    const attention = await screen.findByRole('region', { name: 'Det som trenger din oppmerksomhet' });
+    const attention = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     expect(await within(attention).findByText('Venter på svar')).toBeTruthy();
     expect(within(attention).getByText(/venter på godkjenning/)).toBeTruthy();
     expect(
@@ -395,7 +404,9 @@ describe('Oversikt', () => {
       mockFetch(undefined, undefined, undefined, undefined, { tasks: waiting }),
     );
 
-    const attention = await screen.findByRole('region', { name: 'Det som trenger din oppmerksomhet' });
+    const attention = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     expect(await within(attention).findByText('4 kjøringer venter på godkjenning.')).toBeTruthy();
     expect(within(attention).getAllByText('Venter på svar')).toHaveLength(1);
   });
@@ -413,7 +424,9 @@ describe('Oversikt', () => {
     ]);
     await renderAt('#/overview', fetch);
 
-    const attention = await screen.findByRole('region', { name: 'Det som trenger din oppmerksomhet' });
+    const attention = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     expect(
       await within(attention).findByText(/3 kjøringer feilet i dag\. Kjøringen tok for lang tid\./),
     ).toBeTruthy();
@@ -478,7 +491,9 @@ describe('Oversikt', () => {
   it('shows a partly read ingestion with how many documents failed and a link to the files', async () => {
     await renderAt('#/overview', withUsage(normalUsage));
 
-    const attention = await screen.findByRole('region', { name: 'Det som trenger din oppmerksomhet' });
+    const attention = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     expect(await within(attention).findByText('Delvis')).toBeTruthy();
     expect(
       within(attention).getByText(
@@ -596,7 +611,9 @@ describe('Oversikt', () => {
     } as Parameters<typeof mockFetch>[4];
     await renderAt('#/overview', withUsage(normalUsage, withoutSource));
 
-    const attention = await screen.findByRole('region', { name: 'Det som trenger din oppmerksomhet' });
+    const attention = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     expect(await within(attention).findByText('Ingen kilde')).toBeTruthy();
     expect(
       within(attention)
@@ -642,7 +659,9 @@ describe('Oversikt', () => {
     } as Parameters<typeof mockFetch>[4];
     await renderAt('#/overview', withUsage(normalUsage, sharedDegraded));
 
-    const attention = await screen.findByRole('region', { name: 'Det som trenger din oppmerksomhet' });
+    const attention = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     expect(
       within(attention).getByRole('link', { name: 'Se dokumentsamlingen: Kudos' }),
     ).toBeTruthy();
