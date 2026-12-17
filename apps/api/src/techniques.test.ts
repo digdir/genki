@@ -814,9 +814,20 @@ describe('techniques API', () => {
   });
 
   it('existing step flows still list as step_flow, techniques as technique', async () => {
-    const { publish, call } = await boot();
+    const { publish, call, configEntries } = await boot();
     await publish(technique('felles'));
     await publish(plainFlow('vanlig'));
+    await configEntries.append({
+      kind: 'recipe-share',
+      scope: digdir,
+      id: 'vanlig',
+      version: 1,
+      spec: { flow: 'vanlig', state: 'shared' },
+      deleted: false,
+      by: 'drift',
+      at: '2026-11-19T10:00:00Z',
+      reason: 'Deler oppskriften',
+    });
     const kinds = async (kind: string) =>
       (
         await readJson<{ data: { id: string }[] }>(
