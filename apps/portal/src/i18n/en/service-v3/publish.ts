@@ -47,6 +47,8 @@ export const v3Publish = defineNamespace({
   riskLevelTitle: 'Risk level',
   purposeTitle: 'Purpose',
   riskConfirmed: 'The risk level is confirmed.',
+  riskToConfirm: 'The risk level «{level}» must be confirmed before publishing.',
+  confirmRisk: 'Confirm the risk level',
   reasonTitle: 'Why are you publishing?',
   reasonHelp: 'Suggested from the changes. Shown in Log.',
   cancel: 'Cancel',

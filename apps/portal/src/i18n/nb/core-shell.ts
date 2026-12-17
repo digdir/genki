@@ -143,6 +143,7 @@ export const profile = defineNamespace({
   newFeaturesLead: 'Prøv funksjoner før de er ferdige. Du kan slå dem av igjen når som helst.',
   flagBlockStudio: 'Ny utforming',
   flagBlockStudioText: 'Lag egne designelementer til tjenestens app, med eller uten kode.',
+  flagRiskStep: 'Risikonivå på Publiser',
   flagServiceV3: 'Ny tjenesteside',
   flagServiceV4: 'Ny Katalog og prøveområde',
   flagTechniques: 'Teknikker',
