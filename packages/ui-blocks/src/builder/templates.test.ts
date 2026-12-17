@@ -58,7 +58,7 @@ describe('the templates', () => {
     const { layout } = fromTemplate('knowledge-assistant');
     expect(blocksIn(layout, 'primary')).toEqual(['threads', 'filter', 'settings']);
     expect(blocksIn(layout, 'main')).toEqual(['approach', 'chat']);
-    expect(blocksIn(layout, 'secondary')).toEqual(['sources', 'notes']);
+    expect(blocksIn(layout, 'secondary')).toEqual(['sources']);
   });
 
   it('give Kunnskapsassistenten’s next look Fremgangsmåte only over each answer, and Dokumentvisning after Kilder in the panel', () => {
@@ -66,12 +66,11 @@ describe('the templates', () => {
     const today = templates['knowledge-assistant'];
     expect(next.primary).toEqual(today.primary);
     expect(next.main).toEqual(today.main);
-    expect(next.secondary).toEqual(['sources', 'document-view', 'notes']);
+    expect(next.secondary).toEqual(['sources', 'document-view']);
     expect(placedAt(fromTemplate('knowledge-assistant-next').layout, 'approach')).toBe('main');
     expect(blocksIn(fromTemplate('knowledge-assistant-next').layout, 'secondary')).toEqual([
       'sources',
       'document-view',
-      'notes',
     ]);
   });
 

@@ -73,6 +73,16 @@ export const useStoredValue = <T>(
   return [value, set] as const;
 };
 
+/**
+ * Where the reader's note is kept: under the signed-in person's own key, so another person in the
+ * same browser never reads it. With no person known, nowhere: the note lasts for the page.
+ */
+export const noteStorage = (
+  storage: AssistantStorage | undefined,
+  person: string | undefined,
+): { storage: AssistantStorage | undefined; key: string } =>
+  person ? { storage, key: `notes.${person}` } : { storage: undefined, key: 'notes' };
+
 const draftKey = (service: string) => `assistant.${service}.signedOutDraft`;
 const draftLifeMs = 30 * 60_000;
 

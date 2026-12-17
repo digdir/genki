@@ -54,10 +54,6 @@ const registry = () => (globalThis as { CSS?: { highlights?: Highlights } }).CSS
 const HighlightClass = () =>
   (globalThis as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
 
-/**
- * Marks `ranges` under the answer's own name, replacing what it marked before; gives the undo.
- * Each answer keeps its own set, joined into one highlight for the page.
- */
 const owned = new Map<object, Range[]>();
 const redraw = (name: string, sets: Map<object, Range[]>) => {
   const highlights = registry();
@@ -68,6 +64,10 @@ const redraw = (name: string, sets: Map<object, Range[]>) => {
   else highlights.set(name, new Highlight(...ranges));
 };
 
+/**
+ * Marks `ranges` under the answer's own name, replacing what it marked before; gives the undo.
+ * Each answer keeps its own set, joined into one highlight for the page.
+ */
 export const markNoted = (owner: object, ranges: Range[]) => {
   owned.set(owner, ranges);
   redraw(NAME, owned);

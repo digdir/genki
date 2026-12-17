@@ -36,7 +36,8 @@ export const templates: Readonly<Record<TemplateId, Readonly<Record<Zone, readon
   'knowledge-assistant': {
     primary: ['threads', 'filter', 'settings'],
     main: ['approach', 'chat'],
-    secondary: ['sources', 'notes'],
+    // Notater is chosen per service while it is a first draft, not turned on by a template.
+    secondary: ['sources'],
   },
   // The same blocks in the dev boards' look (`templateSetups`), built here step by step, and
   // Dokumentvisning as kunnskapsassistenten's next client draws it.
@@ -44,7 +45,7 @@ export const templates: Readonly<Record<TemplateId, Readonly<Record<Zone, readon
     primary: ['threads', 'filter', 'settings'],
     // Fremgangsmåte only as the bar over each answer: the panel's tools are about the sources.
     main: ['approach', 'chat'],
-    secondary: ['sources', 'document-view', 'notes'],
+    secondary: ['sources', 'document-view'],
   },
   'sources-only': { primary: ['threads', 'filter'], main: ['chat'], secondary: ['sources'] },
   'approach-only': { primary: ['threads'], main: ['chat'], secondary: ['approach'] },

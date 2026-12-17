@@ -26,7 +26,7 @@
     padding: var(--genai-notes-editor-padding, var(--ds-size-3));
     border: var(--genai-notes-border-width, var(--ds-border-width-default)) solid
       var(--genai-notes-border-color, var(--ds-color-border-subtle));
-    border-radius: var(--genai-notes-editor-radius, var(--ds-border-radius-md));
+    border-radius: var(--genai-notes-editor-radius, var(--ds-border-radius-xl));
     background: var(--genai-notes-editor-background, var(--ds-color-background-default));
     overflow-wrap: anywhere;
   }
@@ -100,7 +100,7 @@
     position: fixed;
     z-index: var(--genai-notes-add-layer, 1000);
     translate: -100% 0;
-    border-radius: var(--genai-notes-editor-radius, var(--ds-border-radius-md));
+    border-radius: var(--genai-notes-editor-radius, var(--ds-border-radius-xl));
     box-shadow: var(--genai-notes-add-shadow, var(--ds-shadow-md));
   }
 }

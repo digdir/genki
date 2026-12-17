@@ -7,8 +7,6 @@ export const nbNotes = defineNamespace({
   empty:
     'Marker tekst i et svar og velg «Legg til i notat». Teksten kommer hit med kildene sine, og du kan skrive videre i den.',
   sourcesHeading: 'Kilder',
-  sourcePages: { one: 's. {pages}', other: 's. {pages}' },
-  untitled: 'Uten tittel',
   copy: 'Kopier notatet',
   copied: 'Kopiert',
   download: 'Last ned notatet',
@@ -23,8 +21,6 @@ export const enNotes = {
   empty:
     'Select text in an answer and choose «Add to note». The text comes here with its sources, and you can keep writing in it.',
   sourcesHeading: 'Sources',
-  sourcePages: { one: 'p. {pages}', other: 'pp. {pages}' },
-  untitled: 'Untitled',
   copy: 'Copy the note',
   copied: 'Copied',
   download: 'Download the note',

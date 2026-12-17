@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanHtml, numberSources, plainText } from './clean.js';
+import { Answer } from '../answer/Answer.js';
+import { cleanHtml, numberSources, pastedHtml, plainText } from './clean.js';
 import { noteExcerpt } from './excerpt.js';
 import { quoteRanges } from './highlight.js';
 import { addExcerpt, emptyNote, readBook, type NoteSource } from './model.js';
@@ -59,6 +60,22 @@ describe('the note’s HTML', () => {
     expect(cleanHtml('<p>Tekst<sup data-source="doc-a">9</sup><sup>3</sup></p>')).toBe(
       '<p>Tekst<sup data-source="doc-a" contenteditable="false">9</sup></p>',
     );
+  });
+
+  it('makes a line the reader typed, which the browser wraps in a div, a paragraph of its own', () => {
+    expect(cleanHtml('<p>Første linje</p><div>Andre linje</div>')).toBe(
+      '<p>Første linje</p><p>Andre linje</p>',
+    );
+    expect(cleanHtml('<div><p>Inni</p></div>')).toBe('<p>Inni</p>');
+  });
+
+  it('drops a pasted footnote of a document the note does not know', () => {
+    expect(
+      pastedHtml('<p>A<sup data-source="doc-a">1</sup> B<sup data-source="other">2</sup></p>', '', {
+        'doc-a': report,
+      }),
+    ).toBe('<p>A<sup data-source="doc-a" contenteditable="false">1</sup> B</p>');
+    expect(pastedHtml('', 'Bare tekst', {})).toBe('Bare tekst');
   });
 
   it('numbers footnotes by document in the order the text first cites them', () => {
@@ -190,5 +207,83 @@ describe('the Notes block', () => {
     render(<Notes note={note} onChange={vi.fn()} />);
     const items = screen.getAllByRole('listitem').map((li) => li.textContent);
     expect(items).toEqual(['Digitaliseringsstrategien.', '(2024). Årsrapport 2024. s. 10.']);
+  });
+
+  it('leads «Vis i svaret» only from text brought in, and never from a section with no origin', () => {
+    const onShowOrigin = vi.fn();
+    const note = {
+      ...emptyNote(),
+      html: '<section data-origin="0"><p>Hentet</p></section><section><p>Limt inn</p></section>',
+      origins: [{ turnId: 't1', threadId: 'th1', text: 'Hentet' }],
+    };
+    render(<Notes note={note} onChange={vi.fn()} onShowOrigin={onShowOrigin} />);
+    const show = screen.getByRole('button', { name: 'Vis i svaret' }) as HTMLButtonElement;
+    const caretIn = (text: string) =>
+      act(() => {
+        const node = screen.getByText(text).firstChild as Text;
+        document.getSelection()?.collapse(node, 1);
+        document.dispatchEvent(new Event('selectionchange'));
+      });
+    caretIn('Limt inn');
+    expect(show.disabled).toBe(true);
+    caretIn('Hentet');
+    expect(show.disabled).toBe(false);
+    fireEvent.click(show);
+    expect(onShowOrigin).toHaveBeenCalledWith(note.origins[0]);
+  });
+});
+
+describe('«Legg til i notat» in an answer', () => {
+  const sources = [
+    {
+      index: 1,
+      title: 'Årsrapport 2024',
+      documentId: 'doc-a',
+      excerpts: [{ chunkId: 'c1', text: 'x' }],
+    },
+  ];
+  // jsdom lays nothing out: the chosen text gets a box, so the button has somewhere to stand.
+  const choose = (text: string) =>
+    act(() => {
+      Range.prototype.getClientRects = () =>
+        [{ width: 10, height: 10, bottom: 20, right: 300 }] as unknown as DOMRectList;
+      const node = screen.getByText(text, { exact: false }).firstChild as Text;
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, 10);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+
+  it('adds text chosen in a finished answer with the document its sentence cites', () => {
+    const onAddToNote = vi.fn();
+    render(
+      <Answer
+        text="Klarspråk er viktig for alle [1]."
+        sources={sources}
+        documentFootnotes
+        onAddToNote={onAddToNote}
+      />,
+    );
+    choose('Klarspråk er viktig');
+    fireEvent.click(screen.getByRole('button', { name: 'Legg til i notat' }));
+    expect(onAddToNote).toHaveBeenCalledTimes(1);
+    const [excerpt] = onAddToNote.mock.calls[0] ?? [];
+    expect(excerpt.text).toBe('Klarspråk');
+    expect(excerpt.sources.map((s: NoteSource) => s.key)).toEqual(['doc-a']);
+  });
+
+  it('offers nothing in an answer that did not finish', () => {
+    render(
+      <Answer
+        text="Klarspråk er viktig for alle [1]."
+        status="aborted"
+        sources={sources}
+        onAddToNote={vi.fn()}
+      />,
+    );
+    choose('Klarspråk er viktig');
+    expect(screen.queryByRole('button', { name: 'Legg til i notat' })).toBeNull();
   });
 });

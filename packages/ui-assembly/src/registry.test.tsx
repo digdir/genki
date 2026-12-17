@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import {
   blockCatalogue,
   fromTemplate,
-  turnOff,
   type AssistantLayout,
   type ModelRow,
   type PlacedBlock,
@@ -440,8 +439,7 @@ describe('the block registry', () => {
       render(
         <Assistant
           api={sourced}
-          // Without Notater: Kilder and Dokumentvisning are the panel's two tools, as tabs.
-          layout={withEntry(turnOff(fromTemplate('knowledge-assistant-next'), 'notes').layout, 'main', {
+          layout={withEntry(fromTemplate('knowledge-assistant-next').layout, 'main', {
             block: 'ref',
             ref,
           })}

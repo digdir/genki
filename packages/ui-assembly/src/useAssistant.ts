@@ -106,7 +106,7 @@ import {
   type FieldSpec,
 } from './profile.js';
 import { blockRegistry } from './registry.js';
-import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
+import { noteStorage, signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
 import { useUserMemory } from './memory.js';
 import { currentYear, withinYears } from './years.js';
 import { droppedOf, filtersFound, useAddedBack } from './screened.js';
@@ -2212,13 +2212,10 @@ export const useAssistant = ({
 
   // ── Notes ──
   // The reader's note, across threads: kept in this browser for whoever is signed in, so another
-  // person on the same machine does not see it. Nothing past the page without storage.
+  // person on the same machine does not see it. Without a known reader, only for the page.
   const notesOn = has('notes');
-  const [noteBook, setNoteBook] = useStoredValue<NoteBook>(
-    storage,
-    draftOwner ? `notes.${draftOwner}` : 'notes',
-    readBook,
-  );
+  const kept = noteStorage(storage, draftOwner);
+  const [noteBook, setNoteBook] = useStoredValue<NoteBook>(kept.storage, kept.key, readBook);
   const note = currentNote(noteBook);
   const latestBook = useRef(noteBook);
   latestBook.current = noteBook;

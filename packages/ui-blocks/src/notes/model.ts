@@ -131,11 +131,12 @@ export const readBook = (stored: unknown): NoteBook => {
       },
     ];
   });
-  if (notes.length === 0) return emptyBook();
+  const [first] = notes;
+  if (!first) return emptyBook();
   const current = str(stored.current);
   return {
     notes,
-    current: notes.some((note) => note.id === current) ? (current as string) : notes[0]!.id,
+    current: current && notes.some((note) => note.id === current) ? current : first.id,
   };
 };
 

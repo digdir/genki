@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { referenceParts } from '../answer/referenceList.js';
 import { classes } from '../dom.js';
-import { cleanFragment, cleanHtml, numberSources, plainText, toHtml } from './clean.js';
+import { cleanHtml, numberSources, pastedHtml, plainText } from './clean.js';
 import { useT } from './i18n.js';
 import type { Note, NoteOrigin, NoteSource } from './model.js';
 
@@ -135,14 +135,12 @@ export const Notes = ({
   // A paste keeps only what the note allows, and no footnote of a document the note does not know.
   const paste = (event: ClipboardEvent<HTMLDivElement>) => {
     event.preventDefault();
-    const html = event.clipboardData.getData('text/html');
-    const template = document.createElement('template');
-    if (html) template.innerHTML = html;
-    else template.content.append(event.clipboardData.getData('text/plain'));
-    const clean = cleanFragment(template.content);
-    for (const sup of clean.querySelectorAll<HTMLElement>('sup[data-source]'))
-      if (!latest.current.sources[sup.dataset.source ?? '']) sup.remove();
-    document.execCommand('insertHTML', false, toHtml(clean));
+    const html = pastedHtml(
+      event.clipboardData.getData('text/html'),
+      event.clipboardData.getData('text/plain'),
+      latest.current.sources,
+    );
+    document.execCommand('insertHTML', false, html);
   };
 
   // «Vis i svaret» for the text the caret is in, when it was brought in.
@@ -153,7 +151,9 @@ export const Notes = ({
       const at = document.getSelection()?.anchorNode;
       if (!root || !at || !root.contains(at)) return;
       const section = (at instanceof Element ? at : at.parentElement)?.closest('section');
-      const index = section ? Number(section.getAttribute('data-origin')) : Number.NaN;
+      // A section with no origin, as one pasted in, leads nowhere.
+      const raw = section?.getAttribute('data-origin');
+      const index = raw ? Number(raw) : Number.NaN;
       setOrigin(latest.current.origins[index]);
     };
     document.addEventListener('selectionchange', follow);
@@ -279,6 +279,8 @@ export const Notes = ({
         contentEditable
         suppressContentEditableWarning
         onInput={changed}
+        // A new line is a paragraph, as the note keeps it, not the browser's own `<div>`.
+        onFocus={() => document.execCommand?.('defaultParagraphSeparator', false, 'p')}
         onPaste={paste}
         data-empty={empty || undefined}
       />

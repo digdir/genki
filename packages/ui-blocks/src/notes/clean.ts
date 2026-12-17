@@ -36,7 +36,16 @@ const cleanInto = (from: Node, into: Node, doc: Document) => {
       into.appendChild(doc.createTextNode(' '));
       continue;
     }
-    const tag = renamed[raw] ?? raw;
+    // A line the reader typed, as the browser wraps it, is a paragraph; a `div` holding blocks is
+    // only a wrapper.
+    const tag =
+      raw === 'div'
+        ? child.querySelector(
+            'p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, pre, section, div',
+          )
+          ? 'div'
+          : 'p'
+        : (renamed[raw] ?? raw);
     if (tag === 'sup') {
       // Only a footnote of the note: a key, and its number drawn by `numberSources`.
       const key = child.getAttribute('data-source');
@@ -127,4 +136,22 @@ export const plainText = (root: HTMLElement) => {
   for (const block of copy.querySelectorAll('p, h2, h3, h4, li, blockquote, pre, hr'))
     block.append('\n');
   return (copy.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim();
+};
+
+/**
+ * What a paste puts in the note: only what the note allows, and no footnote of a document the note
+ * does not know, which would number a source the list cannot name.
+ */
+export const pastedHtml = (
+  html: string,
+  text: string,
+  known: Readonly<Record<string, unknown>>,
+) => {
+  const template = document.createElement('template');
+  if (html) template.innerHTML = html;
+  else template.content.append(text);
+  const clean = cleanFragment(template.content);
+  for (const sup of clean.querySelectorAll<HTMLElement>('sup[data-source]'))
+    if (!Object.hasOwn(known, sup.dataset.source ?? '')) sup.remove();
+  return toHtml(clean);
 };
