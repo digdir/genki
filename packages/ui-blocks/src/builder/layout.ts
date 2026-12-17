@@ -133,15 +133,16 @@ export const emptyLayout: AssistantLayout = {
 };
 
 /**
- * The look a template draws when the layout names none: `next` for `knowledge-assistant-next`,
- * whose layouts were drawn in it before the look was their own setting, and `current` for the rest.
+ * The look a template draws: `next`, the one genki runs, for every template. The classic look
+ * (`current`) is no longer drawn, so every service gets the design as it is now.
  */
-export const templateLook = (template: string | undefined): Look =>
-  template === 'knowledge-assistant-next' ? 'next' : 'current';
+export const templateLook = (_template?: string): Look => 'next';
 
-/** The look the layout is drawn in: its own, else its template's. */
-export const lookOf = (layout: AssistantLayout): Look =>
-  isLook(layout.look) ? layout.look : templateLook(layout.template);
+/**
+ * The look the layout is drawn in: always `next`. A layout stored with `current` still reads, and
+ * is drawn in the next look like every other.
+ */
+export const lookOf = (_layout?: AssistantLayout): Look => 'next';
 
 /** The layout in another look, with its blocks and their options as they are. */
 export const withLook = (state: BuilderState, look: Look): BuilderState => ({
