@@ -76,6 +76,7 @@ describe('the blocks a service is offered', () => {
       'approach',
       'sources',
       'document-view',
+      'notes',
     ]);
   });
 
@@ -117,10 +118,10 @@ describe('the blocks a service is offered', () => {
     expect(offerOf('threads', noThreads).unmet).toEqual(['channel:conversations']);
   });
 
-  it('never offers a block that is not built, and says it is coming', () => {
+  it('offers Notes to any service, as it needs nothing of it', () => {
     expect(offerOf('notes', facts('kunnskapsassistenten'))).toEqual({
-      offered: false,
-      planned: true,
+      offered: true,
+      planned: false,
       unmet: [],
     });
   });

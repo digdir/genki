@@ -33,6 +33,10 @@ import {
   targetPosition,
   zoneOf,
   zonesOf,
+  addExcerpt,
+  currentNote,
+  readBook,
+  withNote,
   type AssistantLayout,
   type BlockId,
   type Channel,
@@ -52,6 +56,11 @@ import {
   type FilterSelection,
   type ModelRow,
   type Need,
+  type Note,
+  type NoteBook,
+  type NoteExcerpt,
+  type NoteOrigin,
+  type NoteSource,
   type OwnDocument,
   type ProjectDraft,
   type ProjectItem,
@@ -93,12 +102,13 @@ import { withOwnNames } from './own-names.js';
 import {
   profileOf,
   technicalDetailsFlag,
+  notesFlag,
   type AssistantExperiment,
   type AssistantProfile,
   type FieldSpec,
 } from './profile.js';
 import { blockRegistry } from './registry.js';
-import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
+import { noteStorage, signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
 import { useUserMemory } from './memory.js';
 import { currentYear, withinYears } from './years.js';
 import { droppedOf, filtersFound, useAddedBack } from './screened.js';
@@ -272,6 +282,8 @@ interface Asking {
   about?: DocumentQuestion | undefined;
   /** Files sent with it, from the field's chips (#1170). */
   files?: readonly File[] | undefined;
+  /** Text chosen in an answer that it asks about, sent to the model before the question. */
+  quote?: string | undefined;
   /** The edited plan it starts. */
   plan?: AnswerPlan | undefined;
   /** The earlier answer it rewrites. */
@@ -1438,6 +1450,8 @@ export const useAssistant = ({
     [models, model],
   );
   const [picked, setPicked] = useState<readonly PickedFile[]>([]);
+  // «Spør om dette»: text chosen in an answer, waiting in the field for the question about it.
+  const [quote, setQuote] = useState<string>();
   const pickedCount = useRef(0);
   const addFiles = (files: File[]) => {
     if (!uploads) return;
@@ -1513,12 +1527,15 @@ export const useAssistant = ({
       ? picked.flatMap((one) => (one.file ? [one.file] : []))
       : undefined;
     if (options.fromField && picked.length) setPicked([]);
+    const quoted = options.quote ?? (options.fromField ? quote : undefined);
+    if (options.fromField && quote) setQuote(undefined);
     const chosen = options.mode ?? (offered(chosenMode) ? chosenMode : undefined);
     if (chosenMode) setChosenMode(undefined);
     const asking = {
       question,
       ...options,
       ...(files?.length ? { files } : {}),
+      ...(quoted ? { quote: quoted } : {}),
       ...(chosen ? { mode: chosen } : {}),
     };
     if (!working && models && ownerKnown && view !== 'loading') {
@@ -1545,6 +1562,7 @@ export const useAssistant = ({
     fromField,
     about,
     files,
+    quote: quoted,
     plan,
     refine,
     mode: asMode,
@@ -1566,6 +1584,8 @@ export const useAssistant = ({
     const question = aboutTitle
       ? t('assembly.aboutDocument', { title: aboutTitle, question: typed })
       : typed;
+    // The model reads the chosen text with the question; the thread shows it as a chip.
+    const sent = quoted ? t('assembly.aboutQuote', { quote: quoted, question }) : question;
     // A field with every value it lists chosen narrows nothing, so it is neither sent nor said.
     const narrowed = filterOn ? narrowing(selection, facets ?? baseFacets) : undefined;
     const narrowedTo =
@@ -1606,6 +1626,7 @@ export const useAssistant = ({
       question,
       askedAt: Date.now(),
       ...(files?.length ? { attachments: files.map((file) => file.name) } : {}),
+      ...(quoted ? { quote: quoted } : {}),
       ...(plan || refine
         ? { steering: { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } }
         : {}),
@@ -1666,7 +1687,7 @@ export const useAssistant = ({
       sourceFromWire(raw, corpusProfile, at);
     try {
       for await (const event of api.ask({
-        question,
+        question: sent,
         model,
         conversationId: startedIn,
         ...(inProject ? { projectId: inProject } : {}),
@@ -1896,6 +1917,7 @@ export const useAssistant = ({
                   // A started plan sends its sub-questions, which its card shows; the person pressed «Start».
                   text: turn.steering?.plan ? t('assembly.planStarted') : turn.question,
                   ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
+                  ...(turn.quote ? { quote: turn.quote } : {}),
                 },
               ]
             : []),
@@ -2178,15 +2200,27 @@ export const useAssistant = ({
   const [flagList, setFlagList] = useStoredValue<readonly string[]>(storage, 'flags', (stored) =>
     Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
   );
-  // genki's own trial beside the profile's: the step frames, only for readers who turn them on.
+  // genki's own trials beside the profile's: the step frames, and Notater while a first draft.
+  const notesPlaced = has('notes');
   const experiments: readonly AssistantExperiment[] = [
-    ...(profile?.experiments ?? []).filter((e) => e.id !== technicalDetailsFlag),
+    ...(profile?.experiments ?? []).filter(
+      (e) => e.id !== technicalDetailsFlag && !(notesPlaced && e.id === notesFlag),
+    ),
     ...(approachOn
       ? [
           {
             id: technicalDetailsFlag,
             title: t('assembly.technicalDetails'),
             description: t('assembly.technicalDetailsDescription'),
+          },
+        ]
+      : []),
+    ...(notesPlaced
+      ? [
+          {
+            id: notesFlag,
+            title: t('assembly.notesTrial'),
+            description: t('assembly.notesTrialDescription'),
           },
         ]
       : []),
@@ -2202,9 +2236,61 @@ export const useAssistant = ({
   // Without Innstillinger, the setup's level stands.
   const level = (settingsOn ? chosenLevel : undefined) ?? defaultLevel;
 
+  // Notes: the reader's note across threads, shown when placed and turned on under «Beta-funksjoner».
+  const notesOn = notesPlaced && flags.has(notesFlag);
+  const kept = noteStorage(storage, draftOwner);
+  const [noteBook, setNoteBook] = useStoredValue<NoteBook>(kept.storage, kept.key, readBook);
+  const note = currentNote(noteBook);
+  const latestBook = useRef(noteBook);
+  latestBook.current = noteBook;
+  const [noteReveal, setNoteReveal] = useState<{ turnId: string; text: string }>();
+  // Per answer, the text brought from it: the same arrays while the note's origins stand.
+  const notedByTurn = useMemo(() => {
+    const byTurn = new Map<string, string[]>();
+    for (const origin of note.origins)
+      byTurn.set(origin.turnId, [...(byTurn.get(origin.turnId) ?? []), origin.text]);
+    return byTurn;
+  }, [note.origins]);
+  const notes = notesOn
+    ? {
+        note,
+        change: (next: Note) => setNoteBook(withNote(latestBook.current, next)),
+        add: (turnId: string, excerpt: NoteExcerpt) => {
+          const book = latestBook.current;
+          setNoteBook(
+            withNote(
+              book,
+              addExcerpt(currentNote(book), excerpt, {
+                turnId,
+                ...(currentId ? { threadId: currentId } : {}),
+              }),
+            ),
+          );
+          setTool('notes');
+        },
+        noted: (turnId: string) => notedByTurn.get(turnId),
+        // A source in the note opens in Dokumentvisning, in the thread it was brought in from.
+        open: (source: NoteSource) => {
+          const origin = [...currentNote(latestBook.current).origins]
+            .reverse()
+            .find((one) => one.sources?.includes(source.key));
+          if (!origin || !source.documentId) return;
+          if (origin.threadId && origin.threadId !== currentId) go(origin.threadId);
+          openDocument(origin.turnId, { documentId: source.documentId }, 'answer');
+        },
+        // «Vis i svaret»: to its thread when it is another, then the text in view.
+        show: (origin: NoteOrigin) => {
+          if (origin.threadId && origin.threadId !== currentId) go(origin.threadId);
+          setNoteReveal({ turnId: origin.turnId, text: origin.text });
+        },
+        reveal: noteReveal,
+      }
+    : undefined;
+
   return {
     // what is placed
     layout,
+    notes,
     // The layout's look: `next` draws the dev boards' frame, titles and profile menu.
     look,
     facts,
@@ -2536,6 +2622,8 @@ export const useAssistant = ({
     draft,
     setDraft,
     fieldRef,
+    quote,
+    setQuote,
     // sources and approach
     active,
     activeAnswer,

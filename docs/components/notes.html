@@ -6,7 +6,7 @@
     <title>Notes · Components</title>
     <meta
       name="description"
-      content="Lets the user collect excerpts from sources in their own notes, keeping the footnote and source list."
+      content="Lets the user collect excerpts from sources in their own notes, with the list of their sources."
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -22,7 +22,7 @@
         class="component"
         id="notes"
         data-component="notes"
-        data-phase="draft"
+        data-phase="building"
         data-optional="true"
         aria-labelledby="notes-title"
       >
@@ -30,18 +30,20 @@
           <div>
             <h1 id="notes-title">Notes</h1>
             <div class="badges">
-              <span class="badge phase">Draft</span><span class="badge">Optional</span
+              <span class="badge phase">Building</span><span class="badge">Optional</span
               ><span class="badge">Tools</span>
             </div>
             <p class="summary">
-              Lets the user collect excerpts from sources in their own notes, keeping the footnote
-              and source list.
+              Lets the user collect excerpts from sources in their own notes, with the list of their
+              sources.
             </p>
             <dl class="facts">
               <dt>UI name</dt>
-              <dd>«Notater», buttons say «Mine notater»</dd>
+              <dd>
+                «Notater»; the buttons over chosen text say «Spør om dette» and «Legg til i notat»
+              </dd>
               <dt>Sits in</dt>
-              <dd>The tools panel</dd>
+              <dd>The tools panel (right panel); its button, under text chosen in an answer</dd>
               <dt>Issue</dt>
               <dd>
                 <a href="https://github.com/digdir/kunnskapsassistenten/issues/181"
@@ -81,34 +83,277 @@
           <div>
             <h2>Use it when</h2>
             <ul>
-              <li>Users will reuse answers and excerpts in their own writing.</li>
+              <li>
+                Users will reuse answers and excerpts in their own writing. The finished work is
+                still made in Word, Excel or PowerPoint; the note is a stop on the way.
+              </li>
             </ul>
             <h2>Variants</h2>
             <ul>
               <li>
-                Bring in excerpts (NO-A1), finished note (NO-A2), write with source check (NO-B1),
-                export (NO-C1).
+                Built: bring in text from an answer with its sources, write in it, copy or download
+                it whole (NO-A1, NO-A2, part of NO-C1).
               </li>
+              <li>Not built: write with source check (NO-B1), more than one note.</li>
             </ul>
           </div>
           <div>
             <h2>Related</h2>
             <ul>
-              <li><a href="sources.html">Sources</a>: excerpts are brought in from a source</li>
               <li>
-                <a href="footnotes.html">Footnotes</a>: notes keep the footnote and source list
+                <a href="chat.html">Chat</a>: text is chosen in an answer, and the answer marks what
+                was brought in
+              </li>
+              <li>
+                <a href="footnotes.html">Footnotes</a>: the note lists the documents the footnotes
+                of the text it brings in cite
+              </li>
+              <li><a href="sources.html">Sources</a>: the documents the footnotes cite</li>
+            </ul>
+          </div>
+          <div class="wide">
+            <h2>What is built</h2>
+            <ul>
+              <li>
+                <code>Notes</code> in <code>@genai/ui-blocks</code>: one text the reader writes in,
+                with the answer's formatting (headings, paragraphs, lists, quotes, rules, links,
+                emphasis and code), and under it «Kilder», the documents the text still cites,
+                numbered 1, 2, 3 in the order it first cites them, in APA as the answer's own list.
+                No cards: brought-in text goes straight into the text.
+              </li>
+              <li>
+                <code>AddToNote</code>: «Spør om dette» and «Legg til i notat», neutral, in a box
+                over text chosen in a finished answer, once the choosing is done (under it when
+                there is no room above). «Spør om dette» puts the text in the field as a chip, and
+                the question shows the chip over its words. «Legg til i notat» takes the documents
+                the chosen text's footnotes cite, or, when there are none, the one whose footnote
+                ends the sentence, so a sentence chosen without its mark keeps its source. The
+                footnotes themselves are left out: the note has none. Everything but the note's own
+                formatting is left out, as are list items with no words, so no stray bullet or
+                separator comes along.
+              </li>
+              <li>
+                In <code>Answer</code>: <code>onAddToNote</code> offers the button,
+                <code>noted</code> marks the text brought in (with the CSS Custom Highlight API, so
+                the answer's DOM is not changed), and <code>reveal</code> scrolls to it and marks it
+                more strongly for a moment.
+              </li>
+              <li>
+                Kilder under the note lists the documents behind the brought-in text still in it,
+                each brought-in section keeping its own. A document in the collection opens in
+                Dokumentvisning; a web page with only its address asks first, in Designsystemet's
+                Dialog, before it opens outside the service. «Kopier notatet» copies it whole, as
+                formatted text and as plain text, with its sources as links to the originals. «Last
+                ned notatet» downloads it as a web page that Word and the browser both open.
+              </li>
+              <li>
+                The note is the reader's across threads, kept in the browser for whoever is signed
+                in (<code>notes.&lt;person&gt;</code> in the assistant's storage), not on the
+                server. Its stored shape is a list of notes, so more can come without a new shape.
+              </li>
+              <li>
+                While it is a first draft, Notes is a trial: where a service places it, it shows
+                only for a reader who turns on «Notater» under «Beta-funksjoner» (genki's own trial,
+                <code>notes</code>). The Kunnskapsassistenten templates place it in the right panel.
               </li>
             </ul>
+          </div>
+          <div class="wide">
+            <h2>Styling</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Variable</th>
+                    <th scope="col">Default</th>
+                    <th scope="col">Styles</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>--genai-notes-gap</code></td>
+                    <td><code>--ds-size-3</code></td>
+                    <td>between the buttons, the note and its sources; over the sources</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-actions-gap</code></td>
+                    <td><code>--ds-size-2</code></td>
+                    <td>between the buttons, and over the source list</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-quiet-color</code></td>
+                    <td><code>--ds-color-text-subtle</code></td>
+                    <td>the empty text and the source list</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-editor-min-block-size</code></td>
+                    <td><code>12rem</code></td>
+                    <td>the least height of the note, so it reads as a place to write</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-editor-padding</code></td>
+                    <td><code>--ds-size-3</code></td>
+                    <td>inside the note</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-border-width</code></td>
+                    <td><code>--ds-border-width-default</code></td>
+                    <td>the note's border, the rule over the sources and a rule in the text</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-border-color</code></td>
+                    <td><code>--ds-color-border-subtle</code></td>
+                    <td>the same lines, and the bar beside a quote</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-editor-radius</code></td>
+                    <td><code>--ds-border-radius-xl</code></td>
+                    <td>the corners of the note</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-editor-background</code></td>
+                    <td><code>--ds-color-background-default</code></td>
+                    <td>behind the note</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-focus-width</code></td>
+                    <td><code>--ds-border-width-focus</code></td>
+                    <td>the focus ring's width</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-focus-color</code></td>
+                    <td><code>--ds-color-focus-outer</code></td>
+                    <td>the focus ring's colour</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-block-gap</code></td>
+                    <td><code>--ds-size-2</code></td>
+                    <td>under each block of text in the note</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-heading-large-size</code></td>
+                    <td><code>--ds-font-size-5</code></td>
+                    <td>a top heading in the note</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-heading-medium-size</code></td>
+                    <td><code>--ds-font-size-4</code></td>
+                    <td>a heading under it</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-heading-small-size</code></td>
+                    <td><code>--ds-font-size-3</code></td>
+                    <td>the deepest heading</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-quote-indent</code></td>
+                    <td><code>--ds-size-3</code></td>
+                    <td>a quote's indent</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-quote-rule</code></td>
+                    <td><code>--ds-border-width-focus</code></td>
+                    <td>the width of the bar beside a quote</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-add-layer</code></td>
+                    <td><code>1000</code></td>
+                    <td>«Spør om dette» and «Legg til i notat» over the page</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-add-padding</code></td>
+                    <td><code>--ds-size-2</code></td>
+                    <td>around the two buttons</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-add-background</code></td>
+                    <td><code>--ds-color-neutral-background-default</code></td>
+                    <td>behind the two buttons, so no text shows through «Legg til i notat»</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-add-radius</code></td>
+                    <td><code>--ds-border-radius-xl</code></td>
+                    <td>the corners of the box and of its buttons</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-add-shadow</code></td>
+                    <td><code>--ds-shadow-md</code></td>
+                    <td>the shadow under the two buttons</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-noted</code></td>
+                    <td><code>--ds-color-warning-surface-tinted</code></td>
+                    <td>text in an answer that was brought into the note</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-notes-noted-shown</code></td>
+                    <td><code>--ds-color-warning-surface-active</code></td>
+                    <td>that text, for a moment, when it is shown</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
           <div class="wide">
             <h2>What we have learned</h2>
             <ul>
               <li>
-                Notes must not compete with the answer: a weaker surface, and hidden while empty.
+                Notes must not compete with the answer: a weaker surface than the answer, with no
+                card.
               </li>
-              <li>Call it «Notater», with buttons saying «Mine notater». Not «Arbeidsflate».</li>
-              <li>Call it «Hent inn», not «Kopier». The excerpt brings its source along.</li>
-              <li>The export button says «Eksporter med kilder».</li>
+              <li>
+                Call it «Notater». The button under chosen text says «Legg til i notat»: it says
+                where the text goes.
+              </li>
+              <li>
+                From the prototype: users want one note to use across threads, not one per thread.
+                One note per thread would do to start with, if across threads were hard.
+              </li>
+              <li>
+                Users want to edit the text they bring in, and it must keep its source. Keeping the
+                text true to the source is theirs: they are professionals used to rewriting facts
+                for their own work.
+              </li>
+              <li>
+                Users must be able to find their way back to where the text came from in the answer.
+                Marking it in the answer is a good start, but colour alone is not enough.
+              </li>
+              <li>
+                Copy and export need words on the buttons: icons alone are not enough. They act on
+                the note whole, not on each piece.
+              </li>
+              <li>
+                A careless copy brings the answer's own marks and stray bullets and separators
+                along. The note takes only what it can draw.
+              </li>
+              <li>
+                Edge draws its own menu over chosen text, which covered the prototype's button.
+              </li>
+            </ul>
+          </div>
+          <div class="wide">
+            <h2>Open questions</h2>
+            <ul>
+              <li>
+                Edge's menu: a page cannot turn it off. The button stands under the end of the
+                chosen text, away from where Edge draws its menu, but that is not yet tried in Edge
+                on Windows.
+              </li>
+              <li>
+                Formatting buttons (headings, lists, links): the browser's own editing gives the
+                keyboard shortcuts only. An editor library such as Tiptap would give more, and is a
+                dependency to weigh (ADR 0076).
+              </li>
+              <li>Download as Word (.docx), rather than a web page Word opens.</li>
+              <li>
+                The note on the server, beside the reader's other work files («Arbeidsfiler»), and
+                more than one note.
+              </li>
+              <li>
+                «Legg til i notat» from the keyboard: the button comes for text chosen with the
+                keyboard, but focus does not move to it.
+              </li>
+              <li>A switch that sends chosen text to the note at once, without the button.</li>
             </ul>
           </div>
         </div>

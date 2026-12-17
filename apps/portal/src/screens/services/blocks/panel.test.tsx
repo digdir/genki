@@ -79,10 +79,12 @@ describe('the building blocks per panel', () => {
     expect(switchIn('Midten', 'Samtale').checked).toBe(false);
   });
 
-  it('marks Notater as coming, from the catalogue, and keeps it off', () => {
+  it('offers Notater in the right panel, to turn on and off like any built block', () => {
     render(<Harness />);
-    expect(switchIn('Høyre panel', /^Notater\s*Kommer$/).disabled).toBe(true);
-    expect(switchIn('Høyre panel', /^Notater\s*Kommer$/).checked).toBe(false);
+    expect(switchIn('Høyre panel', 'Notater').disabled).toBe(false);
+    expect(switchIn('Høyre panel', 'Notater').checked).toBe(true);
+    fireEvent.click(switchIn('Høyre panel', 'Notater'));
+    expect(switchIn('Høyre panel', 'Notater').checked).toBe(false);
     expect(switchIn('Venstre panel', 'Tidligere samtaler').disabled).toBe(false);
   });
 
@@ -360,13 +362,10 @@ describe('the templates', () => {
     expect(switchIn('Midten', 'Fremgangsmåte').checked).toBe(false);
   });
 
-  it('mark the blocks not built yet as coming in a template’s list', () => {
+  it('marks no block as coming in a template’s list, now that every block is built', () => {
     render(<WithTemplates />);
     const template = screen.getByRole('button', { name: 'Bruk Kunnskapsassistenten' });
-    const tagged = within(template)
-      .getAllByText('Kommer')
-      .map((tag) => tag.parentElement?.firstChild?.textContent);
-    expect(tagged).toContain('Notater');
+    expect(within(template).queryAllByText('Kommer')).toEqual([]);
   });
 });
 

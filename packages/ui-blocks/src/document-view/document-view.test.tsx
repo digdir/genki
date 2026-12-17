@@ -16,6 +16,15 @@ afterEach(cleanup);
 
 const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
+// jsdom has no modal dialog: open and close set the attribute, as a browser does.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+  this.removeAttribute('open');
+  this.dispatchEvent(new Event('close'));
+};
+
 // The service sends the cited chunk first, then the document's other retrieved chunks.
 const report: SourceDocument = {
   index: 1,
@@ -74,6 +83,19 @@ const passageOf = (text: RegExp) => {
 const marked = () => passages().filter((p) => p.dataset.current === 'true');
 
 describe('the document view', () => {
+  it('asks before «Les dokumentet på» opens a page outside the service, and opens nothing on «Avbryt»', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    draw();
+    fireEvent.click(screen.getByRole('link', { name: /Les dokumentet på Kudos/ }));
+    expect(screen.getByText(/åpner kudos.dfo.no i en ny fane/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Avbryt' }));
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('link', { name: /Les dokumentet på Kudos/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Åpne lenken' }));
+    expect(open).toHaveBeenCalledWith(report.url, '_blank', 'noopener,noreferrer');
+    open.mockRestore();
+  });
+
   it('shows the document the target names, under «Dokumentvisning» one level up', () => {
     draw();
     expect(screen.getByRole('heading', { level: 2, name: 'Dokumentvisning' })).toBeTruthy();

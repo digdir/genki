@@ -31,6 +31,7 @@ import {
   Shell,
   ShellProfile,
   ShellTools,
+  Notes,
   SignedIn,
   Sources,
   Suggestions,
@@ -50,6 +51,7 @@ import {
   type BlockId,
   type AnswerFeedbackStatus,
   type ConversationAnswer,
+  type NoteExcerpt,
   type SettingsPageId,
   type ShellPanel,
   type ShellProfileProps,
@@ -758,11 +760,28 @@ const AssistantLayout = ({
                   : {}),
               }
             : {})}
+          {...(a.notes
+            ? {
+                onAddToNote: (turn: ConversationAnswer, excerpt: NoteExcerpt) =>
+                  a.notes?.add(turn.id, excerpt),
+                onAskAbout: (_turn: ConversationAnswer, excerpt: NoteExcerpt) => {
+                  a.setQuote(excerpt.text);
+                  a.fieldRef.current?.focus();
+                },
+                noted: (turn: ConversationAnswer) => a.notes?.noted(turn.id),
+                reveal: a.notes.reveal,
+              }
+            : {})}
           onRegenerate={(turn, question) => {
             const own = a.turns.find((t) => t.id === turn.id || `${t.id}-q` === question?.id);
             // The turn's own text: a started plan's message on screen is not what it sent.
             const asked = own?.question || question?.text;
-            if (asked) a.send(asked, { replaces: own?.id ?? turn.id, ...own?.steering });
+            if (asked)
+              a.send(asked, {
+                replaces: own?.id ?? turn.id,
+                ...own?.steering,
+                ...(own?.quote ? { quote: own.quote } : {}),
+              });
           }}
           onAtEndChange={setAtEnd}
           actions={(turn, parts) => (
@@ -853,6 +872,7 @@ const AssistantLayout = ({
             value={a.draft}
             onChange={a.setDraft}
             onSubmit={(question) => a.send(question, { fromField: true })}
+            quote={a.quote ? { text: a.quote, onRemove: () => a.setQuote(undefined) } : undefined}
             working={a.working}
             onCancel={a.cancel}
             assistantName={name}
@@ -1475,6 +1495,18 @@ const AssistantLayout = ({
     ...(approachTool ? { approach: approachPanel } : {}),
     ...(chatZone === 'secondary' ? { chat: chat(true, false) } : {}),
     ...(sourcesOn ? { sources: sourcesView(false) } : {}),
+    ...(a.notes
+      ? {
+          notes: (
+            <Notes
+              note={a.notes.note}
+              onChange={a.notes.change}
+              onOpenSource={documentOn ? a.notes.open : undefined}
+              headingLevel={3}
+            />
+          ),
+        }
+      : {}),
     ...(a.documentZone === 'secondary'
       ? {
           'document-view': (

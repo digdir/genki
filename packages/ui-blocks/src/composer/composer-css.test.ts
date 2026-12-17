@@ -100,7 +100,12 @@ describe('the Composer styles', () => {
 
 // A `data-color` in the markup is a pin a host's `color` cannot reach: each named here.
 const pins: Record<string, string[]> = {
-  'Composer.tsx': ['uib-composer-attach', 'uib-composer-attach', 'uib-composer-scroll'],
+  'Composer.tsx': [
+    'uib-composer-attach',
+    'uib-composer-attach',
+    'uib-composer-scroll',
+    'uib-composer-quote',
+  ],
   'Attachments.tsx': ['composer.retryLabel'],
   '../welcome/Welcome.tsx': ['uib-welcome-suggestion'],
 };

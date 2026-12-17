@@ -73,6 +73,13 @@ export const useStoredValue = <T>(
   return [value, set] as const;
 };
 
+/** The note's key per signed-in person; with nobody known, no storage, so it lasts for the page. */
+export const noteStorage = (
+  storage: AssistantStorage | undefined,
+  person: string | undefined,
+): { storage: AssistantStorage | undefined; key: string } =>
+  person ? { storage, key: `notes.${person}` } : { storage: undefined, key: 'notes' };
+
 const draftKey = (service: string) => `assistant.${service}.signedOutDraft`;
 const draftLifeMs = 30 * 60_000;
 

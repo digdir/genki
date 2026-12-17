@@ -50,6 +50,23 @@ describe('the note under the field', () => {
   });
 });
 
+describe('the chosen text the next question is about', () => {
+  it('stands over the field as a chip with its words cut short, and its cross takes it away', () => {
+    const onRemove = vi.fn();
+    draw({
+      quote: {
+        text: 'Digdirs samfunnsoppdrag er å være regjeringens fremste verktøy for raskere digitalisering',
+        onRemove,
+      },
+    });
+    const chip = screen.getByRole('button', { name: /^Fjern utdraget «Digdirs samfunnsoppdrag/ });
+    expect(chip.textContent).toBe('«Digdirs samfunnsoppdrag er å være regjeringens fremste …»');
+    fireEvent.click(chip);
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(field());
+  });
+});
+
 describe('the question field', () => {
   it('sends with Enter, and keeps Shift+Enter for a new line', () => {
     const { sent } = draw();

@@ -22,6 +22,9 @@ const nbAssembly = defineNamespace({
   serviceFailed: 'Spørsmål kan ikke sendes før tjenesten svarer.',
   serviceFailedStatus:
     'Spørsmål kan ikke sendes før tjenesten svarer. Den svarte med feilkode {status}.',
+  notesTrial: 'Notater',
+  notesTrialDescription:
+    'Marker tekst i et svar og legg den i et notat med kildene. Notatet står i verktøypanelet.',
   technicalDetails: 'Tekniske detaljer',
   technicalDetailsDescription:
     'Viser stegene genki sendte under Fremgangsmåte, slik de kom. For dem som utvikler tjenesten.',
@@ -56,6 +59,7 @@ const nbAssembly = defineNamespace({
   corpusChanged: 'Byttet til {corpus}. Du har fått en ny tråd, og filteret er tømt.',
   tabTitle: '{page} – {assistant}',
   aboutDocument: 'Om «{title}»: {question}',
+  aboutQuote: 'Om dette utdraget fra svaret:\n\n> {quote}\n\n{question}',
   planStarted: 'Start planen',
   filterTooLarge: '{field}: for mange er valgt. Velg høyst {max}, eller alle unntatt høyst {max}.',
   documentsNoSearch: 'Denne samlingen kan ikke søkes i. Tøm søket for å se dokumentene.',
@@ -107,6 +111,9 @@ const enAssembly = {
   serviceFailed: 'Questions cannot be sent until the service answers.',
   serviceFailedStatus:
     'Questions cannot be sent until the service answers. It answered with error code {status}.',
+  notesTrial: 'Notes',
+  notesTrialDescription:
+    'Select text in an answer and add it to a note with its sources. The note is in the tools panel.',
   technicalDetails: 'Technical details',
   technicalDetailsDescription:
     'Shows the steps genki sent under Approach, as they came. For those who develop the service.',
@@ -137,6 +144,7 @@ const enAssembly = {
   corpusChanged: 'Switched to {corpus}. You have a new thread, and the filter is cleared.',
   tabTitle: '{page} – {assistant}',
   aboutDocument: 'About “{title}”: {question}',
+  aboutQuote: 'About this excerpt from the answer:\n\n> {quote}\n\n{question}',
   planStarted: 'Start the plan',
   filterTooLarge: '{field}: too many are selected. Select at most {max}, or all but at most {max}.',
   documentsNoSearch: 'This collection cannot be searched. Clear the search to see the documents.',

@@ -36,6 +36,7 @@ export const templates: Readonly<Record<TemplateId, Readonly<Record<Zone, readon
   'knowledge-assistant': {
     primary: ['threads', 'filter', 'settings'],
     main: ['approach', 'chat'],
+    // Notater is drawn only for readers who turn on its trial under «Beta-funksjoner».
     secondary: ['sources', 'notes'],
   },
   // The same blocks in the dev boards' look (`templateSetups`), built here step by step, and

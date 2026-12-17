@@ -2,6 +2,7 @@ import { Button, Card, Heading, Paragraph } from '@digdir/designsystemet-react';
 import { ArrowsCirclepathIcon, MagnifyingGlassIcon } from '@navikt/aksel-icons';
 import { useFormat } from '@genai/i18n/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { quoteLabel, type NoteExcerpt } from '../notes/model.js';
 import { Answer, type AnswerTarget } from '../answer/Answer.js';
 import { finishedText } from '../answer/copy.js';
 import type { MarkdownHighlight } from '../markdown/Markdown.js';
@@ -114,6 +115,14 @@ export interface ConversationProps {
   onStalled?: ((turn: ConversationAnswer) => void) | undefined;
   /** «Kilder brukt i svaret» under a finished answer, or the Kildeliste under a `plain` one. */
   sourcesUsed?: boolean | undefined;
+  /** `Answer`'s `onAddToNote`: «Legg til i notat» under text chosen in that answer. */
+  onAddToNote?: ((turn: ConversationAnswer, excerpt: NoteExcerpt) => void) | undefined;
+  /** `Answer`'s `onAskAbout`: «Spør om dette» under text chosen in that answer. */
+  onAskAbout?: ((turn: ConversationAnswer, excerpt: NoteExcerpt) => void) | undefined;
+  /** `Answer`'s `noted`: the text of that answer the reader has brought into a note. */
+  noted?: ((turn: ConversationAnswer) => readonly string[] | undefined) | undefined;
+  /** `Answer`'s `reveal`, in the answer it names; a new object each time. */
+  reveal?: { turnId: string; text: string } | undefined;
   /** `Answer`'s `onCopyReferences`: «Kopier kildeliste» copies the list under that answer. */
   onCopyReferences?:
     ((turn: ConversationAnswer, markdown: string) => Promise<void> | void) | undefined;
@@ -256,6 +265,10 @@ export const Conversation = ({
   onStalled,
   sourcesUsed,
   onCopyReferences,
+  onAddToNote,
+  onAskAbout,
+  noted,
+  reveal,
   documentFootnotes,
   numberEachFootnote,
   shownFootnote,
@@ -626,6 +639,12 @@ export const Conversation = ({
         <li key={turn.id} className="uib-conversation-turn" data-kind="question">
           <span className="ds-sr-only">{t('conversation.youWrote')}</span>
           <Card className="uib-conversation-question" data-color={questionColor} variant="tinted">
+            {/* ds-ok: Designsystemet has no chip that only shows; this is the composer's, without its cross. */}
+            {turn.quote ? (
+              <span className="ds-chip uib-conversation-quote" data-color="neutral" data-size="sm">
+                {quoteLabel(turn.quote)}
+              </span>
+            ) : null}
             <Paragraph variant="long" lang={turn.lang}>
               {turn.text}
             </Paragraph>
@@ -714,6 +733,10 @@ export const Conversation = ({
           highlight={turn.id === searchedId ? highlight : undefined}
           sourcesUsed={sourcesUsed}
           onCopyReferences={onCopyReferences && ((markdown) => onCopyReferences(turn, markdown))}
+          onAddToNote={onAddToNote && ((excerpt) => onAddToNote(turn, excerpt))}
+          onAskAbout={onAskAbout && ((excerpt) => onAskAbout(turn, excerpt))}
+          noted={noted?.(turn)}
+          reveal={reveal?.turnId === turn.id ? reveal : undefined}
           documentFootnotes={documentFootnotes}
           numberEachFootnote={numberEachFootnote}
           shownFootnote={shownFootnote?.turnId === turn.id ? shownFootnote.citation : undefined}

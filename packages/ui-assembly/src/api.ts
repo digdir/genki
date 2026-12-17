@@ -67,6 +67,8 @@ export interface Turn {
   askedAt: number;
   /** The names of the files sent with the question (#1170). */
   attachments?: readonly string[] | undefined;
+  /** Text chosen in an answer that the question is about («Spør om dette»). */
+  quote?: string | undefined;
   running?: boolean | undefined;
   /** The plan it started or the answer it rewrote, sent again when it is regenerated. */
   steering?: TurnSteering | undefined;

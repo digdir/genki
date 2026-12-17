@@ -249,15 +249,16 @@ export const blockCatalogue: readonly BlockSpec[] = [
     covers: ['open-original-document', 'read-in-context'],
     status: 'built',
   },
+  // The reader's own note, across threads: text chosen in an answer comes in with its sources.
   {
     id: 'notes',
     zones: ['secondary'],
     order: { secondary: 4 },
-    members: [],
+    members: ['Notes', 'AddToNote'],
     needs: [],
     covers: ['collect-excerpts'],
     options: [],
-    status: 'planned',
+    status: 'built',
   },
 ];
 

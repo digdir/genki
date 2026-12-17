@@ -12,6 +12,8 @@ export interface ConversationQuestion {
   text: string;
   /** The names of the documents the question was asked with. */
   attachments?: readonly string[] | undefined;
+  /** Text chosen in an answer that the question was asked about. */
+  quote?: string | undefined;
   /** The language the reader wrote in, when it is not the page's. */
   lang?: string | undefined;
 }

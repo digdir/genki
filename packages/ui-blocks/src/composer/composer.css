@@ -263,6 +263,26 @@
     }
   }
 
+  /* Light, as in the table design: what the question is about, not a choice. */
+  .uib-composer-quote {
+    --dsc-chip-input-accent-color: var(--genai-composer-quote-color, var(--ds-color-text-default));
+    --dsc-chip-background--checked: var(
+      --genai-composer-quote-background,
+      var(--ds-color-surface-tinted)
+    );
+    --dsc-chip-background--checked--hover: var(
+      --genai-composer-quote-background-hover,
+      var(--ds-color-surface-hover)
+    );
+    --dsc-chip-background--checked--active: var(
+      --genai-composer-quote-background-active,
+      var(--ds-color-surface-active)
+    );
+    --dsc-chip-border-color--checked: var(
+      --genai-composer-quote-border-color,
+      var(--ds-color-border-subtle)
+    );
+  }
   .uib-composer-attachments {
     display: flex;
     flex-wrap: wrap;

@@ -462,6 +462,7 @@ export const DocumentView = ({
             corpus={corpus}
             linkClassName="uib-document-view-link"
             noLinkClassName="uib-document-view-no-link"
+            warnOnLeave
           />
           {fileLoading ? (
             <Paragraph data-size="sm" className="uib-document-view-file-note">

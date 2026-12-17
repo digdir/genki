@@ -1,0 +1,47 @@
+import type { BuiltInLookManifest } from '../block-looks.js';
+
+export const notesLook = {
+  variables: {
+    '--genai-notes-gap': { type: 'size', default: 'size.3' },
+    '--genai-notes-actions-gap': { type: 'size', default: 'size.2' },
+    '--genai-notes-quiet-color': { type: 'textColor', default: 'color.text-subtle' },
+    '--genai-notes-editor-min-block-size': { type: 'fixed', default: '12rem' },
+    '--genai-notes-editor-padding': { type: 'size', default: 'size.3' },
+    '--genai-notes-border-width': { type: 'borderWidth', default: 'border-width.default' },
+    '--genai-notes-border-color': { type: 'borderColor', default: 'color.border-subtle' },
+    '--genai-notes-editor-radius': { type: 'radius', default: 'radius.xl' },
+    '--genai-notes-editor-background': {
+      type: 'surfaceColor',
+      default: 'color.background-default',
+    },
+    '--genai-notes-focus-width': { type: 'borderWidth', default: 'border-width.focus' },
+    '--genai-notes-focus-color': { type: 'fixed', default: 'var(--ds-color-focus-outer)' },
+    '--genai-notes-block-gap': { type: 'size', default: 'size.2' },
+    '--genai-notes-heading-large-size': { type: 'fontSize', default: 'font-size.5' },
+    '--genai-notes-heading-medium-size': { type: 'fontSize', default: 'font-size.4' },
+    '--genai-notes-heading-small-size': { type: 'fontSize', default: 'font-size.3' },
+    '--genai-notes-quote-indent': { type: 'size', default: 'size.3' },
+    '--genai-notes-quote-rule': { type: 'borderWidth', default: 'border-width.focus' },
+    '--genai-notes-add-layer': { type: 'fixed', default: '1000' },
+    '--genai-notes-add-padding': { type: 'size', default: 'size.2' },
+    '--genai-notes-add-background': {
+      type: 'surfaceColor',
+      default: 'color.neutral.background-default',
+    },
+    '--genai-notes-add-radius': { type: 'radius', default: 'radius.xl' },
+    '--genai-notes-add-shadow': { type: 'shadow', default: 'shadow.md' },
+    '--genai-notes-noted': { type: 'surfaceColor', default: 'color.warning.surface-tinted' },
+    '--genai-notes-noted-shown': { type: 'surfaceColor', default: 'color.warning.surface-active' },
+  },
+  texts: {
+    'notes.addToNote': [],
+    'notes.askAbout': [],
+    'notes.editorLabel': [],
+    'notes.empty': [],
+    'notes.sourcesHeading': [],
+    'notes.copy': [],
+    'notes.copied': [],
+    'notes.download': [],
+    'notes.fileName': [],
+  },
+} satisfies BuiltInLookManifest;

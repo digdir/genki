@@ -1,0 +1,18 @@
+apiVersion: genai/v1
+kind: Block
+metadata:
+  tenant: '991825827'
+  id: notes
+  name: Notater
+spec:
+  tier: built-in
+  builtIn: notes
+  title:
+    nb: Notater
+    en: Notes
+  summary:
+    nb: Legg tekst fra svarene i et notat, med kildene, og skriv videre i det
+    en: Add text from the answers to a note, with its sources, and keep writing in it
+  zones:
+    - secondary
+  sharing: everyone

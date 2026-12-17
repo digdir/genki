@@ -106,6 +106,9 @@ export interface AssistantProfile {
 /** genki's own trial «Tekniske detaljer»; it wins over a profile trial with the same id. */
 export const technicalDetailsFlag = 'technical-details';
 
+/** genki's own trial «Notater»: a placed Notes block shows only for readers who turn it on. */
+export const notesFlag = 'notes';
+
 export interface AssistantExperiment {
   id: string;
   title: string;

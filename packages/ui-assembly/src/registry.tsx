@@ -11,7 +11,13 @@ import {
   type Zone,
 } from '@genai/ui-blocks';
 import { isRefBlockId, type RefBlockPayload } from '@genai/contracts/blocks';
-import { ChatIcon, FileSearchIcon, FileTextIcon, RobotIcon } from '@navikt/aksel-icons';
+import {
+  ChatIcon,
+  FileSearchIcon,
+  FileTextIcon,
+  NotePencilIcon,
+  RobotIcon,
+} from '@navikt/aksel-icons';
 import type { ReactNode } from 'react';
 
 /** A block this host draws with a component of its own: the built-in tier of ADR 0067. */
@@ -28,6 +34,7 @@ const toolIcons: Partial<Record<BlockId, ReactNode>> = {
   chat: <ChatIcon aria-hidden />,
   sources: <FileSearchIcon aria-hidden />,
   'document-view': <FileTextIcon aria-hidden />,
+  notes: <NotePencilIcon aria-hidden />,
 };
 
 export const blockRegistry: ReadonlyMap<BlockId, BuiltInBlock> = new Map(
