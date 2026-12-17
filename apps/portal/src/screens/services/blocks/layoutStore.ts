@@ -69,7 +69,7 @@ export const placePins = (
 export const withPinsOf = (local: AssistantLayout, server: unknown): AssistantLayout =>
   placePins(withoutPinned(local), isAssistantLayout(server) ? pinnedRefs(server) : []);
 
-/** The template a service's interface starts from: Kunnskapsassistenten's next look. */
+/** The template a service's interface starts from: the next Kunnskapsassistenten. */
 export const startTemplate: TemplateId = 'knowledge-assistant-next';
 
 /** What a text holds as a layout: one that keeps every rule, or why it is not one. */

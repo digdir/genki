@@ -5,7 +5,6 @@ import {
   isBlockId,
   type AssistantLayout,
   type BlockSettings,
-  type Look,
   type ModelRow,
   type PlacedBlock,
 } from '@genai/ui-blocks/builder';
@@ -90,7 +89,6 @@ export const previewLayout = (
   block: string,
   zone: BlockZone,
   settings: BlockSettings,
-  look: Look,
 ): AssistantLayout => {
   const placed: PlacedBlock[] = isBlockId(block)
     ? [{ block, ...(Object.keys(settings).length ? { settings } : {}) }]
@@ -98,7 +96,7 @@ export const previewLayout = (
   const zones: Record<BlockZone, PlacedBlock[]> = { primary: [], main: [], secondary: [] };
   if (block !== 'chat') zones.main.push({ block: 'chat' });
   zones[zone].push(...placed);
-  return { version: 1, look, zones };
+  return { version: 1, zones };
 };
 
 const Live = ({
@@ -142,21 +140,16 @@ export const BuiltInPreview = ({
   block,
   zone,
   settings,
-  look,
   state,
   looks,
 }: {
   block: string;
   zone: BlockZone;
   settings: BlockSettings;
-  look: Look;
   state: BlockState;
   looks?: ElementLooks | undefined;
 }) => {
-  const layout = useMemo(
-    () => previewLayout(block, zone, settings, look),
-    [block, zone, settings, look],
-  );
+  const layout = useMemo(() => previewLayout(block, zone, settings), [block, zone, settings]);
   const box = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   useEffect(() => {

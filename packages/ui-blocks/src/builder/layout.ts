@@ -6,12 +6,10 @@ import {
   blockSpec,
   defaultZone,
   isBlockId,
-  isLook,
   placesOf,
   zones,
   type BlockId,
   type BlockOption,
-  type Look,
   type Need,
   type Place,
   type Zone,
@@ -94,10 +92,11 @@ export interface AssistantLayout {
   /** The template it started from. */
   template?: string | undefined;
   /**
-   * The look a layout was stored with. Read and kept, but every layout is drawn in `next`
-   * (`lookOf`).
+   * @deprecated The look a layout stored before there was one look: `current` (the classic look)
+   * or `next`. Still read, so a stored layout opens, and never written; every layout is drawn in
+   * the one look there is. To be dropped once no stored layout holds it (expand, then contract).
    */
-  look?: Look | undefined;
+  look?: StoredLook | undefined;
   zones: Readonly<Record<Zone, readonly PlacedBlock[]>>;
   /**
    * The words it is drawn with: the assistant's name, its suggestions, each collection's fields
@@ -132,23 +131,15 @@ export const emptyLayout: AssistantLayout = {
   zones: { primary: [], main: [], secondary: [] },
 };
 
-/**
- * The look a template draws: `next`, the one genki runs, for every template. The classic look
- * (`current`) is no longer drawn, so every service gets the design as it is now.
- */
-export const templateLook = (_template?: string): Look => 'next';
+/** The looks a stored layout may name in its `look`, from when there were two. */
+export type StoredLook = 'current' | 'next';
+const storedLooks: readonly unknown[] = ['current', 'next'] satisfies StoredLook[];
 
 /**
- * The look the layout is drawn in: always `next`. A layout stored with `current` still reads, and
- * is drawn in the next look like every other.
+ * @deprecated There is one look, and every layout is drawn in it. Kept, always `next`, for clients
+ * that still ask (kunnskapsassistenten's).
  */
-export const lookOf = (_layout?: AssistantLayout): Look => 'next';
-
-/** The layout in another look, with its blocks and their options as they are. */
-export const withLook = (state: BuilderState, look: Look): BuilderState => ({
-  ...state,
-  layout: { ...state.layout, look },
-});
+export const lookOf = (_layout?: AssistantLayout): 'next' => 'next';
 
 /** The layout with another profile, or none, its blocks and look as they are. */
 export const withProfile = (
@@ -415,10 +406,9 @@ export const layoutProblems = (
 };
 
 /**
- * Whether an option is in force: on, drawn in the layout's look, with a block it depends on placed
- * for each such need, and its other needs met when `met` says which are. Fotnoter on Chat is off
- * while both Kilder and Dokumentvisning are, whatever the switch says, so a footnote never points
- * nowhere; follow-ups are off in the next look, which draws none.
+ * Whether an option is in force: on, with a block it depends on placed for each such need, and its
+ * other needs met when `met` says which are. Fotnoter on Chat is off while both Kilder and
+ * Dokumentvisning are, whatever the switch says, so a footnote never points nowhere.
  */
 export const optionInForce = (
   layout: AssistantLayout,
@@ -430,7 +420,6 @@ export const optionInForce = (
   if (!spec || spec.status === 'planned' || !isOn(layout, id)) return false;
   // The definition holds it, not the layout.
   if (spec.kind === 'switch' && spec.definition) return false;
-  if (spec.looks && !spec.looks.includes(lookOf(layout))) return false;
   const value = settingsOf(layout, id)[option];
   if (value !== true) return false;
   return (spec.needs ?? []).every((need) => {
@@ -482,7 +471,7 @@ export const isAssistantLayout = (value: unknown): value is AssistantLayout => {
   };
   if (candidate.version !== 1 || typeof candidate.zones !== 'object' || candidate.zones === null)
     return false;
-  if (candidate.look !== undefined && !isLook(candidate.look)) return false;
+  if (candidate.look !== undefined && !storedLooks.includes(candidate.look)) return false;
   if (candidate.profile !== undefined && !isProfileData(candidate.profile)) return false;
   const zoneMap = candidate.zones as Record<string, unknown>;
   return zones.every(

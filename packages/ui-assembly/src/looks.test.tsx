@@ -56,9 +56,9 @@ describe('a hosted assistant with look editions of its built-in blocks', () => {
     const { container } = render(
       <BuiltInTextScope
         looks={{
-          sources: {
-            variables: { '--genai-sources-gap': 'size.4' },
-            texts: { nb: { 'sources.title': 'Kildeliste' } },
+          chat: {
+            variables: { '--genai-composer-disclaimer-color': 'color.text-default' },
+            texts: { nb: { 'composer.disclaimer': '{name} tar feil av og til.' } },
           },
         }}
       >
@@ -71,7 +71,7 @@ describe('a hosted assistant with look editions of its built-in blocks', () => {
         />
       </BuiltInTextScope>,
     );
-    expect(await screen.findAllByText('Kildeliste')).not.toHaveLength(0);
+    expect(await screen.findByText('KA tar feil av og til.')).toBeTruthy();
     expect(container.querySelector('[data-genai-look]')).toBeNull();
   });
 
@@ -89,7 +89,7 @@ describe('a hosted assistant with look editions of its built-in blocks', () => {
         />
       </BuiltInTextScope>,
     );
-    await screen.findAllByText('KA');
+    await screen.findByText(/^KA kan gjøre feil/);
     expect(document.body.innerHTML).toContain('Mine samtaler');
   });
 });

@@ -112,7 +112,7 @@ const draw = (api: AssistantApi, refine = true) =>
   render(<Assistant api={api} layout={layout(refine)} service="ka" tenant="digdir" />);
 
 const ask = async (question: string) => {
-  const field = await screen.findByRole('textbox', { name: /^(Spørsmål til|Still et spørsmål)/ });
+  const field = await screen.findByRole('textbox', { name: /^(Still et spørsmål|Spør videre)/ });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send spørsmålet' })).toBeTruthy());
   fireEvent.change(field, { target: { value: question } });
   await act(async () => {
@@ -159,7 +159,7 @@ describe('sparring in the hosted assistant', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     });
-    expect(await screen.findByRole('button', { name: /^Kopier/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Kopier' })).toBeTruthy();
   });
 
   it('after «Start» the person’s message says «Start planen», not the sub-questions it sent', async () => {

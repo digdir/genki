@@ -18,7 +18,7 @@ import type { ReactNode } from 'react';
 export interface BuiltInBlock {
   id: BlockId;
   label: BuilderKey;
-  /** Its icon as a tool of the secondary panel, in the next look. */
+  /** Its icon as a tool of the secondary panel. */
   icon: ReactNode;
 }
 

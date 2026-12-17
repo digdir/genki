@@ -3,7 +3,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import {
   fromTemplate,
   turnOn,
-  withLook,
   type AssistantLayout,
   type ModelRow,
   type OwnDocument,
@@ -149,11 +148,10 @@ const withFields = (given: ReturnType<typeof fakes>) => {
   return given;
 };
 
-/** The next look with its filter in the threads' card (dev-filter-panel). */
+/** The filter in the threads' card (dev-filter-panel). */
 const withFilter = (): AssistantLayout => fromTemplate('knowledge-assistant-next').layout;
 /** A service with threads and no filter at all. */
-const withoutFilter = (): AssistantLayout =>
-  withLook(turnOn(fromTemplate('chat-only'), 'threads'), 'next').layout;
+const withoutFilter = (): AssistantLayout => turnOn(fromTemplate('chat-only'), 'threads').layout;
 
 const draw = (
   given: ReturnType<typeof fakes>,

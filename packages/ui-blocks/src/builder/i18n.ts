@@ -90,11 +90,6 @@ export const nbBuilder = defineNamespace({
   templateWithoutPrimary: 'Uten venstre felt',
   templateChatOnly: 'Bare samtale',
 
-  look: 'Utseende',
-  lookHelp: 'Hvordan designelementene tegnes',
-  lookCurrent: 'Nåværende utseende',
-  lookNext: 'Nytt utseende',
-
   // Why a block or an option is not offered, one per need the service does not meet.
   needServiceChat: 'Tjenesten svarer ikke i en samtale.',
   needServiceSources: 'Tjenesten søker ikke i dokumenter.',
@@ -195,11 +190,6 @@ export const enBuilder = {
   templateWithoutSecondary: 'Without the right area',
   templateWithoutPrimary: 'Without the left area',
   templateChatOnly: 'Chat only',
-
-  look: 'Look',
-  lookHelp: 'How the design elements are drawn',
-  lookCurrent: 'Current look',
-  lookNext: 'New look',
 
   needServiceChat: 'The service does not answer in a chat.',
   needServiceSources: 'The service does not search documents.',

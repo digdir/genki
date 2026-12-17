@@ -1,13 +1,7 @@
 // @vitest-environment jsdom
 import type { StreamEvent } from '@genai/client';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import {
-  fromTemplate,
-  withLook,
-  withSetting,
-  type AssistantLayout,
-  type ModelRow,
-} from '@genai/ui-blocks';
+import { fromTemplate, withSetting, type AssistantLayout, type ModelRow } from '@genai/ui-blocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AskParams, AssistantApi } from './api.js';
 import { Assistant } from './Assistant.js';
@@ -78,13 +72,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const layout = (on: boolean, look: 'current' | 'next' = 'current'): AssistantLayout => {
-  const state = withSetting(fromTemplate('without-filter'), 'chat', 'followUps', on);
-  return (look === 'next' ? withLook(state, 'next') : state).layout;
-};
+const layout = (on: boolean): AssistantLayout =>
+  withSetting(fromTemplate('without-filter'), 'chat', 'followUps', on).layout;
 
 const ask = async (question: string) => {
-  const field = await screen.findByRole('textbox', { name: /^(Spørsmål til|Still et spørsmål)/ });
+  const field = await screen.findByRole('textbox', { name: /^(Still et spørsmål|Spør videre)/ });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send spørsmålet' })).toBeTruthy());
   fireEvent.change(field, { target: { value: question } });
   await act(async () => {
@@ -95,21 +87,20 @@ const ask = async (question: string) => {
 const chips = () => screen.queryByRole('list', { name: 'Forslag til oppfølgingsspørsmål' });
 
 describe('suggested follow-up questions in the hosted assistant', () => {
-  for (const look of ['current', 'next'] as const)
-    it(`shows the follow-up questions as chips under the answer in the ${look} look, and asks one when chosen`, async () => {
-      const { api, asked } = fake();
-      render(<Assistant api={api} layout={layout(true, look)} service="ka" tenant="digdir" />);
-      await ask('Hva sier årsrapportene om ventetid?');
+  it('shows the follow-up questions as chips under the answer, and asks one when chosen', async () => {
+    const { api, asked } = fake();
+    render(<Assistant api={api} layout={layout(true)} service="ka" tenant="digdir" />);
+    await ask('Hva sier årsrapportene om ventetid?');
 
-      const chip = await screen.findByRole('button', { name: suggested[0] });
-      expect(chips()).toBeTruthy();
-      await act(async () => {
-        fireEvent.click(chip);
-      });
-
-      await waitFor(() => expect(asked).toHaveLength(2));
-      expect(asked[1]?.question).toBe(suggested[0]);
+    const chip = await screen.findByRole('button', { name: suggested[0] });
+    expect(chips()).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(chip);
     });
+
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]?.question).toBe(suggested[0]);
+  });
 
   for (const on of [true, false])
     it(`ends an answer without the fixed closing question, with follow-ups ${on ? 'on' : 'off'}`, async () => {

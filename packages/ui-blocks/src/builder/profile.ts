@@ -29,7 +29,7 @@ export type ProfileText = string | Readonly<{ nb: string; en: string }>;
 export interface ProfileField<T extends ProfileText = ProfileText> {
   id: string;
   label: T;
-  /** The field's name over its row in the next look's filter, singular: «Dokumenttype». */
+  /** The field's name over its row in the filter, singular: «Dokumenttype». */
   heading?: T | undefined;
   kind?: FieldKind | undefined;
   /** For a field of `kind: 'year'`, the years it offers. Without it, 1900 up to this year. */
@@ -72,7 +72,7 @@ export interface ProfileData<T extends ProfileText = ProfileText> {
   assistantName?: T | undefined;
   /** The questions offered under the greeting. */
   suggestions?: readonly T[] | undefined;
-  /** The follow-ups offered over the field after an answer (the current look). */
+  /** Follow-ups to offer over the field after an answer. Still read; the assistant draws none now. */
   followUps?: readonly T[] | undefined;
   /** Per collection, by its key, as `/v1/models` gives it in `dataset-config-key`. */
   corpora?: Readonly<Record<string, ProfileCorpus<T>>> | undefined;

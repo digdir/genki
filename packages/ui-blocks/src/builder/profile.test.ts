@@ -4,7 +4,6 @@ import {
   isAssistantLayout,
   layoutProblems,
   turnOff,
-  withLook,
   withProfile,
   type AssistantLayout,
 } from './layout.js';
@@ -269,21 +268,19 @@ describe('a profile with its texts in both languages', () => {
 });
 
 describe('the profile in the builder', () => {
-  it('sets a profile and takes it away again, the blocks and the look as they were', () => {
+  it('sets a profile and takes it away again, the blocks as they were', () => {
     const start = fromTemplate('knowledge-assistant-next');
     const set = withProfile(start, ka);
     expect(set.layout.profile).toBe(ka);
     expect(set.layout.zones).toBe(start.layout.zones);
-    expect(set.layout.look).toBe('next');
     expect(withProfile(set, undefined).layout).toEqual(start.layout);
     expect('profile' in withProfile(set, undefined).layout).toBe(false);
   });
 
-  it('keeps the profile through a change of template, of look and of blocks', () => {
+  it('keeps the profile through a change of template and of blocks', () => {
     const state = withProfile(fromTemplate('knowledge-assistant'), ka);
     expect(changeTemplate(state, 'chat-only').layout.profile).toBe(ka);
     expect(changeTemplate(state, 'knowledge-assistant-next').layout.profile).toBe(ka);
-    expect(withLook(state, 'next').layout.profile).toBe(ka);
     expect(turnOff(state, 'filter').layout.profile).toBe(ka);
   });
 
