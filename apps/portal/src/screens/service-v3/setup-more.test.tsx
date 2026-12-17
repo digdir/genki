@@ -309,6 +309,22 @@ describe('searching the Katalog picker on Oppsett', { timeout: 30_000 }, () => {
     expect([...box.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['rapportarkivet']);
   });
 
+  it('finds a collection by a compound of a word in its description, and marks that word', async () => {
+    const box = await knowledgeBox();
+    await within(box).findByText('Kudos-rapporter');
+    fireEvent.change(within(box).getByPlaceholderText('Søk i Katalog'), {
+      target: { value: 'årsrapport' },
+    });
+    expect(within(box).getByRole('button', { name: 'Legg til Kudos-rapporter' })).toBeTruthy();
+    expect(
+      within(box).queryByRole('button', { name: 'Legg til Veiledere og rundskriv' }),
+    ).toBeNull();
+    expect([...box.querySelectorAll('mark')].map((m) => m.textContent)).toEqual([
+      'rapporter',
+      'Rapporter',
+    ]);
+  });
+
   it('matches the owner of a shared collection', async () => {
     const box = await knowledgeBox();
     await within(box).findByText('Kudos-rapporter');

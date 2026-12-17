@@ -2,6 +2,7 @@ import type { BlockKind, CatalogItem } from '../../api/building-blocks';
 import type { Recipe } from '../../api/recipes';
 import type { StepBlockSchema } from '../../data/step-blocks';
 import type { PlainKey } from '../../i18n';
+import { matchesWords } from '../../word-search';
 import { firstReadyRecipe } from '../service-v3/recommended';
 
 export const groups = ['recipe', 'model', 'tool', 'knowledge', 'skill', 'step', 'rule'] as const;
@@ -167,16 +168,12 @@ export interface Filters {
 }
 
 const haystack = (e: Entry) =>
-  [e.name, e.line, e.id, e.item?.description ?? '', ...e.usedBy.map((u) => u.name)]
-    .join(' ')
-    .toLowerCase();
+  [e.name, e.line, e.id, e.item?.description ?? '', ...e.usedBy.map((u) => u.name)].join(' ');
 
 export const matches = (e: Entry, f: Omit<Filters, 'group'>) => {
   if (!f.from.includes(e.origin)) return false;
   if (f.mine && e.usedBy.length === 0) return false;
-  const words = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const text = haystack(e);
-  return words.every((w) => text.includes(w));
+  return matchesWords(f.q, haystack(e));
 };
 
 export const countsByGroup = (entries: Entry[], f: Omit<Filters, 'group'>) => {
