@@ -983,7 +983,12 @@ const taskRoutes: RouteConfig[] = [
             'playground lists trial runs instead of service runs: playground runs and the trial runs of a draft in the builder (POST /tenants/{tenant}/definitions/test-run)',
           ),
         status: taskStatus.optional(),
-        service: z.string().optional(),
+        service: z
+          .string()
+          .optional()
+          .describe(
+            'Only runs of this service; with origin=playground, the trial runs of its draft',
+          ),
         environment: z.string().optional().describe('Only runs in this service environment'),
         actor: z
           .string()

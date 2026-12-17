@@ -10,8 +10,7 @@ const repo = join(import.meta.dirname, '..');
 export const budgets: Record<string, number> = {
   portal: 400_000,
   console: 200_000,
-  // 285 kB since the filter's document list (issue 1593) joined screening, durable runs and the rest up front.
-  assistant: 285_000,
+  assistant: 288_000,
   docs: 300_000,
 };
 

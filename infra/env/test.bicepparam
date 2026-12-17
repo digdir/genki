@@ -18,15 +18,13 @@ param minReplicas = 1
 param maxReplicas = 2
 param workerRevisionsMode = 'Multiple'
 
-// Test's own knowledge server (ADR 0042). Started at 8 GiB and 64 GB; moved to 32 GiB in November 2026 to keep the
-// Kudos vector index (13.6 GB) in memory. Compute moves up or down with a short restart, the disk only grows.
-// Autogrow took the disk to 128 GB in November 2026, and the template follows it, since Azure refuses a smaller size. Geo-redundant backup is set only when the server is created.
-// The workflows pass an unset variable as an empty value, which the default does not cover.
+// Test's own knowledge server (ADR 0042); empty KNOWLEDGE_SERVER_STAGE falls back to 'none'.
 var knowledgeStage = readEnvironmentVariable('KNOWLEDGE_SERVER_STAGE', '')
 param knowledgeServerStage = empty(knowledgeStage) ? 'none' : knowledgeStage
 param knowledgePostgresSkuName = 'Standard_E4ds_v5'
 param knowledgePostgresSkuTier = 'MemoryOptimized'
-param knowledgePostgresStorageSizeGB = 128
+// Autogrow raised the disk to 256 GB on 2026-12-14; deploys also pass current size so future autogrow never shrinks it.
+param knowledgePostgresStorageSizeGB = 256
 // P30 by hand for the Kudos fill on 2026-11-14 (issue 599), then P20 from measured load; see infra/README.md, "Disk tier".
 param knowledgePostgresPerformanceTier = 'P20'
 param knowledgePostgresVCores = 4

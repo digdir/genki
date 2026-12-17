@@ -151,6 +151,7 @@ export const profile = {
     'Try features before they are finished. You can turn them off again at any time.',
   flagBlockStudio: 'New design tools',
   flagBlockStudioText: "Make your own design elements for a service's app, with or without code.",
+  flagRiskStep: 'Risk level on Publish',
   flagServiceV3: 'New service page',
   flagServiceV4: 'New Katalog and playground',
   flagTechniques: 'Techniques',

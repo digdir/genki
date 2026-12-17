@@ -178,7 +178,9 @@
                 reading, «Leses»; ready; or failed), <code>progress</code> from 0 to 100 while
                 uploading, where a row without it reads «Laster opp …» with no number, and
                 <code>error</code> when it failed: too large, the wrong type, failed, upload not
-                available, or the intake's reasons: encrypted, no text, or read too long.
+                available, the intake's reasons: encrypted, no text, or read too long, or
+                <code>full</code>, the reader has no room for more («Du har ikke plass til flere
+                dokumenter. Slett noen først.»), as a guest over its app's cap gets.
               </li>
               <li>
                 <code>DocumentsInScope</code>: <code>count</code>, the documents the next question

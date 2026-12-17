@@ -192,6 +192,8 @@ const nb = {
   depth: { label: 'Dybde', values: { fast: 'Rask', thorough: 'Grundig' } },
   maxQuestions: { label: 'Flest delspørsmål i planen' },
   secondsPerQuestion: { label: 'Anslått tid per delspørsmål (sekunder)' },
+  secondsPerGapRound: { label: 'Anslått tid for runden som søker etter hull (sekunder)' },
+  onePerOrganisation: { label: 'Ett dokument fra hver virksomhet først' },
   floor: { label: 'Laveste relevans for å beholde et dokument' },
   sources: {
     label: 'Kildene under svaret',
@@ -352,6 +354,8 @@ const en: Record<keyof typeof nb, LabelText> = {
   depth: { label: 'Depth', values: { fast: 'Fast', thorough: 'Thorough' } },
   maxQuestions: { label: 'Most sub-questions in the plan' },
   secondsPerQuestion: { label: 'Estimated time per sub-question (seconds)' },
+  secondsPerGapRound: { label: 'Estimated time for the round that searches the gaps (seconds)' },
+  onePerOrganisation: { label: 'One document from each organisation first' },
   floor: { label: 'Lowest relevance to keep a document' },
   sources: {
     label: 'Sources under the answer',

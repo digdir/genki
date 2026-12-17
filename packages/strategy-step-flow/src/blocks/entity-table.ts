@@ -98,6 +98,7 @@ const titlesOf = (chunks: FlowChunk[]) => [
 export const entityTableBlock: Block<z.infer<typeof entityInput>, z.infer<typeof entityParams>> = {
   name: 'entity-table',
   version: '1',
+  seconds: () => 0,
   description:
     'Assemble one table row per named entity from a loop over the entities, saying what was not stated or not read',
   input: entityInput,

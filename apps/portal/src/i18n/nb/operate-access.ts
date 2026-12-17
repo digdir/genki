@@ -151,6 +151,10 @@ const appLogin = defineNamespace({
   limitNeeded: 'Fyll inn minst én grense.',
   questionsInvalid: 'Et helt tall fra 1 til 1000.',
   krInvalid: 'Mer enn 0 og høyst 10 000.',
+  keptDocuments: 'Egne dokumenter',
+  keptMegabytes: 'MB egne dokumenter',
+  documentsInvalid: 'Et helt tall fra 1 til 500.',
+  megabytesInvalid: 'Et helt tall fra 1 til 2000.',
   notOffered: 'Ikke tilgjengelig ennå',
   notForGuests:
     'Gjester kan ikke bruke tjenesten fordi den har høy risiko, avgjør noe om personer eller er intern.',

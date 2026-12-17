@@ -111,6 +111,30 @@ const DatasetIndex = z.object({
   options: z.record(z.string(), z.unknown()).optional(),
 });
 
+const DatasetLicenceView = z
+  .object({
+    status: z
+      .enum(['licensed', 'terms', 'unknown'])
+      .describe(
+        'licensed: a named licence at url; terms: terms without a named licence at url, with a note; unknown: a note',
+      ),
+    url: z.string().optional(),
+    note: z.string().optional(),
+    credit: z
+      .object({
+        text: z.object({ nb: z.string(), en: z.string().optional() }),
+        licence: z.string().optional(),
+        url: z.string().optional(),
+      })
+      .optional()
+      .describe('The credit the source asks for'),
+    label: z
+      .string()
+      .optional()
+      .describe("The licence's display name when genki knows its address, such as NLOD 2.0"),
+  })
+  .openapi('DatasetLicence');
+
 const Dataset = z
   .object({
     id: z.string(),
@@ -130,6 +154,11 @@ const Dataset = z
     valueTypes: z.record(z.string(), z.enum(filterValueTypes)).optional(),
     maxFacetValues: z.number().int().optional(),
     links: z.enum(sourceLinkRules).optional(),
+    licence: DatasetLicenceView.optional(),
+    sourceOwner: z
+      .object({ name: z.string(), orgNumber: z.string().optional() })
+      .optional()
+      .describe("Whose content the dataset holds, with a Norwegian organisation's number"),
     searchScope: z
       .enum(datasetSearchScopes)
       .optional()
@@ -211,7 +240,15 @@ const DatasetWithStatus = Dataset.extend({
   effectiveResidency: Residency,
   embeddingResidency: Residency.nullable().optional(),
   editable: z.boolean(),
-  state: z.enum(['needs-pipeline', 'configured', 'running', 'ready', 'degraded', 'external']),
+  state: z.enum([
+    'needs-pipeline',
+    'configured',
+    'running',
+    'ready',
+    'degraded',
+    'paused',
+    'external',
+  ]),
   source: z.enum([
     'website',
     'upload',
@@ -401,6 +438,13 @@ const PipelineChunking = z
 const ScheduledPipeline = Pipeline.extend({ nextRunAt: z.string().nullable() }).openapi(
   'IngestionPipeline',
 );
+const ListedPipeline = ScheduledPipeline.extend({
+  availability: z
+    .object({ available: z.boolean(), reason: z.string().optional() })
+    .describe(
+      'Whether a run of this pipeline would start: a pipeline that is off says why, in the language Accept-Language names (issue 1436)',
+    ),
+}).openapi('IngestionListedPipeline');
 const BackendStatus = z
   .object({ name: z.string(), available: z.boolean(), reason: z.string().optional() })
   .openapi('IngestionBackendStatus');
@@ -1138,7 +1182,7 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
       responses: {
         200: json(
           z.object({
-            data: z.array(ScheduledPipeline),
+            data: z.array(ListedPipeline),
             backend: BackendStatus,
             chunking: PipelineChunking,
           }),

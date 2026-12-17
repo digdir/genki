@@ -223,6 +223,9 @@ export const catalogueUi = {
     depth: 'Hvor grundig planen kjøres.',
     maxQuestions: 'Hvor mange delspørsmål planen kan ha.',
     secondsPerQuestion: 'Tiden planen anslår for hvert delspørsmål.',
+    secondsPerGapRound:
+      'Tiden planen anslår for runden som søker etter det delspørsmålene ikke fant.',
+    onePerOrganisation: 'Hver virksomhet spørsmålet nevner, får ett dokument før en annen får to.',
     sources: 'Bare kildene svaret viser til, eller alt som ble lest.',
     floor: 'Dokumenter under denne relevansen velges bort før de leses.',
     batch: 'Hvor mange dokumenter modellen vurderer i ett kall.',

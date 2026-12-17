@@ -43,6 +43,7 @@ export const datasets = defineNamespace({
   failedLink: { one: '{count} dokument feilet', other: '{count} dokumenter feilet' },
   noneFailed: 'Ingen feilet',
   noNextRun: 'Ikke planlagt',
+  nextRunPaused: 'Satt på pause',
   conversion: 'Konvertering',
   conversionLead: 'Filene i samlingen på kunnskapsserveren, hver fil telt én gang.',
   conversionLoading: 'Teller konverteringer …',

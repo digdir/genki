@@ -18,6 +18,8 @@ export const appHasNoGuestsType = 'urn:genai:problem:app-has-no-guests';
 export interface GuestLimit {
   questionsPerDay?: number;
   krPerDay?: number;
+  keptDocuments?: number;
+  keptMegabytes?: number;
 }
 
 export interface AppGuest {

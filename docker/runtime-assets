@@ -7,3 +7,4 @@ packages/jobs/examples
 packages/operations/descriptors
 packages/operations/fixtures
 packages/ui-blocks/src/declarative/declarative.css
+packages/ui-blocks/src/digdir-theme.css

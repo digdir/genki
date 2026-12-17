@@ -219,6 +219,7 @@ export const setupUsage = (
   return {
     appGuests,
     costCapQuota,
+    guestLimitOf,
     guestSlots,
     numberSetting,
     quota,

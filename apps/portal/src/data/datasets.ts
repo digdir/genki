@@ -15,6 +15,7 @@ export type DatasetStatus =
   | 'I kø'
   | 'Venter'
   | 'Ikke lest inn'
+  | 'Satt på pause'
   | 'Utenfor plattformen'
   | 'Eget endepunkt';
 
@@ -27,6 +28,7 @@ export const statusKeys: Record<DatasetStatus, PlainKey> = {
   'I kø': 'datasets.statusQueued',
   Venter: 'datasets.statusWaiting',
   'Ikke lest inn': 'datasets.statusNotRead',
+  'Satt på pause': 'datasets.statusPaused',
   'Utenfor plattformen': 'datasets.statusExternal',
   'Eget endepunkt': 'datasets.statusEndpoint',
 };
@@ -43,6 +45,7 @@ export const statusColors: Record<
   'I kø': 'info',
   Venter: 'info',
   'Ikke lest inn': 'neutral',
+  'Satt på pause': 'neutral',
   'Utenfor plattformen': 'info',
   'Eget endepunkt': 'info',
 };

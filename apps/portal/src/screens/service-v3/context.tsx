@@ -34,7 +34,8 @@ export interface ToolOption {
 export interface RailControls {
   open: boolean;
   pane: RailPane;
-  show: (pane: RailPane) => void;
+  /** With focus, moves focus to the pane's tab, and back to where it was when the pane closes. */
+  show: (pane: RailPane, options?: { focus?: boolean }) => void;
   close: () => void;
   toggle: () => void;
   askAbout: (topic: string, question: string, improve?: boolean) => void;

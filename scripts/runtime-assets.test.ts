@@ -6,6 +6,8 @@ import {
   runtimeAssetReads,
   runtimeWorkspaces,
   shippedAssets,
+  urlRelativePaths,
+  workspaceExportPaths,
 } from './runtime-assets.ts';
 
 const covered = (path: string) =>
@@ -42,6 +44,19 @@ describe('runtime assets in the image', () => {
     expect(runtimeWorkspaces()).toEqual(
       expect.arrayContaining(['apps/api', 'apps/worker', 'packages/eval', 'packages/jobs']),
     );
+  });
+
+  it('resolve a file read with new URL relative to import.meta.url', () => {
+    const source = "readFileSync(new URL('../../theme/a.css', import.meta.url), 'utf8');";
+    expect(urlRelativePaths(source, '/r/apps/api/src/x')).toEqual(['/r/apps/api/theme/a.css']);
+  });
+
+  it('resolve a workspace package export to its source file, but not to dist', () => {
+    const source = [
+      "require.resolve('@genai/ui-blocks/digdir-theme.css');",
+      "require.resolve('@genai/ui-blocks/declarative');",
+    ].join('\n');
+    expect(workspaceExportPaths(source)).toEqual(['packages/ui-blocks/src/digdir-theme.css']);
   });
 
   it('resolve joins on import.meta.dirname and on names bound to one', () => {

@@ -15,7 +15,7 @@ export const v3Frame = defineNamespace({
   editionInUse: 'I bruk',
   try: 'Prøv og spør',
   publish: 'Publiser',
-  toInterface: 'Gå til utforming',
+  tryNext: 'Prøv tjenesten',
   toPublish: 'Gå til publisering',
   saveRecipe: 'Lagre som teknikk',
   railLabel: 'Prøv og Spør',

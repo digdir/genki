@@ -1842,7 +1842,34 @@ describe('where a guest is let in', () => {
       expect(await admitConfined(store, confinedRequest(path), guest)).toBe(false);
   });
 
-  it('refuses a guest the datasets, their facets, their document lists and their original files, even when its app has the facets channel', async () => {
+  const datasetPaths = [
+    '/api/facets',
+    '/api/documents',
+    '/api/datasets',
+    '/api/datasets/regelverk',
+    '/api/datasets/regelverk/documents/abc/file',
+  ];
+
+  it('lets a guest reach the datasets, their facets, their document lists and their original files only through an app with the facets channel', async () => {
+    const withFacets = new InMemoryClients();
+    await withFacets.save({
+      definition: {
+        ...definition('invited'),
+        spec: { ...definition('invited').spec, channels: ['openai', 'conversations', 'facets'] },
+      } as ClientDefinition,
+      version: 1,
+      updatedAt: at.toISOString(),
+      updatedBy: 'test',
+    });
+    const without = await clients();
+
+    for (const path of datasetPaths) {
+      expect(await admitConfined(withFacets, confinedRequest(path), guest), path).toBe(true);
+      expect(await admitConfined(without, confinedRequest(path), guest), path).toBe(false);
+    }
+  });
+
+  it('refuses a guest whose tenant is not the one its app confines it to, or that names no app', async () => {
     const store = new InMemoryClients();
     await store.save({
       definition: {
@@ -1853,15 +1880,13 @@ describe('where a guest is let in', () => {
       updatedAt: at.toISOString(),
       updatedBy: 'test',
     });
+    const elsewhere: Principal = { ...guest, tenant: other };
+    const appless: Principal = { ...guest, confinedTo: { tenant: digdir, service: 'klarsprak' } };
 
-    for (const path of [
-      '/api/facets',
-      '/api/documents',
-      '/api/datasets',
-      '/api/datasets/regelverk',
-      '/api/datasets/regelverk/documents/abc/file',
-    ])
-      expect(await admitConfined(store, confinedRequest(path), guest)).toBe(false);
+    for (const path of [...datasetPaths, '/v1/chat/completions']) {
+      expect(await admitConfined(store, confinedRequest(path), elsewhere), path).toBe(false);
+      expect(await admitConfined(store, confinedRequest(path), appless), path).toBe(false);
+    }
   });
 
   it('counts a guest’s calls in a bucket of its own as well as its organisation’s', async () => {

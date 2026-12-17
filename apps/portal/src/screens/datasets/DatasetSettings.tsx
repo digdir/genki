@@ -13,6 +13,7 @@ import {
   Paragraph,
   Radio,
   Select,
+  Switch,
   Textarea,
   Textfield,
 } from '@digdir/designsystemet-react';
@@ -35,6 +36,13 @@ import { reasonProblem, ReasonField } from '../../components/ReasonField';
 import { kudosDocumentTypes } from '../../data/datasets';
 import { useT, type PlainKey } from '../../i18n';
 import { facetLabel } from './Content';
+import {
+  LicenceCard,
+  licenceChange,
+  licenceFormOf,
+  licenceProblems,
+  type LicenceForm,
+} from './LicenceCard';
 import {
   declaredFilters,
   filterChange,
@@ -68,9 +76,12 @@ interface SourceForm {
   types: string[];
   fromYear: string;
   schedule: Schedule;
+  /** Ingestion on: the pipeline's enabled (issue 1436). */
+  enabled: boolean;
   searchScope: SearchScope;
   residency: Residency;
   filters: Record<string, FieldFilter>;
+  licence: LicenceForm;
 }
 
 const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): SourceForm => {
@@ -85,9 +96,11 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     types: source?.kind === 'kudos' ? source.types : [],
     fromYear: source?.kind === 'kudos' && source.since ? source.since.slice(0, 4) : defaultFromYear,
     schedule: pipeline?.spec.schedule ?? 'none',
+    enabled: pipeline?.spec.enabled !== false,
     searchScope: view.searchScope ?? 'tenant',
     residency: view.residency ?? 'global',
     filters: declaredFilters(view),
+    licence: licenceFormOf(view),
   };
 };
 
@@ -184,6 +197,8 @@ export const SourceSettings = ({
   tenantName,
   view,
   pipeline,
+  onlyPipeline = false,
+  focusSwitch = false,
   onSaved,
   onDirty,
   active = true,
@@ -194,6 +209,10 @@ export const SourceSettings = ({
   tenantName: string;
   view: DatasetDetailView;
   pipeline: PipelineView | undefined;
+  /** The dataset has this one pipeline: only then can ingestion be turned off here (issue 1436). */
+  onlyPipeline?: boolean;
+  /** Put focus on the ingestion switch when the tab opens, for the link from a refused run. */
+  focusSwitch?: boolean;
   onSaved: (text: string) => void;
   onDirty: (dirty: boolean) => void;
   active?: boolean;
@@ -212,6 +231,11 @@ export const SourceSettings = ({
   const [failure, setFailure] = useState('');
   const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
   const source = pipeline?.spec.source;
+  const pausable = onlyPipeline && source !== undefined && source.kind !== 'upload';
+  const switchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (active && focusSwitch && pausable) switchRef.current?.focus();
+  }, [active, focusSwitch, pausable]);
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const nameMissing = !form.name.trim();
   const descriptionCleared = !form.description.trim() && !!view.description;
@@ -251,7 +275,13 @@ export const SourceSettings = ({
   const save = async () => {
     if (busy) return;
     setTried(true);
-    if (reasonProblem(reason, t) || nameMissing || descriptionCleared || paceProblem(form.pace))
+    if (
+      reasonProblem(reason, t) ||
+      nameMissing ||
+      descriptionCleared ||
+      paceProblem(form.pace) ||
+      Object.keys(licenceProblems(form.licence)).length > 0
+    )
       return;
     setBusy(true);
     setFailure('');
@@ -260,12 +290,14 @@ export const SourceSettings = ({
       const scopeChanged = form.searchScope !== saved.searchScope;
       const residencyChanged = form.residency !== saved.residency;
       const filtersChanged = JSON.stringify(form.filters) !== JSON.stringify(saved.filters);
+      const licence = licenceChange(form.licence, saved.licence);
       if (
         form.name.trim() !== view.name ||
         form.description.trim() !== (view.description ?? '') ||
         scopeChanged ||
         residencyChanged ||
-        filtersChanged
+        filtersChanged ||
+        Object.keys(licence).length > 0
       )
         await api.datasets.rename(
           tenant,
@@ -276,17 +308,23 @@ export const SourceSettings = ({
             ...(scopeChanged ? { searchScope: form.searchScope } : {}),
             ...(residencyChanged ? { residency: form.residency } : {}),
             ...(filtersChanged ? filterChange(view, form.filters, seen) : {}),
+            ...licence,
           },
           why,
         );
       if (pipeline && source) {
+        // Read again, so a pause or another change made since the form opened is kept.
+        const stored =
+          (await api.datasets.pipelines(tenant, view.id)).find((p) => p.id === pipeline.id) ??
+          pipeline;
         const spec = {
-          ...pipeline.spec,
+          ...stored.spec,
           name: form.name.trim(),
           source: sourceFrom(form, source),
           schedule: form.schedule,
+          ...(pausable && form.enabled !== saved.enabled ? { enabled: form.enabled } : {}),
         };
-        if (JSON.stringify(spec) !== JSON.stringify(pipeline.spec))
+        if (JSON.stringify(spec) !== JSON.stringify(stored.spec))
           await api.datasets.savePipeline(tenant, view.id, pipeline.id, spec, why);
       }
       setSaved(form);
@@ -426,11 +464,26 @@ export const SourceSettings = ({
           </>
         ) : null}
       </section>
+      <LicenceCard
+        form={form.licence}
+        set={(patch) => setForm((f) => ({ ...f, licence: { ...f.licence, ...patch } }))}
+        tried={tried}
+        {...(view.licence ? { known: view.licence } : {})}
+      />
       {source ? (
         <section aria-labelledby="innlesing-h" className="source-card">
           <h2 id="innlesing-h" className="card-title">
             {t('datasets.ingestionHeading')}
           </h2>
+          {pausable ? (
+            <Switch
+              ref={switchRef}
+              label={t('datasets.ingestionOn')}
+              description={t('datasets.ingestionOnHelp')}
+              checked={form.enabled}
+              onChange={(e) => set({ enabled: e.target.checked })}
+            />
+          ) : null}
           <Fieldset>
             <Fieldset.Legend>{t('datasets.howOften')}</Fieldset.Legend>
             {frequencies.map(([value, label, help]) => (

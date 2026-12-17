@@ -322,6 +322,13 @@ describe('the reader’s own documents, as a project page draws them', () => {
     expect(screen.getByText('Det tok for lang tid å lese filen.')).toBeTruthy();
   });
 
+  it('says a refused upload is over the reader’s room for documents', () => {
+    render(project({ documents: [doc({ status: 'failed', error: 'full' })] }));
+    expect(
+      screen.getByText('Du har ikke plass til flere dokumenter. Slett noen først.'),
+    ).toBeTruthy();
+  });
+
   it('tells a live region that a file is being read and then ready, and that a picked one is picked', () => {
     const { container, rerender } = render(project());
     const region = container.querySelector('output') as HTMLElement;

@@ -13,6 +13,12 @@ datasets:
     description: Rapporter, tildelingsbrev, evalueringer, utredninger og andre kunnskapsdokumenter fra statlige virksomheter, hentet fra Kudos (kudos.dfo.no). Delt opp side for side, og kan avgrenses på dokumenttype, år og virksomhet. Egner seg til spørsmål om hva virksomhetene har fått i oppdrag, gjort, rapportert og utredet.
     aliases: [public-sector-knowledge/default, public-sector-knowledge/kudos]
     endpoint: kunnskapsserveren
+    licence:
+      status: terms
+      url: https://kudos.dfo.no/apne-data
+      note: Kudos kaller dokumentene offentlige og tilbyr dem som åpne data, men navngir ingen lisens.
+    sourceOwner:
+      { name: Direktoratet for forvaltning og økonomistyring (DFØ), orgNumber: '986252932' }
     # global, so a switch may embed it with the global models while #131 decides where Kudos may be processed.
     residency: global
     links: kudos-legacy
@@ -29,11 +35,21 @@ datasets:
     description: Innhold fra Digdirs nettsider og dokumentasjon, blant annet om Altinn, Maskinporten og andre felles digitale løsninger. Egner seg til spørsmål om hvordan offentlige virksomheter tar i bruk og bruker disse løsningene.
     aliases: [digdir/default]
     endpoint: kunnskapsserveren
+    licence:
+      status: unknown
+      note: Digdirs egne sider; sidene oppgir ingen lisens.
+    sourceOwner: { name: Digitaliseringsdirektoratet, orgNumber: '991825827' }
     residency: global
   - id: digdir/kudos-parts
     name: Kudos fra deler
     description: Kudos-dokumenter publisert fra 1. oktober 2026, delt opp side for side uten topp- og bunntekst. Brukes til å sammenligne denne oppdelingen med Kudos. Velg Kudos til vanlig bruk.
     endpoint: kunnskapsserveren
+    licence:
+      status: terms
+      url: https://kudos.dfo.no/apne-data
+      note: Kudos kaller dokumentene offentlige og tilbyr dem som åpne data, men navngir ingen lisens.
+    sourceOwner:
+      { name: Direktoratet for forvaltning og økonomistyring (DFØ), orgNumber: '986252932' }
     # The generation it is read by; the kudos-parts pipeline fills it at its first run.
     generation: g-20261123-4f2a91
     residency: global
@@ -50,6 +66,12 @@ datasets:
     name: Kudos fra deler, kapittel for kapittel
     description: Kudos-dokumenter publisert fra 1. oktober 2026, delt opp kapittel for kapittel, med dokumenttittel og overskrifter i det som søkes. Brukes til å sammenligne denne oppdelingen med Kudos. Velg Kudos til vanlig bruk.
     endpoint: kunnskapsserveren
+    licence:
+      status: terms
+      url: https://kudos.dfo.no/apne-data
+      note: Kudos kaller dokumentene offentlige og tilbyr dem som åpne data, men navngir ingen lisens.
+    sourceOwner:
+      { name: Direktoratet for forvaltning og økonomistyring (DFØ), orgNumber: '986252932' }
     # The generation it is read by; the kudos-sections pipeline fills it at its first run.
     generation: g-20261203-5c3e7d
     residency: global
@@ -66,6 +88,16 @@ datasets:
     name: EU-dokumenter
     description: EU-regelverk som gjelder i dag, og meldinger og arbeidsdokumenter fra Europakommisjonen siden desember 2020, på engelsk. Hentet fra EUs publikasjonskontor og oppdatert hver natt. Endrede rettsakter er med i siste konsoliderte versjon. Delt opp artikkel for artikkel, og kan avgrenses på dokumenttype og emne. Egner seg til spørsmål om hva EU-regelverket sier. Teksten er konvertert for søk, og bare teksten i Den europeiske unions tidende er rettslig gyldig. © European Union, https://eur-lex.europa.eu/, gjenbrukt under CC BY 4.0.
     endpoint: kunnskapsserveren
+    licence:
+      status: licensed
+      url: https://creativecommons.org/licenses/by/4.0/
+      credit:
+        text:
+          nb: '© European Union, https://eur-lex.europa.eu/. Konvertert for søk fra teksten CELLAR leverer; bare teksten som er kunngjort i Den europeiske unions tidende, er rettslig gyldig.'
+          en: '© European Union, https://eur-lex.europa.eu/. Converted for search from the text CELLAR serves; only the text published in the Official Journal of the European Union is authentic.'
+        licence: https://creativecommons.org/licenses/by/4.0/
+        url: https://eur-lex.europa.eu/
+    sourceOwner: { name: Publications Office of the European Union }
     # The generation it is read by; the eu-documents pipeline fills it at its first run.
     generation: g-20261205-7c1e4a
     residency: global
@@ -91,6 +123,17 @@ datasets:
     name: Stortinget
     description: Stortingets innstillinger fra og med 2011-2012 og alle besvarte skriftlige spørsmål til statsrådene. Hentet fra data.stortinget.no og oppdatert hver natt. Delt opp etter kapitler og avsnitt, og kan avgrenses på type, sesjon, komité, sak, statsråd og dato. Egner seg til spørsmål om hva Stortinget og komiteene har ment, og hva regjeringen har svart. Kilde Stortinget, data.stortinget.no, Norsk lisens for offentlige data (NLOD) 2.0.
     endpoint: kunnskapsserveren
+    licence:
+      status: licensed
+      url: https://data.norge.no/nlod/no/2.0
+      note: Stortingets vilkår sier NLOD uten versjon; versjonen er spurt om skriftlig.
+      credit:
+        text:
+          nb: 'Kilde: Stortinget, data.stortinget.no. Lisens: Norsk lisens for offentlige data (NLOD) 2.0.'
+          en: 'Source: Stortinget, data.stortinget.no. Licence: Norwegian Licence for Open Government Data (NLOD) 2.0.'
+        licence: https://data.norge.no/nlod/no/2.0
+        url: https://data.stortinget.no/
+    sourceOwner: { name: Stortinget, orgNumber: '971524960' }
     # The generation it is read by; the stortinget pipeline fills it at its first run.
     generation: g-20261208-c51a2e
     residency: global
@@ -104,10 +147,39 @@ datasets:
       minister: multiselect
       title: text
       date: range
+  - id: digdir/eea-notes
+    name: EØS-notater
+    description: EØS-notatbasen på regjeringen.no, på bokmål. Ett notat per EU-rettsakt, skrevet av ansvarlig departement, om hva rettsakten betyr for Norge og hvor den står i EØS-prosessen. Lest fra regjeringen.no sitt nettstedskart når noen kjører innlesingen, ikke etter en timeplan; da leses et notat på nytt bare når siden er endret, så EØS-stadiet er det notatet hadde ved siste innlesing. Tomt til innlesingen har kjørt. Delt opp etter overskrifter, og kan avgrenses på CELEX-nummer, departement, EØS-stadium og sist endret. Egner seg til spørsmål om EØS-status og norsk vurdering av en EU-rettsakt; samme CELEX-nummer finner rettsakten i EU-dokumenter. Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av regjeringen.no.
+    endpoint: kunnskapsserveren
+    licence:
+      status: licensed
+      url: https://data.norge.no/nlod/no/2.0
+      note: regjeringen.no svarte 10. desember 2026 at åpne data fra nettstedet er under NLOD 2.0 med denne kreditteringen.
+      credit:
+        text:
+          nb: 'Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av regjeringen.no'
+          en: 'Contains data under the Norwegian licence for Open Government data (NLOD) distributed by regjeringen.no'
+        licence: https://data.norge.no/nlod/no/2.0
+        url: https://www.regjeringen.no/no/sub/eos-notatbasen/
+    sourceOwner: { name: Departementenes digitaliseringsorganisasjon, orgNumber: '932931311' }
+    # The generation genki-test's dataset of the same id is read by; the eea-notes pipeline fills it.
+    generation: g-20261205-a63101
+    residency: global
+    embedding: { model: foundry/text-embedding-3-small, dimensions: 1536 }
+    filters:
+      celex: multiselect
+      ministry: multiselect
+      eea_stage: multiselect
+      title: text
+      lastmod: range
   - id: digdir/genki-docs
     name: GenKI-dokumentasjon
     description: Dokumentasjonen til GenKI-plattformen, på engelsk. Oversikt, arkitekturbeslutninger, sikkerhet, utviklerveiledning og API-dokumentasjon, lest inn fra koden når noen kjører innlesingen. Egner seg til spørsmål om hvordan GenKI virker og er bygget.
     endpoint: kunnskapsserveren
+    licence:
+      status: licensed
+      url: https://opensource.org/license/mit
+    sourceOwner: { name: Digitaliseringsdirektoratet, orgNumber: '991825827' }
     # The generation it is read by; the folder pipeline fills it at its first run.
     generation: g-20261120-9d0c5e
     residency: global

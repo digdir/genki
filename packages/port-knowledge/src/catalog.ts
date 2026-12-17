@@ -1,4 +1,4 @@
-import { sourceLinkRules } from '@genai/contracts';
+import { orgNumberValid, sourceLinkRules } from '@genai/contracts';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { secretRef, type KnowledgeAdapter } from './adapter.js';
@@ -38,6 +38,46 @@ export const knowledgeEndpointSchemaFor = (adapter: KnowledgeAdapter) =>
         options: adapter.endpointOptions.optional(),
       });
 
+const note = z.string().trim().min(1).max(1000);
+
+/** The credit a source asks for, the shape tool sources use (#758); English is optional. */
+export const datasetCredit = z.strictObject({
+  text: z.strictObject({
+    nb: z.string().trim().min(1).max(1000),
+    en: z.string().trim().min(1).max(1000).optional(),
+  }),
+  licence: baseURL.optional(),
+  url: baseURL.optional(),
+});
+
+/** A dataset's licence: a named licence, terms without one, or unknown (#1440). */
+export const datasetLicence = z.discriminatedUnion('status', [
+  z.strictObject({
+    status: z.literal('licensed'),
+    url: baseURL,
+    note: note.optional(),
+    credit: datasetCredit.optional(),
+  }),
+  z.strictObject({
+    status: z.literal('terms'),
+    url: baseURL,
+    note,
+    credit: datasetCredit.optional(),
+  }),
+  z.strictObject({ status: z.literal('unknown'), note, credit: datasetCredit.optional() }),
+]);
+export type DatasetLicence = z.infer<typeof datasetLicence>;
+
+/** Whose content a dataset holds; a Norwegian organisation number passes the mod 11 check. */
+export const datasetSourceOwner = z.strictObject({
+  name: z.string().trim().min(1).max(200),
+  orgNumber: z
+    .string()
+    .refine(orgNumberValid, { message: 'not a valid organisation number' })
+    .optional(),
+});
+export type DatasetSourceOwner = z.infer<typeof datasetSourceOwner>;
+
 const dataset = z.strictObject({
   id,
   name: z.string().min(1).optional(),
@@ -51,6 +91,8 @@ const dataset = z.strictObject({
   valueTypes: z.record(z.string(), z.enum(filterValueTypes)).optional(),
   tenants: z.array(z.string().regex(/^\d{9}$/)).optional(),
   links: z.enum(sourceLinkRules).optional(),
+  licence: datasetLicence.optional(),
+  sourceOwner: datasetSourceOwner.optional(),
   embedding: z
     .strictObject({ model: id, dimensions: z.number().int().positive().max(16_384) })
     .optional(),

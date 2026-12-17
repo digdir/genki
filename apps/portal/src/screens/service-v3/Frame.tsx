@@ -142,7 +142,7 @@ export const ServiceV3Header = ({
   publishBlocked?: string | undefined;
   publishPrimary: boolean;
   /** The next step in place of Publiser, while a new service is still being set up. */
-  next?: { label: string; href: string } | undefined;
+  next?: { label: string; href: string } | { label: string; onClick: () => void } | undefined;
   more: ReactNode;
   compact?: boolean;
 }) => {
@@ -241,7 +241,11 @@ export const ServiceV3Header = ({
               {t('v3Frame.try')}
             </Button>
           )}
-          {next ? (
+          {next && 'onClick' in next ? (
+            <Button variant="primary" data-size="sm" onClick={next.onClick}>
+              {next.label}
+            </Button>
+          ) : next ? (
             <Button asChild variant="primary" data-size="sm">
               <a href={next.href}>{next.label}</a>
             </Button>

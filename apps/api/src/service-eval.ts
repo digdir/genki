@@ -216,6 +216,16 @@ export const casesIn = (set: TestSet, split?: CaseSplit, only?: string[]) =>
     (c) => (!split || splitsFor(split).includes(c.split)) && (!only || only.includes(c.id)),
   );
 
+export const threadCases = (cases: TestCase[]) => cases.filter((c) => c.thread).map((c) => c.id);
+
+export const threadCasesMessage = (ids: string[]) =>
+  `cases ${ids.join(', ')} are threads of several turns; run them with npm run eval:arms`;
+
+const refuseThreads = (cases: TestCase[]) => {
+  const ids = threadCases(cases);
+  if (ids.length > 0) throw new RunRefused([{ path: 'testSet', message: threadCasesMessage(ids) }]);
+};
+
 export const summarize = (results: CaseResult[]): Outcome => {
   const passed = results.filter((r) => r.pass).length;
   return {
@@ -613,6 +623,7 @@ export const serviceEval = (
       onQueue?: QueueWatch;
     } = {},
   ): Promise<Outcome> => {
+    refuseThreads(cases);
     const served = modelsOf(subject.definition);
     const judgeTenant = options.chargeTo ?? tenant;
     const judgeId = cases.some((c) => caseTypeOf(c) === 'criteria')
@@ -1266,6 +1277,7 @@ export const serviceEval = (
     options: { trace?: boolean; data?: string; repeats?: number } = {},
   ) => {
     if (!deps.evalCapability) throw new Error('the platform has no eval capability');
+    refuseThreads(casesIn(set, split, only));
     // Locked cases never leave the platform, so a run of them alone sends nothing anywhere.
     const sendable = split !== 'locked';
     const covering = sendable ? await connectionsCovering(deps.configEntries, tenant, service) : [];

@@ -447,27 +447,30 @@ describe('the design element tools against the API', () => {
     expect(await platform.definitions.list(digdir)).toEqual([]);
   });
 
-  it('reads a design only under the folder the server started in', async () => {
-    const { call, root, parent, sent } = await boot();
-    const outside = await mkdtemp(join(tmpdir(), 'genki-admin-outside-'));
-    await writeFile(join(outside, 'design.html'), '<p>Hemmelig</p>');
-    await writeFile(join(parent, 'design.html'), '<p>Hemmelig</p>');
-    await mkdir(join(root, '.skjult'));
-    await writeFile(join(root, '.skjult', 'design.html'), '<p>Skjult</p>');
-    await writeFile(join(root, 'notater.txt'), 'hemmelig');
-    await symlink(join(root, 'notater.txt'), join(root, 'notater.html'));
+  it.skipIf(process.platform === 'win32')(
+    'reads a design only under the folder the server started in',
+    async () => {
+      const { call, root, parent, sent } = await boot();
+      const outside = await mkdtemp(join(tmpdir(), 'genki-admin-outside-'));
+      await writeFile(join(outside, 'design.html'), '<p>Hemmelig</p>');
+      await writeFile(join(parent, 'design.html'), '<p>Hemmelig</p>');
+      await mkdir(join(root, '.skjult'));
+      await writeFile(join(root, '.skjult', 'design.html'), '<p>Skjult</p>');
+      await writeFile(join(root, 'notater.txt'), 'hemmelig');
+      await symlink(join(root, 'notater.txt'), join(root, 'notater.html'));
 
-    const results = [
-      await call('import_design', { htmlPath: join(outside, 'design.html'), id: 'ute' }),
-      await call('import_design', { htmlPath: '../design.html', id: 'ute' }),
-      await call('import_design', { htmlPath: '.skjult/design.html', id: 'skjult' }),
-      await call('import_design', { htmlPath: 'notater.txt', id: 'tekst' }),
-      await call('import_design', { htmlPath: 'notater.html', id: 'tekst' }),
-    ];
+      const results = [
+        await call('import_design', { htmlPath: join(outside, 'design.html'), id: 'ute' }),
+        await call('import_design', { htmlPath: '../design.html', id: 'ute' }),
+        await call('import_design', { htmlPath: '.skjult/design.html', id: 'skjult' }),
+        await call('import_design', { htmlPath: 'notater.txt', id: 'tekst' }),
+        await call('import_design', { htmlPath: 'notater.html', id: 'tekst' }),
+      ];
 
-    for (const result of results) expect(result.isError, result.text).toBe(true);
-    expect(sent).toEqual([]);
-  });
+      for (const result of results) expect(result.isError, result.text).toBe(true);
+      expect(sent).toEqual([]);
+    },
+  );
 
   it('reads a design from a file under the folder the server started in', async () => {
     const { call, root } = await boot();

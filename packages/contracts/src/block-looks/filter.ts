@@ -282,6 +282,7 @@ export const filterLook = {
     'documents.encrypted': [],
     'documents.noText': [],
     'documents.timeout': [],
+    'documents.full': [],
     'documents.reading': [],
     'documents.ready': [],
     'documents.picked': ['name'],

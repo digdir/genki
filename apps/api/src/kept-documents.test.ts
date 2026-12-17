@@ -3,13 +3,27 @@ import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { keptKnowledge } from '@genai/composition';
-import { keptFolder, keptReadingMs, MemoryKeptDocuments, type KeptJob } from '@genai/jobs';
+import {
+  finishKeptDelete,
+  keptFolder,
+  keptReadingMs,
+  MemoryKeptDocuments,
+  type KeptJob,
+} from '@genai/jobs';
 import type { InvocationContext } from '@genai/kernel';
 import { envSecrets } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
 import { createAdmin } from './admin.js';
 import { createPlatform } from './composition.js';
-import { keptDocumentsModule, keptLoginsOnlyType, uploadEncryptedType } from './kept-documents.js';
+import { InMemoryUserMemoryStore } from '@genai/conversations';
+import type { ClientDefinition } from '@genai/identity';
+import { guestEndedType, InMemoryAppGuests } from './app-guests.js';
+import {
+  keptCapType,
+  keptDocumentsModule,
+  keptLoginsOnlyType,
+  uploadEncryptedType,
+} from './kept-documents.js';
 
 const digdir = '991825827';
 const nav = '889640782';
@@ -96,6 +110,8 @@ const boot = async (
     async () => !options.projectGone?.(),
   );
   const blobs = new InMemoryBlobStore();
+  const appGuests = new InMemoryAppGuests();
+  const userMemory = new InMemoryUserMemoryStore();
   const reads: KeptJob[] = [];
   const deletes: KeptJob[] = [];
   const platform = await createPlatform({
@@ -108,6 +124,8 @@ const boot = async (
     definitions: (plugins) => new InMemoryDefinitionStore(plugins),
     policy: { decide: async () => ({ allow: true }) },
     blobStore: blobs,
+    appGuests,
+    userMemory,
     ...(options.lockdown ? { lockdown: { configuredKeys: new Set<string>() } } : {}),
     kept: {
       store,
@@ -181,6 +199,9 @@ const boot = async (
   };
   return {
     app,
+    platform,
+    appGuests,
+    userMemory,
     store,
     blobs,
     reads,
@@ -792,5 +813,316 @@ describe('an HTML file kept in Mine dokumenter (#1527)', () => {
       expect(res.headers.get('content-disposition')).toMatch(
         /^inline; filename="Budsjett_2027_Kari\.pdf"/,
       );
+  });
+});
+
+const guestOf = (tenant: string, client: string, subject: string): Principal => ({
+  kind: 'guest',
+  issuer,
+  subject,
+  tenant,
+  client: `${client}-oauth`,
+  confinedTo: { tenant, service: 'assistent', client },
+});
+
+Object.assign(principals, {
+  guest: guestOf(digdir, 'assistent-web', 'guest-key'),
+  'guest-other': guestOf(digdir, 'assistent-web', 'other-key'),
+  'guest-app-b': guestOf(digdir, 'assistent-b', 'guest-key'),
+  'guest-nav': guestOf(nav, 'assistent-web', 'guest-key'),
+  'guest-astray': { ...guestOf(nav, 'assistent-web', 'guest-key'), tenant: digdir },
+  'employee-guest-key': { kind: 'employee', issuer, subject: 'guest-key', tenant: digdir },
+} satisfies Record<string, Principal>);
+
+describe('kept documents of a guest of a hosted app', () => {
+  type Booted = Awaited<ReturnType<typeof boot>>;
+  const hostedApp = async (
+    b: Booted,
+    tenant: string,
+    id: string,
+    login: Record<string, unknown> = { mode: 'anyone-with-id' },
+  ) =>
+    b.platform.clients.save({
+      definition: {
+        apiVersion: 'genai/v1',
+        kind: 'Client',
+        metadata: { tenant, id },
+        spec: {
+          service: 'assistent',
+          kind: 'browser',
+          channels: ['openai', 'conversations'],
+          allowedOrigins: [],
+          hosted: true,
+          login,
+        },
+      } as unknown as ClientDefinition,
+      version: 2,
+      updatedAt: '2026-12-02T10:00:00.000Z',
+      updatedBy: 'drift',
+    });
+  const bindGuest = (b: Booted, personKey: string, endsAt?: string) =>
+    b.appGuests.join({
+      id: `id-${personKey}`,
+      tenant: digdir,
+      client: 'assistent-web',
+      personKey,
+      issuer,
+      addedAt: '2026-12-01T10:00:00.000Z',
+      addedBy: 'anyone-with-id',
+      ...(endsAt ? { endsAt } : {}),
+    });
+  const bootWithApps = async () => {
+    const b = await boot();
+    await hostedApp(b, digdir, 'assistent-web');
+    await hostedApp(b, digdir, 'assistent-b');
+    await hostedApp(b, nav, 'assistent-web');
+    await bindGuest(b, 'guest-key');
+    await bindGuest(b, 'other-key');
+    return b;
+  };
+  const memoryOf = (personKey: string) => ({
+    tenant: digdir,
+    service: 'assistent',
+    user: `${issuer}|${personKey}`,
+  });
+  const makeProject = async (b: Booted, as: string) => {
+    const res = await b.call('/api/projects', as, { body: { name: 'Søknad', goal: 'Kort.' } });
+    expect(res.status).toBe(201);
+    return ((await res.json()) as { project: { id: string } }).project.id;
+  };
+  const holdings = async (b: Booted) => {
+    await bindGuest(b, 'guest-key');
+    await bindGuest(b, 'other-key');
+    const own = (await (await b.upload('guest')).json()) as { id: string };
+    const project = await makeProject(b, 'guest');
+    const inProject = (await (
+      await b.upload('guest', pdf(), {}, `/api/projects/${project}/documents`)
+    ).json()) as { id: string };
+    const others = (await (await b.upload('guest-other')).json()) as { id: string };
+    await b.userMemory.saveProfile(memoryOf('guest-key'), { about: { role: 'Søker' } });
+    await b.userMemory.add(memoryOf('guest-key'), { text: 'Søker om tilskudd' });
+    await b.userMemory.saveProfile(memoryOf('other-key'), { about: { role: 'Annen' } });
+    return { own, inProject, others };
+  };
+  const expectErased = async (b: Booted, held: Awaited<ReturnType<typeof holdings>>) => {
+    expect(new Set(b.deletes.map((d) => d.document))).toEqual(
+      new Set([held.own.id, held.inProject.id]),
+    );
+    expect((await b.store.find(digdir, held.inProject.id))?.status).toBe('deleting');
+    expect((await b.store.find(digdir, held.others.id))?.status).toBe('reading');
+    expect(await b.userMemory.list(memoryOf('guest-key'))).toEqual([]);
+    expect((await b.userMemory.profile(memoryOf('guest-key'))).about).toEqual({});
+    expect((await b.userMemory.profile(memoryOf('other-key'))).about).toEqual({ role: 'Annen' });
+  };
+
+  it('a guest keeps documents only in its own app and tenant', async () => {
+    const b = await bootWithApps();
+    expect((await b.upload('guest')).status).toBe(202);
+    const { id } = (await (await b.upload('guest')).json()) as { id: string };
+    expect(await list(b, 'guest')).toHaveLength(2);
+    expect((await b.call(`/api/kept-documents/${id}/file`, 'guest')).status).toBe(200);
+
+    for (const as of ['guest-app-b', 'guest-nav', 'employee-guest-key']) {
+      expect(await list(b, as), as).toEqual([]);
+      expect((await b.call(`/api/kept-documents/${id}`, as)).status, as).toBe(404);
+      expect((await b.call(`/api/kept-documents/${id}/file`, as)).status, as).toBe(404);
+    }
+    expect(await list(b, 'kari')).toEqual([]);
+  });
+
+  it('a guest whose tenant is not its app’s gets no kept documents', async () => {
+    const b = await bootWithApps();
+    await b.upload('guest');
+    const astray = await b.call('/api/kept-documents', 'guest-astray');
+    expect([401, 403]).toContain(astray.status);
+    expect([401, 403]).toContain((await b.upload('guest-astray')).status);
+  });
+
+  it('a guest never reads another guest’s kept documents', async () => {
+    const b = await bootWithApps();
+    const { id } = (await (await b.upload('guest')).json()) as { id: string };
+    const project = await makeProject(b, 'guest');
+    const inProject = (await (
+      await b.upload('guest', pdf(), {}, `/api/projects/${project}/documents`)
+    ).json()) as { id: string };
+
+    expect(await list(b, 'guest-other')).toEqual([]);
+    for (const [path, method] of [
+      [`/api/kept-documents/${id}`, 'GET'],
+      [`/api/kept-documents/${id}/file`, 'GET'],
+      [`/api/kept-documents/${id}`, 'DELETE'],
+      [`/api/projects/${project}/documents`, 'GET'],
+      [`/api/projects/${project}/documents/${inProject.id}/file`, 'GET'],
+    ] as const)
+      expect((await b.call(path, 'guest-other', { method })).status, path).toBe(404);
+    expect(b.deletes).toEqual([]);
+  });
+
+  it('a guest over its document cap is refused, counting its project documents too', async () => {
+    const b = await bootWithApps();
+    await hostedApp(b, digdir, 'assistent-web', {
+      mode: 'anyone-with-id',
+      guestLimit: { questionsPerDay: 50, keptDocuments: 2 },
+    });
+    const project = await makeProject(b, 'guest');
+    expect((await b.upload('guest')).status).toBe(202);
+    expect((await b.upload('guest', pdf(), {}, `/api/projects/${project}/documents`)).status).toBe(
+      202,
+    );
+
+    const refused = await b.upload('guest');
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ type: keptCapType, code: 'kept_cap_reached' });
+    expect((await b.upload('guest-other')).status).toBe(202);
+    expect((await b.upload('kari')).status).toBe(202);
+    expect((await b.upload('kari')).status).toBe(202);
+    expect((await b.upload('kari')).status).toBe(202);
+  });
+
+  it('a guest over its megabyte cap is refused', async () => {
+    const b = await bootWithApps();
+    await hostedApp(b, digdir, 'assistent-web', {
+      mode: 'anyone-with-id',
+      guestLimit: { questionsPerDay: 50, keptMegabytes: 1 },
+    });
+    const big = (name: string) =>
+      new File([new TextEncoder().encode(`%PDF-1.7 ${'x'.repeat(600 * 1024)}`)], name, {
+        type: 'application/pdf',
+      });
+    expect((await b.upload('guest', big('a.pdf'))).status).toBe(202);
+    const refused = await b.upload('guest', big('b.pdf'));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ type: keptCapType });
+  });
+
+  it('a guest’s cap is 50 documents when its app sets none', async () => {
+    const b = await bootWithApps();
+    const user = await b.store.userOf(
+      { tenant: digdir, issuer, subject: 'guest:assistent-web:guest-key' },
+      true,
+    );
+    for (let i = 0; i < 50; i += 1)
+      await b.store.add(digdir, {
+        id: crypto.randomUUID(),
+        user: user ?? '',
+        name: `${i}.pdf`,
+        mediaType: 'application/pdf',
+        size: 10,
+      });
+    expect(await list(b, 'guest')).toHaveLength(50);
+    expect((await b.upload('guest')).status).toBe(409);
+  });
+
+  it('an admin erases a guest’s kept documents by naming its app and guest id', async () => {
+    const b = await bootWithApps();
+    await bindGuest(b, 'guest-key');
+    const { id } = (await (await b.upload('guest')).json()) as { id: string };
+    const others = (await (await b.upload('guest-other')).json()) as { id: string };
+    const res = await b.call(`/tenants/${digdir}/kept-documents/erase`, 'admin', {
+      body: { client: 'assistent-web', guest: 'id-guest-key' },
+      headers: { 'change-reason': encodeURIComponent('Gjesten ba om sletting') },
+    });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ deleting: 1 });
+    expect(b.deletes.map((d) => d.document)).toEqual([id]);
+    expect((await b.store.find(digdir, others.id))?.status).toBe('reading');
+    const unknown = await b.call(`/tenants/${digdir}/kept-documents/erase`, 'admin', {
+      body: { client: 'assistent-b', guest: 'id-guest-key' },
+      headers: { 'change-reason': encodeURIComponent('Gjesten ba om sletting') },
+    });
+    expect(unknown.status).toBe(404);
+  });
+
+  it('removing a guest erases its kept documents, project documents and memory', async () => {
+    const b = await bootWithApps();
+    const held = await holdings(b);
+    expect(
+      await b.platform.eraseGuest({ tenant: digdir, client: 'assistent-web', id: 'id-guest-key' }),
+    ).toBeTruthy();
+    await expectErased(b, held);
+  });
+
+  it('a guest’s end date erases its documents and memory at the next sweep', async () => {
+    const b = await bootWithApps();
+    const held = await holdings(b);
+    await b.appGuests.setEnd(digdir, 'assistent-web', 'id-guest-key', '2026-01-01T00:00:00.000Z');
+    await b.platform.sweepGuests();
+    await expectErased(b, held);
+  });
+
+  it('a login mode change away from guests erases its guests’ documents and memory', async () => {
+    const b = await bootWithApps();
+    await holdings(b);
+    await hostedApp(b, digdir, 'assistent-web', { mode: 'organisation' });
+    await b.platform.sweepGuests();
+    expect(b.deletes).toHaveLength(3);
+    expect((await b.userMemory.profile(memoryOf('other-key'))).about).toEqual({});
+  });
+
+  it('a guest erasure that fails before its documents are marked is finished by the next sweep', async () => {
+    const b = await bootWithApps();
+    const held = await holdings(b);
+    const markUserDeleting = b.store.markUserDeleting.bind(b.store);
+    let fail = true;
+    b.store.markUserDeleting = async (tenant, user) => {
+      if (fail) throw new Error('database down');
+      return markUserDeleting(tenant, user);
+    };
+    await expect(
+      b.platform.eraseGuest({ tenant: digdir, client: 'assistent-web', id: 'id-guest-key' }),
+    ).rejects.toThrow('database down');
+    fail = false;
+    await b.platform.sweepGuests();
+    await expectErased(b, held);
+  });
+
+  it('an upload that lands after a guest’s erasure began is refused and leaves nothing stored', async () => {
+    for (const inProject of [false, true]) {
+      const b = await bootWithApps();
+      const path = inProject
+        ? `/api/projects/${await makeProject(b, 'guest')}/documents`
+        : '/api/kept-documents';
+      const add = b.store.add.bind(b.store);
+      b.store.add = async (tenant, document) => {
+        await b.platform.eraseGuest({
+          tenant: digdir,
+          client: 'assistent-web',
+          id: 'id-guest-key',
+        });
+        return add(tenant, document);
+      };
+      const refused = await b.upload('guest', pdf(), {}, path);
+      expect(refused.status, path).toBe(403);
+      expect(await refused.json(), path).toMatchObject({
+        type: guestEndedType,
+        code: 'guest_ended',
+      });
+      expect(b.reads, path).toEqual([]);
+      expect(b.deletes, path).toHaveLength(1);
+      const audited: string[] = [];
+      const deps = {
+        store: b.store,
+        blobs: b.blobs,
+        chunks: { remove: async () => undefined },
+        audit: {
+          deleted: async (entry: { document: string }) => void audited.push(entry.document),
+        },
+        now: () => new Date('2026-12-02T10:00:00Z'),
+      };
+      for (const job of b.deletes) expect(await finishKeptDelete(deps, job), path).toBe(true);
+      expect(audited, path).toHaveLength(1);
+      for (const job of b.deletes)
+        expect(await b.store.find(digdir, job.document), path).toBeUndefined();
+      expect(await b.blobs.list(digdir, ''), path).toEqual([]);
+    }
+  });
+
+  it('an upload by a guest past its end date is refused', async () => {
+    const b = await bootWithApps();
+    await b.appGuests.setEnd(digdir, 'assistent-web', 'id-guest-key', '2026-01-01T00:00:00.000Z');
+    const refused = await b.upload('guest');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'guest_ended' });
+    expect(b.reads).toEqual([]);
   });
 });

@@ -50,7 +50,7 @@ def apps_interface:
 | [$resources[] | if .template.outputs then del(.template) else del(.properties.template) end] as $seed
 | used($template; $seed) as $u
 | {
-    parameters: picked($values; $u.p),
+    parameters: (picked($values; $u.p) | del(.postgresCurrentStorageGB, .knowledgeCurrentStorageGB)),
     template: (
       $template
       | del(.outputs)

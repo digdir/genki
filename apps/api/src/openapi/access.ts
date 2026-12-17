@@ -72,6 +72,20 @@ const GuestLimit = z
   .object({
     questionsPerDay: z.number().int().min(1).max(1000).default(50),
     krPerDay: z.number().positive().max(10_000).optional(),
+    keptDocuments: z
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe('Kept and project documents each guest may store; 50 when left out'),
+    keptMegabytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(2000)
+      .optional()
+      .describe('Megabytes of kept and project documents each guest may store; 200 when left out'),
   })
   .openapi('GuestLimit');
 const GuestView = z

@@ -98,17 +98,20 @@ describe('the nightly database copy', () => {
     expect(failure.message).not.toContain(token);
   });
 
-  it('writes the Postgres token to a file only its owner can read', async () => {
-    const file = join(dir, 'pgtoken');
-    const scopes: string[] = [];
-    await writePostgresToken(file, async (scope) => {
-      scopes.push(scope);
-      return { token, expiresOnTimestamp: now.getTime() + 3_600_000 };
-    });
-    expect(scopes).toEqual([postgresScope]);
-    expect(await readFile(file, 'utf8')).toBe(token);
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
-  });
+  it.skipIf(process.platform === 'win32')(
+    'writes the Postgres token to a file only its owner can read',
+    async () => {
+      const file = join(dir, 'pgtoken');
+      const scopes: string[] = [];
+      await writePostgresToken(file, async (scope) => {
+        scopes.push(scope);
+        return { token, expiresOnTimestamp: now.getTime() + 3_600_000 };
+      });
+      expect(scopes).toEqual([postgresScope]);
+      expect(await readFile(file, 'utf8')).toBe(token);
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+    },
+  );
 });
 
 describe('the restore drill check', () => {

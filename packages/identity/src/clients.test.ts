@@ -5,6 +5,7 @@ import {
   apiKeyDigest,
   channelOf,
   checkClient,
+  guestKeptCap,
   confinedPolicy,
   createAuthenticator,
   createMockAnsattporten,
@@ -182,6 +183,26 @@ describe('hosted clients', () => {
       errorsOf(noOidc({ mode: 'invited', guestLimit: { questionsPerDay: 1001 } })),
     ).not.toEqual([]);
     expect(errorsOf(noOidc({ mode: 'invited', guestLimit: { krPerDay: 10_001 } }))).not.toEqual([]);
+  });
+
+  it('caps a guest’s kept documents at 500 documents and 2000 megabytes, 50 and 200 when left out', () => {
+    for (const over of [{ keptDocuments: 501 }, { keptMegabytes: 2001 }, { keptDocuments: 0 }])
+      expect(
+        errorsOf(noOidc({ mode: 'invited', guestLimit: { questionsPerDay: 5, ...over } })),
+      ).not.toEqual([]);
+    expect(
+      errorsOf(
+        noOidc({
+          mode: 'invited',
+          guestLimit: { questionsPerDay: 5, keptDocuments: 500, keptMegabytes: 2000 },
+        }),
+      ),
+    ).toEqual([]);
+    expect(guestKeptCap(undefined)).toEqual({ documents: 50, bytes: 200 * 1024 * 1024 });
+    expect(guestKeptCap({ questionsPerDay: 5, keptDocuments: 3, keptMegabytes: 1 })).toEqual({
+      documents: 3,
+      bytes: 1024 * 1024,
+    });
   });
 
   it('accepts invited guests with a limit on a hosted client on the platform login', () => {

@@ -213,6 +213,7 @@ export interface MemoryWriterDeps {
     user: string,
   ): Promise<string>;
   onEvent?: (event: MemoryEvent) => Promise<void>;
+  guestEnded?: (principal: Principal) => Promise<boolean>;
 }
 
 const links = /https?:\/\/|www\.|\b[\w.+-]+@[\w-]+\.[\w.]+|\b[\w-]+\.(?:no|com|org|net|io)\b/iu;
@@ -267,6 +268,10 @@ export const memoryWriter =
         ...(turn.project ? { project: turn.project } : {}),
       });
       if (!saved) return kept.slice(0, kept.indexOf(text));
+      if (await deps.guestEnded?.(turn.principal)) {
+        await deps.store.clear(owner);
+        return [];
+      }
       await deps.onEvent?.({
         action: 'saved',
         principal: turn.principal,

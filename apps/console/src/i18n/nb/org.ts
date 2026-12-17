@@ -166,6 +166,7 @@ export const org = defineNamespace({
   allFlags: 'Alle funksjonsbrytere',
   flagBlockStudio: 'Utforming',
   flagTechniques: 'Teknikker',
+  flagRiskStep: 'Risikonivå på Publiser',
   showLabel: 'Vis',
   showEverything: 'Alt',
   showChanges: 'Endringer',

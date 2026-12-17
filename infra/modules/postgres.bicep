@@ -5,6 +5,8 @@ param version string
 param skuName string
 param skuTier string
 param storageSizeGB int
+@description('The server\'s current disk size in GB, read at deploy time so autogrow never causes a shrink; 0 when the server does not exist yet.')
+param currentStorageSizeGB int = 0
 
 @description('The disk\'s performance tier, at least the size\'s own (P10 at 128 GB). Empty sends no tier, so Azure keeps or sets it as before.')
 @allowed(['', 'P1', 'P2', 'P3', 'P4', 'P6', 'P10', 'P15', 'P20', 'P30', 'P40', 'P50', 'P60', 'P70', 'P80'])
@@ -39,6 +41,33 @@ param sslMinProtocolVersion string = ''
 @description('The maintenance window in UTC; the default is Azure\'s own choice of time.')
 param maintenanceWindow object = { customWindow: 'Disabled', dayOfWeek: 0, startHour: 0, startMinute: 0 }
 
+var effectiveStorageSizeGB = max(storageSizeGB, currentStorageSizeGB)
+var tiers = ['P1', 'P2', 'P3', 'P4', 'P6', 'P10', 'P15', 'P20', 'P30', 'P40', 'P50', 'P60', 'P70', 'P80']
+var minTierIndex = effectiveStorageSizeGB > 16384
+  ? 13
+  : effectiveStorageSizeGB > 8192
+    ? 12
+    : effectiveStorageSizeGB > 4096
+      ? 11
+      : effectiveStorageSizeGB > 2048
+        ? 10
+        : effectiveStorageSizeGB > 1024
+          ? 9
+          : effectiveStorageSizeGB > 512
+            ? 8
+            : effectiveStorageSizeGB > 256
+              ? 7
+              : effectiveStorageSizeGB > 128
+                ? 6
+                : effectiveStorageSizeGB > 64
+                  ? 5
+                  : effectiveStorageSizeGB > 32
+                    ? 4
+                    : 3
+var effectivePerformanceTier = empty(performanceTier)
+  ? ''
+  : tiers[max(indexOf(tiers, performanceTier), minTierIndex)]
+
 resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
   name: name
   location: location
@@ -47,8 +76,8 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
   properties: {
     version: version
     storage: union(
-      { storageSizeGB: storageSizeGB, autoGrow: 'Enabled' },
-      empty(performanceTier) ? {} : { tier: performanceTier }
+      { storageSizeGB: effectiveStorageSizeGB, autoGrow: 'Enabled' },
+      empty(performanceTier) ? {} : { tier: effectivePerformanceTier }
     )
     backup: { backupRetentionDays: backupRetentionDays, geoRedundantBackup: geoRedundantBackup }
     highAvailability: { mode: highAvailability }

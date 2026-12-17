@@ -231,6 +231,7 @@ const askedScope = async (
 export const retrieveBlock: Block<z.infer<typeof retrieveInput>, z.infer<typeof retrieveParams>> = {
   name: 'retrieve',
   version: '1',
+  seconds: () => 25,
   needsDataset: true,
   models: [{ use: 'planner', fallback: 'primary' }],
   description: 'Plan queries and retrieve chunks from the service dataset',
@@ -333,6 +334,7 @@ const rerankParams = z.strictObject({
 export const rerankBlock: Block<z.infer<typeof rerankInput>, z.infer<typeof rerankParams>> = {
   name: 'rerank',
   version: '1',
+  seconds: (params) => (params.keepOrder === true ? 0 : 8),
   needsDataset: true,
   description: 'Rerank chunks and assemble the context the model reads',
   input: rerankInput,
@@ -438,6 +440,8 @@ export const synthesizeBlock: Block<
 > = {
   name: 'synthesize',
   version: '1',
+  seconds: (params) =>
+    params.answerLength === 'long' ? 65 : params.answerLength === 'medium' ? 25 : 12,
   models: [{ use: 'primary' }],
   instructionsParam: 'generationPrompt',
   description: 'Answer from numbered context with [N] citations, as headless-rag synthesis does',
@@ -663,6 +667,7 @@ const answerParams = z.strictObject({ sources: z.enum(['read', 'cited']).default
 export const answerBlock: Block<z.infer<typeof answerInput>, z.infer<typeof answerParams>> = {
   name: 'answer',
   version: '1',
+  seconds: () => 2,
   description: 'Shape the final answer: text with citations, plus the sources it drew on',
   input: answerInput,
   params: answerParams,

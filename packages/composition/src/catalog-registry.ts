@@ -9,7 +9,7 @@ import {
   residencies,
   type Residency,
 } from '@genai/port-model';
-import { catalogDatasetFields } from '@genai/port-knowledge';
+import { catalogDatasetFields, datasetLicence, datasetSourceOwner } from '@genai/port-knowledge';
 import { z } from 'zod';
 import {
   appendVersion,
@@ -630,6 +630,26 @@ export class CatalogRegistry {
       );
       return checked.ok ? { spec: checked.spec, errors } : { spec: out, errors: checked.errors };
     }
+    if (kind === 'dataset') {
+      if (out.licence === null) delete out.licence;
+      if (out.sourceOwner === null) delete out.sourceOwner;
+    }
+    if (kind === 'dataset')
+      for (const [field, schema] of [
+        ['licence', datasetLicence],
+        ['sourceOwner', datasetSourceOwner],
+      ] as const) {
+        if (out[field] === undefined) continue;
+        const parsed = schema.safeParse(out[field]);
+        if (parsed.success) out[field] = parsed.data;
+        else
+          errors.push(
+            ...parsed.error.issues.map((i) => ({
+              path: ['spec', field, ...i.path.map(String)].join('.'),
+              message: i.message,
+            })),
+          );
+      }
     if (kind === 'dataset' && out.facets !== undefined) {
       const facets = out.facets;
       if (!Array.isArray(facets) || facets.some((f) => typeof f !== 'string' || !fieldName.test(f)))

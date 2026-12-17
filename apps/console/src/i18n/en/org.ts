@@ -166,6 +166,7 @@ export const org = {
   allFlags: 'All feature flags',
   flagBlockStudio: 'Design',
   flagTechniques: 'Techniques',
+  flagRiskStep: 'Risk level on Publish',
   showLabel: 'Show',
   showEverything: 'All',
   showChanges: 'Changes',

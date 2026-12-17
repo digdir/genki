@@ -65,6 +65,8 @@ interface Health {
     failed?: number | null;
   } | null;
   nextRunAt?: string | null;
+  /** The API's dataset state: paused when every pipeline is off (issue 1436). */
+  state?: string;
 }
 
 type Status = AsyncState<Map<string, Health>>;
@@ -471,7 +473,13 @@ const Overview = ({
           </dd>
           <dt>{t('datasets.factNextRun')}</dt>
           <dd>
-            {fact((h) => (h.nextRunAt ? formatWhen(h.nextRunAt, f, t) : t('datasets.noNextRun')))}
+            {fact((h) =>
+              h.state === 'paused'
+                ? t('datasets.nextRunPaused')
+                : h.nextRunAt
+                  ? formatWhen(h.nextRunAt, f, t)
+                  : t('datasets.noNextRun'),
+            )}
           </dd>
         </dl>
       </section>
@@ -553,7 +561,7 @@ const Detail = ({
             ) : x.id === 'search' ? (
               <DatasetSearch api={api} base={datasetBase} entry={entry} drafts={drafts} />
             ) : x.id === 'ingestions' ? (
-              <Pipelines api={api} base={`${datasetBase}/pipelines`} />
+              <Pipelines api={api} base={`${datasetBase}/pipelines`} onPaused={onSaved} />
             ) : x.id === 'settings' ? (
               <Editor
                 key={`${entry.id}@${entry.version}`}

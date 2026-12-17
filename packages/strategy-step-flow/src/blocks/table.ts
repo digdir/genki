@@ -233,7 +233,7 @@ const tableParams = z.strictObject({
 
 const yearLabel = /^(?:\p{L}*år|årstall|(?:\p{L}+ )?years?)$/iu;
 
-const isYearColumn = (label: ColumnLabel) =>
+export const isYearColumn = (label: ColumnLabel) =>
   (typeof label === 'string' ? [label] : [label.nb, label.en]).some((text) =>
     yearLabel.test(text.trim()),
   );
@@ -264,6 +264,7 @@ const evidenceOf = (items: unknown[]): FlowChunk[] => {
 export const tableBlock: Block<z.infer<typeof tableInput>, z.infer<typeof tableParams>> = {
   name: 'table',
   version: '1',
+  seconds: () => 0,
   description: 'Assemble loop results into a table where every cell carries its sources',
   input: tableInput,
   params: tableParams,

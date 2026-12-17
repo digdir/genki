@@ -113,6 +113,7 @@ const definerFunctions = [
   'find_ingestion_execution(text)',
   'fail_stopped_ingestion_executions(text, text[], text, text)',
   'job_ingestion_executions()',
+  'ended_job_ingestion_executions(text, text, integer)',
   'pending_knowledge_job_requests()',
   'apply_knowledge_job_request(text, text)',
   'end_job_ingestion_execution(text, text, text, jsonb, text)',
@@ -1286,6 +1287,17 @@ const migrations: string[] = [
        perform require_platform_access();
        return query select * from ingestion_executions
          where runs_as_jobs and status in ('queued', 'running', 'waiting') order by started_at, id;
+     end $$`,
+  // A pipeline's last ended runs, newest first: the worker reads whether their listings were exact (issue 1656).
+  `create or replace function ended_job_ingestion_executions(p_dataset text, p_pipeline text, p_limit integer)
+     returns setof ingestion_executions
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from ingestion_executions
+         where runs_as_jobs and dataset = p_dataset and pipeline = p_pipeline
+           and status in ('succeeded', 'failed', 'cancelled') and not coalesce(push, false)
+         order by started_at desc, id desc limit p_limit;
      end $$`,
   `create or replace function pending_knowledge_job_requests() returns setof knowledge_job_requests
      language plpgsql stable security definer set search_path = public

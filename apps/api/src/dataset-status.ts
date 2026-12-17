@@ -18,7 +18,7 @@ export type DatasetSource =
   | 'none';
 
 export type DatasetState =
-  'needs-pipeline' | 'configured' | 'running' | 'ready' | 'degraded' | 'external';
+  'needs-pipeline' | 'configured' | 'running' | 'ready' | 'degraded' | 'paused' | 'external';
 
 export type PipelineState = 'disabled' | 'failed' | 'running' | 'ready' | 'configured';
 
@@ -90,6 +90,7 @@ export const pipelineState = (pipeline: Pipeline, latest?: Execution): PipelineS
 
 export const datasetState = (pipelines: PipelineState[]): DatasetState => {
   if (pipelines.length === 0) return 'needs-pipeline';
+  if (pipelines.every((p) => p === 'disabled')) return 'paused';
   if (pipelines.includes('failed')) return 'degraded';
   if (pipelines.includes('running')) return 'running';
   if (pipelines.every((p) => p === 'ready')) return 'ready';
@@ -113,13 +114,15 @@ export const publicDatasetState = async (
 ): Promise<DatasetState> => {
   const pipelines = await ingestion.list(scope, dataset);
   if (pipelines.length === 0 && filledElsewhere) return 'external';
-  return datasetState(
+  const state = datasetState(
     await Promise.all(
       pipelines.map(async (p) =>
         pipelineState(p, latestOf(await ingestion.executions(dataset, p.id))),
       ),
     ),
   );
+  // Outside clients read the states listed in docs/frontend-contract.md: a pause is not one yet.
+  return state === 'paused' ? 'configured' : state;
 };
 
 export const datasetStatus = async (

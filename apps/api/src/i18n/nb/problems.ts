@@ -138,7 +138,10 @@ export const problems = defineNamespace({
   keptEmpty: 'Dokumentet er tomt',
   keptEncrypted: 'Dokumentet er beskyttet med passord. Fjern passordet og last det opp igjen.',
   keptLockdown: 'Du kan ikke laste opp egne dokumenter mens genki er låst',
-  keptErasePerson: 'Oppgi personens innlogging som issuer og subject',
+  keptErasePerson:
+    'Oppgi personens innlogging som issuer og subject, eller en gjest som client og guest',
+  guestEnded: 'Du har ikke lenger tilgang til denne appen.',
+  keptGuestCap: 'Du har ikke plass til flere dokumenter. Slett noen først.',
   keptProjectNotFound: 'Fant ikke prosjektet',
   answerNotFound: 'Fant ikke svaret i tråden din',
   answerRequest: 'Oppgi tråden som conversation og svarets kjøring som task',

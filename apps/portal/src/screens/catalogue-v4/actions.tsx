@@ -66,6 +66,7 @@ const statusColor: Record<Status, 'warning' | 'neutral' | 'info' | 'danger'> = {
   update: 'info',
   draft: 'warning',
   outsideNorway: 'warning',
+  paused: 'neutral',
 };
 
 export const StatusTag = ({ status, x }: { status: Status | undefined; x: Tx }) =>

@@ -8,6 +8,10 @@ const v3On = {
   features: { flags: { tenant: {} }, quality: { example: true } },
 };
 
+const riskStepOn = {
+  features: { flags: { tenant: { riskStep: true } }, quality: { example: true } },
+};
+
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
@@ -271,7 +275,7 @@ describe('Publiser rules', () => {
         fireEvent.click(button);
       };
       fireEvent.click(
-        await screen.findByRole('button', { name: 'Bekreft risikonivå' }, { timeout: 12000 }),
+        await screen.findByRole('button', { name: /^Bekreft risikonivå/ }, { timeout: 12000 }),
       );
       await publish();
       await waitFor(() => expect(publishes).toBe(1), { timeout: 12000 });
@@ -285,12 +289,16 @@ describe('Publiser rules', () => {
     },
   );
 
-  it('asks for the risk level with one control only', { timeout: 30000 }, async () => {
-    await renderLive(publishPage, v3On);
-    await screen.findByRole('heading', { name: 'Risiko og KI-forordningen' }, { timeout: 12000 });
-    expect(screen.queryByRole('checkbox', { name: /er fortsatt riktig/ })).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Bekreft risikonivå' })).toHaveLength(1);
-  });
+  it(
+    'asks for the risk level with one control only while the risk step is on',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(publishPage, riskStepOn);
+      await screen.findByRole('heading', { name: 'Risiko og KI-forordningen' }, { timeout: 12000 });
+      expect(screen.queryByRole('checkbox', { name: /er fortsatt riktig/ })).toBeNull();
+      expect(screen.getAllByRole('button', { name: 'Bekreft risikonivå' })).toHaveLength(1);
+    },
+  );
 
   it('marks no tab as current on the publish page', { timeout: 30000 }, async () => {
     await renderLive(publishPage, v3On);
@@ -309,9 +317,9 @@ describe('Publiser rules', () => {
 const publishedSpec = (exampleServices.find((x) => x.id === 'rapportassistenten')?.latest
   .definition ?? {}) as { spec: Record<string, unknown> };
 
-const withDraft = (spec: Record<string, unknown>) => ({
+const withDraft = (spec: Record<string, unknown>, riskStep = false) => ({
   features: {
-    flags: { tenant: {} },
+    flags: { tenant: { riskStep } },
     quality: {
       drafts: {
         rapportassistenten: {
@@ -343,7 +351,7 @@ const publishButton = () =>
 
 describe('Publiser and the risk confirmation', () => {
   it(
-    'stamps the risk level confirmed with «Bekreft risikonivå» on publish, keeping the unmasked input',
+    'stamps the risk level confirmed with «Bekreft risikonivå» on publish, keeping the unmasked input, while the risk step is on',
     { timeout: 30000 },
     async () => {
       const unmaskedInput = [{ mediaType: 'text/plain', reason: 'Innsendte skjemaer må leses' }];
@@ -351,16 +359,19 @@ describe('Publiser and the risk confirmation', () => {
       const answer = checksSay([]);
       await renderLive(
         publishPage,
-        withDraft({
-          riskClass: 'limited',
-          riskConfirmation: {
-            by: 'employee:ansattporten:kari',
-            at: '2026-11-10T09:30:00Z',
-            reasons: [],
-            riskClass: 'minimal',
-            unmaskedInput,
+        withDraft(
+          {
+            riskClass: 'limited',
+            riskConfirmation: {
+              by: 'employee:ansattporten:kari',
+              at: '2026-11-10T09:30:00Z',
+              reasons: [],
+              riskClass: 'minimal',
+              unmaskedInput,
+            },
           },
-        }),
+          true,
+        ),
         (url, method, init) => {
           if (method === 'POST' && /\/definitions$/.test(url))
             posted.push(JSON.parse(String(init?.body)));
@@ -384,12 +395,12 @@ describe('Publiser and the risk confirmation', () => {
   );
 
   it(
-    'lists an unconfirmed risk the check reports once, and «Bekreft risikonivå» answers it',
+    'lists an unconfirmed risk the check reports once, and «Bekreft risikonivå» answers it, while the risk step is on',
     { timeout: 30000 },
     async () => {
       await renderLive(
         publishPage,
-        withDraft({ riskClass: 'high', riskConfirmation: undefined }),
+        withDraft({ riskClass: 'high', riskConfirmation: undefined }, true),
         checksSay([
           {
             path: 'spec.riskConfirmation',
@@ -422,6 +433,241 @@ describe('Publiser and the risk confirmation', () => {
       );
       await screen.findByRole('heading', { name: 'Risiko og KI-forordningen' }, { timeout: 12000 });
       await waitFor(() => expect(publishButton().getAttribute('aria-disabled')).toBe('true'));
+    },
+  );
+});
+
+describe('Publiser while the risk step is off', () => {
+  const publishing = async (spec: Record<string, unknown>) => {
+    const posted: { definition: { spec: Record<string, unknown> } }[] = [];
+    const answer = checksSay([]);
+    await renderLive(publishPage, withDraft(spec), (url, method, init) => {
+      if (method === 'POST' && /\/definitions$/.test(url))
+        posted.push(JSON.parse(String(init?.body)) as (typeof posted)[number]);
+      return answer(url, method);
+    });
+    const reason = await screen.findByRole(
+      'textbox',
+      { name: 'Hvorfor publiserer du?' },
+      { timeout: 12000 },
+    );
+    fireEvent.change(reason, { target: { value: 'Retter oppsettet før bruk' } });
+    return posted;
+  };
+
+  it(
+    'publishes a minimal service with no risk level section and no risk blocker',
+    { timeout: 30000 },
+    async () => {
+      const posted = await publishing({ riskClass: 'minimal', riskConfirmation: undefined });
+      expect(screen.queryByRole('heading', { name: 'Risikonivå' })).toBeNull();
+      expect(screen.queryByRole('radio', { name: 'Minimal risiko' })).toBeNull();
+      expect(screen.queryByText(/Bekreft risikonivå|må bekreftes/)).toBeNull();
+      await waitFor(() => expect(publishButton().getAttribute('aria-disabled')).toBeNull());
+      fireEvent.click(publishButton());
+      await waitFor(() => expect(posted).toHaveLength(1), { timeout: 12000 });
+      expect(posted[0]?.definition.spec.riskClass).toBe('minimal');
+      expect(posted[0]?.definition.spec.riskConfirmation).toBeUndefined();
+    },
+  );
+
+  it(
+    'says in one line that a limited service must confirm its risk level, and confirms it there',
+    { timeout: 30000 },
+    async () => {
+      const posted = await publishing({ riskClass: 'limited', riskConfirmation: undefined });
+      const missing = (
+        await screen.findByRole(
+          'heading',
+          { name: 'Må fikses før publisering' },
+          { timeout: 12000 },
+        )
+      ).closest('section') as HTMLElement;
+      const line = within(missing)
+        .getByText('Risikonivået «Begrenset risiko» må bekreftes før publisering.')
+        .closest('li') as HTMLElement;
+      expect(screen.queryByRole('heading', { name: 'Risikonivå' })).toBeNull();
+      expect(screen.queryByRole('radio', { name: 'Begrenset risiko' })).toBeNull();
+      fireEvent.click(within(line).getByRole('button', { name: /^Bekreft risikonivå/ }));
+      await waitFor(() => expect(publishButton().getAttribute('aria-disabled')).toBeNull());
+      expect(screen.queryByText(/må bekreftes/)).toBeNull();
+      fireEvent.click(publishButton());
+      await waitFor(() => expect(posted).toHaveLength(1), { timeout: 12000 });
+      expect(posted[0]?.definition.spec.riskConfirmation).toMatchObject({ riskClass: 'limited' });
+    },
+  );
+
+  it(
+    'offers the confirm for a high risk the check reports, so the blocker always has a button',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(
+        publishPage,
+        withDraft({ riskClass: 'high', riskConfirmation: undefined }),
+        checksSay([
+          {
+            path: 'spec.riskConfirmation',
+            message:
+              'risk class high must be confirmed by a person with the publish right before publishing',
+          },
+        ]),
+      );
+      const missing = (
+        await screen.findByRole(
+          'heading',
+          { name: 'Må fikses før publisering' },
+          { timeout: 12000 },
+        )
+      ).closest('section') as HTMLElement;
+      await waitFor(() => expect(within(missing).getAllByRole('listitem')).toHaveLength(1));
+      expect(
+        within(missing).getByText('Risikonivået «Høy risiko» må bekreftes før publisering.'),
+      ).toBeTruthy();
+      fireEvent.click(within(missing).getByRole('button', { name: /^Bekreft risikonivå/ }));
+      await waitFor(() => expect(publishButton().getAttribute('aria-disabled')).toBeNull());
+    },
+  );
+
+  it(
+    'says the risk level is confirmed, and moves focus there, once its line is confirmed',
+    { timeout: 30000 },
+    async () => {
+      await publishing({ riskClass: 'limited', riskConfirmation: undefined });
+      const confirm = await screen.findByRole(
+        'button',
+        { name: /^Bekreft risikonivå/ },
+        { timeout: 12000 },
+      );
+      expect(screen.queryByText('Risikonivået er bekreftet.')).toBeNull();
+      fireEvent.click(confirm);
+      const done = await screen.findByText('Risikonivået er bekreftet.', {}, { timeout: 12000 });
+      expect(done.getAttribute('role')).toBe('status');
+      await waitFor(() => expect(document.activeElement).toBe(done));
+    },
+  );
+
+  it(
+    'asks for the risk level of a service with none, and keeps the choice in view after a pick',
+    { timeout: 30000 },
+    async () => {
+      await publishing({ riskClass: undefined, riskConfirmation: undefined });
+      fireEvent.click(
+        await screen.findByRole('radio', { name: 'Minimal risiko' }, { timeout: 12000 }),
+      );
+      await waitFor(() =>
+        expect(
+          (screen.getByRole('radio', { name: 'Minimal risiko' }) as HTMLInputElement).checked,
+        ).toBe(true),
+      );
+      expect(screen.getByRole('heading', { name: 'Risikonivå' })).toBeTruthy();
+      expect(screen.getByRole('radio', { name: 'Begrenset risiko' })).toBeTruthy();
+    },
+  );
+
+  it(
+    'says the risk level is confirmed, and moves focus there, when it was picked on the page',
+    { timeout: 30000 },
+    async () => {
+      await publishing({ riskClass: undefined, riskConfirmation: undefined });
+      fireEvent.click(
+        await screen.findByRole('radio', { name: 'Begrenset risiko' }, { timeout: 12000 }),
+      );
+      fireEvent.click(
+        await screen.findByRole('button', { name: /^Bekreft risikonivå/ }, { timeout: 12000 }),
+      );
+      const done = await screen.findByText('Risikonivået er bekreftet.', {}, { timeout: 12000 });
+      expect(done.getAttribute('role')).toBe('status');
+      await waitFor(() => expect(document.activeElement).toBe(done));
+      expect(screen.getAllByText('Risikonivået er bekreftet.')).toHaveLength(1);
+    },
+  );
+
+  it(
+    'draws the confirm in the list of what must be fixed as a link, like «Gå dit» beside it',
+    { timeout: 30000 },
+    async () => {
+      await publishing({ riskClass: 'limited', riskConfirmation: undefined });
+      const confirm = await screen.findByRole(
+        'button',
+        { name: /^Bekreft risikonivå/ },
+        { timeout: 12000 },
+      );
+      expect(confirm.classList.contains('ds-link')).toBe(true);
+      expect(confirm.classList.contains('link-button')).toBe(false);
+    },
+  );
+
+  it(
+    'sends a risk level the check refuses to Avansert, Risiko og sikkerhet, where the level is set',
+    { timeout: 30000 },
+    async () => {
+      const answer = checksSay([]);
+      await renderLive(
+        publishPage,
+        withDraft({ riskClass: 'high', riskConfirmation: undefined }),
+        (url, method) =>
+          method === 'POST' && /\/definitions\/validate$/.test(url)
+            ? new Response(
+                JSON.stringify({
+                  title: 'Invalid definition',
+                  status: 422,
+                  errors: [
+                    { path: 'spec.riskClass', message: 'high-risk services are not offered yet' },
+                  ],
+                }),
+                { status: 422, headers: { 'content-type': 'application/problem+json' } },
+              )
+            : answer(url, method),
+      );
+      const refused = (
+        await screen.findByText(
+          'Risiko og KI-forordningen: high-risk services are not offered yet',
+          {},
+          { timeout: 12000 },
+        )
+      ).closest('li') as HTMLElement;
+      expect(
+        within(refused)
+          .getByRole('link', { name: /^Gå dit/ })
+          .getAttribute('href'),
+      ).toBe('#/services/rapportassistenten/advanced/access');
+    },
+  );
+
+  it(
+    'leaves out «Du må bekrefte» under Avansert for a minimal service, which publishes without',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(
+        '#/services/rapportassistenten/advanced/access',
+        withDraft({ riskClass: 'minimal', riskConfirmation: undefined }),
+      );
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Velg et annet nivå/ }, { timeout: 12000 }),
+      );
+      await screen.findByRole('radio', { name: 'Minimal risiko' }, { timeout: 12000 });
+      expect(screen.queryByText('Du må bekrefte før tjenesten kan publiseres.')).toBeNull();
+    },
+  );
+
+  it(
+    'keeps «Du må bekrefte» under Avansert for a limited service, which must confirm',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(
+        '#/services/rapportassistenten/advanced/access',
+        withDraft({ riskClass: 'limited', riskConfirmation: undefined }),
+      );
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Velg et annet nivå/ }, { timeout: 12000 }),
+      );
+      expect(
+        await screen.findByText(
+          'Du må bekrefte før tjenesten kan publiseres.',
+          {},
+          { timeout: 12000 },
+        ),
+      ).toBeTruthy();
     },
   );
 });

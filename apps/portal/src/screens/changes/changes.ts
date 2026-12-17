@@ -346,6 +346,7 @@ const targetOf = (
 
 const flagNameKeys: Record<string, PlainKey> = {
   blockStudio: 'profile.flagBlockStudio',
+  riskStep: 'profile.flagRiskStep',
   serviceV3: 'profile.flagServiceV3',
   serviceV4: 'profile.flagServiceV4',
   techniques: 'profile.flagTechniques',

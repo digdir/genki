@@ -714,7 +714,7 @@ describe('who may search an organisation dataset', () => {
 });
 
 describe('a dataset field a later version stored', () => {
-  const licence = { status: 'unknown', note: 'Spurt 10. des.' };
+  const accessRights = { status: 'unknown', note: 'Spurt 10. des.' };
   // A later version wrote the field; this one appends it as that version would.
   const storedByLaterVersion = async (
     store: InMemoryConfigEntryStore,
@@ -726,7 +726,7 @@ describe('a dataset field a later version stored', () => {
     await store.append({
       ...last,
       version: last.version + 1,
-      spec: { ...(last.spec as Record<string, unknown>), licence },
+      spec: { ...(last.spec as Record<string, unknown>), accessRights },
       at: '2026-12-14T09:00:00Z',
     });
   };
@@ -757,7 +757,7 @@ describe('a dataset field a later version stored', () => {
     expect(renamed.status).toBe(200);
     expect(platform.catalog.get('dataset', `${digdir}/interne-sider`)?.spec).toMatchObject({
       name: 'Intranettet',
-      licence,
+      accessRights,
     });
     expect(platform.knowledge.datasets().get(`${digdir}/interne-sider`)?.name).toBe('Intranettet');
   });
@@ -780,7 +780,7 @@ describe('a dataset field a later version stored', () => {
     expect(renamed.status).toBe(200);
     expect(platform.catalog.get('dataset', 'smal')?.spec).toMatchObject({
       name: 'Smalere',
-      licence,
+      accessRights,
     });
   });
 });
@@ -797,12 +797,162 @@ describe('a dataset field this version does not know, sent as new', () => {
         endpoint: 'search',
         filters: {},
         options: {},
-        licnce: { status: 'unknown' },
+        accesRights: { status: 'unknown' },
       },
     });
 
     expect(saved.status).toBe(400);
-    expect(JSON.stringify(await json(saved))).toContain('spec.licnce');
+    expect(JSON.stringify(await json(saved))).toContain('spec.accesRights');
+  });
+});
+
+describe("a dataset's licence and source owner", () => {
+  const nlod = 'https://data.norge.no/nlod/no/2.0';
+  const licence = {
+    status: 'licensed',
+    url: nlod,
+    credit: { text: { nb: 'Kilde: Datatilsynet' } },
+  };
+  const sourceOwner = { name: 'Datatilsynet', orgNumber: '974761467' };
+  const withOwnDataset = async () => {
+    const booted = await boot();
+    await booted.call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    await booted.call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: {
+        id: 'interne-sider',
+        name: 'Interne sider',
+        residency: 'norway',
+        collection: { endpoint: 'sok', options: { index: 'intranett' } },
+      },
+    });
+    return booted;
+  };
+  const path = `/tenants/${digdir}/datasets/interne-sider`;
+
+  it('a dataset save that does not name the licence keeps the stored licence', async () => {
+    const { call, platform } = await withOwnDataset();
+    await call(path, 'kari', { method: 'PUT', body: { licence, sourceOwner } });
+
+    const renamed = await call(path, 'kari', { method: 'PUT', body: { name: 'Intranettet' } });
+
+    expect(await json(renamed)).toMatchObject({ name: 'Intranettet', licence, sourceOwner });
+    expect(platform.catalog.get('dataset', `${digdir}/interne-sider`)?.spec).toMatchObject({
+      licence,
+      sourceOwner,
+    });
+  });
+
+  it('licence: null clears the stored licence', async () => {
+    const { call } = await withOwnDataset();
+    await call(path, 'kari', { method: 'PUT', body: { licence, sourceOwner } });
+
+    const cleared = await call(path, 'kari', {
+      method: 'PUT',
+      body: { licence: null, sourceOwner: null },
+    });
+
+    const body = await json(cleared);
+    expect(cleared.status).toBe(200);
+    expect(body.licence).toBeUndefined();
+    expect(body.sourceOwner).toBeUndefined();
+  });
+
+  it('the licence rules hold on the generic catalog routes too', async () => {
+    const { call } = await withOwnDataset();
+    const entry = {
+      name: 'Interne sider',
+      residency: 'norway',
+      endpoint: 'sok',
+      filters: {},
+      options: { index: 'intranett' },
+    };
+    const save = (extra: Record<string, unknown>) =>
+      call(`/tenants/${digdir}/catalog/dataset/interne-sider`, 'kari', {
+        method: 'PUT',
+        body: { ...entry, ...extra },
+      });
+
+    const terms = await save({
+      licence: { status: 'terms', url: 'https://kudos.dfo.no/apne-data' },
+    });
+    const owner = await save({ sourceOwner: { name: 'Datatilsynet', orgNumber: '974761468' } });
+    const fine = await save({ licence: { status: 'unknown', note: 'Spurt 10. des.' } });
+    const onDatasetRoute = await call(path, 'kari', {
+      method: 'PUT',
+      body: { licence: { status: 'unknown' } },
+    });
+
+    expect(terms.status).toBe(400);
+    expect(JSON.stringify(await json(terms))).toContain('spec.licence');
+    expect(owner.status).toBe(400);
+    expect(JSON.stringify(await json(owner))).toContain('spec.sourceOwner.orgNumber');
+    expect(fine.status).toBe(200);
+    expect(onDatasetRoute.status).toBe(400);
+  });
+
+  it('the API gives the label for a known licence address and none for another', async () => {
+    const { call } = await withOwnDataset();
+
+    const known = await json<{ licence: { label?: string } }>(
+      await call(path, 'kari', { method: 'PUT', body: { licence } }),
+    );
+    const other = await json<{ licence: { label?: string } }>(
+      await call(path, 'kari', {
+        method: 'PUT',
+        body: {
+          licence: { status: 'licensed', url: 'https://example.no/vilkar', note: 'Egne vilkår' },
+        },
+      }),
+    );
+    const read = await json<{ licence: { label?: string } }>(await call(path, 'kari'));
+
+    expect(known.licence.label).toBe('NLOD 2.0');
+    expect(other.licence.label).toBeUndefined();
+    expect(read.licence).toMatchObject({ url: 'https://example.no/vilkar' });
+  });
+
+  it('only a named licence at an address genki knows gets a label', async () => {
+    const { call } = await withOwnDataset();
+    const labelOf = async (body: Record<string, unknown>) =>
+      (
+        await json<{ licence: Record<string, unknown> }>(
+          await call(path, 'kari', { method: 'PUT', body: { licence: body } }),
+        )
+      ).licence;
+
+    const proto = await labelOf({ status: 'licensed', url: 'https://__proto__/' });
+    const constructor = await labelOf({ status: 'licensed', url: 'https://constructor/' });
+    const terms = await labelOf({ status: 'terms', url: nlod, note: 'Vilkår, ikke lisens' });
+
+    expect(proto).not.toHaveProperty('label');
+    expect(constructor).not.toHaveProperty('label');
+    expect(terms).not.toHaveProperty('label');
+  });
+
+  it('the generic catalog route stores the licence and source owner trimmed', async () => {
+    const { call, platform } = await withOwnDataset();
+
+    const saved = await call(`/tenants/${digdir}/catalog/dataset/interne-sider`, 'kari', {
+      method: 'PUT',
+      body: {
+        name: 'Interne sider',
+        residency: 'norway',
+        endpoint: 'sok',
+        filters: {},
+        options: { index: 'intranett' },
+        licence: { status: 'unknown', note: '  Spurt 10. des.  ' },
+        sourceOwner: { name: '  DFØ  ' },
+      },
+    });
+
+    expect(saved.status).toBe(200);
+    expect(platform.catalog.get('dataset', `${digdir}/interne-sider`)?.spec).toMatchObject({
+      licence: { status: 'unknown', note: 'Spurt 10. des.' },
+      sourceOwner: { name: 'DFØ' },
+    });
   });
 });
 

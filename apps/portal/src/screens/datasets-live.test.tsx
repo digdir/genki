@@ -932,6 +932,100 @@ describe('live dataset detail', () => {
   });
 });
 
+describe("a dataset's licence and source owner", () => {
+  const card = () => screen.findByRole('region', { name: 'Lisens og kildeeier' });
+  const saveWith = (reason: string) => {
+    const bar = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    fireEvent.change(within(bar).getByLabelText('Begrunnelse'), { target: { value: reason } });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Lagre endringene' }));
+  };
+
+  it('the licence card asks for the fields its state needs', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    const licence = await card();
+
+    fireEvent.click(within(licence).getByRole('radio', { name: 'Ukjent' }));
+    expect(within(licence).queryByLabelText('Adresse til lisensen')).toBeNull();
+    fireEvent.change(within(licence).getByLabelText('Kildeeier'), {
+      target: { value: 'Datatilsynet' },
+    });
+    saveWith('Lisensen er ikke avklart');
+    expect(await within(licence).findByText('Skriv hva som er kjent om lisensen')).toBeTruthy();
+
+    fireEvent.click(within(licence).getByRole('radio', { name: 'Vilkår uten lisens' }));
+    expect(within(licence).getByLabelText('Adresse til vilkårene')).toBeTruthy();
+    fireEvent.change(within(licence).getByLabelText('Adresse til vilkårene'), {
+      target: { value: 'ikke en adresse' },
+    });
+    saveWith('Lisensen er ikke avklart');
+    expect(
+      await within(licence).findByText(/Skriv en adresse som begynner med https/),
+    ).toBeTruthy();
+
+    fireEvent.click(within(licence).getByRole('radio', { name: 'Lisens' }));
+    fireEvent.change(within(licence).getByLabelText('Adresse til lisensen'), {
+      target: { value: 'https://data.norge.no/nlod/no/2.0' },
+    });
+    fireEvent.change(within(licence).getByLabelText('Organisasjonsnummer', { exact: false }), {
+      target: { value: '974761468' },
+    });
+    saveWith('Lisensen er ikke avklart');
+    expect(await within(licence).findByText(/ikke et gyldig organisasjonsnummer/)).toBeTruthy();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('the licence card saves only what changed', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    const licence = await card();
+
+    fireEvent.click(within(licence).getByRole('radio', { name: 'Ukjent' }));
+    fireEvent.change(within(licence).getByLabelText('Merknad', { exact: false }), {
+      target: { value: 'Spurt Datatilsynet 10. des., ikke svar' },
+    });
+    fireEvent.change(within(licence).getByLabelText('Kildeeier'), {
+      target: { value: 'Datatilsynet' },
+    });
+    fireEvent.change(within(licence).getByLabelText('Organisasjonsnummer', { exact: false }), {
+      target: { value: '974761467' },
+    });
+    saveWith('Lisensen er ikke avklart');
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+
+    const put = calls.filter((c) => c.method === 'PUT').at(-1);
+    expect(put?.url).toMatch(/\/datasets\/nettsider$/);
+    const description = 'Alle offentlige sider på testetaten.example.no.';
+    expect(put?.body).toEqual({
+      name: 'Nettsidene til Testetaten',
+      description,
+      licence: { status: 'unknown', note: 'Spurt Datatilsynet 10. des., ikke svar' },
+      sourceOwner: { name: 'Datatilsynet', orgNumber: '974761467' },
+    });
+
+    const about = screen.getByRole('region', { name: 'Om dokumentsamlingen' });
+    fireEvent.change(within(about).getByLabelText('Navn'), { target: { value: 'Nettsidene' } });
+    saveWith('Kortere navn');
+    const datasetPuts = () =>
+      calls.filter((c) => c.method === 'PUT' && /\/datasets\/nettsider$/.test(c.url));
+    await waitFor(() => expect(datasetPuts().length).toBe(2));
+    const renamed = datasetPuts().at(-1);
+    expect(renamed?.body).toEqual({ name: 'Nettsidene', description });
+  });
+
+  it('a member who cannot edit the dataset sees the licence card read only', async () => {
+    const { fetch } = recorded();
+    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}/source`, fetch);
+    const licence = await card();
+
+    expect(within(licence).queryByRole('radio')).toBeNull();
+    expect(licence.textContent).toContain('Vilkår uten lisens');
+    expect(licence.textContent).toContain('https://kudos.dfo.no/apne-data');
+    expect(licence.textContent).toContain('Direktoratet for forvaltning og økonomistyring (DFØ)');
+    expect(licence.textContent).toContain('986252932');
+  });
+});
+
 describe('deleting a live dataset', () => {
   it('asks for the dataset name and a reason before deleting, and says what stays', async () => {
     const { calls, fetch } = recorded();
@@ -1157,6 +1251,165 @@ describe('live dataset tabs and polling', () => {
         'Manuell innlesing fra portalen',
       ),
     );
+  });
+});
+
+describe('pausing a dataset (issue 1436)', () => {
+  const nettsiderView = () => {
+    const found = exampleLiveDatasets.find((d) => d.id === 'nettsider');
+    if (found?.lastExecution?.status !== 'failed') throw new Error('the example datasets changed');
+    return found;
+  };
+  const websitePipeline = (enabled?: boolean, id = 'website') => ({
+    id,
+    version: 2,
+    spec: {
+      name: 'Nettsidene til Testetaten',
+      source: {
+        kind: 'website' as const,
+        sitemap: 'https://testetaten.example.no/sitemap.xml',
+        include: [],
+        exclude: ['/sok', '/sok/**'],
+      },
+      schedule: 'daily' as const,
+      ...(enabled === undefined ? {} : { enabled }),
+    },
+  });
+  const paused = () =>
+    recorded({
+      datasets: [{ ...nettsiderView(), state: 'paused' }],
+      pipelines: { '999888777/nettsider': [websitePipeline(false)] },
+    });
+  const saveWith = (reason: string) => {
+    const bar = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    fireEvent.change(within(bar).getByLabelText('Begrunnelse'), { target: { value: reason } });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Lagre endringene' }));
+  };
+
+  it("turning ingestion off in the dataset settings saves enabled false in the pipeline's spec, with the reason", async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    const toggle = await screen.findByRole('switch', { name: 'Innlesing på' });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(toggle);
+    saveWith('Nettstedet bygges om');
+
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+    const put = calls.filter((c) => c.method === 'PUT').at(-1);
+    expect(put?.url).toMatch(/\/datasets\/nettsider\/pipelines\/website$/);
+    expect(put?.body).toMatchObject({ enabled: false, schedule: 'daily' });
+    expect(put?.reason).toBe('Nettstedet bygges om');
+  });
+
+  it('the settings save re-reads the pipeline and keeps a pause made after the form was opened', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    await screen.findByRole('switch', { name: 'Innlesing på' });
+    const listUrl = calls.find((c) => c.method === 'GET' && c.url.endsWith('/pipelines'))?.url;
+    if (!listUrl) throw new Error('the settings read no pipelines');
+    const pausedElsewhere = await fetch(`${listUrl}/website`, {
+      method: 'PUT',
+      headers: {
+        'content-type': 'application/json',
+        'change-reason': 'Satt på pause et annet sted',
+      },
+      body: JSON.stringify(websitePipeline(false).spec),
+    });
+    expect(pausedElsewhere.status).toBe(200);
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Hver uke' }));
+    saveWith('Holder med en gang i uken');
+
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toMatchObject({
+      enabled: false,
+      schedule: 'weekly',
+    });
+  });
+
+  it('a paused dataset is shown as paused in the list, not by its last run', async () => {
+    const { fetch } = paused();
+    await renderLive('#/datasets', fetch);
+    const name = await screen.findByRole('link', { name: 'Nettsidene til Testetaten' });
+    const card = name.closest('article, li, .c4-card');
+    if (!card) throw new Error('the dataset is not on a card');
+    expect(within(card as HTMLElement).getByText('Satt på pause')).toBeTruthy();
+  });
+
+  it("a paused pipeline offers no run, and says why in the API's words, with a link to the switch", async () => {
+    const { calls, fetch } = paused();
+    await renderLive(`${nettsider}/ingestions`, fetch);
+    expect(await screen.findByText('Innlesingen er slått av.')).toBeTruthy();
+    const run = screen.getByRole('button', { name: 'Les inn på nytt' });
+    expect(run.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(run);
+    expect(calls.some((c) => c.url.endsWith('/execute'))).toBe(false);
+    expect(screen.getByText('Satt på pause')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /feilet/ })).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Slå den på under Innstillinger' }).getAttribute('href'),
+    ).toBe(`${nettsider}/source?til=innlesing`);
+
+    cleanup();
+    const katalog = paused();
+    await renderLive(nettsider, katalog.fetch);
+    const readNow = await screen.findByRole('button', { name: 'Les inn nå' });
+    expect(readNow.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(readNow);
+    expect(katalog.calls.some((c) => c.url.endsWith('/execute'))).toBe(false);
+    const why = document.getElementById(readNow.getAttribute('aria-describedby') ?? '');
+    expect(why?.textContent).toMatch(/^Innlesingen er slått av\./);
+    expect(
+      within(why as HTMLElement)
+        .getByRole('link', { name: 'Slå den på under Innstillinger' })
+        .getAttribute('href'),
+    ).toBe('#/datasets/nettsider/source?til=innlesing');
+  });
+
+  it('a pipeline the API says is unavailable without a reason starts no run either', async () => {
+    const { calls, fetch } = recorded({ datasets: [nettsiderView()] }, (url, method) =>
+      method === 'GET' && /\/datasets\/nettsider\/pipelines$/.test(url)
+        ? new Response(
+            JSON.stringify({
+              data: [{ ...websitePipeline(true), availability: { available: false } }],
+            }),
+            { headers: { 'content-type': 'application/json' } },
+          )
+        : undefined,
+    );
+    await renderLive(`${nettsider}/ingestions`, fetch);
+    const run = await screen.findByRole('button', { name: 'Les inn på nytt' });
+    await waitFor(() => expect(run.getAttribute('aria-disabled')).toBe('true'));
+    fireEvent.click(run);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls.some((c) => c.url.endsWith('/execute'))).toBe(false);
+  });
+
+  it('the link to the switch lands on the switch, not at the top of the settings', async () => {
+    const { fetch } = paused();
+    await renderLive(`${nettsider}/ingestions`, fetch);
+    fireEvent.click(await screen.findByRole('link', { name: 'Slå den på under Innstillinger' }));
+    const toggle = await screen.findByRole('switch', { name: 'Innlesing på' });
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
+  });
+
+  it("an upload dataset's settings offer no ingestion switch", async () => {
+    const { fetch } = recorded();
+    await renderLive(`${veiledere}/source`, fetch);
+    await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
+    await screen.findByRole('radio', { name: 'Hver natt' });
+    expect(screen.queryByRole('switch', { name: 'Innlesing på' })).toBeNull();
+  });
+
+  it('a dataset with more than one pipeline offers no ingestion switch', async () => {
+    const { fetch } = recorded({
+      pipelines: {
+        '999888777/nettsider': [websitePipeline(true), websitePipeline(true, 'website-to')],
+      },
+    });
+    await renderLive(`${nettsider}/source`, fetch);
+    await screen.findByRole('radio', { name: 'Hver natt' });
+    expect(screen.queryByRole('switch', { name: 'Innlesing på' })).toBeNull();
   });
 });
 

@@ -114,6 +114,17 @@ describe.skipIf(!hasAz && !process.env.CI)('the database apply fingerprint', () 
     ).toEqual(scope());
   });
 
+  it("does not reapply databases when the servers' current storage sizes change", () => {
+    expect(settings.parameters).not.toHaveProperty('postgresCurrentStorageGB');
+    expect(settings.parameters).not.toHaveProperty('knowledgeCurrentStorageGB');
+    expect(
+      scope((_, p) => {
+        p.parameters.postgresCurrentStorageGB = { value: 64 };
+        p.parameters.knowledgeCurrentStorageGB = { value: 512 };
+      }),
+    ).toEqual(scope());
+  });
+
   it.each([
     ['postgresSkuName', 'Standard_D2ds_v5'],
     ['knowledgePostgresSkuName', 'Standard_D4ds_v5'],

@@ -1,6 +1,11 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
 import { keptRefusals } from '@genai/jobs';
-import { keptLoginsOnlyType, keptUnavailableType, uploadEncryptedType } from '../kept-documents.js';
+import { guestEndedType } from '../app-guests.js';
+
+export const keptLoginsOnlyType = 'urn:genai:problem:kept-documents-logins-only';
+export const uploadEncryptedType = 'urn:genai:problem:upload-encrypted';
+export const keptUnavailableType = 'urn:genai:problem:kept-documents-unavailable';
+export const keptCapType = 'urn:genai:problem:kept-documents-cap';
 
 const Problem = z
   .object({
@@ -53,10 +58,13 @@ export const KeptDocument = z
 const idParam = z.object({ id: z.uuid() });
 
 const noLogin = problem(
-  `${keptLoginsOnlyType}: only an employee or citizen signed in with their own login has kept documents; never an API key, also one that names a user in x-user-id, a Maskinporten client or an operator acting in an organisation`,
+  `${keptLoginsOnlyType}: only an employee, citizen or guest of a hosted app signed in with their own login has kept documents; never an API key, also one that names a user in x-user-id, a Maskinporten client or an operator acting in an organisation`,
 );
 const unavailable = problem(
   `${keptUnavailableType}: kept documents need a database and a worker in this environment`,
+);
+const guestCap = problem(
+  `${keptCapType}, code \`kept_cap_reached\`: a guest of a hosted app is at its app's \`guestLimit.keptDocuments\` or \`guestLimit.keptMegabytes\`, counted over its own and its projects' documents`,
 );
 const notFound = problem(
   "No such document of yours: another user's document answers the same 404 as one that does not exist",
@@ -107,9 +115,10 @@ const projectDocumentRoutes: RouteConfig[] = [
       400: problem('`invalid_documents`: no file in the field `file`; or an empty file'),
       401: problem('Invalid or missing credentials'),
       403: problem(
-        `${keptLoginsOnlyType}: not your own login; or \`model_use_refused\` in lockdown`,
+        `${keptLoginsOnlyType}: not your own login; \`model_use_refused\` in lockdown; or ${guestEndedType}, code \`guest_ended\`: a guest removed or past its end date while the upload ran, its document deleted again`,
       ),
       404: projectNotFound,
+      409: guestCap,
       413: problem('`document_too_large`: over 10 MiB'),
       415: problem(
         '`unsupported_document_type`: not PDF, Word, HTML, text or Markdown by its content',
@@ -143,11 +152,12 @@ const projectDocumentRoutes: RouteConfig[] = [
       400: problem('`invalid_request`: no conversation or task'),
       401: problem('Invalid or missing credentials'),
       403: problem(
-        `${keptLoginsOnlyType}: not your own login; or \`model_use_refused\` in lockdown`,
+        `${keptLoginsOnlyType}: not your own login; \`model_use_refused\` in lockdown; or ${guestEndedType}, code \`guest_ended\`: a guest removed or past its end date while the upload ran, its document deleted again`,
       ),
       404: problem(
         "`project_not_found`, or `answer_not_found`: no finished answer of that run in your own conversation; another user's answers the same",
       ),
+      409: guestCap,
       413: problem(
         '`request_too_large`: a request body over 16 KiB; or `document_too_large`: a document over 10 MiB',
       ),
@@ -245,8 +255,9 @@ export const keptDocumentRoutes: RouteConfig[] = [
       400: problem('`invalid_documents`: no file in the field `file`; or an empty file'),
       401: problem('Invalid or missing credentials'),
       403: problem(
-        `${keptLoginsOnlyType}: not your own login; or \`model_use_refused\` in lockdown`,
+        `${keptLoginsOnlyType}: not your own login; \`model_use_refused\` in lockdown; or ${guestEndedType}, code \`guest_ended\`: a guest removed or past its end date while the upload ran, its document deleted again`,
       ),
+      409: guestCap,
       413: problem('`document_too_large`: over 10 MiB'),
       415: problem(
         '`unsupported_document_type`: not PDF, Word, HTML, text or Markdown by its content',
@@ -316,24 +327,30 @@ export const keptDocumentRoutes: RouteConfig[] = [
     summary:
       "Delete every kept document of one person in the organisation (needs manage-services, a person's own login and a change reason; audited)",
     description:
-      'For a person who has left: their documents are deleted in the same order as their own delete, without anyone reading them. The person is named by their login, as genki got it from the identity provider. An API key is refused, also one with manage-services.',
+      'For a person who has left: their documents are deleted in the same order as their own delete, without anyone reading them. The person is named by their login, as genki got it from the identity provider, or a guest of a hosted app by its app and guest id. An API key is refused, also one with manage-services.',
     request: {
       params: z.object({ tenant: z.string().openapi({ example: '991825827' }) }),
       headers: z.object({ 'change-reason': z.string() }),
       body: {
         content: {
           'application/json': {
-            schema: z.object({ issuer: z.string(), subject: z.string() }),
+            schema: z.union([
+              z.object({ issuer: z.string(), subject: z.string() }),
+              z.object({
+                client: z.string().describe('The hosted app the guest belongs to'),
+                guest: z.string().describe('The guest id from the app guest list'),
+              }),
+            ]),
           },
         },
       },
     },
     responses: {
       202: json(z.object({ deleting: z.number().int() }), 'How many documents are being deleted'),
-      400: problem('No change reason, or no issuer and subject'),
+      400: problem('No change reason, or neither issuer and subject nor client and guest'),
       401: problem('Invalid or missing credentials'),
       403: problem(`Missing the right manage-services; or ${keptLoginsOnlyType}`),
-      404: problem('No such tenant for you'),
+      404: problem('No such tenant for you, or no such guest of the app'),
       503: unavailable,
     },
   }),

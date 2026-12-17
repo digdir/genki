@@ -181,7 +181,13 @@ describe('logging in through the browser', () => {
   });
 
   it('shows a signed-in page in the browser language that never repeats the code or the state', async () => {
-    const pages: { status: number; headers: Headers; body: string; state: string }[] = [];
+    const pages: {
+      language: string;
+      status: number;
+      headers: Headers;
+      body: string;
+      state: string;
+    }[] = [];
     const visits: Promise<void>[] = [];
     const visit = (language: string) => (authorize: URL) => {
       const done = load(language, authorize);
@@ -194,6 +200,7 @@ describe('logging in through the browser', () => {
         headers: { 'accept-language': language },
       });
       pages.push({
+        language,
         status: response.status,
         headers: response.headers,
         body: await response.text(),
@@ -205,7 +212,9 @@ describe('logging in through the browser', () => {
     await browserLogin(options(fakeProvider(), visit('en-GB,en;q=0.9')));
     await Promise.all(visits);
 
-    const [nb, en] = pages;
+    const nb = pages.find((page) => page.language.startsWith('nb'));
+    const en = pages.find((page) => page.language.startsWith('en'));
+    expect(pages).toHaveLength(2);
     expect(nb?.status).toBe(200);
     expect(nb?.body).toContain('Du er logget inn');
     expect(en?.body).toContain('You are signed in');
