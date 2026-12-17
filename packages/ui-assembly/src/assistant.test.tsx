@@ -1908,6 +1908,37 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       expect(screen.queryByText('Filene')).toBeNull();
     });
 
+    it('offers «Arbeidsfiler» only where the service has threads, and keeps the profile’s own trial with that id elsewhere', async () => {
+      history.replaceState(null, '', '/#innstillinger');
+      const noThreads = {
+        ...nextLayout,
+        zones: Object.fromEntries(
+          Object.entries(nextLayout.zones).map(([zone, placed]) => [
+            zone,
+            placed.filter((block) => block.block !== 'threads'),
+          ]),
+        ),
+      } as typeof nextLayout;
+      render(
+        <Assistant
+          api={fakeApi().api}
+          layout={noThreads}
+          service="ka"
+          tenant="digdir"
+          profile={{ ...settingsProfile, experiments: [{ id: 'work-files', title: 'Filene' }] }}
+          storage={storage}
+          threadInUrl
+          colorScheme="dark"
+          onColorSchemeChange={vi.fn()}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Generelt' });
+      go(/^Beta-funksjoner/);
+      await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
+      expect(screen.queryByRole('switch', { name: 'Arbeidsfiler' })).toBeNull();
+      expect(screen.getByRole('switch', { name: 'Filene' })).toBeTruthy();
+    });
+
     it('ends «Generelt» and «Beta-funksjoner» with the profile’s note, not the pages kept outside the browser', async () => {
       const settingsNote = 'Valgene huskes i denne nettleseren.';
       history.replaceState(null, '', '/#innstillinger');

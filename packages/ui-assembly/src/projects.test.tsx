@@ -998,4 +998,29 @@ describe('«Arbeidsfiler», a trial in the hosted assistant', () => {
     ).toBeTruthy();
     expect(list).toHaveBeenCalledTimes(1);
   });
+
+  it('says the work files could not be read, and reads them again on «Prøv igjen»', async () => {
+    const list = vi
+      .fn<() => Promise<WorkFile[]>>()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValueOnce([
+        { id: 'w1', name: 'Tall på gevinster', kind: 'table', changedAt: now },
+      ]);
+    draw(fakes(), withProjects(), undefined, undefined, ['work-files'], { list });
+    fireEvent.click(await workFilesLink());
+    fireEvent.click(await within(mainArea()).findByRole('button', { name: 'Prøv igjen' }));
+    expect(
+      await within(mainArea()).findByRole('button', { name: 'Tall på gevinster' }),
+    ).toBeTruthy();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the work files again each time the page opens', async () => {
+    const list = vi.fn(async (): Promise<WorkFile[]> => []);
+    draw(fakes(), withProjects(), undefined, undefined, ['work-files'], { list });
+    fireEvent.click(await workFilesLink());
+    await openProjects();
+    fireEvent.click(await workFilesLink());
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
 });

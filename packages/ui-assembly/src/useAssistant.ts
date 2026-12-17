@@ -577,9 +577,10 @@ export const useAssistant = ({
   );
   // genki's own trials beside the profile's, only for readers who turn them on: the step frames,
   // and «Arbeidsfiler» where the service has chat and threads.
+  const workFilesOffered = chatOn && threadsOn;
   const experiments: readonly AssistantExperiment[] = [
     ...(profile?.experiments ?? []).filter(
-      (e) => e.id !== technicalDetailsFlag && e.id !== workFilesFlag,
+      (e) => e.id !== technicalDetailsFlag && !(workFilesOffered && e.id === workFilesFlag),
     ),
     ...(approachOn
       ? [
@@ -590,7 +591,7 @@ export const useAssistant = ({
           },
         ]
       : []),
-    ...(chatOn && threadsOn
+    ...(workFilesOffered
       ? [
           {
             id: workFilesFlag,

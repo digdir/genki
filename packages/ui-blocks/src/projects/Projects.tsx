@@ -2,7 +2,7 @@ import { FolderIcon } from '@navikt/aksel-icons';
 import { useT } from './i18n.js';
 
 export interface ProjectsProps {
-  /** `page` on the projects page or one of its projects, else left out. */
+  /** `page` on the projects page, one of its projects or the form, else left out. */
   current?: 'page' | undefined;
   /** A click on «Prosjekter», which opens the projects page. It has no address yet, so it is a button. */
   onOpen: () => void;
