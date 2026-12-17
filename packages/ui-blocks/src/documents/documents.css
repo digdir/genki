@@ -314,9 +314,9 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--ds-color-text-default);
+    color: var(--genai-documents-work-name-color, var(--ds-color-text-default));
     font: inherit;
-    font-weight: var(--ds-font-weight-medium);
+    font-weight: var(--genai-documents-work-name-weight, var(--ds-font-weight-medium));
     text-align: start;
     text-decoration: underline;
     cursor: pointer;
@@ -336,27 +336,30 @@
     border: 0;
     border-radius: var(--genai-documents-work-link-radius, var(--ds-border-radius-xl));
     background: none;
-    color: var(--ds-color-neutral-text-default);
+    color: var(--genai-documents-work-link-color, var(--ds-color-neutral-text-default));
     font: inherit;
-    font-weight: var(--ds-font-weight-medium);
+    font-weight: var(--genai-documents-work-link-weight, var(--ds-font-weight-medium));
     text-align: start;
     cursor: pointer;
   }
   .uib-work-files-link svg {
     flex-shrink: 0;
     font-size: var(--genai-documents-work-icon-size, var(--ds-font-size-5));
-    color: var(--ds-color-neutral-text-subtle);
+    color: var(--genai-documents-muted-color, var(--ds-color-neutral-text-subtle));
   }
   .uib-work-files-link:hover {
-    background: var(--ds-color-neutral-surface-hover);
+    background: var(
+      --genai-documents-work-link-hover-background,
+      var(--ds-color-neutral-surface-hover)
+    );
   }
   .uib-work-files-link:focus-visible {
     outline: var(--dsc-focus-outline);
   }
   .uib-work-files-link[aria-current='page'] {
-    background: var(--ds-color-background-tinted);
+    background: var(--genai-documents-work-current-background, var(--ds-color-background-tinted));
   }
   .uib-work-files-link[aria-current='page'] svg {
-    color: var(--ds-color-text-default);
+    color: var(--genai-documents-work-current-color, var(--ds-color-text-default));
   }
 }
