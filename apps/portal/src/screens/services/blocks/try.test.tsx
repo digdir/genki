@@ -86,9 +86,7 @@ describe('the try view', () => {
   it('shows the answer’s sources in the right panel, from the run', async () => {
     tryOut(defaultLayout);
     await ask('Trenger jeg søknad for en garasje?');
-    const panel = await screen.findByRole('complementary', {
-      name: 'Kilder, dokumentvisning og notater',
-    });
+    const panel = await screen.findByRole('complementary', { name: 'Kilder og dokumentvisning' });
     await waitFor(() =>
       expect(within(panel).getAllByText('Plan- og bygningsloven').length).toBeGreaterThan(0),
     );
@@ -108,7 +106,7 @@ describe('the try view', () => {
     await ask('Trenger jeg søknad for en garasje?');
     const footnote = await screen.findByLabelText('Utdrag 1: Plan- og bygningsloven');
     expect(footnote.textContent).toBe('[1]');
-    const panel = screen.getByRole('complementary', { name: 'Kilder, dokumentvisning og notater' });
+    const panel = screen.getByRole('complementary', { name: 'Kilder og dokumentvisning' });
     const excerpt = within(panel)
       .getByText('Andre utdrag')
       .closest('.uib-sources-excerpt') as HTMLElement;

@@ -22,6 +22,9 @@ const nbAssembly = defineNamespace({
   serviceFailed: 'Spørsmål kan ikke sendes før tjenesten svarer.',
   serviceFailedStatus:
     'Spørsmål kan ikke sendes før tjenesten svarer. Den svarte med feilkode {status}.',
+  notesTrial: 'Notater',
+  notesTrialDescription:
+    'Marker tekst i et svar og legg den i et notat med kildene. Notatet står i verktøypanelet.',
   technicalDetails: 'Tekniske detaljer',
   technicalDetailsDescription:
     'Viser stegene genki sendte under Fremgangsmåte, slik de kom. For dem som utvikler tjenesten.',
@@ -107,6 +110,9 @@ const enAssembly = {
   serviceFailed: 'Questions cannot be sent until the service answers.',
   serviceFailedStatus:
     'Questions cannot be sent until the service answers. It answered with error code {status}.',
+  notesTrial: 'Notes',
+  notesTrialDescription:
+    'Select text in an answer and add it to a note with its sources. The note is in the tools panel.',
   technicalDetails: 'Technical details',
   technicalDetailsDescription:
     'Shows the steps genki sent under Approach, as they came. For those who develop the service.',

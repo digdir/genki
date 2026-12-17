@@ -1855,11 +1855,12 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       go(/^Beta-funksjoner ?\(2 slått på\)$/);
       await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
       expect(document.querySelector('.uib-settings-count')?.textContent).toContain(
-        '2 av 3 slått på',
+        '2 av 4 slått på',
       );
       expect(
         screen.getByRole<HTMLInputElement>('switch', { name: 'Tekniske detaljer' }).checked,
       ).toBe(false);
+      expect(screen.getByRole<HTMLInputElement>('switch', { name: 'Notater' }).checked).toBe(false);
       expect(screen.getByRole('link', { name: 'Gi tilbakemelding' }).getAttribute('href')).toBe(
         '/tilbakemelding',
       );
@@ -1869,8 +1870,39 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
         false,
         false,
         false,
+        false,
       ]);
       expect(within(settingsNav()).getByRole('button', { name: 'Beta-funksjoner' })).toBeTruthy();
+    });
+
+    it('draws Notater only for a reader who turns on its trial on «Beta-funksjoner»', async () => {
+      const toolNames = () =>
+        [
+          ...document.querySelectorAll(
+            '.uib-shell-tools [role="tab"], .uib-shell-tools-menu button',
+          ),
+        ]
+          .map((one) => one.textContent)
+          .filter((name) => name === 'Notater');
+      const draw = () =>
+        render(
+          <Assistant
+            api={fakeApi().api}
+            layout={nextLayout}
+            service="ka"
+            tenant="digdir"
+            profile={settingsProfile}
+            storage={storage}
+          />,
+        );
+      draw();
+      await screen.findByRole('textbox', { name: questionField });
+      expect(toolNames()).toEqual([]);
+      cleanup();
+      kept.set('flags', ['notes']);
+      draw();
+      await screen.findByRole('textbox', { name: questionField });
+      await waitFor(() => expect(toolNames()).toEqual(['Notater']));
     });
 
     it('lists only genki’s «Tekniske detaljer» when the profile offers a trial with the same id', async () => {
@@ -1894,7 +1926,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       await screen.findByRole('heading', { level: 1, name: 'Generelt' });
       go(/^Beta-funksjoner/);
       await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
-      expect(screen.getAllByRole('switch')).toHaveLength(1);
+      expect(screen.getAllByRole('switch')).toHaveLength(2);
       expect(screen.getByRole('switch', { name: 'Tekniske detaljer' })).toBeTruthy();
       expect(screen.queryByText('Rammene')).toBeNull();
     });

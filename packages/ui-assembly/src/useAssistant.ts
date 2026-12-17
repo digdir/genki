@@ -101,6 +101,7 @@ import { withOwnNames } from './own-names.js';
 import {
   profileOf,
   technicalDetailsFlag,
+  notesFlag,
   type AssistantExperiment,
   type AssistantProfile,
   type FieldSpec,
@@ -2186,15 +2187,28 @@ export const useAssistant = ({
   const [flagList, setFlagList] = useStoredValue<readonly string[]>(storage, 'flags', (stored) =>
     Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
   );
-  // genki's own trial beside the profile's: the step frames, only for readers who turn them on.
+  // genki's own trials beside the profile's, only for readers who turn them on: the step frames,
+  // and Notater while it is a first draft.
+  const notesPlaced = has('notes');
   const experiments: readonly AssistantExperiment[] = [
-    ...(profile?.experiments ?? []).filter((e) => e.id !== technicalDetailsFlag),
+    ...(profile?.experiments ?? []).filter(
+      (e) => e.id !== technicalDetailsFlag && !(notesPlaced && e.id === notesFlag),
+    ),
     ...(approachOn
       ? [
           {
             id: technicalDetailsFlag,
             title: t('assembly.technicalDetails'),
             description: t('assembly.technicalDetailsDescription'),
+          },
+        ]
+      : []),
+    ...(notesPlaced
+      ? [
+          {
+            id: notesFlag,
+            title: t('assembly.notesTrial'),
+            description: t('assembly.notesTrialDescription'),
           },
         ]
       : []),
@@ -2213,7 +2227,8 @@ export const useAssistant = ({
   // ── Notes ──
   // The reader's note, across threads: kept in this browser for whoever is signed in, so another
   // person on the same machine does not see it. Without a known reader, only for the page.
-  const notesOn = has('notes');
+  // Placed, and turned on by the reader under «Beta-funksjoner».
+  const notesOn = notesPlaced && flags.has(notesFlag);
   const kept = noteStorage(storage, draftOwner);
   const [noteBook, setNoteBook] = useStoredValue<NoteBook>(kept.storage, kept.key, readBook);
   const note = currentNote(noteBook);
