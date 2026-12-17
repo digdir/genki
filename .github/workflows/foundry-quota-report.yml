@@ -1,0 +1,45 @@
+name: Foundry quota report
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Sign in to Azure
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
+        with:
+          client-id: 74549c74-c193-469c-9e99-6ca08f9add97
+          tenant-id: cd0026d8-283b-4a55-9bfa-d0ef4a8ba21c
+          subscription-id: b54aa593-19d9-4bf4-8ff8-c30bc8bb3d45
+
+      - name: Foundry quota report
+        run: |
+          {
+            echo "### Foundry quota report"
+            echo
+            echo "Subscription: $(az account show --query name -o tsv)"
+            echo
+            echo "#### Foundry accounts"
+            az cognitiveservices account list --query "[].{name:name, kind:kind, location:location, rg:resourceGroup}" -o table
+            echo
+            echo "#### Deployments"
+            for acc in $(az cognitiveservices account list --query "[].name" -o tsv); do
+              rg=$(az cognitiveservices account show -n "$acc" --query resourceGroup -o tsv)
+              echo "**$acc**"
+              az cognitiveservices account deployment list -n "$acc" -g "$rg"                 --query "[].{deployment:name, model:properties.model.name, version:properties.model.version, capacity:properties.model.sku.capacity}" -o table || true
+            done
+            echo
+            echo "#### Quota usage"
+            for loc in $(az cognitiveservices account list --query "[].location" -o tsv | sort -u); do
+              echo "**$loc**"
+              az cognitiveservices usage list --location "$loc"                 --query "[?currentValue!='0'].{quota:name.value, used:currentValue, limit:limit}" -o table || true
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
