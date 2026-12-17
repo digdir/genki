@@ -91,6 +91,12 @@ describe('the excerpts in Kilder (dev-kilder-hoyre-h1b)', () => {
     ]);
   });
 
+  it('shows the keyboard focus on each row with Designsystemet’s inset focus', () => {
+    render(<Host />);
+    expect(rows().length).toBeGreaterThan(0);
+    for (const row of rows()) expect(row.classList.contains('ds-focus--inset')).toBe(true);
+  });
+
   it('gives a row its footnotes on top, its heading, a preview and «(Side N)» on a line of its own', () => {
     render(<Host />);
     const [first] = rows() as [HTMLElement];

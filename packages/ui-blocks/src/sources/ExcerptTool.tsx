@@ -522,7 +522,8 @@ export const ExcerptTool = ({
                               <li key={row.key}>
                                 <button
                                   type="button"
-                                  className="uib-sources-ex-row"
+                                  // ds-ok: a full-width row inside a Card, with Designsystemet's own inset focus.
+                                  className="uib-sources-ex-row ds-focus--inset"
                                   ref={(element) => {
                                     if (element) rowRefs.current.set(row.key, element);
                                     else rowRefs.current.delete(row.key);
