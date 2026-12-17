@@ -484,16 +484,12 @@ describe('the block registry', () => {
 
       const tab = await screen.findByRole('tab', { name: 'Kilder', hidden: true });
       await waitFor(() => expect(tab.getAttribute('aria-selected')).toBe('true'));
-      const panel = screen.getByRole('complementary', { hidden: true });
-      const card = (name: string) =>
-        within(panel).getByRole('button', { name, hidden: true }).closest('.uib-sources-document');
-      const back = (name: string) =>
-        within(card(name) as HTMLElement).queryByRole('button', {
-          name: 'Tilbake til svaret',
-          hidden: true,
-        });
-      expect(back('Årsrapport 2023')).not.toBeNull();
-      expect(back('Tildelingsbrev 2022')).toBeNull();
+      // The answer cites it, so Kilder's list has it: the focus goes to its first row.
+      await waitFor(() =>
+        expect(document.activeElement?.getAttribute('aria-label')).toBe(
+          'Fotnote 2: Utdrag, Årsrapport 2023',
+        ),
+      );
     });
   });
 });

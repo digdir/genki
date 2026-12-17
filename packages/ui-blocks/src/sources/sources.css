@@ -469,8 +469,8 @@
   /* The footnote numbers on a line of their own, the document's name on the line under them. */
   .uib-sources-ex-top {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    flex-direction: row;
+    align-items: center;
     gap: var(--genai-sources-ex-top-gap, var(--ds-size-2));
     min-inline-size: 0;
   }
@@ -614,5 +614,126 @@
   }
   .uib-sources-ex-quote > :last-child {
     margin-block-end: 0;
+  }
+
+  /* ── Kilder in the thread (dev-kilder-hoyre-h1b): the scope, the answer, the groups ── */
+
+  /* size-12 under the scope and the answer, and between the groups: space, not lines, parts them. */
+  .uib-sources-ex-overview {
+    gap: var(--genai-sources-ex-overview-gap, var(--ds-size-12));
+  }
+  /* «Hele tråden» and «Enkelte svar» share the panel's width. */
+  .uib-sources-ex-scope {
+    inline-size: 100%;
+    max-inline-size: none;
+  }
+  .uib-sources-ex-scope > * {
+    flex: 1 1 0;
+  }
+  .uib-sources-ex-answer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-sources-ex-answer-gap, var(--ds-size-1));
+  }
+  .uib-sources-ex-answer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--genai-sources-ex-answer-row-gap, var(--ds-size-3));
+  }
+  .uib-sources-ex-answer-row > .uib-sources-ex-step {
+    flex-shrink: 0;
+  }
+  .uib-sources-ex-answer-label {
+    font-size: var(--genai-sources-ex-answer-label-font-size, var(--ds-font-size-3));
+    font-weight: var(--genai-sources-ex-answer-label-font-weight, var(--ds-font-weight-semibold));
+  }
+  /* The question on a line of its own, whole: never cut. */
+  .uib-sources-ex-question {
+    font-size: var(--genai-sources-ex-question-font-size, var(--ds-font-size-2));
+    line-height: var(--genai-sources-ex-question-line-height, var(--ds-body-sm-line-height));
+    color: var(--genai-sources-ex-question-color, var(--ds-color-text-subtle));
+  }
+  /* The group's title with its Divider straight under it. */
+  .uib-sources-ex-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-sources-ex-group-gap, var(--ds-size-3));
+  }
+  .uib-sources-ex-group-title {
+    margin: 0;
+  }
+  .uib-sources-ex-documents,
+  .uib-sources-ex-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .uib-sources-ex-documents {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-sources-ex-documents-gap, var(--ds-size-3));
+  }
+  /* One Card per document: its title alone in the head, its excerpts under it. */
+  .uib-sources-ex-docs-card {
+    overflow: hidden;
+  }
+  .uib-sources-ex-doc-head {
+    background: var(--genai-sources-ex-doc-head-background, var(--ds-color-surface-tinted));
+  }
+  .uib-sources-ex-rows-block {
+    padding: 0;
+  }
+  :is(.uib-sources-ex-doc-title, .uib-sources-ex-document) {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--genai-sources-ex-doc-title-gap, var(--ds-size-2));
+    margin: 0;
+  }
+  .uib-sources-ex-own {
+    display: flex;
+    flex-shrink: 0;
+    margin-block-start: var(--genai-sources-ex-own-offset, var(--ds-size-1));
+    color: var(--genai-sources-ex-own-color, var(--ds-color-text-subtle));
+  }
+  .uib-sources-ex-rows > li + li {
+    border-block-start: var(--genai-sources-ex-row-border-width, var(--ds-border-width-default))
+      solid var(--genai-sources-ex-row-border-color, var(--ds-color-border-subtle));
+  }
+  /* The whole row is the button: «Fotnote [n]», the heading, two lines, «(Side N)». */
+  .uib-sources-ex-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-sources-ex-row-gap, var(--ds-size-1));
+    inline-size: 100%;
+    padding: var(--genai-sources-ex-row-padding-block, var(--ds-size-3))
+      var(--genai-sources-ex-row-padding-inline, var(--ds-size-4));
+    border: 0;
+    background: var(--genai-sources-ex-row-background, var(--ds-color-surface-default));
+    font: inherit;
+    text-align: start;
+    color: inherit;
+    cursor: pointer;
+  }
+  .uib-sources-ex-row:hover {
+    background: var(--genai-sources-ex-row-hover-background, var(--ds-color-surface-hover));
+  }
+  .uib-sources-ex-row .uib-sources-ex-preview {
+    font-size: var(--genai-sources-ex-row-preview-font-size, var(--ds-font-size-2));
+    line-height: var(--genai-sources-ex-row-preview-line-height, var(--ds-body-sm-line-height));
+  }
+  .uib-sources-ex-label,
+  .uib-sources-ex-page {
+    font-size: var(--genai-sources-ex-row-label-font-size, var(--ds-font-size-2));
+    color: var(--genai-sources-ex-row-label-color, var(--ds-color-text-subtle));
+    font-variant-numeric: tabular-nums;
+  }
+  .uib-sources-ex-page {
+    margin-block-start: var(--genai-sources-ex-row-page-offset, var(--ds-size-1));
+  }
+  .uib-sources-ex-in-answer {
+    margin-inline-start: auto;
+    font-size: var(--genai-sources-ex-in-answer-font-size, var(--ds-font-size-1));
+    color: var(--genai-sources-ex-in-answer-color, var(--ds-color-text-subtle));
   }
 }

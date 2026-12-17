@@ -323,6 +323,7 @@ const AnswerRow = ({
                 locale: t.locale,
                 documentFootnotes: a.look === 'next',
                 numberEachFootnote: a.look === 'next',
+                footnoteOffset: a.footnoteOffsets.get(turn.id) ?? 0,
                 format: 'markdown',
               });
               void copy(text, { kind: 'answer', sources });
@@ -745,6 +746,9 @@ const AssistantLayout = ({
                   ? {
                       documentFootnotes: true,
                       numberEachFootnote: true,
+                      // Footnotes number on through the thread, as Kilder numbers them.
+                      footnoteOffset: (turn: ConversationAnswer) =>
+                        a.footnoteOffsets.get(turn.id) ?? 0,
                       ...(a.option('chat', 'copy')
                         ? {
                             onCopyReferences: (_turn: ConversationAnswer, markdown: string) =>
@@ -1340,9 +1344,8 @@ const AssistantLayout = ({
     };
 
   // ── The secondary panel's tools, in the catalogue's order ──
-  // The next look's «Kilder» tool (dev-kilder-hoyre): its search and caption, the documents' light
-  // blue heads with their titles in the text's grey, and no disclaimer, answer pager or ids, which
-  // the board does not draw. The answer it shows follows the footnote or the latest answer.
+
+  // The next look's «Kilder» tool (dev-kilder-hoyre): no disclaimer or ids; it steps the thread itself.
   const sourcesBlock = (titled: boolean) => (
     <Sources
       color="neutral"
@@ -1365,6 +1368,9 @@ const AssistantLayout = ({
             headerColor: 'brand3',
             disclaimer: false,
             foldUncited: true,
+            // «Hele tråden» and «Enkelte svar», and stepping between the answers (dev-kilder-hoyre-h1b).
+            thread: a.thread,
+            onAnswerChange: a.showAnswer,
             footnote: a.shownFootnote,
             // A card opened in Kilder makes it the chosen tool, so its footnote is filled.
             onFootnoteChange: (footnote: number | undefined) => {

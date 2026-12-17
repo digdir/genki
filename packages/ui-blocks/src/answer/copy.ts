@@ -23,6 +23,8 @@ export interface AnswerCopyOptions {
   documentFootnotes?: boolean | undefined;
   /** As the answer's `numberEachFootnote`: each footnote keeps its own number, as drawn. */
   numberEachFootnote?: boolean | undefined;
+  /** As the answer's `footnoteOffset`: the thread's earlier footnotes, so numbers run on. */
+  footnoteOffset?: number | undefined;
   /** `text` (default): the words as drawn. `markdown`: the answer's markdown and a list. */
   format?: 'text' | 'markdown' | undefined;
   /** False copies the answer alone, its footnotes dropped as with no sources. */
@@ -139,6 +141,7 @@ export const answerCopy = (text: string, options: AnswerCopyOptions = {}): Answe
     locale = 'nb',
     documentFootnotes = false,
     numberEachFootnote = false,
+    footnoteOffset = 0,
     format = 'text',
     list = true,
   } = options;
@@ -207,7 +210,11 @@ export const answerCopy = (text: string, options: AnswerCopyOptions = {}): Answe
   const references = byExcerpt
     ? cited.map((c) =>
         line(
-          each ? (pairing.uses.get(c.excerpt.chunkId) ?? []).map((i) => i + 1).join(', ') : c.n,
+          each
+            ? (pairing.uses.get(c.excerpt.chunkId) ?? [])
+                .map((i) => i + 1 + footnoteOffset)
+                .join(', ')
+            : c.n + footnoteOffset,
           c.title,
           c.excerpt.page,
           c.source,
@@ -218,7 +225,9 @@ export const answerCopy = (text: string, options: AnswerCopyOptions = {}): Answe
       ? sources
           .flatMap((source, i) => {
             const n = byDocument.get(keys[i] ?? '');
-            return n === undefined ? [] : [{ n, text: line(n, names[i] ?? '', undefined, source) }];
+            return n === undefined
+              ? []
+              : [{ n, text: line(n + footnoteOffset, names[i] ?? '', undefined, source) }];
           })
           .toSorted((a, b) => a.n - b.n)
           .map((reference) => reference.text)
@@ -245,9 +254,12 @@ export const answerCopy = (text: string, options: AnswerCopyOptions = {}): Answe
       : sources.findIndex((s) => s.index === n);
     if ((markers && !marker) || (!markers && at < 0)) return undefined;
     if (!list) return null;
-    if (!byExcerpt && byDocument.size) return byDocument.get(keys[at] ?? '') ?? null;
-    // One that names only a document is drawn as nothing, so it is copied as nothing.
-    return (byExcerpt && marker && pairing.numbers.get(marker.chunkId)) || null;
+    const drawn =
+      !byExcerpt && byDocument.size
+        ? byDocument.get(keys[at] ?? '')
+        : // One that names only a document is drawn as nothing, so it is copied as nothing.
+          (byExcerpt && marker && pairing.numbers.get(marker.chunkId)) || undefined;
+    return drawn === undefined ? null : drawn + footnoteOffset;
   };
 
   // A footnote the screen drops, such as a repeat beside its twin, is copied as nothing too.
@@ -264,7 +276,7 @@ export const answerCopy = (text: string, options: AnswerCopyOptions = {}): Answe
     at += 1;
     if (met?.dropped) return null;
     if (each && list && met?.citation !== undefined && references.length > 0)
-      return met.citation + 1;
+      return met.citation + 1 + footnoteOffset;
     return label(n);
   });
   return references.length === 0 || !list

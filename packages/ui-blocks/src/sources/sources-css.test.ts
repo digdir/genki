@@ -12,8 +12,9 @@ const rule = (selector: string) => {
 };
 
 describe('the excerpt cards in Kilder', () => {
-  it('put the footnote numbers on a line of their own above the document name', () => {
-    expect(rule('.uib-sources-ex-top')).toContain('flex-direction: column;');
+  it('put «Fotnote» and its numbers side by side on a line of their own above the heading', () => {
+    expect(rule('.uib-sources-ex-top')).toContain('flex-direction: row;');
+    expect(rule('.uib-sources-ex-row')).toContain('flex-direction: column;');
   });
 
   it('wrap many footnote numbers onto more lines instead of squeezing the card', () => {

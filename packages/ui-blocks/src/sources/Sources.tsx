@@ -15,6 +15,7 @@ import {
   InformationSquareIcon,
 } from '@navikt/aksel-icons';
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -34,7 +35,7 @@ import {
 } from '../markdown/textSearch.js';
 import { SeasonalTree } from '../seasonal/Decorations.js';
 import { excerptMarkdown, headingText } from './excerptMarkdown.js';
-import { ExcerptTool } from './ExcerptTool.js';
+import { ExcerptTool, type ExcerptAnswer } from './ExcerptTool.js';
 import { isOwn } from './own.js';
 import { useT } from './i18n.js';
 import {
@@ -67,8 +68,20 @@ export type SourcesAnswerStatus =
   | 'clarification'
   | 'plan';
 
+/** One of the thread's answers, for Kilder's «Hele tråden» and its stepping between answers. */
+export interface SourcesThreadAnswer {
+  /** The question it answers. */
+  question: string;
+  sources?: readonly SourceDocument[] | undefined;
+  citations?: readonly SourceCitation[] | undefined;
+  /** The footnotes the earlier answers drew, so this answer's numbers run on from them. */
+  footnoteOffset?: number | undefined;
+}
+
 export interface SourcesProps {
   sources?: readonly SourceDocument[] | undefined;
+  /** The thread's answers in order, the shown one at `answerIndex`; steps with `onAnswerChange`. */
+  thread?: readonly SourcesThreadAnswer[] | undefined;
   /** What became of the answer, so an empty panel says why; `streaming` until sources come. */
   answerStatus?: SourcesAnswerStatus | undefined;
   /** The app's store keeps no sources with a turn, so an empty list is not known to mean none. */
@@ -1060,6 +1073,7 @@ export const Sources = ({
   answerIndex = 0,
   answerCount = 1,
   onAnswerChange,
+  thread,
   citations,
   onShowUse,
   citationHref,
@@ -1102,11 +1116,53 @@ export const Sources = ({
     () => (citations ? pairCitations(sources ?? [], citations) : undefined),
     [sources, citations],
   );
+  // A document the app asks for that the answer cites nowhere shows in the cards, not the list.
+  const goal = item.target;
+  const askedUncited = useMemo(() => {
+    if (!goal || goal.chunkId !== undefined || !pairing || !sources) return false;
+    const at = sources.findIndex(
+      (s) =>
+        (goal.documentId !== undefined && s.documentId === goal.documentId) ||
+        (goal.documentId === undefined && goal.index !== undefined && s.index === goal.index),
+    );
+    const source = sources[at];
+    if (!source) return false;
+    return pairing.mode === 'document'
+      ? !pairing.uses.has(documentKeys(sources)[at] ?? '')
+      : !source.excerpts.some((e) => pairing.numbers.has(e.chunkId));
+  }, [goal, pairing, sources]);
   const excerptView =
+    !askedUncited &&
     variant === 'tool' &&
     onFootnoteChange !== undefined &&
     pairing?.mode === 'excerpt' &&
     (citations?.length ?? 0) > 0;
+  const nameOf = useCallback(
+    (name: string, id: string) => t('sources.sameTitle', { title: name, id }),
+    [t],
+  );
+  // The app holds the thread and the answer shown, so the tool can offer the whole thread.
+  const threadable =
+    variant === 'tool' &&
+    onFootnoteChange !== undefined &&
+    onAnswerChange !== undefined &&
+    (thread?.length ?? 0) > 0;
+  const threadAnswers = useMemo((): ExcerptAnswer[] => {
+    if (!threadable || !thread) return [];
+    return thread.map((one, i) => {
+      const own = i === answerIndex;
+      const list = (own ? sources : one.sources) ?? [];
+      const cites = own ? citations : one.citations;
+      return {
+        question: one.question,
+        sources: list,
+        names: distinctNames(list, nameOf),
+        pairing: cites?.length ? pairCitations(list, cites) : undefined,
+        quotes: cites?.map((c) => c.quote),
+        offset: one.footnoteOffset,
+      };
+    });
+  }, [threadable, thread, answerIndex, sources, citations, nameOf]);
   // Cards and excerpts in the footnotes' order, 1, 2, 3, which the search steps through too.
   const order = useMemo(() => readingOrder(sources ?? [], pairing), [sources, pairing]);
   const prepared = useMemo(
@@ -1243,7 +1299,11 @@ export const Sources = ({
     !waiting && (answerStatus === 'unasked' || !sources?.length)
       ? emptyKind(answerStatus, citations?.length ?? 0, sourcesNotStored)
       : undefined;
-  const stepping = onAnswerChange !== undefined && answerCount > 1;
+  // The thread in the tool: every answer's excerpts, the shown one's from the sources passed now.
+  const threadView = threadable && !askedUncited;
+  // The tool steps through the answers in its thread view only, never with the old pager.
+  const stepping =
+    !threadView && variant !== 'tool' && onAnswerChange !== undefined && answerCount > 1;
   const back: ItemProps['back'] =
     onShowUse || citationHref
       ? {
@@ -1275,7 +1335,12 @@ export const Sources = ({
   // The tool's caption names the list it stands over, «Utdrag svaret bygger på».
   const tool = variant === 'tool';
   const captioned =
-    tool && !excerptView && !waiting && !empty && (sources?.length ?? 0) > uncited.size;
+    tool &&
+    !excerptView &&
+    !threadView &&
+    !waiting &&
+    !empty &&
+    (sources?.length ?? 0) > uncited.size;
   const named = captioned
     ? { 'aria-labelledby': captionId }
     : heading
@@ -1285,7 +1350,11 @@ export const Sources = ({
   // A tool's data is not quoted from a document: the footer says so when one is listed (#758).
   const data = sources?.some((s) => s.kind === 'lookup') ?? false;
   const searching =
-    !excerptView && (search ?? variant !== 'compact') && !empty && Boolean(sources?.length);
+    !excerptView &&
+    !threadView &&
+    (search ?? variant !== 'compact') &&
+    !empty &&
+    Boolean(sources?.length);
   const describedBy = disclaimer && sources?.length ? (disclaimerId ?? madeId) : undefined;
   const items = (indexes: readonly number[]) =>
     indexes.flatMap((i) => {
@@ -1326,6 +1395,54 @@ export const Sources = ({
     });
   const others = shown.filter((i) => uncited.has(i));
   const cited = shown.filter((i) => !uncited.has(i));
+  // The shown answer's own part: its sources while they come, why there are none, or the list.
+  const body = waiting ? (
+    <div className="uib-sources-documents" aria-busy="true">
+      <output className="ds-sr-only">{t('sources.loading')}</output>
+      {['a', 'b', 'c', 'd'].map((key) => (
+        <Skeleton key={key} variant="rectangle" height="var(--ds-size-18)" />
+      ))}
+    </div>
+  ) : empty ? (
+    <EmptyState kind={empty} level={headingLevel} corpus={corpus} assistantName={assistantName} />
+  ) : sources?.length && excerptView && pairing ? (
+    <ExcerptTool
+      answers={[
+        {
+          question: '',
+          sources,
+          names: prepared.map((document) => document.name),
+          pairing,
+          quotes: citations?.map((c) => c.quote),
+        },
+      ]}
+      answer={0}
+      footnote={footnote}
+      onFootnoteChange={onFootnoteChange}
+      onOpenDocument={onOpenDocument}
+      request={item.target}
+      onReturn={item.onReturn}
+      level={headingLevel}
+    />
+  ) : sources?.length ? (
+    <>
+      {cited.length > 0 ? (
+        <ol key={listKey} className="uib-sources-documents" {...named}>
+          {items(cited)}
+        </ol>
+      ) : null}
+      {others.length > 0 ? (
+        <Details key={`others:${listKey}`} ref={othersRef} className="uib-sources-others">
+          <Details.Summary>{t('sources.otherSources', { count: others.length })}</Details.Summary>
+          <Details.Content>
+            <ol className="uib-sources-documents" aria-label={t('sources.otherSourcesList')}>
+              {items(others)}
+            </ol>
+          </Details.Content>
+        </Details>
+      ) : null}
+    </>
+  ) : null;
   return (
     <div className={classes('uib-sources', className)} data-variant={variant} data-color={color}>
       {/* In the page from the first render: a live region announces only a change to it. */}
@@ -1382,55 +1499,22 @@ export const Sources = ({
             : t(data ? 'sources.disclaimerNoCorpusData' : 'sources.disclaimerNoCorpus')}
         </Paragraph>
       ) : null}
-      {waiting ? (
-        <div className="uib-sources-documents" aria-busy="true">
-          <output className="ds-sr-only">{t('sources.loading')}</output>
-          {['a', 'b', 'c', 'd'].map((key) => (
-            <Skeleton key={key} variant="rectangle" height="var(--ds-size-18)" />
-          ))}
-        </div>
-      ) : empty ? (
-        <EmptyState
-          kind={empty}
-          level={headingLevel}
-          corpus={corpus}
-          assistantName={assistantName}
-        />
-      ) : sources?.length && excerptView && pairing ? (
+      {threadView && onAnswerChange ? (
         <ExcerptTool
-          sources={sources}
-          names={prepared.map((document) => document.name)}
-          pairing={pairing}
-          total={citations?.length ?? 0}
+          answers={threadAnswers}
+          answer={answerIndex}
+          onAnswerChange={onAnswerChange}
           footnote={footnote}
           onFootnoteChange={onFootnoteChange}
           onOpenDocument={onOpenDocument}
           request={item.target}
           onReturn={item.onReturn}
           level={headingLevel}
-          quotes={citations?.map((c) => c.quote)}
+          fallback={body}
         />
-      ) : sources?.length ? (
-        <>
-          {cited.length > 0 ? (
-            <ol key={listKey} className="uib-sources-documents" {...named}>
-              {items(cited)}
-            </ol>
-          ) : null}
-          {others.length > 0 ? (
-            <Details key={`others:${listKey}`} ref={othersRef} className="uib-sources-others">
-              <Details.Summary>
-                {t('sources.otherSources', { count: others.length })}
-              </Details.Summary>
-              <Details.Content>
-                <ol className="uib-sources-documents" aria-label={t('sources.otherSourcesList')}>
-                  {items(others)}
-                </ol>
-              </Details.Content>
-            </Details>
-          ) : null}
-        </>
-      ) : null}
+      ) : (
+        body
+      )}
       {children}
     </div>
   );
