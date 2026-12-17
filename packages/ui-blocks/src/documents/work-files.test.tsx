@@ -24,6 +24,7 @@ const files: WorkFile[] = [
     href: '/arbeidsfiler/w2',
   },
 ];
+const [table, figure] = files as [WorkFile, WorkFile];
 
 describe('«Arbeidsfiler»', () => {
   it('lists each work file with its name, type, where it was used and when it changed', () => {
@@ -40,19 +41,19 @@ describe('«Arbeidsfiler»', () => {
   it('opens a file from its name: a link where it has an address, else a button', () => {
     const onOpen = vi.fn();
     render(<WorkFiles files={files} now={now} onOpen={onOpen} />);
-    expect(screen.getByRole('link', { name: files[1]!.name }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: figure.name }).getAttribute('href')).toBe(
       '/arbeidsfiler/w2',
     );
-    fireEvent.click(screen.getByRole('button', { name: files[0]!.name }));
-    expect(onOpen).toHaveBeenCalledWith(files[0]);
+    fireEvent.click(screen.getByRole('button', { name: table.name }));
+    expect(onOpen).toHaveBeenCalledWith(table);
   });
 
   it('filters the list by name as the reader types, and says so when nothing matches', () => {
     render(<WorkFiles files={files} now={now} />);
     const search = screen.getByRole('searchbox', { name: 'Søk i arbeidsfilene' });
     fireEvent.change(search, { target: { value: 'klima' } });
-    expect(screen.queryByText(files[0]!.name, { selector: 'button' })).toBeNull();
-    expect(screen.getByText(files[1]!.name)).toBeTruthy();
+    expect(screen.queryByText(table.name, { selector: 'button' })).toBeNull();
+    expect(screen.getByText(figure.name)).toBeTruthy();
     fireEvent.change(search, { target: { value: 'finnes ikke' } });
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.getByText('Ingen arbeidsfiler passer med søket.')).toBeTruthy();

@@ -102,7 +102,6 @@ export const filterLook = {
     '--genai-documents-work-link-padding-inline': { type: 'size', default: 'size.3' },
     '--genai-documents-work-link-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-documents-work-link-weight': { type: 'fontWeight', default: 'font-weight.medium' },
-    '--genai-documents-work-name-color': { type: 'textColor', default: 'color.text-default' },
     '--genai-documents-work-name-weight': { type: 'fontWeight', default: 'font-weight.medium' },
     '--genai-documents-work-padding': { type: 'size', default: 'size.6' },
     '--genai-documents-work-search-width': { type: 'fixed', default: '26rem' },

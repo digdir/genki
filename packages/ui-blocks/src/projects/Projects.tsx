@@ -15,6 +15,7 @@ export interface ProjectsProps {
 export const Projects = ({ current, onOpen }: ProjectsProps) => {
   const t = useT();
   return (
+    // ds-ok: drawn as the thread rows under it in the side panel, not a Button.
     <button type="button" className="uib-projects-link" aria-current={current} onClick={onOpen}>
       <FolderIcon aria-hidden="true" />
       {t('projects.heading')}

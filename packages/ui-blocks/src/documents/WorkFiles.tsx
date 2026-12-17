@@ -133,13 +133,15 @@ export const WorkFiles = ({
                           {file.name}
                         </Link>
                       ) : (
-                        <button
-                          type="button"
-                          className="uib-work-files-open"
-                          onClick={() => onOpen?.(file)}
-                        >
-                          {file.name}
-                        </button>
+                        <Link asChild>
+                          <button
+                            type="button"
+                            className="uib-work-files-open"
+                            onClick={() => onOpen?.(file)}
+                          >
+                            {file.name}
+                          </button>
+                        </Link>
                       )}
                     </Table.Cell>
                     <Table.Cell>{t(kindKey[file.kind])}</Table.Cell>
@@ -168,6 +170,7 @@ export interface WorkFilesLinkProps {
 export const WorkFilesLink = ({ current, onOpen }: WorkFilesLinkProps) => {
   const t = useT();
   return (
+    // ds-ok: drawn as «Prosjekter» and the thread rows beside it in the side panel, not a Button.
     <button type="button" className="uib-work-files-link" aria-current={current} onClick={onOpen}>
       <LayersIcon aria-hidden="true" />
       {t('documents.work')}

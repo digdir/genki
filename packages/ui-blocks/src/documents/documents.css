@@ -309,20 +309,15 @@
     align-items: start;
     gap: var(--genai-documents-gap, var(--ds-size-2));
   }
-  /* ds-ok: a row's name opens the file and has no address yet, so it is a button drawn as a link. */
+  /* Designsystemet's Link draws the button; it only drops the button's own box. */
   .uib-work-files-open {
     padding: 0;
     border: 0;
     background: none;
-    color: var(--genai-documents-work-name-color, var(--ds-color-text-default));
     font: inherit;
     font-weight: var(--genai-documents-work-name-weight, var(--ds-font-weight-medium));
     text-align: start;
-    text-decoration: underline;
     cursor: pointer;
-  }
-  .uib-work-files-open:focus-visible {
-    outline: var(--dsc-focus-outline);
   }
 
   /* The side panel's «Arbeidsfiler», drawn as «Prosjekter» beside it. */
