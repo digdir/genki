@@ -48,7 +48,7 @@ describe('Dokumentsamlinger: delte dokumentsamlinger lest inn utenfor plattforme
   it('does not tell the overview there are no datasets when only shared ones exist', async () => {
     await renderLive('#/overview');
     await screen.findByRole('heading', { level: 1, name: 'Oversikt' });
-    await screen.findByRole('region', { name: 'Trenger deg nå' });
+    await screen.findByRole('region', { name: 'Det som trenger din oppmerksomhet' });
     await waitFor(() => expect(screen.queryByLabelText('Sjekker hva som trenger deg')).toBeNull());
     expect(screen.queryByText(/Vi fikk ikke sjekket dokumentsamlingene/)).toBeNull();
   });

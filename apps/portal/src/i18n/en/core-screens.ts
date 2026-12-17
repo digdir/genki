@@ -14,7 +14,7 @@ export const overview = {
   lead: '{name} · {month}',
   christmasGreeting: 'Merry Christmas',
   newService: 'New service',
-  attention: 'Needs you now',
+  attention: 'What needs your attention',
   nothing: 'Nothing needs you now. Last checked at {time}.',
   checking: 'Checking what needs you',
   badgeFailed: 'Failed',
