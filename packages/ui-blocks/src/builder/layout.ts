@@ -94,8 +94,8 @@ export interface AssistantLayout {
   /** The template it started from. */
   template?: string | undefined;
   /**
-   * The look it is drawn in. Without it, the template's (`templateLook`), as every layout was
-   * drawn before the look was its own setting.
+   * The look a layout was stored with. Read and kept, but every layout is drawn in `next`
+   * (`lookOf`).
    */
   look?: Look | undefined;
   zones: Readonly<Record<Zone, readonly PlacedBlock[]>>;
