@@ -205,21 +205,20 @@ describe('the blocks a draft cannot back yet', () => {
 });
 
 describe('the templates', () => {
-  it('start from Kunnskapsassistenten, the next look, when no layout is kept', () => {
+  it('start from Klassikeren, the one genki runs, when no layout is kept', () => {
     render(<WithTemplates />);
     expect(
       screen.getAllByRole('button', { pressed: true }).map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Bruk Kunnskapsassistenten']);
+    ).toEqual(['Bruk Klassikeren']);
   });
 
-  it('list one Kunnskapsassistenten, the one genki runs, and leave the previous look out', () => {
+  it('list Klassikeren, the one genki runs, and leave the previous Kunnskapsassistenten out', () => {
     render(<WithTemplates />);
     const names = screen
       .getAllByRole('button', { name: /^Bruk / })
       .map((b) => b.getAttribute('aria-label'));
-    expect(names.filter((name) => name?.includes('Kunnskapsassistenten'))).toEqual([
-      'Bruk Kunnskapsassistenten',
-    ]);
+    expect(names).toContain('Bruk Klassikeren');
+    expect(names.filter((name) => name?.includes('Kunnskapsassistenten'))).toEqual([]);
     expect(listedTemplateIds).toContain('knowledge-assistant-next');
     expect(listedTemplateIds).not.toContain('knowledge-assistant');
   });

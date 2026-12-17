@@ -79,14 +79,12 @@ const keepStart = (tenant: string, service: string, start: BlocksStart) =>
   sessionStorage.setItem(`genki.blocks.${tenant}/${service}`, JSON.stringify(start));
 
 describe('the Utforming tab', () => {
-  it('is on the page of a service that is published, and starts from the next look of Kunnskapsassistenten', async () => {
+  it('is on the page of a service that is published, and starts from Klassikeren', async () => {
     await openInterface();
     expect(navLink('Utforming').getAttribute('aria-selected')).toBe('true');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     fireEvent.click(screen.getByRole('radio', { name: 'Struktur' }));
-    expect(screen.getByRole('button', { name: 'Bruk Kunnskapsassistenten' }).ariaPressed).toBe(
-      'true',
-    );
+    expect(screen.getByRole('button', { name: 'Bruk Klassikeren' }).ariaPressed).toBe('true');
     expectAccessible();
   });
 
