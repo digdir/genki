@@ -41,6 +41,7 @@ import {
 } from './actions';
 import { AddToolDialog } from './AddTool';
 import { Detail } from './Detail';
+import { matchesWords } from '../../word-search';
 import { buildItems, itemHref } from './items';
 import { UsePanel } from './UsePanel';
 import { ForService, NewServiceDialog } from './ServiceStart';
@@ -89,11 +90,8 @@ const ownerOrder: Record<Owner, number> = { own: 0, digdir: 1, other: 2 };
 const sortItems = (a: CatItem, b: CatItem) =>
   ownerOrder[a.owner] - ownerOrder[b.owner] || b.usedIn.length - a.usedIn.length;
 
-const matches = (i: CatItem, q: string, x: Tx) => {
-  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const text = `${i.name} ${x.d(i.name)} ${i.line} ${x.d(i.line)} ${i.id}`.toLowerCase();
-  return words.every((w) => text.includes(w));
-};
+const matches = (i: CatItem, q: string, x: Tx) =>
+  matchesWords(q, `${i.name} ${x.d(i.name)} ${i.line} ${x.d(i.line)} ${i.id}`);
 
 const recommendedOf = (items: CatItem[], kind: Kind) =>
   new Set(

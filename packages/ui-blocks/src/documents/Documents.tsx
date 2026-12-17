@@ -166,7 +166,14 @@ export const Documents = ({
  * `encrypted`, `no-text` and `timeout` are the intake's refusals of a file it took in.
  */
 export type UploadError =
-  'too-large' | 'wrong-type' | 'failed' | 'unavailable' | 'encrypted' | 'no-text' | 'timeout';
+  | 'too-large'
+  | 'wrong-type'
+  | 'failed'
+  | 'unavailable'
+  | 'encrypted'
+  | 'no-text'
+  | 'timeout'
+  | 'full';
 
 /** A document the reader uploaded. It belongs to the reader, not the thread. */
 export interface OwnDocument {
@@ -255,7 +262,9 @@ export const OwnDocuments = ({
                   ? 'documents.noText'
                   : code === 'timeout'
                     ? 'documents.timeout'
-                    : 'documents.failed',
+                    : code === 'full'
+                      ? 'documents.full'
+                      : 'documents.failed',
           );
   const said = (item: OwnDocument) => {
     switch (item.status) {

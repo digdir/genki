@@ -47,6 +47,22 @@ export interface LastExecution {
   skipped: number | null;
 }
 
+export type LicenceStatus = 'licensed' | 'terms' | 'unknown';
+
+/** A dataset's licence (#1440); the API adds label for a licence address it knows. */
+export interface DatasetLicence {
+  status: LicenceStatus;
+  url?: string;
+  note?: string;
+  credit?: { text: { nb: string; en?: string }; licence?: string; url?: string };
+  label?: string;
+}
+
+export interface DatasetSourceOwner {
+  name: string;
+  orgNumber?: string;
+}
+
 export interface DatasetView {
   id: string;
   fullId: string;
@@ -61,7 +77,8 @@ export interface DatasetView {
   facets?: string[];
   filters?: Record<string, unknown>;
   source: DatasetSourceKind;
-  state?: 'needs-pipeline' | 'configured' | 'running' | 'ready' | 'degraded' | 'external';
+  state?:
+    'needs-pipeline' | 'configured' | 'running' | 'ready' | 'degraded' | 'paused' | 'external';
   documents: number | null;
   chunks: number | null;
   lastExecution: LastExecution | null;
@@ -71,6 +88,8 @@ export interface DatasetView {
   usedByCount?: number;
   searchScope?: SearchScope;
   valueTypes?: Record<string, 'string' | 'integer'>;
+  licence?: DatasetLicence;
+  sourceOwner?: DatasetSourceOwner;
 }
 
 export interface DatasetReader {
@@ -139,12 +158,16 @@ export interface PipelineInput {
   name: string;
   source: PipelineSource;
   schedule: Schedule;
+  /** Off: no scheduled or manual run starts, and the documents stay (issue 1436). */
+  enabled?: boolean;
 }
 
 export interface PipelineView {
   id: string;
   version: number;
   spec: PipelineInput & Record<string, unknown>;
+  /** Whether a run would start, and the API's reason when not, in the person's language. */
+  availability?: { available: boolean; reason?: string };
 }
 
 export interface ExecutionView {
@@ -221,6 +244,8 @@ export interface DatasetChange {
   filters?: Record<string, string | string[]>;
   facets?: string[];
   valueTypes?: Record<string, 'string' | 'integer'>;
+  licence?: Omit<DatasetLicence, 'label'> | null;
+  sourceOwner?: DatasetSourceOwner | null;
 }
 
 export interface OriginalFile {

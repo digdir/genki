@@ -81,8 +81,11 @@ const runList = (
   }
 };
 
+// The steps run bash and jq, which Windows lacks; CI runs them on Linux.
+const windows = process.platform === 'win32';
+
 describe('the demo-recorder workflow', () => {
-  it('has jq on the path, which its first step and these tests run', () => {
+  it.skipIf(windows)('has jq on the path, which its first step and these tests run', () => {
     expect(() => execFileSync('jq', ['--version'])).not.toThrow();
   });
 
@@ -116,22 +119,25 @@ describe('the demo-recorder workflow', () => {
     expect(record.if).toContain("needs.voice.result != 'cancelled'");
   });
 
-  it('counts nothing queued from an empty list, sending the key as a header on stdin', () => {
-    const { output, headers, args } = runList('hemmelig-nøkkel', '{"data":[]}');
+  it.skipIf(windows)(
+    'counts nothing queued from an empty list, sending the key as a header on stdin',
+    () => {
+      const { output, headers, args } = runList('hemmelig-nøkkel', '{"data":[]}');
 
-    expect(output).toBe('count=0\n');
-    expect(headers).toBe('x-recorder-key: hemmelig-nøkkel\n');
-    expect(args).toContain('https://api.example/recorder/recordings?status=queued');
-    expect(args).not.toContain('hemmelig');
-  });
+      expect(output).toBe('count=0\n');
+      expect(headers).toBe('x-recorder-key: hemmelig-nøkkel\n');
+      expect(args).toContain('https://api.example/recorder/recordings?status=queued');
+      expect(args).not.toContain('hemmelig');
+    },
+  );
 
-  it('counts the queued recordings the API lists', () => {
+  it.skipIf(windows)('counts the queued recordings the API lists', () => {
     const { output } = runList('k', '{"data":[{"id":"a","demo":"x"},{"id":"b","demo":"y"}]}');
 
     expect(output).toBe('count=2\n');
   });
 
-  it('counts the queued voice samples with the queued recordings', () => {
+  it.skipIf(windows)('counts the queued voice samples with the queued recordings', () => {
     const { output, args } = runList(
       'k',
       '{"data":[{"id":"a","demo":"x"}]}',
@@ -142,7 +148,7 @@ describe('the demo-recorder workflow', () => {
     expect(args).toContain('https://api.example/recorder/voice-samples?status=queued');
   });
 
-  it('counts the queued line previews with the queued recordings', () => {
+  it.skipIf(windows)('counts the queued line previews with the queued recordings', () => {
     const { output, args } = runList(
       'k',
       '{"data":[{"id":"a","demo":"x"}]}',
@@ -163,7 +169,7 @@ describe('the demo-recorder workflow', () => {
     expect(record.steps.indexOf(samples)).toBeLessThan(record.steps.length - 1);
   });
 
-  it('counts nothing and calls nobody when no recorder key is set', () => {
+  it.skipIf(windows)('counts nothing and calls nobody when no recorder key is set', () => {
     const { output, args, log } = runList('', '{"data":[{"id":"a"}]}');
 
     expect(output).toBe('count=0\n');

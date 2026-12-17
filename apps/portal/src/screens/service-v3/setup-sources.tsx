@@ -15,6 +15,7 @@ import { usePortalFormat } from '../../format';
 import { useT } from '../../i18n';
 import { platformToolBlock } from '../../data/platform-tools';
 import { datasetName, platformToolReason } from '../services/SetupTab';
+import { findWord, matchesWords, queryWords } from '../../word-search';
 import { useServiceV3, type DatasetOption, type ToolOption } from './context';
 import { SetupRow, SetupSection } from './setup-parts';
 
@@ -30,14 +31,20 @@ export const integrationGroups = (tools: ToolOption[]) => {
 const firstSets = 5;
 
 const Marked = ({ text, query }: { text: string; query: string }) => {
-  const q = query.trim().toLowerCase();
-  const at = q ? text.toLowerCase().indexOf(q) : -1;
-  if (at < 0) return <span>{text}</span>;
+  const spans = queryWords(query)
+    .flatMap((w) => findWord(w, text) ?? [])
+    .sort((a, b) => a.at - b.at);
+  const parts: ReactNode[] = [];
+  let from = 0;
+  for (const { at, end } of spans) {
+    if (at < from) continue;
+    parts.push(text.slice(from, at), <mark key={at}>{text.slice(at, end)}</mark>);
+    from = end;
+  }
   return (
     <span>
-      {text.slice(0, at)}
-      <mark>{text.slice(at, at + q.length)}</mark>
-      {text.slice(at + q.length)}
+      {parts}
+      {text.slice(from)}
     </span>
   );
 };
@@ -53,8 +60,7 @@ const Picker = ({ kind }: { kind: 'knowledge' | 'tools' }) => {
   const pickerId = useId();
   const chosenSets = new Set(datasetsOf(definition.spec).map((d) => d.dataset));
   const chosenTools = new Set(toolRefsOf(definition.spec));
-  const hit = (...texts: string[]) =>
-    texts.some((text) => text.toLowerCase().includes(query.trim().toLowerCase()));
+  const hit = (...texts: string[]) => matchesWords(query, texts.join('\n'));
   const freeSets = kind === 'knowledge' ? datasets.filter((d) => !chosenSets.has(d.id)) : [];
   // A platform tool the strategy cannot call is not offered (#669).
   const blockOf = (x: ToolOption) =>

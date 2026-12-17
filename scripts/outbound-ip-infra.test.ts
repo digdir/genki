@@ -115,10 +115,10 @@ describe.skipIf(!hasAz && !process.env.CI)("genki's one fixed outbound address i
     const main = template('main');
 
     expect(template('network').outputs.outboundIp?.value).toBe(
-      "[reference(resourceId('Microsoft.Network/publicIPAddresses', parameters('outboundIpName')), '2024-05-01').ipAddress]",
+      "[reference(resourceId('Microsoft.Network/publicIPAddresses', parameters('outboundIpName')), '2024-10-01').ipAddress]",
     );
     expect(main.outputs.outboundIp?.value).toBe(
-      "[if(variables('infra'), reference(resourceId('Microsoft.Resources/deployments', 'network'), '2025-04-01').outputs.outboundIp.value, reference(resourceId('Microsoft.Network/publicIPAddresses', variables('outboundIpName')), '2024-05-01').ipAddress)]",
+      "[if(variables('infra'), reference(resourceId('Microsoft.Resources/deployments', 'network'), '2025-04-01').outputs.outboundIp.value, reference(resourceId('Microsoft.Network/publicIPAddresses', variables('outboundIpName')), '2024-10-01').ipAddress)]",
     );
   });
 

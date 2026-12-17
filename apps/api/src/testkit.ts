@@ -280,6 +280,7 @@ export const testService = (id: string, tenant?: string) => {
 
 export interface BootOptions {
   people?: Record<string, Principal>;
+  appGuests?: Parameters<typeof createPlatform>[0]['appGuests'];
   /** A person's kept documents and project documents (ADR 0077, #1188). */
   kept?: import('./kept-documents.js').KeptDocumentsService;
   verifier?: ReturnType<typeof createTokenVerifier>;
@@ -356,6 +357,7 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     ...(options.processorRecords ? { processorRecords: options.processorRecords } : {}),
     ...(options.blobStore ? { blobStore: options.blobStore } : {}),
     ...(options.kept ? { kept: options.kept } : {}),
+    ...(options.appGuests ? { appGuests: options.appGuests } : {}),
     ...(options.federatedTokens ? { federatedTokens: options.federatedTokens } : {}),
     ...(options.blockOrigin ? { blockOrigin: options.blockOrigin } : {}),
     ...(options.assembly ? { assembly: options.assembly } : {}),

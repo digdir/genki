@@ -31,6 +31,7 @@ import { createPool } from '@genai/providers-postgres';
 import { resolveCatalog } from './catalogs.js';
 import { Hono } from 'hono';
 import { createAdmin, type AuditEntry } from './admin.js';
+import { InMemoryAppGuests } from './app-guests.js';
 import { createApp } from './app.js';
 import {
   appendVersion,
@@ -471,6 +472,7 @@ const boot = async (
     audit?: Parameters<typeof createPlatform>[0]['audit'];
     reply?: typeof modelReply;
     clients?: Parameters<typeof createPlatform>[0]['clients'];
+    appGuests?: Parameters<typeof createPlatform>[0]['appGuests'];
     researchSpend?: InMemoryResearchSpend;
     now?: () => number;
     onWarning?: (message: string) => void;
@@ -501,6 +503,7 @@ const boot = async (
     ...(extra.stortinget ? { stortinget: extra.stortinget } : {}),
     ...(extra.audit ? { audit: extra.audit } : {}),
     ...(extra.clients ? { clients: extra.clients } : {}),
+    ...(extra.appGuests ? { appGuests: extra.appGuests } : {}),
     ...(extra.researchSpend ? { researchSpend: extra.researchSpend } : {}),
     ...(extra.now ? { now: extra.now } : {}),
     ...(extra.onWarning ? { onWarning: extra.onWarning } : {}),
@@ -1711,6 +1714,115 @@ describe('the composed platform', () => {
     }
   });
 
+  describe('guests of a hosted assistant', () => {
+    const digdir = '991825827';
+    const outsider = '974760673';
+    const guestOf = (tenant: string, subject: string): Principal => ({
+      kind: 'guest',
+      issuer: 'test',
+      subject,
+      tenant,
+      confinedTo: { tenant, service: 'kunnskapsassistenten', client: 'ka-web' },
+    });
+    const people: Record<string, Principal> = {
+      kari,
+      guest: guestOf(digdir, 'guest-key'),
+      outsider: guestOf(outsider, 'outsider-key'),
+    };
+    const bootWithGuests = async () => {
+      const clients = new InMemoryClients();
+      for (const tenant of [digdir, outsider])
+        await clients.save({
+          definition: {
+            apiVersion: 'genai/v1',
+            kind: 'Client',
+            metadata: { tenant, id: 'ka-web', name: 'KA' },
+            spec: {
+              service: 'kunnskapsassistenten',
+              kind: 'browser',
+              channels: ['openai', 'conversations', 'feedback', 'facets'],
+              allowedOrigins: [],
+              hosted: true,
+              login: { mode: 'anyone-with-id', guestLimit: { questionsPerDay: 50 } },
+            },
+          } as unknown as ClientDefinition,
+          version: 1,
+          updatedAt: new Date().toISOString(),
+          updatedBy: 'test',
+        });
+      const { app, platform } = await boot(
+        {
+          authenticate: async (request) => {
+            const person =
+              people[request.headers.get('authorization')?.replace(/^Bearer /, '') ?? ''];
+            return person && { principal: person };
+          },
+        },
+        { clients },
+      );
+      await platform.definitions.publish(
+        yaml('services/kunnskapsassistenten.yaml'),
+        'test',
+        'test',
+      );
+      const as = (who: string, path: string) =>
+        app.request(path, { headers: { authorization: `Bearer ${who}` } });
+      const facets = (who: string, dataset: string) =>
+        as(
+          who,
+          `/api/facets?${new URLSearchParams({ tenant: 'digdir', 'dataset-config-key': dataset, fields: 'orgs_short' })}`,
+        );
+      const documents = (who: string, dataset: string) =>
+        as(
+          who,
+          `/api/documents?${new URLSearchParams({ tenant: 'digdir', 'dataset-config-key': dataset })}`,
+        );
+      const file = (who: string, dataset: string) =>
+        as(who, `/api/datasets/${dataset}/documents/d1/file`);
+      return { as, facets, documents, file };
+    };
+
+    it("a guest of a hosted assistant sees the filter and document view for the service's own datasets", async () => {
+      const { as, facets, documents, file } = await bootWithGuests();
+
+      const listed = await as('guest', '/api/datasets');
+      expect(listed.status).toBe(200);
+      expect(
+        ((await listed.json()) as { datasets: { id: string }[] }).datasets.map((d) => d.id),
+      ).toEqual(['kudos']);
+      expect((await facets('guest', 'kudos')).status).toBe(200);
+      expect((await documents('guest', 'kudos')).status).toBe(200);
+      expect([401, 403, 404]).not.toContain((await file('guest', 'kudos')).status);
+    });
+
+    it('a guest of a hosted assistant may never open a document from a dataset the service does not use', async () => {
+      const { as, facets, documents, file } = await bootWithGuests();
+
+      expect((await as('kari', '/api/datasets/public-docs')).status).toBe(200);
+      for (const refused of [
+        await facets('guest', 'public-docs'),
+        await documents('guest', 'public-docs'),
+        await file('guest', 'public-docs'),
+        await as('guest', '/api/datasets/public-docs'),
+      ])
+        expect([403, 404]).toContain(refused.status);
+    });
+
+    it("a guest of a hosted assistant of one tenant never reaches another tenant's dataset", async () => {
+      const { as, facets, documents, file } = await bootWithGuests();
+
+      expect((await facets('guest', 'kudos')).status).toBe(200);
+      const listed = await as('outsider', '/api/datasets');
+      expect(((await listed.json()) as { datasets: unknown[] }).datasets).toEqual([]);
+      for (const refused of [
+        await facets('outsider', 'kudos'),
+        await documents('outsider', 'kudos'),
+        await file('outsider', 'kudos'),
+      ])
+        expect([401, 403, 404]).toContain(refused.status);
+    });
+  });
+
   it("serves KA's datasets and facets over REST from the knowledge catalog", async () => {
     const { app, search } = await boot();
 
@@ -2691,6 +2803,16 @@ describe('a login’s memory in a service', () => {
       updatedAt: new Date().toISOString(),
       updatedBy: 'test',
     });
+    const appGuests = new InMemoryAppGuests();
+    await appGuests.join({
+      id: 'id-guest-key',
+      tenant: '991825827',
+      client: 'husk-host',
+      personKey: 'guest-key',
+      issuer: 'test',
+      addedAt: '2026-12-01T10:00:00.000Z',
+      addedBy: 'test',
+    });
     const booted = await boot(
       {
         authenticate: async (request) => {
@@ -2726,6 +2848,7 @@ describe('a login’s memory in a service', () => {
         audit: async (entry) => void audit.push(entry),
         log,
         clients,
+        appGuests,
         prices: {
           'foundry-openai/gpt-5.6-terra': { inputPerThousand: 0.05, outputPerThousand: 0.15 },
         },
@@ -2905,26 +3028,24 @@ describe('a login’s memory in a service', () => {
     expect(JSON.stringify(audit)).not.toMatch(/Rådgiver|Hemmelig|datadeling|deling/);
   });
 
-  it('a guest of a hosted app has memory off, and nothing is read or learnt for one', async () => {
-    const { as, ask, model } = await setup();
+  it('a guest gets memory only when the service has memory on, and reads and learns only its own', async () => {
+    const { as, ask, learnt, memories } = await setup();
     const call = as('guest');
-    for (const [path, method, body] of [
-      ['/api/memory?service=husk', 'GET'],
-      ['/api/memory/settings?service=husk', 'PUT', { remember: true }],
-      ['/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' }],
-    ] as const) {
-      const off = await call(path, method, body);
-      expect(off.status).toBe(404);
-      expect(((await off.json()) as { code: string }).code).toBe('memory_off');
-    }
-    const seen = await ask(
-      'guest',
-      'husk',
-      'Jeg er rådgiver og jobber med datadeling i kommunene.',
+    const off = await call('/api/memory?service=glemsk');
+    expect(off.status).toBe(404);
+    expect(((await off.json()) as { code: string }).code).toBe('memory_off');
+
+    expect((await call('/api/memory/about?service=husk', 'PUT', { role: 'Søker' })).status).toBe(
+      200,
     );
-    expect(seen).not.toContain('user_context');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
+    expect(
+      (await call('/api/memory/settings?service=husk', 'PUT', { remember: true })).status,
+    ).toBe(200);
+    await ask('guest', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    expect(await learnt('guest')).not.toEqual([]);
+    expect(await ask('guest', 'husk', 'Hva er nytt?')).toContain('Søker');
+    expect((await memories('kari')).memories).toEqual([]);
+    expect(await ask('kari', 'husk', 'Hva er nytt?')).not.toContain('Søker');
   });
 
   it('a service shared from another organisation with the same id neither reads nor learns the caller’s memory', async () => {
@@ -3674,6 +3795,24 @@ describe('a service without a reranker', () => {
     return (await res.json()) as { result: { isError: boolean } };
   };
 
+  it("a seeded dataset's licence comes from its git file", async () => {
+    const { platform } = await boot(undefined, { seedOnly: true });
+    const git = (
+      yaml('knowledge.yaml') as {
+        datasets: { id: string; licence?: unknown; sourceOwner?: unknown }[];
+      }
+    ).datasets;
+    const spec = (id: string) => platform.catalog.get('dataset', id)?.spec;
+
+    expect(git.filter((d) => !d.licence || !d.sourceOwner).map((d) => d.id)).toEqual([]);
+    for (const d of git)
+      expect(spec(d.id), d.id).toMatchObject({ licence: d.licence, sourceOwner: d.sourceOwner });
+    expect(spec('digdir/stortinget')).toMatchObject({
+      licence: { status: 'licensed', url: 'https://data.norge.no/nlod/no/2.0' },
+      sourceOwner: { name: 'Stortinget', orgNumber: '971524960' },
+    });
+  });
+
   it('the API starts and seeds its services and catalog with no search engine settings', async () => {
     const { platform } = await boot(undefined, { seedOnly: true });
     const admin = createAdmin({
@@ -3698,7 +3837,9 @@ describe('a service without a reranker', () => {
     expect(
       outcomes.filter((o) => o.state === 'skipped' && JSON.stringify(o.errors).includes('rerank')),
     ).toEqual([]);
-    const published = outcomes.flatMap((o) => (o.state === 'published' ? [o.file] : []));
+    const published = outcomes.flatMap((o) =>
+      o.state === 'published' ? [o.file.replaceAll('\\', '/')] : [],
+    );
     for (const service of ['kunnskapsassistenten.yaml', 'public-docs-agent.yaml'])
       expect(published).toContainEqual(expect.stringContaining(`services/${service}`));
     for (const technique of ['agent', 'ka-svar', 'fact-check', 'scope-router', 'deep-research'])

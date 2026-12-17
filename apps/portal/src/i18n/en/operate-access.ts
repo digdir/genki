@@ -153,6 +153,10 @@ const appLogin = {
   limitNeeded: 'Fill in at least one limit.',
   questionsInvalid: 'A whole number from 1 to 1000.',
   krInvalid: 'More than 0 and at most 10,000.',
+  keptDocuments: 'Own documents',
+  keptMegabytes: 'MB of own documents',
+  documentsInvalid: 'A whole number from 1 to 500.',
+  megabytesInvalid: 'A whole number from 1 to 2000.',
   notOffered: 'Not available yet',
   notForGuests:
     'Guests cannot use this service because it has high risk, decides about people or is internal.',

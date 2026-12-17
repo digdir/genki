@@ -119,6 +119,55 @@ describe('pipeline seeds', () => {
       'Changed by Kari',
     );
   });
+
+  const pauseByHand = async (ingestion: IngestionService, enabled: boolean) => {
+    const current = await ingestion.get(platformScope, 'digdir/genki-docs', 'genki-docs');
+    return ingestion.save({
+      scope: platformScope,
+      dataset: 'digdir/genki-docs',
+      id: 'genki-docs',
+      spec: { ...current?.spec, enabled },
+      by: 'employee:test:kari',
+      reason: 'Pause',
+    });
+  };
+
+  it('a seed updates a platform pipeline that differs only in enabled, and keeps the stored enabled', async () => {
+    const ingestion = service();
+    await seedPipelines(ingestion, [seed('Docs')]);
+    await pauseByHand(ingestion, false);
+
+    expect(await seedPipelines(ingestion, [seed('Docs')])).toMatchObject([{ state: 'present' }]);
+    expect(await seedPipelines(ingestion, [seed('Docs v2')])).toMatchObject([{ state: 'updated' }]);
+    expect(
+      (await ingestion.get(platformScope, 'digdir/genki-docs', 'genki-docs'))?.spec,
+    ).toMatchObject({ name: 'Docs v2', enabled: false });
+    expect(await seedPipelines(ingestion, [seed('Docs v2')])).toMatchObject([{ state: 'present' }]);
+
+    await pauseByHand(ingestion, true);
+    expect(await seedPipelines(ingestion, [seed('Docs v3')])).toMatchObject([{ state: 'updated' }]);
+    expect(
+      (await ingestion.get(platformScope, 'digdir/genki-docs', 'genki-docs'))?.spec,
+    ).toMatchObject({ name: 'Docs v3', enabled: true });
+  });
+
+  it('a seed still keeps a platform pipeline someone changed beyond enabled', async () => {
+    const ingestion = service();
+    await seedPipelines(ingestion, [seed('Docs')]);
+    await ingestion.save({
+      scope: platformScope,
+      dataset: 'digdir/genki-docs',
+      id: 'genki-docs',
+      spec: { ...seed('Changed by Kari').spec, enabled: false },
+      by: 'employee:test:kari',
+      reason: 'test',
+    });
+
+    expect(await seedPipelines(ingestion, [seed('Docs v2')])).toMatchObject([{ state: 'kept' }]);
+    expect(
+      (await ingestion.get(platformScope, 'digdir/genki-docs', 'genki-docs'))?.spec,
+    ).toMatchObject({ name: 'Changed by Kari', enabled: false });
+  });
 });
 
 describe('the GenKI docs', () => {

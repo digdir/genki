@@ -40,6 +40,7 @@
       "default": "./dist/seasonal/index.js"
     },
     "./styles.css": "./src/ui-blocks.css",
+    "./digdir-theme.css": "./src/digdir-theme.css",
     "./seasonal.css": "./src/seasonal/seasonal.css"
   },
   "scripts": {

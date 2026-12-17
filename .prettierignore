@@ -24,3 +24,5 @@ packages/strategy-agent-loop/src/__snapshots__/default-output.json
 demos/out/
 
 apps/docs/public/elements/
+
+packages/ui-blocks/src/digdir-theme.css

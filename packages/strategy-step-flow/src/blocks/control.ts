@@ -8,6 +8,7 @@ const templateInput = z.looseObject({ text: z.string() });
 export const templateBlock: Block<z.infer<typeof templateInput>, Record<string, never>> = {
   name: 'template',
   version: '1',
+  seconds: () => 0,
   description: 'Render text from earlier steps with {{references}}',
   input: templateInput,
   params: z.strictObject({}),
@@ -23,6 +24,7 @@ const routeParams = z.strictObject({ queue: z.string().min(1) });
 export const routeBlock: Block<Record<string, unknown>, z.infer<typeof routeParams>> = {
   name: 'route',
   version: '1',
+  seconds: () => 0,
   description: 'Record which queue an item goes to',
   input: z.looseObject({}),
   params: routeParams,

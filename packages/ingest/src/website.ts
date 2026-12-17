@@ -258,6 +258,12 @@ const hopAgent = (parsed: URL, addresses: string[], policy: FetchPolicy) => {
   return { agent, kept: true };
 };
 
+/** The product token robots.txt names genki by, in a `User-agent:` line. */
+export const robotsProductToken = 'genki';
+
+/** Names genki on every website request, so a site can tell it apart and let it through (issue 1307). */
+export const websiteUserAgent = `${robotsProductToken} (+https://github.com/digdir/genki)`;
+
 /** Consume a guarded response with backpressure, without buffering the full body. */
 export const guardedFetchStream = async (
   url: string,
@@ -286,7 +292,10 @@ export const guardedFetchStream = async (
         // Adapt undici 8's handler protocol to Node's bundled fetch protocol.
         dispatcher: new Dispatcher1Wrapper(dispatcher),
         redirect: 'manual' as const,
-        headers: { accept: 'application/xml,text/xml,text/markdown,text/plain;q=0.9,*/*;q=0.1' },
+        headers: {
+          accept: 'application/xml,text/xml,text/markdown,text/plain;q=0.9,*/*;q=0.1',
+          'user-agent': websiteUserAgent,
+        },
         signal,
       };
       // DOM and Node declarations disagree on dispatcher; the wrapper adapts its runtime protocol.

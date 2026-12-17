@@ -14,6 +14,7 @@ import {
 import { ApiError, type ApiClient } from '../../api';
 import type { AssistantProposal } from '../../api/assistant';
 import type { PublishInput } from '../../components/PublishSummary';
+import { useFlag } from '../../flags';
 import {
   assistantStates,
   assistantUserMessages,
@@ -1045,7 +1046,9 @@ export const Builder = ({
   const improveSlot = <ImproveInstructions {...improveProps} />;
   const improveChip = readOnly ? null : <ImproveInstructions {...improveProps} look="chip" />;
   const riskSet = !!service.spec.riskClass;
-  const riskPassed = riskConfirmed && riskSet;
+  // Without the risk step, only the classes the API confirms need a confirmation.
+  const riskStep = useFlag('riskStep');
+  const riskPassed = riskSet && (riskStep ? riskConfirmed : !riskOpen);
 
   const [problems, setProblems] = useState<{
     errors: PublishProblem[];
@@ -1751,7 +1754,9 @@ export const Builder = ({
           ? `#${servicePath(routeId, 'setup', `/${area}`)}`
           : area && (advancedItems as readonly string[]).includes(area)
             ? `#${servicePath(routeId, 'advanced', `/${area}`)}`
-            : `#${servicePath(routeId, 'setup', '/publish')}`,
+            : area === 'risk' && !riskStep
+              ? `#${servicePath(routeId, 'advanced', '/access')}`
+              : `#${servicePath(routeId, 'setup', '/publish')}`,
     };
   };
   const listed: Left[] = [
@@ -2009,6 +2014,9 @@ export const Builder = ({
           riskToConfirm && service.spec.riskClass
             ? t(riskLabelKey[service.spec.riskClass] ?? 'setup.riskLimited')
             : undefined,
+        ...(!riskStep && riskToConfirm
+          ? { confirmRisk: () => confirmRisk(service.spec.riskClass) }
+          : {}),
         firstPublish: !draftBar,
         onPublish: async (reason: string, stampRisk: boolean) => {
           try {

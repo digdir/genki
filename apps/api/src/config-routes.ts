@@ -6,10 +6,14 @@ import { guardrailSchemas, ruleKinds } from '@genai/guardrails';
 import type { DatabaseConnection } from '@genai/ingest';
 import { fieldFills } from '@genai/jobs';
 import {
+  datasetLicence,
+  datasetSourceOwner,
   filterValueTypes,
   KnowledgeError,
   type ConversionState,
   type DatasetDraft,
+  type DatasetLicence,
+  type DatasetSourceOwner,
   type FieldFilter,
   type IndexWriterRouter,
   type KnowledgeAdapter,
@@ -36,6 +40,7 @@ import {
 import { platformScope } from './config-store.js';
 import { keyReachesDataset } from './tenant-gate.js';
 import {
+  pipelineOffMessage,
   unboundedKudos,
   unboundedKudosMessage,
   type IngestionService,
@@ -50,6 +55,7 @@ import { negotiate } from '@genai/i18n';
 import { t, translateMessage } from './i18n/index.js';
 import type { DatasetReader } from './dataset-readers.js';
 import { sendDatasetDrop } from './dataset-delete.js';
+import { licenceLabel } from './dataset-licences.js';
 import { datasetStatus } from './dataset-status.js';
 import {
   endpointNotAllowedType,
@@ -619,6 +625,8 @@ export const datasetFields = z.strictObject({
   maxFacetValues: z.number().int().positive().max(1000).optional(),
   links: z.enum(sourceLinkRules).optional(),
   searchScope: z.enum(datasetSearchScopes).optional(),
+  licence: datasetLicence.nullable().optional().describe('null clears it'),
+  sourceOwner: datasetSourceOwner.nullable().optional().describe('null clears it'),
 });
 
 const datasetBody = datasetFields.transform(({ collection, index, endpoint, ...rest }, ctx) => {
@@ -630,6 +638,13 @@ const datasetBody = datasetFields.transform(({ collection, index, endpoint, ...r
   return { ...rest, index: chosen };
 });
 type DatasetBody = z.infer<typeof datasetBody>;
+
+const licenceView = (stored: unknown) => {
+  if (!stored) return {};
+  const licence = stored as DatasetLicence;
+  const label = licence.status === 'licensed' ? licenceLabel(licence.url) : undefined;
+  return { licence: { ...licence, ...(label ? { label } : {}) } };
+};
 
 export const datasetView = (item: CatalogItem) => {
   const spec = item.spec;
@@ -661,6 +676,8 @@ export const datasetView = (item: CatalogItem) => {
     ...(spec.valueTypes ? { valueTypes: spec.valueTypes } : {}),
     ...(maxFacetValues !== undefined ? { maxFacetValues } : {}),
     ...(spec.links ? { links: spec.links } : {}),
+    ...licenceView(spec.licence),
+    ...(spec.sourceOwner ? { sourceOwner: spec.sourceOwner as DatasetSourceOwner } : {}),
     ...(item.scope === platformScope
       ? {}
       : { searchScope: (spec.searchScope as DatasetSearchScope | undefined) ?? 'tenant' }),
@@ -682,6 +699,8 @@ const specFieldsOf: Record<string, string[]> = {
   maxFacetValues: ['options'],
   links: ['links'],
   searchScope: ['searchScope'],
+  licence: ['licence'],
+  sourceOwner: ['sourceOwner'],
 };
 
 const datasetSpec = (body: DatasetBody, adapter: KnowledgeAdapter | undefined) => {
@@ -710,6 +729,8 @@ const datasetSpec = (body: DatasetBody, adapter: KnowledgeAdapter | undefined) =
     ...(body.embedding ? { embedding: body.embedding } : {}),
     ...(body.links ? { links: body.links } : {}),
     ...(body.searchScope ? { searchScope: body.searchScope } : {}),
+    ...(body.licence ? { licence: body.licence } : {}),
+    ...(body.sourceOwner ? { sourceOwner: body.sourceOwner } : {}),
     options,
   };
 };
@@ -1083,6 +1104,8 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
             ...(view.links ? { links: view.links } : {}),
             ...(view.maxFacetValues !== undefined ? { maxFacetValues: view.maxFacetValues } : {}),
             ...('searchScope' in view ? { searchScope: view.searchScope } : {}),
+            ...(existing.spec.licence ? { licence: existing.spec.licence } : {}),
+            ...(existing.spec.sourceOwner ? { sourceOwner: existing.spec.sourceOwner } : {}),
             ...Object.fromEntries(
               Object.entries(raw).filter(
                 ([k]) => !['collection', 'index', 'id', 'endpoint'].includes(k),
@@ -1362,7 +1385,15 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       const say = (text: string) => (locale ? translateMessage(text, locale) : text);
       const chunking = await deps.ingestion.chunking(guard.scope, item.id);
       return c.json({
-        data: await Promise.all(pipelines.map((p) => withNextRun(guard.scope, p))),
+        data: await Promise.all(
+          pipelines.map(async (p) => ({
+            ...(await withNextRun(guard.scope, p)),
+            // Whether a run would start, and why not, before anyone asks for one (issue 1436).
+            availability: p.spec.enabled
+              ? { available: true }
+              : { available: false, reason: say(pipelineOffMessage) },
+          })),
+        ),
         backend: deps.ingestion.availability(ingestionTarget(item)),
         chunking: {
           ...chunking,

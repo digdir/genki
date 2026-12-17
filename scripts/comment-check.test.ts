@@ -369,31 +369,37 @@ describe('a change in a repository', () => {
     ]);
   });
 
-  it('skips untracked symlinks and directories instead of failing', () => {
-    const { root, git } = repo();
-    writeFileSync(join(root, 'a.ts'), lines('export const a = 1;'));
-    git('add', '.');
-    git('commit', '-q', '-m', 'base');
-    const base = git('rev-parse', 'HEAD');
-    mkdirSync(join(root, 'dir.ts'));
-    writeFileSync(join(root, 'dir.ts', 'x.md'), 'x');
-    symlinkSync('missing', join(root, 'dangling'));
-    symlinkSync('missing.ts', join(root, 'dangling.ts'));
-    symlinkSync('dir.ts', join(root, 'linked'));
-    expect(scanChange(root, base)).toEqual([]);
-  });
+  it.skipIf(process.platform === 'win32')(
+    'skips untracked symlinks and directories instead of failing',
+    () => {
+      const { root, git } = repo();
+      writeFileSync(join(root, 'a.ts'), lines('export const a = 1;'));
+      git('add', '.');
+      git('commit', '-q', '-m', 'base');
+      const base = git('rev-parse', 'HEAD');
+      mkdirSync(join(root, 'dir.ts'));
+      writeFileSync(join(root, 'dir.ts', 'x.md'), 'x');
+      symlinkSync('missing', join(root, 'dangling'));
+      symlinkSync('missing.ts', join(root, 'dangling.ts'));
+      symlinkSync('dir.ts', join(root, 'linked'));
+      expect(scanChange(root, base)).toEqual([]);
+    },
+  );
 
-  it('skips a staged symlink to a directory instead of failing', () => {
-    const { root, git } = repo();
-    writeFileSync(join(root, 'a.ts'), lines('export const a = 1;'));
-    git('add', '.');
-    git('commit', '-q', '-m', 'base');
-    const base = git('rev-parse', 'HEAD');
-    mkdirSync(join(root, 'dir'));
-    symlinkSync('dir', join(root, 'linked.ts'));
-    git('add', 'linked.ts');
-    expect(scanChange(root, base)).toEqual([]);
-  });
+  it.skipIf(process.platform === 'win32')(
+    'skips a staged symlink to a directory instead of failing',
+    () => {
+      const { root, git } = repo();
+      writeFileSync(join(root, 'a.ts'), lines('export const a = 1;'));
+      git('add', '.');
+      git('commit', '-q', '-m', 'base');
+      const base = git('rev-parse', 'HEAD');
+      mkdirSync(join(root, 'dir'));
+      symlinkSync('dir', join(root, 'linked.ts'));
+      git('add', 'linked.ts');
+      expect(scanChange(root, base)).toEqual([]);
+    },
+  );
 
   it('checks a commit against a base without the working tree when given a head', () => {
     const { root, git } = repo();

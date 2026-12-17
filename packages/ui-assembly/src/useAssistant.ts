@@ -90,7 +90,13 @@ import { figureOf, type Figure, type FigureText } from '@genai/contracts/figures
 import { useT } from './i18n.js';
 import type { StepFrame } from './procedure.js';
 import { withOwnNames } from './own-names.js';
-import { profileOf, type AssistantProfile, type FieldSpec } from './profile.js';
+import {
+  profileOf,
+  technicalDetailsFlag,
+  type AssistantExperiment,
+  type AssistantProfile,
+  type FieldSpec,
+} from './profile.js';
 import { blockRegistry } from './registry.js';
 import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
 import { useUserMemory } from './memory.js';
@@ -2172,7 +2178,20 @@ export const useAssistant = ({
   const [flagList, setFlagList] = useStoredValue<readonly string[]>(storage, 'flags', (stored) =>
     Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
   );
-  const offered = new Set((profile?.experiments ?? []).map((e) => e.id));
+  // genki's own trial beside the profile's: the step frames, only for readers who turn them on.
+  const experiments: readonly AssistantExperiment[] = [
+    ...(profile?.experiments ?? []).filter((e) => e.id !== technicalDetailsFlag),
+    ...(approachOn
+      ? [
+          {
+            id: technicalDetailsFlag,
+            title: t('assembly.technicalDetails'),
+            description: t('assembly.technicalDetailsDescription'),
+          },
+        ]
+      : []),
+  ];
+  const offered = new Set(experiments.map((e) => e.id));
   const flags: ReadonlySet<string> = new Set(
     settingsOn ? flagList.filter((id) => offered.has(id)) : [],
   );
@@ -2574,6 +2593,7 @@ export const useAssistant = ({
     // settings
     level,
     setLevel,
+    experiments,
     flags,
     setFlag,
     flagsOff,

@@ -216,4 +216,29 @@ describe('postgres user memory', () => {
     expect(await memory.list(two)).toEqual([]);
     expect(await memory.profile(one)).toEqual({ about: {}, remember: false });
   });
+
+  it('erasing a login clears its memory in every service of the tenant, keys too, and no one else’s', async () => {
+    const { memory, keys } = store();
+    const guest = { ...kari, user: 'https://ansattporten.no|guest-key' };
+    const inOther = { ...guest, service: 'annen' };
+    const neighbour = { ...kari, user: 'https://ansattporten.no|nabo' };
+    const elsewhere = { ...guest, tenant: ORG_B };
+    for (const owner of [guest, inOther, neighbour, elsewhere])
+      await memory.add(owner, { text: 'Søker om tilskudd' });
+    await memory.saveProfile(guest, { about: { role: 'Søker' } });
+    const hash = await admin.query<{ owner_hash: string }>(
+      'select distinct owner_hash from user_memory where tenant = $1 and service = $2 and kind = $3',
+      [ORG_A, 'annen', 'learnt'],
+    );
+
+    expect(await memory.clearUser(ORG_A, guest.user)).toBe(2);
+    expect(await memory.list(guest)).toEqual([]);
+    expect(await memory.list(inOther)).toEqual([]);
+    expect(await memory.profile(guest)).toEqual({ about: {}, remember: false });
+    expect(await keys.get(ORG_A, `user-memory:annen:${hash.rows[0]?.owner_hash}`, false)).toBe(
+      undefined,
+    );
+    expect(await memory.list(neighbour)).toHaveLength(1);
+    expect(await memory.list(elsewhere)).toHaveLength(1);
+  });
 });

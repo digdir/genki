@@ -392,15 +392,21 @@ export const mountProtocols = <E extends Env, S extends Schema, B extends string
           (await boundServiceReads(principal, names))
         );
       },
-      mayOpenDocuments: (principal, dataset) =>
-        principal.kind !== 'guest' &&
-        (principal.confinedTo !== undefined ||
-          (principal.kind !== 'employee' && principal.kind !== 'operator') ||
-          holdsAnyRight(
-            principal,
-            principal.tenant ?? config.catalog.get('dataset', dataset)?.scope ?? '',
-            datasetContentReaders,
-          )),
+      mayOpenDocuments: async (principal, dataset) =>
+        principal.kind === 'guest'
+          ? principal.confinedTo !== undefined &&
+            principal.confinedTo.tenant === principal.tenant &&
+            (await boundServiceReads(principal, [
+              dataset,
+              dataset.slice(dataset.lastIndexOf('/') + 1),
+            ]))
+          : principal.confinedTo !== undefined ||
+            (principal.kind !== 'employee' && principal.kind !== 'operator') ||
+            holdsAnyRight(
+              principal,
+              principal.tenant ?? config.catalog.get('dataset', dataset)?.scope ?? '',
+              datasetContentReaders,
+            ),
       remoteFile: { origins: input.documentFileOrigins ?? [] },
       originalFile: documentOriginals(
         blobStore,

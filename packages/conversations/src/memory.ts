@@ -58,6 +58,7 @@ export interface UserMemoryStore {
   used(owner: MemoryOwner, ids: readonly string[]): Promise<void>;
   /** The owner of the service turns memory off or deletes it all: every login's rows and keys. */
   clearService(tenant: string, service: string): Promise<number>;
+  clearUser(tenant: string, user: string): Promise<number>;
   /** Every service with stored memory, for the nightly retention. */
   services(): Promise<{ tenant: string; service: string }[]>;
   /** Deletes learnt memories of the service unused since `before`; «Om deg» stays. */
@@ -197,6 +198,14 @@ export class InMemoryUserMemoryStore implements UserMemoryStore {
     return rows.length;
   }
 
+  async clearUser(tenant: string, user: string) {
+    let cleared = 0;
+    for (const found of await this.services())
+      if (found.tenant === tenant)
+        cleared += await this.clear({ tenant, service: found.service, user });
+    return cleared;
+  }
+
   async services() {
     const seen = new Map<string, { tenant: string; service: string }>();
     for (const key of [...this.#profiles.keys(), ...[...this.#rows.values()].map((m) => m.owner)]) {
@@ -248,7 +257,7 @@ export const readMemory = async (
   };
 };
 
-const personKinds: ReadonlySet<string> = new Set(['employee', 'citizen', 'operator']);
+const personKinds: ReadonlySet<string> = new Set(['employee', 'citizen', 'operator', 'guest']);
 
 /** Memory belongs to one person: a key's own login is shared by everyone who uses it. */
 export const remembersOnePerson = (

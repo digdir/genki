@@ -14,7 +14,7 @@ description: Source loaders and the ingest pipeline. Document ids are derived wi
 responsibilities:
   - Kudos, website and folder loaders
   - "One host pacer per process for every website and CELLAR request: one request a second per host, a longer robots.txt Crawl-delay up to 60 s, holds on 429 and 503, and a pipeline's own slower pace (hostPacer, issue 1399)"
-  - 'The cellar source: every EU act in force and COM and SWD documents listed by paged SPARQL queries, complete, written but not complete within a 0.1% count gap, or failed, read as XHTML by article with inline images left out, one request a second through the host pacer (cellarListing, issues 1376 and 1399)'
+  - 'The cellar source: every EU act in force and COM and SWD documents listed by paged SPARQL queries, complete, inexact within a 5% count gap (new documents written, changed ones held, nothing deleted), or failed, read as XHTML by article with inline images left out, one request a second through the host pacer (cellarListing, issues 1376, 1399 and 1656)'
   - "The stortinget source: every innstilling since 2011-2012 from data.stortinget.no (HTML from 2016-2017, XML before) and every answered written question from stortinget@1's copy, written as HTML with headings by Stortinget's nesting, through the one Stortinget client and host pacer the tool's sync uses too (stortingetListing, issue 1322)"
   - 'Conversion and chunking: converters return pages, and chunks on the knowledge database name their file, pages and heading path, with ids from document, file, page and position (ADR 0042)'
   - Pages from a DoclingDocument (doclingPages, derivation docling-pages 1), with heading levels from section numbers

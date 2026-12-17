@@ -262,6 +262,7 @@ export interface Dropped {
 export const screenBlock: Block<z.infer<typeof screenInput>, z.infer<typeof screenParams>> = {
   name: 'screen',
   version: '1',
+  seconds: () => 9,
   models: [{ use: 'verifier', fallback: 'primary' }],
   description:
     'Keep or drop each candidate document against the scope with a one-line reason, before any is read',

@@ -15,6 +15,10 @@ export interface IngestionExecutionReport {
   changed?: number;
   deleted?: number;
   unchanged?: number;
+  /** Changed records an inexact listing kept as they were, for a run that may write new records only. */
+  held?: number;
+  /** Whether the listing passed every check exactly, or only within its source's cap (issue 1656). */
+  listing?: 'exact' | 'inexact';
   /** Chunks the run's stored documents wrote: past `knowledge.heavyThreshold`, its documents wait for the window. */
   chunks?: number;
   /** Set when the run's `VACUUM (ANALYZE)` went as a `knowledge.build` job; it ends once that job has. */

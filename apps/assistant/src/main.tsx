@@ -1,5 +1,5 @@
 import '@digdir/designsystemet-css';
-import '@digdir/designsystemet-theme/digdir.css';
+import '@genai/ui-blocks/digdir-theme.css';
 import '@genai/ui-blocks/styles.css';
 import '@genai/ui-assembly/styles.css';
 import './app.css';

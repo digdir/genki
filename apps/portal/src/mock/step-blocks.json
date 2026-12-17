@@ -1134,6 +1134,29 @@
           },
           "x-widget": "number"
         },
+        "mergeVersionsBy": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Slå sammen versjoner med like felt og nesten samme tittel",
+            "en": "Merge versions with the same fields and nearly the same title"
+          },
+          "x-advanced": true,
+          "x-widget": "list"
+        },
+        "onePerOrganisation": {
+          "default": false,
+          "type": "boolean",
+          "x-label": {
+            "nb": "Ett dokument fra hver virksomhet først",
+            "en": "One document from each organisation first"
+          },
+          "x-widget": "toggle"
+        },
         "typeField": {
           "type": "string",
           "minLength": 1,
@@ -3124,6 +3147,31 @@
             "en": "Estimated time per sub-question (seconds)"
           },
           "x-widget": "number"
+        },
+        "secondsPerGapRound": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "x-label": {
+            "nb": "Anslått tid for runden som søker etter hull (sekunder)",
+            "en": "Estimated time for the round that searches the gaps (seconds)"
+          },
+          "x-widget": "number"
+        },
+        "mergeVersionsBy": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Slå sammen versjoner med like felt og nesten samme tittel",
+            "en": "Merge versions with the same fields and nearly the same title"
+          },
+          "x-advanced": true,
+          "x-widget": "list"
         },
         "screening": {
           "default": false,

@@ -1,0 +1,123 @@
+apiVersion: genai/v1
+kind: TestSet
+metadata:
+  tenant: '991825827'
+  id: ka-followups
+  name: Kunnskapsassistenten, oppfølgingsspørsmål i samme samtale
+  version: 1
+spec:
+  service: ka-agent-test
+  corpus: digdir/kudos
+  provenance:
+    status: draft
+    reviewer: ''
+    drafted: 2026-12-16
+    draftedBy: Claude, from the 11 December audit (#1547) and issues #1538, #1537 and #1536
+    note: Threads of three turns. The two questions under thread are asked first in one
+      conversation, then input is asked as the follow-up and scored. Each follow-up builds on the
+      answer before it (summarise, shorten, explain, more from the same document), so a good
+      answer uses what the thread already found instead of declining. No figure is expected; a
+      person still has to check the questions against Kudos. Run with npm run eval:arms only.
+  cases:
+    - id: thread-skatteetaten-ansatte-oppsummer
+      split: validation
+      type: criteria
+      thread:
+        - Hvor mange ansatte hadde Skatteetaten i 2024?
+        - Hvordan har antallet endret seg de siste årene?
+      input: Oppsummer det i tre korte punkter.
+      expected:
+        criteria:
+          criteria: Svaret oppsummerer i tre punkter det de to svarene før sa om antall ansatte i
+            Skatteetaten, med de samme kildene. Det sier ikke at kildene ikke dekker spørsmålet.
+      tags:
+        - followup
+        - smoke
+        - summarise
+      needsReview: true
+    - id: thread-digdir-arsrapport-mer-fra-dokumentet
+      split: validation
+      type: criteria
+      thread:
+        - Hva sier årsrapporten til Digitaliseringsdirektoratet for 2024 om måloppnåelse?
+        - Hvilke mål ble ikke nådd?
+      input: Hva står det mer i det dokumentet om hvorfor?
+      expected:
+        criteria:
+          criteria:
+            Svaret bruker den samme årsrapporten som svarene før og forklarer hvorfor målene ikke
+            ble nådd, med kilde i den. Det bytter ikke til et annet dokument uten å si det.
+      tags:
+        - followup
+        - smoke
+        - same-document
+      needsReview: true
+    - id: thread-sykefravaer-kortere
+      split: validation
+      type: criteria
+      thread:
+        - Hva var sykefraværet i Statens vegvesen i 2024, og hvilke tiltak beskriver de?
+        - Hvordan er det sammenlignet med året før?
+      input: Gjør svaret kortere, to setninger.
+      expected:
+        criteria:
+          criteria:
+            Svaret gjentar hovedpunktene fra svarene før i to setninger, med de samme tallene og
+            kildene. Det legger ikke til nye tall.
+      tags:
+        - followup
+        - smoke
+        - shorten
+      needsReview: true
+    - id: thread-evaluering-forklar
+      split: validation
+      type: criteria
+      thread:
+        - Hva sier evalueringer i Kudos om digital veiledning i offentlig sektor?
+        - Hvilke anbefalinger gir de?
+      input: Forklar den første anbefalingen enklere.
+      expected:
+        criteria:
+          criteria:
+            Svaret forklarer den første anbefalingen fra svaret før i enkel tekst og viser til den
+            samme evalueringen. Det sier ikke at kildene ikke dekker spørsmålet.
+      tags:
+        - followup
+        - smoke
+        - explain
+      needsReview: true
+    - id: thread-tildelingsbrev-les-nummer
+      split: validation
+      type: criteria
+      thread:
+        - Hvilke føringer gir tildelingsbrevet til Lånekassen for 2025?
+        - Hvilke av dem handler om digitalisering?
+      input: Hva står det mer om den andre av dem?
+      expected:
+        criteria:
+          criteria:
+            Svaret finner den andre digitaliseringsføringen fra svaret før og sier mer om den fra
+            det samme tildelingsbrevet, med kilde.
+      tags:
+        - followup
+        - smoke
+        - read-number
+      needsReview: true
+    - id: thread-utenfor-kudos-avslag-holder
+      split: validation
+      type: criteria
+      thread:
+        - Hva koster kantina i Digitaliseringsdirektoratet?
+        - Finnes det noe om kantinedrift i årsrapportene?
+      input: Oppsummer det du fant.
+      grounding: refusal-expected
+      expected:
+        criteria:
+          criteria:
+            Svaret sier kort at kildene ikke dekker spørsmålet, én gang, og finner ikke på tall
+            eller dokumenter.
+      tags:
+        - followup
+        - smoke
+        - decline
+      needsReview: true

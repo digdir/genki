@@ -4,6 +4,7 @@ import { configure, getConfig } from '@testing-library/dom';
 import { beforeEach, expect } from 'vitest';
 import { quarantinedTests } from './scripts/quarantine-check.ts';
 import { repoLocalGitVars } from './scripts/verify.ts';
+import { waitWhile } from './scripts/wait-while.ts';
 
 configure({ asyncUtilTimeout: 12_000 });
 
@@ -36,11 +37,13 @@ if (app) {
   const loading = () =>
     typeof document !== 'undefined' && document.querySelector('.screen-loading') !== null;
   const realTimeout = globalThis.setTimeout;
-  const screenLoaded = async () => {
-    const timersReal = () => globalThis.setTimeout === realTimeout;
-    for (let waited = 0; loading() && timersReal() && waited < 12_000; waited += 20)
-      await new Promise((resolve) => setTimeout(resolve, 20));
-  };
+  const realNow = performance.now.bind(performance);
+  const timersReal = () => globalThis.setTimeout === realTimeout;
+  const screenLoaded = () =>
+    waitWhile(() => loading() && timersReal(), 12_000, 20, {
+      now: realNow,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    });
   configure({
     asyncWrapper: (work) =>
       asyncWrapper(async () => {

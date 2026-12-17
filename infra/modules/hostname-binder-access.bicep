@@ -69,7 +69,7 @@ resource onHostIdentity 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 
 var hostEnv = host.properties.template.containers[0].env
 
-resource hostFence 'Microsoft.Authorization/policyAssignments@2024-04-01' = {
+resource hostFence 'Microsoft.Authorization/policyAssignments@2024-05-01' = {
   name: '${baseName}-assistant-host-fence'
   properties: {
     displayName: 'genki assistant host fence (${baseName})'
@@ -87,7 +87,7 @@ resource hostFence 'Microsoft.Authorization/policyAssignments@2024-04-01' = {
   }
 }
 
-resource recordFence 'Microsoft.Authorization/policyAssignments@2024-04-01' = {
+resource recordFence 'Microsoft.Authorization/policyAssignments@2024-05-01' = {
   name: '${baseName}-apps-zone-fence'
   properties: {
     displayName: 'genki apps zone fence (${baseName})'

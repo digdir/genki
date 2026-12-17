@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  answerCounts,
+  armsReportLines,
   armsPreamble,
   chatObservation,
   compareArms,
@@ -10,9 +12,12 @@ import {
   pairwiseSummary,
   parseArmsArgs,
   planArms,
+  readChatStream,
   runArmsCli,
   signTest,
+  unresolvedMarkers,
   type Arm,
+  type ArmAnswer,
   type ArmsDeps,
 } from './arms.js';
 import type { JudgeModel } from './evaluators.js';
@@ -50,12 +55,40 @@ const sykefravaer = (set: TestSet) => {
 
 describe('planning a two-arm comparison', () => {
   it('runs eight comparison cases once in smoke mode', () => {
-    const plan = planArms([comparison, research], { smoke: true, repeats: 3, pairwise: true });
+    const plan = planArms([comparison, research], { smoke: true, pairwise: true });
 
     expect(plan.cases).toHaveLength(8);
     expect(plan.repeats).toBe(1);
     expect(plan.cases.every((c) => c.testCase.tags.includes('comparison'))).toBe(true);
     expect(plan.cases[0]?.testCase.id).toBe('cmp-sykefravaer-2024-sju-virksomheter');
+  });
+
+  it('runs the smoke cases as many times as --repeats asks', () => {
+    const options = parseArmsArgs(['--smoke', '--repeats', '3', '--no-pairwise'], today);
+    const plan = planArms([comparison], {
+      smoke: options.smoke,
+      ...(options.repeats === undefined ? {} : { repeats: options.repeats }),
+      pairwise: false,
+    });
+
+    expect(plan).toMatchObject({ repeats: 3 });
+    expect(plan.cases).toHaveLength(8);
+    expect(estimateArmsCost(plan).expected).toBe(3 * 36);
+  });
+
+  it('estimates a thread case as one answer per turn for each arm and one judged pair', () => {
+    const set = parseTestSetYaml(readFileSync(join(testsets, 'ka-followups.yaml'), 'utf8'));
+    const plan = planArms([set], { smoke: false, repeats: 1, pairwise: true });
+    const turns = set.spec.cases.reduce((n, c) => n + 1 + (c.thread?.length ?? 0), 0);
+
+    expect(
+      armsPreamble(parseArmsArgs(['--no-pairwise'], today), plan, estimateArmsCost(plan))[0],
+    ).toContain(`${set.spec.cases.length} cases x 1 repeats on ka-agent-test, ${turns} turns`);
+    expect(estimateArmsCost(plan)).toMatchObject({
+      baseline: { expected: Math.round(turns * 3) },
+      candidate: { expected: Math.round(turns * 1.5) },
+      pairwise: { expected: Math.round(set.spec.cases.length * 0.45) },
+    });
   });
 
   it('runs every case of every test set three times in a full run', () => {
@@ -108,6 +141,12 @@ describe('planning a two-arm comparison', () => {
     );
   });
 
+  it('asks the candidate in no mode when --candidate-mode is none', () => {
+    const options = parseArmsArgs(['--candidate-mode', 'none', '--no-pairwise'], today);
+
+    expect(options.candidate).toEqual({ id: 'candidate', model: 'ka-agent-test__default' });
+  });
+
   it("the candidate arm runs the service's default variant unless another is named", () => {
     const judge = ['--judge-model', 'foundry-mistral/mistral-large'];
 
@@ -137,7 +176,7 @@ describe('the comparison runner', () => {
         connected = true;
         return { ask: answering({}) };
       },
-      async () => bothModels,
+      () => async () => bothModels,
       today,
     );
 
@@ -159,7 +198,7 @@ describe('the comparison runner', () => {
         connected = true;
         return { ask: answering({}) };
       },
-      async () => ['ka-agent-test__ka-today', 'ka-agent-test__other'],
+      () => async () => ['ka-agent-test__ka-today', 'ka-agent-test__other'],
       today,
     );
 
@@ -181,7 +220,7 @@ describe('the comparison runner', () => {
         connected = true;
         return { ask: answering({}) };
       },
-      async () => bothModels,
+      () => async () => bothModels,
       today,
     );
 
@@ -190,31 +229,89 @@ describe('the comparison runner', () => {
     expect(err.join('\n')).toContain('does not list eval-judge__default');
   });
 
-  it('leaves the judge out of the /v1/models check when it runs on another host', async () => {
-    const { err, io: sink } = io();
+  it("checks a judge on another host against that host's /v1/models before any paid call", async () => {
+    const judgeArgs = [
+      '--smoke',
+      '--yes',
+      '--judge-model',
+      'sigma2-qwen3.8-27b',
+      '--judge-family',
+      'qwen',
+      '--judge-url',
+      'https://gateway.example',
+    ];
+    const asked: string[] = [];
+    const lists = (gateway: string[]) => () => async (url: string) => {
+      asked.push(url);
+      return url === 'https://gateway.example' ? gateway : bothModels;
+    };
+    const missing = io();
+    let connected = false;
 
     const code = await runArmsCli(
-      [
-        '--smoke',
-        '--judge-model',
-        'sigma2-qwen3.8-27b',
-        '--judge-family',
-        'qwen',
-        '--judge-url',
-        'https://gateway.example',
-      ],
-      sink,
+      judgeArgs,
+      missing.io,
       load,
       () => {
-        throw new Error('must not connect');
+        connected = true;
+        return { ask: answering({}) };
       },
-      async () => bothModels,
+      lists(['ai-gateway/sigma2-qwen3.8-27b']),
       today,
     );
 
     expect(code).toBe(2);
-    expect(err.join('\n')).not.toContain('does not list');
-    expect(err.join('\n')).toContain('Add --yes');
+    expect(connected).toBe(false);
+    expect(asked).toEqual(['https://api.genki.digdir.cloud', 'https://gateway.example']);
+    expect(missing.err.join('\n')).toContain(
+      'https://gateway.example/v1/models does not list sigma2-qwen3.8-27b',
+    );
+
+    const listed = io();
+    const dry = await runArmsCli(
+      judgeArgs.filter((a) => a !== '--yes'),
+      listed.io,
+      load,
+      () => {
+        throw new Error('must not connect');
+      },
+      lists(['sigma2-qwen3.8-27b']),
+      today,
+    );
+
+    expect(dry).toBe(2);
+    expect(listed.err.join('\n')).not.toContain('does not list');
+    expect(listed.err.join('\n')).toContain('Add --yes');
+  });
+
+  it('exits 3 and says not judged when the judge answers no pair, though the candidate scores lower', async () => {
+    const { out, io: sink } = io();
+
+    const code = await runArmsCli(
+      ['--smoke', '--yes', '--judge-model', 'eval-judge__default', '--judge-family', 'qwen'],
+      sink,
+      load,
+      () => ({
+        ask: answering({
+          baseline: 'Skatteetaten 5,7.\nPolitiet 6,1.',
+          candidate: 'Politiet 6,1.',
+        }),
+        judge: {
+          id: 'eval-judge__default',
+          family: 'qwen',
+          complete: async () => {
+            throw new Error('404 model not found');
+          },
+        },
+      }),
+      () => async () => [...bothModels, 'eval-judge__default'],
+      today,
+    );
+
+    expect(code).toBe(3);
+    expect(out.join('\n')).toContain('candidate is not judged: no pair of 8 was judged');
+    expect(out.join('\n')).toContain('judged 0 of 8 pairs (8 failed)');
+    expect(out.join('\n')).not.toContain('is worse');
   });
 
   it('stops before any paid call when /v1/models cannot be listed', async () => {
@@ -229,7 +326,7 @@ describe('the comparison runner', () => {
         connected = true;
         return { ask: answering({}) };
       },
-      async () => {
+      () => async () => {
         throw new Error('GENKI_API_KEY is not set');
       },
       today,
@@ -250,7 +347,7 @@ describe('the comparison runner', () => {
       () => {
         throw new Error('must not connect');
       },
-      async () => bothModels,
+      () => async () => bothModels,
       today,
     );
 
@@ -275,7 +372,7 @@ describe('comparing two arms', () => {
 
     expect(report.baseline.entityRecall).toBe(1);
     expect(report.candidate.entityRecall).toBeCloseTo(3 / 7);
-    expect(report.notWorse).toBe(false);
+    expect(report.verdict).toBe('worse');
     expect(report.entityRecallWorseOn).toEqual(['cmp-sykefravaer-2024-sju-virksomheter']);
   });
 
@@ -448,5 +545,206 @@ describe('reading a chat answer', () => {
 
     expect(o.answer).toBe('Se tabellen.');
     expect(JSON.stringify(o.parts)).toContain('Mattilsynet');
+  });
+});
+
+describe('reading a live stream', () => {
+  const frames = (...lines: unknown[]) =>
+    [...lines.map((l) => `data: ${JSON.stringify(l)}`), 'data: [DONE]', ''].join('\n\n');
+
+  it('starts the text again after each retract and counts the retracts', () => {
+    const { body, retracts } = readChatStream(
+      frames(
+        {
+          object: 'chat.completion.chunk',
+          choices: [{ delta: { role: 'assistant' } }],
+          conversation_id: 'c-1',
+        },
+        { choices: [{ delta: { content: 'Rapporten ' } }] },
+        { choices: [{ delta: { content: 'sier [1] at' } }] },
+        { choices: [{ delta: {} }], retract: true },
+        { choices: [{ delta: { content: 'Rapporten sier [1] at det gikk bra.' } }] },
+        {
+          choices: [{ delta: {} }],
+          sources: [{ index: 1, title: 'Årsrapport' }],
+          markers: [{ marker: '1', chunk_id: 'k1', document: 'd1' }],
+        },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] },
+      ),
+    );
+
+    expect(retracts).toBe(1);
+    expect(body.conversation_id).toBe('c-1');
+    expect(chatObservation(body)).toMatchObject({
+      answer: 'Rapporten sier [1] at det gikk bra.',
+      citations: [{ chunkId: 'k1', document: 'd1' }],
+      markers: [1],
+    });
+  });
+
+  it('carries no_answer from its own frame after the text', () => {
+    const { body } = readChatStream(
+      frames(
+        { choices: [{ delta: { content: 'Kildene i Kudos dekker ikke dette.' } }] },
+        { choices: [{ delta: {} }], no_answer: true, notice: 'Kildene i Kudos dekker ikke dette.' },
+      ),
+    );
+
+    expect(chatObservation(body).noAnswer).toBe(true);
+  });
+
+  it('fails the answer when the stream ends with an error', () => {
+    expect(() =>
+      readChatStream(
+        frames({
+          choices: [{ delta: {}, finish_reason: 'error' }],
+          error: { message: 'x', failure_code: 'deadline_exceeded' },
+        }),
+      ),
+    ).toThrow(/deadline_exceeded/);
+  });
+});
+
+describe('resolving [N] through markers only', () => {
+  it('cites the excerpts markers lists and counts the markers it does not list', () => {
+    const body = {
+      choices: [{ message: { content: 'A [1]. B [2]. C [5].' } }],
+      sources: [{ index: 5, title: 'Not a marker' }],
+      markers: [
+        { marker: '1', chunk_id: 'k1', document: 'd1' },
+        { marker: '2', chunk_id: 'k2', document: 'd1' },
+      ],
+    };
+
+    expect(chatObservation(body)).toMatchObject({ markers: [1, 2], citations: [{}, {}] });
+    expect(unresolvedMarkers(body)).toBe(1);
+    expect(unresolvedMarkers({ choices: [{ message: { content: 'A [1].' } }] })).toBeUndefined();
+  });
+});
+
+describe('smoke counts', () => {
+  const said = (text: string, documents: string[] = []): ArmAnswer['observation'] => ({
+    answer: text,
+    retrieved: [],
+    citations: documents.map((document) => ({ document })),
+  });
+
+  it('counts removed claims in both languages and their share of cited sentences', () => {
+    const counts = answerCounts([
+      {
+        answer: {
+          observation: said(
+            'Tallet er 5,7 [1]. Det gikk ned [2].\n\n2 påstander uten støtte i kildene er tatt ut av svaret.',
+          ),
+          seconds: 1,
+          retracts: 2,
+        },
+      },
+      {
+        answer: {
+          observation: said(
+            'It rose [1].\n\nOne claim without support in the sources was removed from the answer.',
+          ),
+          seconds: 1,
+          retracts: 0,
+        },
+      },
+    ]);
+
+    expect(counts).toMatchObject({ retracts: 2, removedClaims: 3 });
+    expect(counts.removedShare).toBeCloseTo((2 / 4 + 1 / 2) / 2);
+  });
+
+  it('counts «dekker ikke» and the answers that say it more than once', () => {
+    const counts = answerCounts([
+      {
+        answer: {
+          observation: said('Kildene dekker ikke dette. Kildene i Kudos dekker ikke dette.'),
+          seconds: 1,
+        },
+      },
+      { answer: { observation: said('The sources do not cover this.'), seconds: 1 } },
+    ]);
+
+    expect(counts).toMatchObject({ notCovered: 3, notCoveredTwice: 1, retracts: null });
+  });
+
+  it('counts a follow-up as answered when it does not decline, and as kept when it cites a document of an earlier turn', () => {
+    const counts = answerCounts([
+      {
+        answer: {
+          observation: said('Kort: 5,7 [1].', ['d1']),
+          earlier: [said('Svar [1].', ['d1'])],
+          seconds: 1,
+        },
+      },
+      {
+        answer: {
+          observation: said('Kildene i Kudos dekker ikke dette.'),
+          earlier: [said('Svar [1].', ['d2'])],
+          seconds: 1,
+        },
+      },
+      {
+        answer: {
+          observation: said('Kildene dekker ikke dette.'),
+          earlier: [said('Kildene dekker ikke dette.')],
+          seconds: 1,
+        },
+        declineExpected: true,
+      },
+      { answer: { observation: said('Enkelt svar [1].', ['d1']), seconds: 1 } },
+    ]);
+
+    expect(counts.followUps).toEqual({ threads: 2, answered: 1, keptSource: 1 });
+  });
+});
+
+describe('a thread case', () => {
+  const followups = parseTestSetYaml(readFileSync(join(testsets, 'ka-followups.yaml'), 'utf8'));
+
+  it('holds six threads of three turns, each tagged smoke, for eval:arms', () => {
+    expect(followups.spec.cases).toHaveLength(6);
+    expect(followups.spec.cases.every((c) => c.thread?.length === 2)).toBe(true);
+    expect(followups.spec.cases.every((c) => c.tags.includes('smoke'))).toBe(true);
+  });
+
+  it('shows the judge the earlier questions with the follow-up and prints the follow-up counts', async () => {
+    const [first] = followups.spec.cases;
+    if (!first) throw new Error('no thread case');
+    const prompts: string[] = [];
+
+    const report = await compareArms(
+      { cases: [{ set: followups, testCase: first }], repeats: 1, pairwise: true },
+      { baseline, candidate },
+      {
+        ask: async (arm) => ({
+          observation: {
+            answer: arm.id === 'baseline' ? 'Kildene dekker ikke dette.' : 'Tre punkter [1].',
+            retrieved: [],
+            citations: [{ document: 'd1' }],
+          },
+          earlier: [{ answer: 'Svar [1].', retrieved: [], citations: [{ document: 'd1' }] }],
+          seconds: 1,
+          retracts: 0,
+        }),
+        judge: {
+          id: 'j',
+          family: 'mistral',
+          complete: async (messages) => {
+            prompts.push(messages.at(-1)?.content ?? '');
+            return '{"winner": "B"}';
+          },
+        },
+      },
+      ctx,
+    );
+
+    expect(prompts[0]).toContain('Hvor mange ansatte hadde Skatteetaten i 2024?');
+    expect(prompts[0]).toContain('Oppsummer det i tre korte punkter.');
+    expect(report.verdict).toBe('not-worse');
+    expect(armsReportLines(report).join('\n')).toContain(
+      'candidate retracts 0, removed claims 0 (share 0.00), «dekker ikke» 0 (0 answers more than once), unresolved [N] n/a, follow-ups answered 1/1, kept a cited document 1/1',
+    );
   });
 });

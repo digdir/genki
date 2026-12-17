@@ -6,6 +6,7 @@ import {
   Skeleton,
   Tabs,
   Tag,
+  Link,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -47,11 +48,13 @@ import {
   failureText,
   lastSucceeded,
   uploadAccept,
+  sentence,
 } from './live-model';
-import { datasetTabPath, type DetailTab, type PushedBy } from './model';
+import { datasetTabPath, toIngestionSwitch, type DetailTab, type PushedBy } from './model';
 import { SearchEngine } from './SearchEngine';
 import { UsedBy } from './UsedBy';
 import { Uploads } from './Uploads';
+import { LicenceFacts } from './LicenceCard';
 import './search-engine.css';
 
 export const pollMs = 1500;
@@ -149,12 +152,15 @@ export const LiveDatasetDetail = ({
   tenantName,
   id,
   tab,
+  toSwitch = false,
 }: {
   api: ApiClient;
   tenant: string;
   tenantName: string;
   id: string;
   tab: DetailTab;
+  /** The address asks for the ingestion switch on Innstillinger (issue 1436). */
+  toSwitch?: boolean;
 }) => {
   const t = useT();
   const [detail, retryDetail] = useAsync(
@@ -197,6 +203,7 @@ export const LiveDatasetDetail = ({
       tenantName={tenantName}
       initial={detail.data}
       tab={tab}
+      toSwitch={toSwitch}
       onTab={(next) => navigate(datasetTabPath(id, next))}
     />
   );
@@ -221,12 +228,14 @@ const Loaded = ({
   tenantName,
   initial,
   tab,
+  toSwitch,
   onTab,
 }: {
   api: ApiClient;
   tenant: string;
   tenantName: string;
   initial: DatasetDetailView;
+  toSwitch: boolean;
   tab: DetailTab;
   onTab: (tab: DetailTab) => void;
 }) => {
@@ -262,6 +271,9 @@ const Loaded = ({
     [api, tenant, view.id, editable],
   );
   const pipeline = pipelines.status === 'ready' ? pipelines.data[0] : undefined;
+  // The API says before a click when a run would be refused, and why (issue 1436).
+  const refusal =
+    pipeline?.availability?.available === false ? (pipeline.availability.reason ?? '') : undefined;
   const ownEndpoint = isOwnEndpoint(view);
   const [engine] = useAsync(
     (signal) =>
@@ -343,7 +355,7 @@ const Loaded = ({
   const starting = useRef(false);
   /** Starts a run after `before`, unless `before` started a push run to watch instead. */
   const run = async (before?: () => Promise<{ pushed?: string }>) => {
-    if (!pipeline || running || starting.current) return;
+    if (!pipeline || refusal !== undefined || running || starting.current) return;
     starting.current = true;
     setFailure('');
     setFlash('');
@@ -457,7 +469,7 @@ const Loaded = ({
     (r.report?.failedDocuments ?? 0) > 0;
 
   const uploadAndRun = async (files: File[]) => {
-    if (!files.length || uploading) return;
+    if (!files.length || uploading || refusal !== undefined) return;
     setUploading(true);
     try {
       await run(async () => {
@@ -531,12 +543,14 @@ const Loaded = ({
   };
 
   const latest = runs?.data[0];
-  const status: DatasetStatus =
-    view.state !== 'external' && latest
+  const paused = view.state === 'paused';
+  const status: DatasetStatus = paused
+    ? 'Satt på pause'
+    : view.state !== 'external' && latest
       ? runDatasetStatus({ status: latest.status, skipped: skippedCount(latest) })
       : datasetStatus(view);
   const nextRun = runs?.nextRunAt !== undefined ? runs.nextRunAt : view.nextRunAt;
-  const failedRun = latest?.status === 'failed' ? latest : undefined;
+  const failedRun = latest?.status === 'failed' && !paused ? latest : undefined;
   const skippedNow = finished
     ? skippedOf(finished).length
       ? skippedOf(finished)
@@ -582,7 +596,8 @@ const Loaded = ({
           <div className="actions">
             <Button
               variant="secondary"
-              aria-disabled={running || uploading || undefined}
+              aria-disabled={running || uploading || refusal !== undefined || undefined}
+              aria-describedby={refusal !== undefined ? 'run-refusal' : undefined}
               onClick={() => void run()}
             >
               {t('datasets.runNow')}
@@ -591,8 +606,11 @@ const Loaded = ({
               <>
                 <Button
                   variant="primary"
-                  aria-disabled={running || uploading || undefined}
-                  onClick={() => !running && !uploading && uploadInput.current?.click()}
+                  aria-disabled={running || uploading || refusal !== undefined || undefined}
+                  aria-describedby={refusal !== undefined ? 'run-refusal' : undefined}
+                  onClick={() =>
+                    !running && !uploading && refusal === undefined && uploadInput.current?.click()
+                  }
                 >
                   {uploading ? t('datasets.uploadingFiles') : t('datasets.uploadFiles')}
                 </Button>
@@ -611,6 +629,16 @@ const Loaded = ({
         ) : null}
       </div>
       <div aria-live="polite" className="stack-sm">
+        {canEdit && refusal !== undefined ? (
+          <div className="stack-sm">
+            <Paragraph data-size="sm" id="run-refusal">
+              {sentence(refusal)}
+            </Paragraph>
+            <Link href={`#${datasetTabPath(view.fullId, 'source', toIngestionSwitch)}`}>
+              {t('datasets.turnOnInSettings')}
+            </Link>
+          </div>
+        ) : null}
         {view.effective ? <EffectiveMismatch effective={view.effective} /> : null}
         {failedRun ? (
           <Alert data-color="danger">
@@ -838,6 +866,8 @@ const Loaded = ({
               tenantName={tenantName}
               view={view}
               pipeline={pipeline}
+              onlyPipeline={pipelines.status === 'ready' && pipelines.data.length === 1}
+              focusSwitch={toSwitch}
               onDirty={onDirty}
               active={tab === 'source'}
               onSaved={(text) => {
@@ -891,6 +921,7 @@ const Loaded = ({
                   </Alert>
                 ) : null}
               </section>
+              <LicenceFacts view={view} />
               {view.source === 'upload' && readsContent ? (
                 <Uploads
                   api={api}

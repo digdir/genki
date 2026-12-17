@@ -684,6 +684,20 @@
           "x-widget": "toggle",
           "x-right": "manage-services"
         },
+        "exitGuards": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Stopp planer og avslag uten søk",
+            "en": "Stop plans and declines without a search"
+          },
+          "x-help": {
+            "nb": "Et svar som bare sier hva agenten skal gjøre, eller som avslår før et søk i kildene, sendes tilbake til agenten inntil to ganger. Et avslag nevner bare dokumenter søket fant.",
+            "en": "An answer that only says what the agent will do, or that declines before a search of the sources, goes back to the agent up to twice. A decline names only documents the search found."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
         "declineNote": {
           "type": "object",
           "properties": {

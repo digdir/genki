@@ -37,7 +37,12 @@ import { useTx, type Tx } from '../techniques/text';
 import { copyItem, KindIcon, MoreMenu, PrimaryAction, StatusTag, statusOf } from './actions';
 import { useBlockRights } from '../buildingblocks/common';
 import { BlockHeadActions, TestSetList, ToolConnectionCard, useRealBlock } from './Block';
-import { CollectionEditor, DeleteCollection, useEditsCollection } from './Collection';
+import {
+  CollectionEditor,
+  CollectionLicence,
+  DeleteCollection,
+  useEditsCollection,
+} from './Collection';
 import { EditSection, protoSave, type SaveSection } from './Editable';
 import { useCatalogueEnv, type CatalogueEnv } from './env';
 import { withExtras } from '../../mock/catalogue-v4-fakes';
@@ -515,6 +520,7 @@ export const Detail = ({
               <>
                 <DocsReal item={item} own={own} x={x} />
                 <RunsReal item={item} own={own} x={x} />
+                <CollectionLicence item={item} />
               </>
             )
           ) : null}

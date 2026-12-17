@@ -135,6 +135,14 @@ spec:
         models: { verifier: foundry-openai/gpt-5.4-mini }
         rounds: 2
         budget: { kr: 12, seconds: 285 }
+    testSets:
+      - ka-research
+      - ka-research-comparison
+    gates:
+      - research-delivered
+      - research-entity-recall
+      - research-key-fact-recall
+      - research-document-recall
   steps:
     - id: scope
       name: Avgrens spørsmålet
@@ -148,8 +156,10 @@ spec:
       params:
         maxDocuments: '{{settings.maxDocuments}}'
         format: '{{settings.format}}'
-        secondsPerQuestion: 5
+        secondsPerQuestion: 8
+        secondsPerGapRound: 35
         screening: true
+        mergeVersionsBy: [orgs_long, type, concerned_years]
         perEntity: '{{settings.perEntity}}'
         maxEntities: '{{settings.maxEntities}}'
         typeField: type
@@ -460,6 +470,8 @@ spec:
                         scope: '{{search.scope}}'
                       params:
                         limit: '{{scope.limit ?? settings.maxDocuments}}'
+                        mergeVersionsBy: [orgs_long, type, concerned_years]
+                        onePerOrganisation: true
                         typeField: type
                         yearField: concerned_years
                         organisationFields: [orgs_long, orgs_short]
@@ -542,6 +554,8 @@ spec:
                     scope: '{{search.scope}}'
                   params:
                     limit: '{{scope.limit ?? settings.maxDocuments}}'
+                    mergeVersionsBy: [orgs_long, type, concerned_years]
+                    onePerOrganisation: true
                     typeField: type
                     yearField: concerned_years
                     organisationFields: [orgs_long, orgs_short]

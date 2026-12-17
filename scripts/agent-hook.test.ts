@@ -393,7 +393,7 @@ describe('the pre-push hook', () => {
     expect(hooksPathWanted('.husky')).toBe(false);
   });
 
-  it('runs the hook script', () => {
+  it.skipIf(process.platform === 'win32')('runs the hook script', () => {
     const fd = openSync(join(repoRoot, hooksPathArgs[2] ?? '', 'pre-push'), 'r');
     try {
       expect(fstatSync(fd).mode & 0o111).not.toBe(0);
@@ -403,7 +403,7 @@ describe('the pre-push hook', () => {
     }
   });
 
-  describe('the hook script launcher', () => {
+  describe.skipIf(process.platform === 'win32')('the hook script launcher', () => {
     const hook = join(repoRoot, '.githooks', 'pre-push');
     const fake = (dir: string, name: string, body: string) => {
       writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
