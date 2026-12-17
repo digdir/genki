@@ -121,7 +121,7 @@ jobs:
       - id: fingerprint
         env:
           RG: ${{ vars.AZURE_RESOURCE_GROUP }}
-        run: scripts/infra-state.sh infra/env/test.bicepparam "$RG" true | grep -E '^(fingerprint|databaseFingerprint)=' >> "$GITHUB_OUTPUT"
+        run: scripts/infra-state.sh infra/env/test.bicepparam "$RG" true | grep -E '^(fingerprint|databaseFingerprint|postgresCurrentStorageGB|knowledgeCurrentStorageGB)=' >> "$GITHUB_OUTPUT"
       - name: stop the worker before its new revision starts
         if: ${{ !inputs.what-if }}
         env:
@@ -132,7 +132,7 @@ jobs:
             --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --name "infra-${{ github.run_id }}-${{ github.run_attempt }}" \
             --parameters infra/env/test.bicepparam \
-            --parameters apiImage="${{ steps.current.outputs.api }}" workerImage="${{ steps.current.outputs.worker }}" appsImage="${{ steps.current.outputs.apps }}" doclingImage="${{ steps.current.outputs.docling }}" recorderImage="${{ steps.current.outputs.recorder }}" appVersion="${{ steps.current.outputs.version }}" workerVersion="${{ steps.current.outputs.worker_version }}" apiRevisionSuffix="${{ steps.current.outputs.suffix }}" apiLiveRevision="${{ steps.current.outputs.live }}" apiPreviousRevision="${{ steps.current.outputs.previous }}" infraFingerprint="${{ steps.fingerprint.outputs.fingerprint }}" databaseFingerprint="${{ steps.fingerprint.outputs.databaseFingerprint }}"
+            --parameters apiImage="${{ steps.current.outputs.api }}" workerImage="${{ steps.current.outputs.worker }}" appsImage="${{ steps.current.outputs.apps }}" doclingImage="${{ steps.current.outputs.docling }}" recorderImage="${{ steps.current.outputs.recorder }}" appVersion="${{ steps.current.outputs.version }}" workerVersion="${{ steps.current.outputs.worker_version }}" apiRevisionSuffix="${{ steps.current.outputs.suffix }}" apiLiveRevision="${{ steps.current.outputs.live }}" apiPreviousRevision="${{ steps.current.outputs.previous }}" infraFingerprint="${{ steps.fingerprint.outputs.fingerprint }}" databaseFingerprint="${{ steps.fingerprint.outputs.databaseFingerprint }}" postgresCurrentStorageGB="${{ steps.fingerprint.outputs.postgresCurrentStorageGB }}" knowledgeCurrentStorageGB="${{ steps.fingerprint.outputs.knowledgeCurrentStorageGB }}"
       - name: start the worker's newest revision
         if: ${{ always() && !inputs.what-if }}
         env:

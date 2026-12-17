@@ -496,6 +496,9 @@ describe('a deploy that takes minutes, not half an hour', () => {
     expect(step(job('candidate'), 'deploy').run).toContain(
       'deployDatabases="${{ steps.infra.outputs.databases }}" databaseFingerprint="${{ steps.infra.outputs.databaseFingerprint }}"',
     );
+    expect(step(job('candidate'), 'deploy').run).toContain(
+      'postgresCurrentStorageGB="${{ steps.infra.outputs.postgresCurrentStorageGB }}" knowledgeCurrentStorageGB="${{ steps.infra.outputs.knowledgeCurrentStorageGB }}"',
+    );
     expect(job('candidate').outputs?.infrastructure).toBe(
       '${{ steps.infra.outputs.infrastructure }}',
     );
@@ -516,6 +519,9 @@ describe('a deploy that takes minutes, not half an hour', () => {
     expect(users.run).toContain(
       '--parameters deployDatabases="$databases" databaseFingerprint="$database_fingerprint"',
     );
+    expect(users.run).toContain(
+      '--parameters postgresCurrentStorageGB="$postgres_current_storage_gb" knowledgeCurrentStorageGB="$knowledge_current_storage_gb"',
+    );
   });
 
   it('records the fingerprint when infra runs alone', () => {
@@ -527,7 +533,10 @@ describe('a deploy that takes minutes, not half an hour', () => {
       'infraFingerprint="${{ steps.fingerprint.outputs.fingerprint }}"',
     );
     expect(infra.find((s) => s.id === 'fingerprint')?.run).toContain(
-      "grep -E '^(fingerprint|databaseFingerprint)='",
+      "grep -E '^(fingerprint|databaseFingerprint|postgresCurrentStorageGB|knowledgeCurrentStorageGB)='",
+    );
+    expect(infra.map((s) => s.run ?? '').join('\n')).toContain(
+      'postgresCurrentStorageGB="${{ steps.fingerprint.outputs.postgresCurrentStorageGB }}" knowledgeCurrentStorageGB="${{ steps.fingerprint.outputs.knowledgeCurrentStorageGB }}"',
     );
   });
 
