@@ -32,13 +32,13 @@ const v3On = { features: { flags: { tenant: {} } } };
 
 const serviceTabs = () => screen.findByRole('tablist', { name: /^Deler av / });
 
-const triedOnce = (id: string) =>
+const triedOnce = (id: string, status: 'done' | 'failed' = 'done') =>
   tryStore.add(tryKey('999888777', id), {
     id: 'svar-1',
     question: 'Hva kan du hjelpe med?',
     at: 1,
     primary: 'test',
-    sides: { test: { edition: 'test', status: 'done', text: 'Svar', steps: [], model: 'm' } },
+    sides: { test: { edition: 'test', status, text: 'Svar', steps: [], model: 'm' } },
   });
 
 const endOfSetup = async () =>
@@ -709,7 +709,20 @@ describe('the next step after Oppsett', () => {
     );
   });
 
-  it('moves focus into the try pane from Prøv tjenesten, and back to the button when the pane closes', async () => {
+  it('does not count a failed answer as tried, nor ask the log for a service that is not live or needs no next step', async () => {
+    const page = vi.fn(async () => ({ data: [], total: 1, limit: 1, offset: 0 }));
+    const api = { serviceTabs: { taskPage: page } } as unknown as ApiClient;
+    const service = { api, tenant: '999888777', id: 'feilet' };
+    triedOnce('feilet', 'failed');
+    const draft = renderHook(() => useTried({ ...service, live: false }, true));
+    const published = renderHook(() => useTried({ ...service, live: true }, false));
+    await act(async () => {});
+    expect(draft.result.current).toBe(false);
+    expect(published.result.current).toBe(false);
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it('moves focus into the try pane from Prøv tjenesten, also when the pane is open, and back to the button when the pane closes', async () => {
     await openNeverPublished('fokus-proving');
     await serviceTabs();
     const head = document.querySelector('.v3-head') as HTMLElement;
@@ -717,6 +730,13 @@ describe('the next step after Oppsett', () => {
     button.focus();
     fireEvent.click(button);
     const rail = await screen.findByRole('complementary', { name: 'Assistent' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(rail).getByRole('tab', { name: 'Prøv tjenesten' }),
+      ),
+    );
+    button.focus();
+    fireEvent.click(button);
     await waitFor(() =>
       expect(document.activeElement).toBe(
         within(rail).getByRole('tab', { name: 'Prøv tjenesten' }),

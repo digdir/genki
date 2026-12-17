@@ -169,12 +169,15 @@ export const ServiceV3Page = ({
     highlightTimer.current = setTimeout(() => setHighlighted(''), 1000);
   }, []);
   const focusPane = useRef(false);
+  // Runs the focus effect also when the pane is already open on the same tab.
+  const [focusAsked, setFocusAsked] = useState(0);
   const opener = useRef<Element | null>(null);
   const show = useCallback(
     (next: RailPane, { focus = false }: { focus?: boolean } = {}) => {
       if (focus) {
         focusPane.current = true;
         opener.current = document.activeElement;
+        setFocusAsked((count) => count + 1);
       }
       setRun(undefined);
       setPane(next);
@@ -199,7 +202,7 @@ export const ServiceV3Page = ({
         ?.focus();
     focusPane.current = false;
     wasOpen.current = open;
-  }, [open, pane, routeId]);
+  }, [open, pane, focusAsked, routeId]);
   const close = useCallback(() => setOpen(false), [setOpen]);
   const startImprove = base.assistant.startImprove;
   const definitionRef = useRef(base.definition);
