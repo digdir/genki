@@ -122,7 +122,7 @@ const summary = {
 };
 
 const ask = async (question: string) => {
-  const field = await screen.findByRole('textbox', { name: /^(Spørsmål til|Still et spørsmål)/ });
+  const field = await screen.findByRole('textbox', { name: /^(Still et spørsmål|Spør videre)/ });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send spørsmålet' })).toBeTruthy());
   fireEvent.change(field, { target: { value: question } });
   await act(async () => {
@@ -136,7 +136,7 @@ describe('the «Dyp research» chip in the composer', () => {
   it('shows no chip when the owner has not bound research to the chat block', async () => {
     const { api } = fake();
     render(<Assistant api={api} layout={layout(false)} service="ka" tenant="digdir" />);
-    await screen.findByRole('textbox', { name: /^(Spørsmål til|Still et spørsmål)/ });
+    await screen.findByRole('textbox', { name: /^(Still et spørsmål|Spør videre)/ });
     expect(chip()).toBeNull();
   });
 
@@ -395,7 +395,7 @@ describe("a block button's mode", () => {
 
   const field = () =>
     screen.getByRole('textbox', {
-      name: /^(Spørsmål til|Still et spørsmål)/,
+      name: /^(Still et spørsmål|Spør videre)/,
     }) as HTMLTextAreaElement;
 
   it("a block's ask with a mode fills the composer and never sends by itself", async () => {

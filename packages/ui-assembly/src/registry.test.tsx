@@ -118,7 +118,7 @@ describe('the block registry', () => {
     async (template) => {
       const settled = async (layout: AssistantLayout) => {
         const { container, unmount } = draw(layout);
-        await screen.findByRole('textbox', { name: /^(Spørsmål til KA|Still et spørsmål)$/ });
+        await screen.findByRole('textbox', { name: /^(Still et spørsmål|Spør videre)$/ });
         await waitFor(() => expect(container.querySelector('[aria-busy="true"]')).toBeNull());
         await waitFor(() =>
           expect(
@@ -152,7 +152,7 @@ describe('the block registry', () => {
     expect(
       within(main).getByText('Denne verten har ingen innebygd blokk for 991825827/kart@2.'),
     ).toBeTruthy();
-    expect(within(main).getByRole('textbox', { name: 'Spørsmål til KA' })).toBeTruthy();
+    expect(within(main).getByRole('textbox', { name: 'Still et spørsmål' })).toBeTruthy();
   });
 
   it('draws a placeholder as a tool of the secondary panel for a ref this host has no component for', async () => {

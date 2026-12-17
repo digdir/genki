@@ -78,7 +78,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const ask = async (question: string) => {
-  const field = await screen.findByRole('textbox', { name: /^(Spørsmål til|Still et spørsmål)/ });
+  const field = await screen.findByRole('textbox', { name: /^(Still et spørsmål|Spør videre)/ });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send spørsmålet' })).toBeTruthy());
   fireEvent.change(field, { target: { value: question } });
   await act(async () => {

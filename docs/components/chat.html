@@ -107,8 +107,8 @@
                 the hosted assistant draws them as chips under the latest answer, in both looks (<a
                   href="answer-actions.html"
                   >Answer actions</a
-                >' <code>FollowUpChips</code>, ADR 0090). The profile's fixed list stays over the
-                field in the current look when no question was written.
+                >' <code>FollowUpChips</code>, ADR 0090). The hosted assistant no longer draws the
+                profile's fixed list over the field.
               </li>
               <li>
                 <strong>Modes</strong> (built, 6 December 2026, ADR 0091): the owner lists modes on
@@ -179,20 +179,20 @@
               </li>
               <li>
                 <code>variant</code>: <code>stacked</code>, the default, puts the field over its
-                buttons with «+» bottom left and a paper plane bottom right. The next look of
+                buttons with «+» bottom left and a paper plane bottom right. The assistant in
                 <code>ui-assembly</code> draws it on the start page, named «Still et spørsmål» with
                 «Skriv her …» in it. <code>inline</code> is the dev-chat boards' (dev-chat-ny-trad
-                and dev-chat-samtale), which the next look of <code>ui-assembly</code> draws in a
-                conversation: one row with «+» (Aksel <code>Plus</code>) to upload at the start and
-                send, an arrow up (Aksel <code>ArrowUp</code>), at the end, on a frame with a
-                shadow. Its send button is neutral and quiet until there is something to send, then
-                the action's primary button. A question longer than a line goes over the buttons in
-                full width, «+» left and send right, and the field scrolls after six lines. Inline,
-                nothing is drawn for an upload that is coming but not there.
+                and dev-chat-samtale), which <code>ui-assembly</code> draws in a conversation: one
+                row with «+» (Aksel <code>Plus</code>) to upload at the start and send, an arrow up
+                (Aksel <code>ArrowUp</code>), at the end, on a frame with a shadow. Its send button
+                is neutral and quiet until there is something to send, then the action's primary
+                button. A question longer than a line goes over the buttons in full width, «+» left
+                and send right, and the field scrolls after six lines. Inline, nothing is drawn for
+                an upload that is coming but not there.
               </li>
               <li>
                 <code>label</code>: the field's accessible name, for a host that names it itself, as
-                the next look names it «Still et spørsmål» on a new thread and «Spør videre» in a
+                the assistant names it «Still et spørsmål» on a new thread and «Spør videre» in a
                 conversation. «Spørsmål til» the assistant unless given.
               </li>
               <li>

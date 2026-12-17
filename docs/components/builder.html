@@ -303,14 +303,13 @@
               Kunnskapsassistenten's next client draws it.
             </p>
             <p>
-              A template may also set a look and options that differ from the defaults,
+              A template may also set options that differ from the defaults,
               <code>templateSetups</code>, which <code>fromTemplate</code> writes into the layout.
-              <code>knowledge-assistant-next</code> sets the look <code>next</code>, Chat's
-              <code>feedback</code> on, as Kunnskapsassistenten's next client runs. Fremgangsmåte
-              keeps the <code>standard</code> level there: in the secondary panel it is the detailed
-              tool by its place. Every template is drawn in the next look, whatever it sets (below).
-              <code>changeTemplate</code> replaces the blocks and options; the layout it gives is
-              drawn in the next look too.
+              <code>knowledge-assistant-next</code> sets Chat's <code>feedback</code> on, as
+              Kunnskapsassistenten's next client runs. Fremgangsmåte keeps the
+              <code>standard</code> level there: in the secondary panel it is the detailed tool by
+              its place. Every template is drawn in the one look there is (below).
+              <code>changeTemplate</code> replaces the blocks and keeps the profile.
             </p>
             <div class="table-wrap">
               <table>
@@ -420,18 +419,15 @@
                 <code>{id}</code> where the number goes) and <code>about</code>. It holds no
                 functions: the reader, the profile menu, the sign-out, the family of services and
                 <code>documentUrl</code> stay in the host's code, and a field's integers are the
-                dataset's. <code>withProfile</code> sets or clears it; a change of template, look or
+                dataset's. <code>withProfile</code> sets or clears it; a change of template or
                 blocks keeps it. The assembly fills it in with the host's own profile, which wins
                 where it says something (<a href="ui-assembly.html">UI assembly</a>).
               </li>
               <li>
-                <code>look</code> is <code>current</code> or <code>next</code>, and a stored layout
-                may hold either. Every layout is drawn in the next look, the one genki runs:
-                <code>lookOf</code> and <code>templateLook</code> give <code>next</code> whatever
-                the layout or its template says, so a layout stored with <code>current</code> opens
-                in the next look too. <code>withLook</code> changes it, and every other change to
-                the blocks and their options keeps it. <code>lookKey</code> gives a look's name in
-                the catalogue's words, «Nåværende utseende» and «Nytt utseende».
+                <code>look</code>, <code>current</code> or <code>next</code>, is only read: a layout
+                stored with it still opens, and every layout is drawn in the one look there is.
+                Nothing writes it, and <code>changeTemplate</code> drops it. <code>lookOf</code> is
+                deprecated and always gives <code>next</code>.
               </li>
               <li>
                 <code>BuilderState</code> adds the builder's screen state: <code>chosen</code>,

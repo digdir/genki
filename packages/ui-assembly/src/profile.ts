@@ -23,7 +23,7 @@ export type { DocumentIdPattern, YearBounds } from '@genai/ui-blocks';
 export interface FieldSpec {
   id: string;
   label: string;
-  /** The field's name over its row in the next look's filter, singular: «Dokumenttype». */
+  /** The field's name over its row in the filter, singular: «Dokumenttype». */
   heading?: string | undefined;
   kind?: FieldKind | undefined;
   /** For a field of `kind: 'year'`, the years it offers. Without it, 1900 up to this year. */
@@ -63,14 +63,13 @@ export interface AssistantProfile {
   /** Per collection, by its key. */
   corpora?: Readonly<Record<string, CorpusProfile>> | undefined;
   /**
-   * Who the reader is: «Innlogget som» under the threads, or in the template's next look the name
-   * on the profile button at the primary panel's foot, which opens the profile menu.
+   * Who the reader is: the name on the profile button at the primary panel's foot, which opens the profile menu.
    */
   signedInAs?: string | undefined;
-  /** The reader's organisation, under their name at the top of the profile menu (next look). */
+  /** The reader's organisation, under their name at the top of the profile menu. */
   organisation?: string | undefined;
   /**
-   * The host's pages in the profile menu (next look), each a link or an action, after
+   * The host's pages in the profile menu, each a link or an action, after
    * «Innstillinger». One not given is not drawn, and «Endringslogg» has its dot only when `news`
    * says something is new. `extra` holds the host's own entries, in its words, before «Logg ut».
    */

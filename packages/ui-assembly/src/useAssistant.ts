@@ -29,7 +29,6 @@ import {
   fileType,
   serviceOf,
   settingsOf,
-  lookOf,
   targetPosition,
   zoneOf,
   zonesOf,
@@ -366,7 +365,7 @@ const readSelection = (stored: unknown): FilterSelection => {
 };
 
 /**
- * Each thread's kept filter (the next look), as `readSelection` reads one. A Map, since a thread's
+ * Each thread's kept filter, as `readSelection` reads one. A Map, since a thread's
  * id comes from the address, and an id such as `constructor` must not read an object's own.
  */
 const readThreadFilters = (stored: unknown): ReadonlyMap<string, FilterSelection> => {
@@ -1221,12 +1220,10 @@ export const useAssistant = ({
     };
   }, [api, filterOn, corpusKey]);
 
-  // In the next look the filter belongs to the thread («9 · Filtrering», choices 1 to 3): the filter
-  // of each thread's last question asked here is kept, and opening the thread brings it back.
-  // genki keeps no filter with a turn, so a thread asked elsewhere leaves the filter as it is.
-  const look = lookOf(layout);
-  const threadFiltersOn = look === 'next' && filterOn;
-
+  // The filter belongs to the thread («9 · Filtrering», choices 1 to 3): the filter of each
+  // thread's last question asked here is kept, and opening the thread brings it back. genki keeps
+  // no filter with a turn, so a thread asked elsewhere leaves the filter as it is.
+  //
   // The filter is kept as kunnskapsassistenten keeps it: a field whose values are not all strings
   // is dropped.
   const [chosenSelection, setSelection] = useStoredValue<FilterSelection>(
@@ -1234,8 +1231,8 @@ export const useAssistant = ({
     'filter',
     readSelection,
     undefined,
-    // The next look's new thread starts with no filter, as «Ny tråd» does.
-    threadFiltersOn && !currentId,
+    // A new thread starts with no filter, as «Ny tråd» does.
+    filterOn && !currentId,
   );
   // Without Filter, nothing narrows the question: the setup's collection as a whole.
   const selection = filterOn ? chosenSelection : {};
@@ -1252,12 +1249,12 @@ export const useAssistant = ({
     keptFilters.current = threadFilters;
   }, [threadFilters]);
   const keepFilter = (thread: string, asked: FilterSelection) => {
-    if (!threadFiltersOn) return;
+    if (!filterOn) return;
     keptFilters.current = new Map(keptFilters.current).set(thread, asked);
     setThreadFilters(keptFilters.current);
   };
   useEffect(() => {
-    if (!threadFiltersOn || !currentId) return;
+    if (!filterOn || !currentId) return;
     const kept = threadFilters.get(currentId);
     // Kept as asked, so a field with every value chosen is empty there and means the same.
     const asked = narrowing(chosenSelection, facets ?? baseFacets);
@@ -1266,7 +1263,7 @@ export const useAssistant = ({
     else if (!sameSelection(kept, chosenSelection) && !sameSelection(kept, asked))
       setSelection(kept);
     // Only when another thread opens: a change made in the thread stays.
-  }, [currentId, threadFiltersOn]);
+  }, [currentId, filterOn]);
   const [facets, setFacets] = useState<FilterField[]>();
   const [baseFacets, setBaseFacets] = useState<FilterField[]>();
   const [facetsFailed, setFacetsFailed] = useState<boolean | string>(false);
@@ -1874,14 +1871,14 @@ export const useAssistant = ({
   };
 
   // ── The conversation as the blocks take it ──
-  const filterInApproach = threadFiltersOn && approachOn;
+  const filterInApproach = filterOn && approachOn;
   const conversation = useMemo<ConversationTurn[]>(
     () =>
       namedTurns.flatMap((turn): ConversationTurn[] => {
         const scopeOf = (): { scope?: ConversationScope } => {
           const asked = turn.scope?.corpus ?? threadCorpus;
           const other = asked && asked !== corpusKey ? corpusLabel(asked) : undefined;
-          // The next look says the filter inside «Fremgangsmåte», not under the answer.
+          // The filter is said inside «Fremgangsmåte», not under the answer.
           const narrowedTo = filterInApproach ? [] : (turn.scope?.narrowedTo ?? []);
           if (!other && narrowedTo.length === 0) return {};
           return { scope: { narrowedTo, ...(other ? { corpus: other } : {}) } };
@@ -1950,7 +1947,7 @@ export const useAssistant = ({
     view === 'notfound'
       ? t('assembly.threadNotFoundTitle')
       : named || shortTitle(firstQuestion) || t('threads.newThread');
-  // The thread's title as the page names it: the tab, and the next look's `h1`.
+  // The thread's title as the page names it: the tab, and the main card's `h1`.
   const threadTitle = repeatsQuestion ? shortTitle(cutFromQuestion ? asked : heading) : heading;
   useLayoutEffect(() => {
     if (!threadInUrl) return;
@@ -2205,8 +2202,6 @@ export const useAssistant = ({
   return {
     // what is placed
     layout,
-    // The layout's look: `next` draws the dev boards' frame, titles and profile menu.
-    look,
     facts,
     modelsFailed,
     // From a failed `/v1/models` until the rows come: the failure's region stays drawn while it is
@@ -2482,8 +2477,6 @@ export const useAssistant = ({
         }
       : undefined,
     currentId,
-    named,
-    repeatsQuestion,
     threadTitle,
     leave,
     urlThreads,

@@ -1,22 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { blockSpec, looks, zones } from './catalogue.js';
-import {
-  blocksIn,
-  layoutProblems,
-  lookOf,
-  optionInForce,
-  placedAt,
-  settingsOf,
-  templateLook,
-  turnOff,
-  withLook,
-} from './layout.js';
-import { en, nb } from '../i18n.js';
+import { blockSpec, zones } from './catalogue.js';
+import { blocksIn, layoutProblems, lookOf, optionInForce, placedAt, settingsOf } from './layout.js';
 import {
   changeTemplate,
   fromTemplate,
   listedTemplateIds,
-  lookKey,
   templateIds,
   templates,
   templateSetups,
@@ -80,12 +68,11 @@ describe('the templates', () => {
     ]);
   });
 
-  it('draw every template in the next look, the one genki runs', () => {
+  it('store no look in a layout from any template, and draw each in the one look', () => {
     for (const id of templateIds) {
-      expect(templateLook(id), id).toBe('next');
+      expect(fromTemplate(id).layout, id).not.toHaveProperty('look');
       expect(lookOf(fromTemplate(id).layout), id).toBe('next');
     }
-    expect(templateLook(undefined)).toBe('next');
   });
 
   it('list only blocks that are built, so no template shows one as coming', () => {
@@ -130,23 +117,12 @@ describe('the templates', () => {
       }
   });
 
-  it('take the look of a template that sets one, whatever look the layout had', () => {
-    const current = withLook(fromTemplate('chat-only'), 'current');
-    expect(lookOf(changeTemplate(current, 'knowledge-assistant-next').layout)).toBe('next');
-  });
-
-  it('draw a layout stored with the classic look in the next look', () => {
-    const stored = withLook(fromTemplate('knowledge-assistant-next'), 'current');
-    expect(stored.layout.look).toBe('current');
-    expect(lookOf(stored.layout)).toBe('next');
-    expect(lookOf(turnOff(stored, 'sources').layout)).toBe('next');
-  });
-
-  it('name every look in both languages', () => {
-    for (const look of looks) {
-      const name = lookKey(look).slice('builder.'.length);
-      expect(name in nb.builder && name in en.builder, look).toBe(true);
-    }
+  it('replace the layout with the chosen template’s, and drop a look the layout stored', () => {
+    const stored = fromTemplate('chat-only');
+    const classic = { ...stored, layout: { ...stored.layout, look: 'current' as const } };
+    const changed = changeTemplate(classic, 'sources-only');
+    expect(changed).toEqual(fromTemplate('sources-only'));
+    expect(changed.layout).not.toHaveProperty('look');
   });
 
   it('put Approach in the secondary panel in «Bare fremgangsmåte»', () => {

@@ -98,14 +98,4 @@ describe('the thread list in kunnskapsassistenten’s next look', () => {
     expect(within(nav).getByRole('link', { name: 'En gammel tråd' })).toBeTruthy();
     expect(within(nav).queryByRole('button', { name: 'Tråder' })).toBeNull();
   });
-
-  it('leaves «Kunnskapsassistenten» its own list: the search, the way to the filter, the links', async () => {
-    draw('knowledge-assistant');
-    fireEvent.click(await screen.findByRole('button', { name: /Tråder/ }));
-    const nav = screen.getByRole('navigation', { name: 'Tråder og filter' });
-    await within(nav).findByRole('link', { name: 'En gammel tråd' });
-    expect(list()?.hasAttribute('data-variant')).toBe(false);
-    expect(within(nav).getByRole('searchbox', { name: 'Søk i tråder' })).toBeTruthy();
-    expect(within(nav).getByRole('button', { name: 'Filtrer dokumenter' })).toBeTruthy();
-  });
 });

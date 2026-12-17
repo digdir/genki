@@ -328,7 +328,6 @@ const Frame = ({
               block={ctx.builtIn}
               zone={ctx.detail.zones[0] ?? 'main'}
               settings={{}}
-              look="current"
               state={state}
               looks={looksOf(ctx.definition)}
             />

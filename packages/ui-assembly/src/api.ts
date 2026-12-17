@@ -83,7 +83,7 @@ export interface Turn {
     | {
         narrowedTo: readonly string[];
         corpus?: string | undefined;
-        /** The filter it was asked with, as the question narrowed it (the next look). */
+        /** The filter it was asked with, as the question narrowed it */
         selection?: FilterSelection | undefined;
         /** How many documents that filter read from, counted from the facets. */
         documents?: number | undefined;

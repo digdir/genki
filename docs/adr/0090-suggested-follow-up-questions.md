@@ -15,7 +15,7 @@ An answer that ends with «Er det noe annet jeg kan hjelpe deg med?» leaves the
 - **Opt-in twice.** The owner turns Chat's `followUps` on in the layout (`spec.interface.layout`, default off), which compiles to `followUps: true` in the capability's config. The caller asks per turn with `genai_follow_ups: true`, which `/v1` passes as server-set steering (`TurnSteering.followUps`), like a plan. Without both, no call is made, so an API client that does not show them pays nothing.
 - **Skipped where they make no sense:** an answer marked `noAnswer` (not covered), an empty answer (a refusal), a clarifying question, a plan turn, an output that is not an answer, and a strategy without the model port. A plan turn is a turn whose answer is a plan card; the run the user starts from the card with `genai_plan` is an answer like any other and gets them (amended 2026-12-06; test: `suggests follow-ups after a research answer started from a plan`). An output guardrail that replaces the answer drops them with it. An answer the technique's `citations@1` guarantee holds back gets no call at all: the wrapper asks the guarantee first (`heldBackBy` in `guarantees.ts`, amended 2026-12-08). The run timeline shows the call as «Foreslo oppfølgingsspørsmål» / «Suggested follow-up questions».
 - **Their own event.** `/v1` sends `follow_ups: [..]` in a frame of its own after the answer and its sources and before `finish_reason: "stop"`, and as a top-level field of an answer that is not streamed. `@genai/client` yields a `follow-ups` event and keeps them as `followUps` on the answer.
-- **Chips under the answer in both looks.** The hosted assistant asks for them when the layout has `followUps` on, and draws `FollowUpChips` from `@genai/ui-blocks` under the latest finished answer; a chip asks its question as written. The profile's fixed list is still drawn over the field in the current look when no question was written for the answer.
+- **Chips under the answer.** The hosted assistant asks for them when the layout has `followUps` on, and draws `FollowUpChips` from `@genai/ui-blocks` under the latest finished answer; a chip asks its question as written. The profile's fixed list was drawn over the field in the classic look when no question was written for the answer; since 2026-12-17 every layout is drawn in the next look (ADR 0054), which draws no fixed list.
 
 ## Why
 
@@ -30,7 +30,7 @@ One call per answer that gets questions. With about 2,000 input tokens and at mo
 ## Consequences
 
 - A new optional model role, `followUps`, in the service schema; it is a model the service is granted, like the others.
-- Chat's `followUps` option is now off by default and offered in both looks; a current-look layout that relied on the old default to show the profile's fixed list shows it again once the owner turns the option on.
+- Chat's `followUps` option is now off by default.
 - The questions are stored with the answer's message (`followUps`), returned by the conversations API and drawn again when the thread is reopened. Tests: `stores the follow-up questions with the answer, so a reopened thread shows them`, `shows a stored answer’s follow-up questions when the thread is opened again`.
 
 ## Verified by

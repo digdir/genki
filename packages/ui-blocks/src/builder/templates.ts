@@ -1,10 +1,8 @@
 // The board's templates («Maler»). Notater, not built, is left out, so no structure shows a block
 // as «kommer».
-import { blockSpec, type BlockId, type Look, type Zone } from './catalogue.js';
+import { blockSpec, type BlockId, type Zone } from './catalogue.js';
 import {
-  lookOf,
   normalised,
-  withLook,
   withProfile,
   type AssistantLayout,
   type BlockSettings,
@@ -39,7 +37,7 @@ export const templates: Readonly<Record<TemplateId, Readonly<Record<Zone, readon
     main: ['approach', 'chat'],
     secondary: ['sources'],
   },
-  // The same blocks in the dev boards' look (`templateSetups`), built here step by step, and
+  // The same blocks with the dev boards' options (`templateSetups`), built here step by step, and
   // Dokumentvisning as kunnskapsassistenten's next client draws it.
   'knowledge-assistant-next': {
     primary: ['threads', 'filter', 'settings'],
@@ -72,22 +70,17 @@ export const templates: Readonly<Record<TemplateId, Readonly<Record<Zone, readon
   'chat-only': { primary: [], main: ['approach', 'chat'], secondary: [] },
 };
 
-/** The look a template draws, now `Look`, the layout's own setting. */
-export type TemplateLook = Look;
-
-/** What a template sets beyond its blocks: its look, and options that differ from the defaults. */
+/** What a template sets beyond its blocks: options that differ from the defaults. */
 export interface TemplateSetup {
-  look?: Look | undefined;
   settings?: Partial<Record<BlockId, BlockSettings>> | undefined;
 }
 
 /**
- * `knowledge-assistant-next` is kunnskapsassistenten's next client as it runs: the next look, with
- * feedback under each answer. Follow-ups stay off, as the catalogue's default.
+ * `knowledge-assistant-next` is kunnskapsassistenten's next client as it runs, with feedback under
+ * each answer. Follow-ups stay off, as the catalogue's default.
  */
 export const templateSetups: Readonly<Partial<Record<TemplateId, TemplateSetup>>> = {
   'knowledge-assistant-next': {
-    look: 'next',
     settings: { chat: { feedback: true } },
   },
 };
@@ -99,15 +92,11 @@ export const templateKey = (id: TemplateId) =>
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join('')}` as BuilderKey;
 
-/** The catalogue key of a look's name, for the builder's choice of look. */
-export const lookKey = (look: Look) =>
-  `builder.look${look.charAt(0).toUpperCase()}${look.slice(1)}` as BuilderKey;
-
 /**
- * The template as a builder state: the blocks that are built, in its zones, with its look and
- * options (`templateSetups`). `offered` leaves out the blocks the service cannot back, as the
- * builder does. Choosing a template replaces the layout, «Å bytte mal erstatter oppsettet du har
- * nå»; `changeTemplate` keeps the look.
+ * The template as a builder state: the blocks that are built, in its zones, with its options
+ * (`templateSetups`). `offered` leaves out the blocks the service cannot back, as the builder
+ * does. Choosing a template replaces the layout, «Å bytte mal erstatter oppsettet du har nå»;
+ * `changeTemplate` keeps the profile.
  */
 export const fromTemplate = (
   id: TemplateId,
@@ -125,23 +114,18 @@ export const fromTemplate = (
   const layout: AssistantLayout = normalised({
     version: 1,
     template: id,
-    ...(setup?.look ? { look: setup.look } : {}),
     zones: { primary: take('primary'), main: take('main'), secondary: take('secondary') },
   });
   return { layout, chosen: {} };
 };
 
 /**
- * Another template chosen in the builder: its blocks and options replace the layout's, the look
- * stays the one the layout had, unless the template sets its own, and the profile stays: it is the
- * service's words, not the template's.
+ * Another template chosen in the builder: its blocks and options replace the layout's, and the
+ * profile stays: it is the service's words, not the template's. A look the layout stored is not
+ * carried over; there is one look.
  */
 export const changeTemplate = (
   state: BuilderState,
   id: TemplateId,
   offered?: (block: BlockId) => boolean,
-): BuilderState => {
-  const chosen = withProfile(fromTemplate(id, offered), state.layout.profile);
-  const look = templateSetups[id]?.look ?? lookOf(state.layout);
-  return look === lookOf(chosen.layout) ? chosen : withLook(chosen, look);
-};
+): BuilderState => withProfile(fromTemplate(id, offered), state.layout.profile);

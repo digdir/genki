@@ -19,7 +19,6 @@ import {
   toolMode,
   turnOff,
   turnOn,
-  withLook,
   withSetting,
   zoneOf,
   zonesOf,
@@ -268,12 +267,11 @@ describe('the options on a block', () => {
     expect(optionInForce(chat.layout, 'chat', 'attachments')).toBe(false);
   });
 
-  it('puts follow-ups in force only when the owner turns them on, in either look', () => {
+  it('puts follow-ups in force only when the owner turns them on', () => {
     const chat = turnOn(empty, 'chat');
     expect(optionInForce(chat.layout, 'chat', 'followUps')).toBe(false);
     const on = withSetting(chat, 'chat', 'followUps', true);
     expect(optionInForce(on.layout, 'chat', 'followUps')).toBe(true);
-    expect(optionInForce(withLook(on, 'next').layout, 'chat', 'followUps')).toBe(true);
   });
 });
 
@@ -283,17 +281,21 @@ describe('the look of a layout', () => {
     expect(lookOf({ ...emptyLayout, template: 'knowledge-assistant' })).toBe('next');
     expect(lookOf({ ...emptyLayout, template: 'knowledge-assistant-next' })).toBe('next');
     expect(lookOf({ ...emptyLayout, template: 'chat-only', look: 'current' })).toBe('next');
+    expect(lookOf({ ...emptyLayout, look: 'next' })).toBe('next');
   });
 
-  it('keeps the look through every change to the blocks and their options', () => {
-    let state = withLook(empty, 'next');
-    state = on(state, 'chat', 'sources', 'filter');
-    state = moveTo(state, 'filter', 'main');
-    state = turnOff(state, 'sources');
-    state = withSetting(state, 'chat', 'copy', false);
-    state = fitService(state, (id) => id !== 'filter').state;
-    expect(state.layout.look).toBe('next');
-    expect(normalised(state.layout).look).toBe('next');
+  it('still reads a stored layout with the classic look, and keeps its blocks through changes', () => {
+    const stored: unknown = {
+      ...emptyLayout,
+      template: 'knowledge-assistant',
+      look: 'current',
+      zones: { primary: [{ block: 'threads' }], main: [{ block: 'chat' }], secondary: [] },
+    };
+    expect(isAssistantLayout(stored)).toBe(true);
+    if (!isAssistantLayout(stored)) return;
+    const state = turnOn({ layout: stored, chosen: {} }, 'sources');
+    expect(blocksIn(state.layout, 'secondary')).toEqual(['sources']);
+    expect(lookOf(state.layout)).toBe('next');
   });
 
   it('reads a stored layout with a known look, and refuses one with a look it does not know', () => {

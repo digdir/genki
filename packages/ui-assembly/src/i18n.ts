@@ -27,11 +27,11 @@ const nbAssembly = defineNamespace({
     'Viser stegene genki sendte under Fremgangsmåte, slik de kom. For dem som utvikler tjenesten.',
   stripChange: 'Endre',
   stripClose: 'Lukk',
-  // The next look's filter panel beside the threads, as dev-filter-panel names its region.
+  // The filter panel beside the threads, as dev-filter-panel names its region.
   filterForThread: 'Filter for tråden',
-  // The next look's secondary panel, as the dev-verktoy boards name it: «Skjul verktøypanelet».
+  // The secondary panel, as the dev-verktoy boards name it: «Skjul verktøypanelet».
   toolsPanel: 'Verktøypanelet',
-  // The next look's question field, on a new thread and in a conversation.
+  // The question field, on a new thread and in a conversation.
   fieldStart: 'Still et spørsmål',
   fieldStartPlaceholder: 'Skriv her …',
   fieldFollowUp: 'Spør videre',

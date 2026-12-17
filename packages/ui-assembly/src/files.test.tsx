@@ -2,7 +2,7 @@
 // Files for a conversation (#1170): «+» on the field when the service takes files, the files' names
 // under the question they were sent with, and the files searched under the answer.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { fromTemplate, turnOn, withLook, type ModelRow } from '@genai/ui-blocks';
+import { fromTemplate, turnOn, type ModelRow } from '@genai/ui-blocks';
 import type { StreamEvent } from '@genai/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AskParams, AssistantApi, Turn } from './api.js';
@@ -89,7 +89,7 @@ const fakeApi = ({
   return { api, asked };
 };
 
-const nextLook = () => withLook(fromTemplate('chat-only'), 'next').layout;
+const nextLook = () => fromTemplate('chat-only').layout;
 
 const draw = (api: AssistantApi, layout = nextLook(), threadInUrl = false) =>
   render(
@@ -197,7 +197,7 @@ describe('files for a conversation', () => {
       ],
     });
     history.replaceState(null, '', '/?t=t-1');
-    draw(again.api, withLook(turnOn(fromTemplate('chat-only'), 'threads'), 'next').layout, true);
+    draw(again.api, turnOn(fromTemplate('chat-only'), 'threads').layout, true);
     expect(await screen.findByText('Med vedlegg: rapport.pdf')).toBeTruthy();
   });
 

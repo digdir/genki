@@ -243,21 +243,6 @@ describe('memory in the hosted assistant', () => {
     expect(screen.queryByRole('switch', { name: 'Husk ting fra tidligere tråder' })).toBeNull();
   });
 
-  it('shows «Om deg» in the current look too, and saves edits for the service', async () => {
-    const { api, memory } = fakes();
-    draw(api, '/#innstillinger', fromTemplate('knowledge-assistant').layout);
-    expect(await screen.findByRole('heading', { name: 'Om deg' })).toBeTruthy();
-    const role = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Rolle' });
-    fireEvent.change(role, { target: { value: 'Seniorrådgiver' } });
-    await waitFor(() =>
-      expect(memory.saveAbout).toHaveBeenLastCalledWith(
-        'ka',
-        expect.objectContaining({ role: 'Seniorrådgiver' }),
-      ),
-    );
-    expect(screen.getByText('Jobber med datadeling i kommunene')).toBeTruthy();
-  });
-
   it('«Personvern og data» says what is remembered, for how long, and offers «Glem alt»', async () => {
     const { api, memory } = fakes(true, { ...view(), retentionDays: 180 });
     draw(api, '/#innstillinger');

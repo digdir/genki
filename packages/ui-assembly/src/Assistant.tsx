@@ -31,7 +31,6 @@ import {
   Shell,
   ShellProfile,
   ShellTools,
-  SignedIn,
   Sources,
   Suggestions,
   Threads,
@@ -68,7 +67,7 @@ import {
 } from '@genai/ui-blocks/seasonal';
 import type { BuiltInLooks } from '@genai/contracts/block-looks';
 import type { TemplateSlotFills } from '@genai/contracts/block-template';
-import { ArrowLeftIcon, FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
+import { FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
   lazy,
   startTransition,
@@ -104,7 +103,6 @@ import {
 import { useAssistant, type AssistantOptions, type AssistantState } from './useAssistant.js';
 
 const settingsPages = () => import('./settings-pages.js');
-const Settings = lazy(async () => ({ default: (await settingsPages()).Settings }));
 const SettingsAboutYou = lazy(async () => ({ default: (await settingsPages()).SettingsAboutYou }));
 const SettingsBeta = lazy(async () => ({ default: (await settingsPages()).SettingsBeta }));
 const SettingsGeneral = lazy(async () => ({ default: (await settingsPages()).SettingsGeneral }));
@@ -118,20 +116,20 @@ const ProjectList = lazy(async () => ({ default: (await projectPages()).ProjectL
 const ProjectPage = lazy(async () => ({ default: (await projectPages()).ProjectPage }));
 const VariantPicker = lazy(() => import('./variant-picker.js'));
 
-// The next look's field in a conversation is one line until the question grows (dev-chat-samtale).
+// The field in a conversation is one line until the question grows (dev-chat-samtale).
 const oneLineField = {
   '--genai-composer-field-min-block-size-floor': '0px',
   '--genai-composer-field-min-block-size': '0px',
 } as CSSProperties;
 
 // The cards frame's ground, the shell's, under the docked field: it fades into the card, not the
-// page (the next look).
+// page.
 const cardGround = {
   '--genai-composer-sticky-background':
     'var(--genai-shell-card-background, var(--ds-color-neutral-surface-default))',
 } as CSSProperties;
 
-// The next look's «Kilder» heads are brand3's light blue, the board's (dev-kilder-hoyre), with the
+// The «Kilder» heads are brand3's light blue, the board's (dev-kilder-hoyre), with the
 // titles in the text's own grey, not in brand3's blue.
 const sourcesTool = {
   '--genai-sources-head-color': 'var(--ds-color-neutral-text-default)',
@@ -139,13 +137,13 @@ const sourcesTool = {
   inlineSize: '100%',
 } as CSSProperties;
 
-// The next look's filter beside the threads: 312 wide, down to 280, a field's ticks in one column.
+// The filter beside the threads: 312 wide, down to 280, a field's ticks in one column.
 const oneColumnTicks = {
   '--genai-filter-checkboxes-columns': '1',
   inlineSize: '100%',
 } as CSSProperties;
 
-// The next look's threads and its settings menu: 252 wide, the board's 220 and a size-8 more so
+// The threads and the settings menu: 252 wide, the board's 220 and a size-8 more so
 // a title and a page's line fit; the threads at most 400 (kunnskapsassistenten#263, #264).
 const nextSideWidth = 252;
 const nextToolsWidth = 482;
@@ -162,7 +160,7 @@ export interface ShellSizes {
   mainMaxWidth?: number | undefined;
 }
 
-// The next look's footnote marks at 16 px (dev-kilder-hoyre), and the question a lighter grey.
+// The footnote marks at 16 px (dev-kilder-hoyre), and the question a lighter grey.
 const nextFootnotes = {
   '--genai-answer-footnote-size': 'var(--ds-size-4)',
   '--genai-conversation-question-background': 'var(--ds-color-neutral-background-tinted)',
@@ -321,8 +319,8 @@ const AnswerRow = ({
                 sources: turn.sources,
                 markers: turn.markers,
                 locale: t.locale,
-                documentFootnotes: a.look === 'next',
-                numberEachFootnote: a.look === 'next',
+                documentFootnotes: true,
+                numberEachFootnote: true,
                 format: 'markdown',
               });
               void copy(text, { kind: 'answer', sources });
@@ -358,7 +356,7 @@ const AnswerRow = ({
       }}
       feedbackStatus={status}
       {...(a.assistantName ? { serviceName: a.assistantName } : {})}
-      feedbackForm={a.look === 'next' ? 'dialog' : 'inline'}
+      feedbackForm="dialog"
       actions={search}
     />
   );
@@ -381,11 +379,10 @@ const approachOf = (
   const tool = place === 'tool';
   const steps = stepsOf(approach, busy, t.locale, tool);
   if (steps.length === 0) return null;
-  // The next look's card and every tool say the filter (dev-filter-panel; «9 · Filtrering» B):
-  // the totals and «filteret er endret» when folded, what the answer read from when open. Only for
-  // a question asked here, since genki keeps no filter with a turn.
-  const next = a.look === 'next';
-  const asked = next || tool ? turn.scope?.selection : undefined;
+  // The card and every tool say the filter (dev-filter-panel; «9 · Filtrering» B): the totals and
+  // «filteret er endret» when folded, what the answer read from when open. Only for a question
+  // asked here, since genki keeps no filter with a turn.
+  const asked = turn.scope?.selection;
   const before = a.turns
     .slice(0, a.turns.indexOf(turn))
     .reverse()
@@ -401,8 +398,8 @@ const approachOf = (
     ) : asked && count !== undefined ? (
       <FilterRead selection={{}} count={count} />
     ) : undefined;
-  // The next look's card is the dev boards': the filter the answer built on, then the process.
-  const card = next && !tool;
+  // The card is the dev boards': the filter the answer built on, then the process.
+  const card = !tool;
   return (
     <>
       <Approach
@@ -411,7 +408,7 @@ const approachOf = (
         startedAt={approach.startedAt}
         {...(approach.finishedAt ? { finishedAt: approach.finishedAt } : {})}
         {...(used === undefined || card ? {} : { used })}
-        {...(card ? { variant: 'sections' as const } : next ? { variant: 'list' as const } : {})}
+        variant={card ? 'sections' : 'list'}
         {...(card && asked
           ? {
               filter: (
@@ -572,13 +569,8 @@ const AssistantLayout = ({
     </BlockHostContext.Provider>
   );
   const name = a.assistantName;
-  // The dev boards' look, the layout's `next`: cards, every panel titled, the thread's title as
-  // the `h1`, and the reader at the primary panel's foot with the profile menu.
-  const next = a.look === 'next';
-  // The reader's profile menu: always in the next look. In the classic one too when the host has
-  // entries of its own for it, or signs out and there is no thread list to name the reader under.
-  const readerMenu =
-    next || !!a.profile?.menu?.extra?.length || (!threadsOn && !!a.profile?.signOut);
+  // The dev boards' look: cards, every panel titled, the thread's title as the `h1`, and the
+  // reader at the primary panel's foot with the profile menu.
   // The document stands where the conversation was, with Dokumentvisning beside Chat in «Innhold».
   const chatHidden = a.documentOverChat && !!a.openDoc;
 
@@ -594,49 +586,36 @@ const AssistantLayout = ({
     else if (documentOn) a.openDocument(turn.id, target, 'answer');
   };
 
-  // The primary panel holds Tråder and Filter as two views, as kunnskapsassistenten does, and a
-  // first visit lands on the filter. The next look lands on «Tråder», as its boards draw it.
-  const [primaryView, setPrimaryView] = useState<'threads' | 'filters'>(
-    next ? 'threads' : 'filters',
-  );
-  const [switchedView, setSwitchedView] = useState(false);
   const [filterPin, setFilterPin] = useState<HTMLDivElement | null>(null);
   // The secondary panel's pinned region, where its tools' switcher stays while a tool scrolls. The
   // shell pads the panel's region as tall as it from the moment the panel opens, and hands its
   // tools that height as `--uib-shell-pinned-block-size`.
   const [toolsPin, setToolsPin] = useState<HTMLDivElement | null>(null);
-  const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (switchedView && primaryView === 'filters') back.current?.focus();
-  }, [switchedView, primaryView]);
   // The strip in the main column opens the filter under it with «Endre».
   const [stripOpen, setStripOpen] = useState(false);
-  // The next look's «Innstillinger»: the page of it on screen, Generelt from the profile menu.
+  // «Innstillinger»: the page of it on screen, Generelt from the profile menu.
   const [settingsView, setSettingsView] = useState<SettingsPageId>('general');
 
   // kunnskapsassistenten's trials, where the profile offers them and the reader turned them on.
   const filtersBeside = a.flags.has('filters-right-panel') && filterZone === 'primary';
-  // The next look draws the filter as its own panel beside the threads, in their card
-  // (dev-filter-panel; «9 · Filtrering» A), not as a second view of the same panel.
-  const filterPanel = next && threadsOn && filterZone === 'primary' && !filtersBeside;
+  // The filter is its own panel beside the threads, in their card (dev-filter-panel; «9 ·
+  // Filtrering» A), not as a second view of the same panel.
+  const filterPanel = threadsOn && filterZone === 'primary' && !filtersBeside;
   const sideWidth = shellSizes.primaryWidth ?? nextSideWidth;
   const threadsWidth = {
     width: sideWidth,
     minWidth: sideWidth,
     maxWidth: Math.max(400, sideWidth),
   };
-  const sizedSide = next || shellSizes.primaryWidth !== undefined;
-  const toolsWidth = shellSizes.secondaryWidth ?? (next ? nextToolsWidth : undefined);
+  const toolsWidth = shellSizes.secondaryWidth ?? nextToolsWidth;
   const mainSize = {
     ...(filterPanel ? { minWidth: 600 } : {}),
     ...(shellSizes.mainMinWidth === undefined ? {} : { minWidth: shellSizes.mainMinWidth }),
     ...(shellSizes.mainMaxWidth === undefined ? {} : { maxWidth: shellSizes.mainMaxWidth }),
   };
-  const twoViews = threadsOn && filterZone === 'primary' && !filtersBeside && !filterPanel;
 
   const [atEnd, setAtEnd] = useState(true);
   const start = a.view === 'new' || (a.view === 'ready' && a.turns.length === 0);
-  const lastAnswer = a.turns.at(-1)?.answer;
 
   // The skip link goes to the field's id, so it has a target (axe `region`). Read again only when
   // the field may be another: on the other page, in another zone, or back from a missing thread.
@@ -664,15 +643,12 @@ const AssistantLayout = ({
     });
   }, [a.working, a.fieldRef]);
 
-  // The page's one `h1`, the assistant's name, before everything else on it (WCAG 1.3.1, 2.4.6).
-  // Chat alone in the main column draws it, as kunnskapsassistenten does; otherwise the column.
-  // In the next look the `h1` is the thread's title, at the top of the main card (`mainTitle`).
-  // In a host's preview the page and its `h1` are the host's.
+  // The page's one `h1` is the thread's title, at the top of the main card (`mainTitle`). In a
+  // host's preview the page and its `h1` are the host's.
   const framed = frameWidth !== undefined;
-  const pageHeading = next || framed ? null : <h1 className="ds-sr-only">{name}</h1>;
 
   // ── Chat ──
-  const chat = (inPanel: boolean, titled: boolean) => {
+  const chat = (inPanel: boolean) => {
     let middle;
     if (a.view === 'notfound') {
       middle = (
@@ -717,12 +693,11 @@ const AssistantLayout = ({
           onFetchAgain={a.fetchAgain}
           assistantName={name}
           answerColor="neutral"
-          // The next look's answer has no card and no name; the question is a neutral grey.
-          {...(next
-            ? { answerVariant: 'plain' as const, answerLabel: false, questionColor: 'neutral' }
-            : {})}
-          // The next look names the thread once, in the main card's `h1`.
-          {...(a.named && !next ? { title: a.named, titleRepeatsQuestion: a.repeatsQuestion } : {})}
+          // The answer has no card and no name; the question is a neutral grey. The thread is
+          // named once, in the main card's `h1`.
+          answerVariant="plain"
+          answerLabel={false}
+          questionColor="neutral"
           target={a.answerTarget}
           header={(turn) =>
             turn.kind === 'answer' && approachCard && chatZone === 'main'
@@ -741,20 +716,16 @@ const AssistantLayout = ({
                   follow(turn, target, { turnId: turn.id, document: target });
                 },
                 sourcesUsed: true,
-                ...(next
+                documentFootnotes: true,
+                numberEachFootnote: true,
+                ...(a.option('chat', 'copy')
                   ? {
-                      documentFootnotes: true,
-                      numberEachFootnote: true,
-                      ...(a.option('chat', 'copy')
-                        ? {
-                            onCopyReferences: (_turn: ConversationAnswer, markdown: string) =>
-                              navigator.clipboard.writeText(markdown),
-                          }
-                        : {}),
-                      ...(a.tool === 'sources' && a.active && a.shownFootnote !== undefined
-                        ? { shownFootnote: { turnId: a.active.id, citation: a.shownFootnote } }
-                        : {}),
+                      onCopyReferences: (_turn: ConversationAnswer, markdown: string) =>
+                        navigator.clipboard.writeText(markdown),
                     }
+                  : {}),
+                ...(a.tool === 'sources' && a.active && a.shownFootnote !== undefined
+                  ? { shownFootnote: { turnId: a.active.id, citation: a.shownFootnote } }
                   : {}),
               }
             : {})}
@@ -793,25 +764,19 @@ const AssistantLayout = ({
       );
     }
     const suggestions = a.option('chat', 'suggestions') ? (a.profile?.suggestions ?? []) : [];
-    const followUps = a.option('chat', 'followUps') && !next ? a.profile?.followUps : undefined;
     const disclaimer = a.option('chat', 'disclaimer');
     return (
       <div
         className="uia-chat"
         data-start={start || undefined}
         data-in-panel={inPanel || undefined}
-        // In the next look the docked field stands on the main card's ground, not the page's.
-        style={
-          next
-            ? {
-                ...nextFootnotes,
-                ...(inPanel ? {} : cardGround),
-                ...(start ? {} : oneLineField),
-              }
-            : undefined
-        }
+        // The docked field stands on the main card's ground, not the page's.
+        style={{
+          ...nextFootnotes,
+          ...(inPanel ? {} : cardGround),
+          ...(start ? {} : oneLineField),
+        }}
       >
-        {titled ? pageHeading : null}
         {a.finished ? (
           <Alert data-color="success" data-size="sm" className="uia-finished">
             <Paragraph data-size="sm">
@@ -857,14 +822,6 @@ const AssistantLayout = ({
             onCancel={a.cancel}
             assistantName={name}
             showDisclaimer={disclaimer && !start}
-            followUps={
-              !a.working &&
-              lastAnswer?.status === 'complete' &&
-              !lastAnswer.noAnswer &&
-              !lastAnswer.followUps?.length
-                ? followUps
-                : undefined
-            }
             {...(atEnd || start || inPanel
               ? {}
               : {
@@ -891,15 +848,11 @@ const AssistantLayout = ({
             attachments={a.attachments}
             // The dev-chat boards' field, named as they name it: on the start page the big field
             // with «+» and send under it (#1170 Q13), in a conversation one row with «+» and send.
-            {...(next
-              ? {
-                  variant: start ? ('stacked' as const) : ('inline' as const),
-                  label: start ? t('assembly.fieldStart') : t('assembly.fieldFollowUp'),
-                  placeholder: start
-                    ? t('assembly.fieldStartPlaceholder')
-                    : t('assembly.fieldFollowUpPlaceholder'),
-                }
-              : {})}
+            variant={start ? 'stacked' : 'inline'}
+            label={start ? t('assembly.fieldStart') : t('assembly.fieldFollowUp')}
+            placeholder={
+              start ? t('assembly.fieldStartPlaceholder') : t('assembly.fieldFollowUpPlaceholder')
+            }
           />
         )}
         {start ? (
@@ -963,7 +916,7 @@ const AssistantLayout = ({
       onChange={a.setSelection}
       failed={a.facetsFailed}
       onRetry={a.retryFacets}
-      // In the next look the filter belongs to the thread and «filteret er endret» says a change
+      // The filter belongs to the thread and «filteret er endret» says a change
       // in the answer, so there is no note in the filter about a thread under way.
       thread={filterPanel ? undefined : a.currentId}
       {...(filterPanel ? { variant: 'panel' as const, title: false as const } : {})}
@@ -1082,66 +1035,40 @@ const AssistantLayout = ({
       onOpenThread={(thread) => a.leave(thread.id)}
       newThreadHref={a.hrefOf()}
       {...(projectsLink ? { shortcuts: projectsLink } : {})}
-      onNewThread={() => {
-        // The next look stays on «Tråder»: its filter is to get a panel of its own.
-        if (twoViews && !next) {
-          setPrimaryView('filters');
-          setSwitchedView(false);
-        }
-        a.newThread();
-      }}
+      onNewThread={() => a.newThread()}
       {...(a.renameThread ? { onRename: a.renameThread } : {})}
       {...(a.deleteThread ? { onDelete: a.deleteThread } : {})}
-      // Under the panel's title «Tråder» in the next look, which has the reader in the panel's foot.
-      {...(next ? { headingLevel: 3 as const } : {})}
-      foot={
-        a.profile?.signedInAs && !readerMenu ? (
-          <SignedIn
-            name={a.profile.signedInAs}
-            {...(a.profile.signOut
-              ? { signOutHref: a.profile.signOut.href, onSignOut: a.signOut }
-              : {})}
-          />
-        ) : undefined
-      }
-      {...(twoViews && !next
-        ? {
-            onShowFilters: () => {
-              setPrimaryView('filters');
-              setSwitchedView(true);
-            },
-            focusShowFilters: switchedView,
-          }
-        : {})}
-      // The dev-trader board's list in the next look: no search, and no way to the filter here.
-      {...(next ? { variant: 'nav' as const, search: false } : {})}
+      // Under the panel's title «Tråder», which has the reader in the panel's foot.
+      headingLevel={3}
+      // The dev-trader board's list: no search, and no way to the filter here.
+      variant="nav"
+      search={false}
     />
   );
 
-  // ── The reader with its profile menu (`readerMenu`): the profile button at the primary panel's
-  // foot, which opens the menu, «Innstillinger» first. Only with a name to show. ──
-  const profile: ShellProfileProps | undefined =
-    readerMenu && a.profile?.signedInAs
-      ? {
-          name: a.profile.signedInAs,
-          organisation: a.profile.organisation,
-          ...(settingsOn
-            ? {
-                settings: {
-                  href: a.settingsHref,
-                  onSelect: () => {
-                    setSettingsView('general');
-                    a.showSettings();
-                  },
+  // ── The reader with its profile menu: the profile button at the primary panel's foot, which
+  // opens the menu, «Innstillinger» first. Only with a name to show. ──
+  const profile: ShellProfileProps | undefined = a.profile?.signedInAs
+    ? {
+        name: a.profile.signedInAs,
+        organisation: a.profile.organisation,
+        ...(settingsOn
+          ? {
+              settings: {
+                href: a.settingsHref,
+                onSelect: () => {
+                  setSettingsView('general');
+                  a.showSettings();
                 },
-              }
-            : {}),
-          ...a.profile.menu,
-          ...(a.profile.signOut
-            ? { signOut: { href: a.profile.signOut.href, onSignOut: a.signOut } }
-            : {}),
-        }
-      : undefined;
+              },
+            }
+          : {}),
+        ...a.profile.menu,
+        ...(a.profile.signOut
+          ? { signOut: { href: a.profile.signOut.href, onSignOut: a.signOut } }
+          : {}),
+      }
+    : undefined;
   // Pinned, so the list scrolls above it and never runs under it (WCAG 2.4.11). Not on the rail.
   const profileFoot: Partial<ShellPanel> = profile
     ? { foot: <ShellProfile {...profile} />, footPinned: true }
@@ -1178,56 +1105,22 @@ const AssistantLayout = ({
         onNavigate={() => a.showSettings()}
       />
     ) : undefined;
-  // Pinned at the panel's foot, under the threads however few, as the next look's profile is.
+  // Pinned at the panel's foot, under the threads however few, as the profile is.
   const footPart: Partial<ShellPanel> = foot ? { foot, footPinned: true } : {};
 
-  // The next look's sizes: threads 252 (dev-navbar's 220 + 32), tools 482 (dev-kilder-hoyre at 1440).
-  const nextPrimary: Partial<ShellPanel> = sizedSide
-    ? { size: threadsWidth, ...profileFoot }
-    : profileFoot;
-  const threadsTitle = next ? { title: t('threads.heading') } : {};
+  // The sizes: threads 252 (dev-navbar's 220 + 32), tools 482 (dev-kilder-hoyre at 1440).
+  const nextPrimary: Partial<ShellPanel> = { size: threadsWidth, ...profileFoot };
 
   const threadsAndFilter = phrase(t, [t('threads.heading'), t('builder.filter')]);
   let primary: ShellPanel | undefined;
-  if (twoViews) {
-    primary =
-      primaryView === 'threads'
-        ? {
-            label: threadsAndFilter,
-            ...threadsTitle,
-            children: threadList,
-            ...footPart,
-            ...nextPrimary,
-          }
-        : {
-            label: threadsAndFilter,
-            head: (
-              <Button
-                ref={back}
-                variant="tertiary"
-                data-color="neutral"
-                onClick={() => {
-                  setPrimaryView('threads');
-                  setSwitchedView(true);
-                }}
-              >
-                <ArrowLeftIcon aria-hidden />
-                {t('threads.heading')}
-              </Button>
-            ),
-            pinnedRef: setFilterPin,
-            children: filter(filterPin, 2),
-            ...footPart,
-            ...nextPrimary,
-          };
-  } else if (threadsOn) {
+  if (threadsOn) {
     primary = {
       label: filterPanel ? threadsAndFilter : t('threads.heading'),
-      ...threadsTitle,
+      title: t('threads.heading'),
       children: threadList,
       ...footPart,
       ...nextPrimary,
-      ...(next ? { rail: newThreadRail } : {}),
+      rail: newThreadRail,
       // The filter's own panel in the threads' card (dev-filter-panel); resizing changes the threads only.
       ...(filterPanel
         ? {
@@ -1295,9 +1188,9 @@ const AssistantLayout = ({
       : { label: t('assembly.unavailableBlock'), children: placeholders };
   }
 
-  // ── The next look's «Innstillinger» (dev-innstillinger-1 to -4): the primary panel turns into
-  // the settings menu, each page stands in the main card, and there is no secondary panel. ──
-  const nextSettings = next && a.page === 'settings' && settingsOn;
+  // ── «Innstillinger» (dev-innstillinger-1 to -4): the primary panel turns into the settings
+  // menu, each page stands in the main card, and there is no secondary panel. ──
+  const settingsPage = a.page === 'settings' && settingsOn;
   const experimentRows = a.experiments.map((experiment) => ({
     ...experiment,
     on: a.flags.has(experiment.id),
@@ -1310,7 +1203,7 @@ const AssistantLayout = ({
       ? { colorScheme: { value: a.colorScheme, onChange: a.onColorSchemeChange } }
       : {}),
   };
-  if (nextSettings)
+  if (settingsPage)
     primary = {
       label: t('shell.profileSettings'),
       title: t('shell.profileSettings'),
@@ -1340,7 +1233,7 @@ const AssistantLayout = ({
     };
 
   // ── The secondary panel's tools, in the catalogue's order ──
-  // The next look's «Kilder» tool (dev-kilder-hoyre): its search and caption, the documents' light
+  // The «Kilder» tool (dev-kilder-hoyre): its search and caption, the documents' light
   // blue heads with their titles in the text's grey, and no disclaimer, answer pager or ids, which
   // the board does not draw. The answer it shows follows the footnote or the latest answer.
   const sourcesBlock = (titled: boolean) => (
@@ -1359,37 +1252,29 @@ const AssistantLayout = ({
       onShowUse={a.footnotes ? a.goToUse : undefined}
       onReturn={a.footnotes ? a.returnToAnswer : undefined}
       search={a.option('sources', 'search')}
-      {...(next
+      variant="tool"
+      headerColor="brand3"
+      disclaimer={false}
+      foldUncited
+      footnote={a.shownFootnote}
+      // A card opened in Kilder makes it the chosen tool, so its footnote is filled.
+      onFootnoteChange={(footnote: number | undefined) => {
+        a.setShownFootnote(footnote);
+        if (footnote !== undefined) a.setTool('sources');
+      }}
+      {...(documentOn
         ? {
-            variant: 'tool' as const,
-            headerColor: 'brand3',
-            disclaimer: false,
-            foldUncited: true,
-            footnote: a.shownFootnote,
-            // A card opened in Kilder makes it the chosen tool, so its footnote is filled.
-            onFootnoteChange: (footnote: number | undefined) => {
-              a.setShownFootnote(footnote);
-              if (footnote !== undefined) a.setTool('sources');
+            onOpenDocument: ({ source, excerpt }: Required<SourceSelection>) => {
+              if (!a.active) return;
+              a.openDocument(
+                a.active.id,
+                { chunkId: excerpt.chunkId, documentId: source.documentId },
+                'sources',
+              );
             },
-            ...(documentOn
-              ? {
-                  onOpenDocument: ({ source, excerpt }: Required<SourceSelection>) => {
-                    if (!a.active) return;
-                    a.openDocument(
-                      a.active.id,
-                      { chunkId: excerpt.chunkId, documentId: source.documentId },
-                      'sources',
-                    );
-                  },
-                }
-              : {}),
           }
-        : {
-            onAnswerChange: a.showAnswer,
-            disclaimer: a.option('sources', 'disclaimer'),
-            details: true,
-          })}
-      // The documents one under the panel's «Verktøy» in the next look, Kilder's own title unsaid.
+        : {})}
+      // The documents one under the panel's «Verktøy», Kilder's own title unsaid.
       headingLevel={3}
       {...(documentOn
         ? {
@@ -1417,14 +1302,11 @@ const AssistantLayout = ({
         : {})}
     />
   );
-  const sourcesView = (titled: boolean) =>
-    next ? (
-      <div className="uia-sources-tool" style={sourcesTool}>
-        {sourcesBlock(titled)}
-      </div>
-    ) : (
-      sourcesBlock(titled)
-    );
+  const sourcesView = (titled: boolean) => (
+    <div className="uia-sources-tool" style={sourcesTool}>
+      {sourcesBlock(titled)}
+    </div>
+  );
   // Escape in the document is its way back, not also the close of a panel that fills the shell.
   const escapeStaysInDrawer = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Escape' || !a.openDoc) return;
@@ -1466,14 +1348,14 @@ const AssistantLayout = ({
           : t('assembly.approachEmpty')}
     </Paragraph>
   );
-  // The tool is the detailed one, the next look's as the list of the dev-verktoy boards.
+  // The tool is the detailed one, as the list of the dev-verktoy boards.
   const approachPanel = approachOf(a, a.active?.id, t, 'tool') ?? approachNote;
   // Each tool's icon, as the dev-verktoy boards draw it, in the switcher.
-  const icon = (id: BlockId) => (next ? { icon: blockRegistry.get(id)?.icon } : {});
+  const icon = (id: BlockId) => ({ icon: blockRegistry.get(id)?.icon });
   // What each built-in block draws as a tool of the secondary panel, where it stands there.
   const toolContent: Partial<Record<BlockId, ReactNode>> = {
     ...(approachTool ? { approach: approachPanel } : {}),
-    ...(chatZone === 'secondary' ? { chat: chat(true, false) } : {}),
+    ...(chatZone === 'secondary' ? { chat: chat(true) } : {}),
     ...(sourcesOn ? { sources: sourcesView(false) } : {}),
     ...(a.documentZone === 'secondary'
       ? {
@@ -1506,23 +1388,19 @@ const AssistantLayout = ({
       id: `ref-${i}`,
       label: titleOf(ref.payload.title),
       content: refView('secondary', ref, latestTurn, `ref-${i}`),
-      ...(next ? { icon: <FileTextIcon aria-hidden /> } : {}),
+      icon: <FileTextIcon aria-hidden />,
     })),
     ...unavailable.secondary.map((ref, i) => ({
       id: `unavailable-${i}`,
       label: t('assembly.unavailableBlock'),
       content: <BlockPlaceholder blockRef={ref} />,
-      ...(next ? { icon: <FileTextIcon aria-hidden /> } : {}),
+      icon: <FileTextIcon aria-hidden />,
     })),
   ];
-  // Kilder alone keeps its own heading, as kunnskapsassistenten draws it; the switcher names the
-  // tools only when there is a choice, or for a tool with no heading of its own. In the next look
-  // one tool's name is the panel's title (dev-verktoy-1), so the tool stands alone under it.
-  const onlySources = !next && tools.length === 1 && tools[0]?.id === 'sources';
-  const singleTool = next && tools.length === 1 ? tools[0] : undefined;
-  const toolsView = onlySources ? (
-    sourcesView(true)
-  ) : singleTool ? (
+  // One tool's name is the panel's title (dev-verktoy-1), so the tool stands alone under it; the
+  // switcher names the tools when there is a choice.
+  const singleTool = tools.length === 1 ? tools[0] : undefined;
+  const toolsView = singleTool ? (
     singleTool.content
   ) : tools.length > 0 ? (
     <ShellTools
@@ -1530,7 +1408,8 @@ const AssistantLayout = ({
       value={a.tool}
       onChange={a.setTool}
       pinIn={toolsPin}
-      {...(next ? { headingLevel: 3 as const, variant: 'tinted' as const } : {})}
+      headingLevel={3}
+      variant="tinted"
     />
   ) : null;
   // `filters-right-panel`: the filter over the tools, drawn first and named first, as
@@ -1540,15 +1419,11 @@ const AssistantLayout = ({
       ? {
           // Named after what is in it, as one phrase: «Filter og kilder», «Fremgangsmåte, kilder og
           // dokumentvisning».
-          // The next look's card is «verktøypanelet», whatever it holds: «Skjul verktøypanelet».
-          label:
-            next && !filtersBeside
-              ? t('assembly.toolsPanel')
-              : phrase(t, [
-                  ...(filtersBeside ? [t('builder.filter')] : []),
-                  ...tools.map((tool) => tool.label),
-                ]),
-          ...(onlySources || singleTool || filtersBeside ? {} : { pinnedRef: setToolsPin }),
+          // The card is «verktøypanelet», whatever it holds: «Skjul verktøypanelet».
+          label: filtersBeside
+            ? phrase(t, [t('builder.filter'), ...tools.map((tool) => tool.label)])
+            : t('assembly.toolsPanel'),
+          ...(singleTool || filtersBeside ? {} : { pinnedRef: setToolsPin }),
           children: filtersBeside ? (
             <>
               <section className="uia-stacked">{filter(undefined, 2)}</section>
@@ -1560,33 +1435,34 @@ const AssistantLayout = ({
           // Folded until it has something to show, as kunnskapsassistenten's Kilder; open from the
           // start when Chat stands here, or there would be nothing to ask in.
           ...(chatZone === 'secondary' ? { defaultCollapsed: false } : {}),
-          // The next look titles the panel by how many tools it has: the tool's name for one
-          // (dev-verktoy-1), else «Verktøy» with the switcher under it; 482 wide, as dev-kilder-hoyre.
-          ...(next ? { title: singleTool ? singleTool.label : t('shell.tools') } : {}),
-          ...(toolsWidth === undefined
-            ? {}
-            : { size: { width: toolsWidth, minWidth: Math.min(toolsWidth, toolsFloor) } }),
+          // The panel is titled by how many tools it has: the tool's name for one (dev-verktoy-1),
+          // else «Verktøy» with the switcher under it; 482 wide, as dev-kilder-hoyre.
+          title: singleTool ? singleTool.label : t('shell.tools'),
+          size: { width: toolsWidth, minWidth: Math.min(toolsWidth, toolsFloor) },
         }
       : undefined;
 
   // ── The main column ──
-  const experiments = a.experiments;
   let main: ReactNode;
-  if (nextSettings) {
+  if (settingsPage) {
     // Each page draws only what works here: the colour scheme the host keeps, the reader from the
     // sign-in, and the profile's trials. What genki cannot honour yet is not given, so not drawn.
     const feedback = a.profile?.menu?.feedback;
-    // Under each page's rows, as the current look ends its one page.
+    // Under each page's rows.
     const settingsNote = a.profile?.settingsNote;
+    // In a host's preview the page and its `h1` are the host's.
+    const pageLevel = framed ? { headingLevel: 2 as const } : {};
     main =
       settingsView === 'about-you' ? (
         <SettingsAboutYou
           {...aboutYouProps(a)}
+          {...pageLevel}
           name={a.profile?.signedInAs}
           organisation={a.profile?.organisation}
         />
       ) : settingsView === 'beta' ? (
         <SettingsBeta
+          {...pageLevel}
           experiments={experimentRows}
           onExperimentChange={a.setFlag}
           onAllOff={a.flagsOff}
@@ -1596,9 +1472,10 @@ const AssistantLayout = ({
       ) : settingsView === 'privacy' ? (
         <SettingsPrivacy
           {...privacyMemoryProps(a, () => startTransition(() => setSettingsView('about-you')))}
+          {...pageLevel}
         />
       ) : (
-        <SettingsGeneral {...general} settingsNote={settingsNote} />
+        <SettingsGeneral {...general} {...pageLevel} settingsNote={settingsNote} />
       );
   } else if (a.page === 'project' && a.projectView) {
     const view = a.projectView;
@@ -1635,7 +1512,7 @@ const AssistantLayout = ({
           }}
           onOpenProject={(project) => a.showProject(project.id)}
           onNewProject={() => a.newProject()}
-          headingLevel={next || framed ? 2 : 1}
+          headingLevel={2}
         />
       );
     } else
@@ -1663,8 +1540,8 @@ const AssistantLayout = ({
             onDelete={() => a.deleteProject(shown.id)}
             assistantName={name}
             goalInAnswers={a.projectGoalInAnswers}
-            // The next look names the project in the top bar.
-            showTitle={!next}
+            // The project is named in the top bar.
+            showTitle={false}
             headingLevel={framed ? 2 : 1}
           />
         ) : view.kind === 'page' ? null : (
@@ -1679,31 +1556,9 @@ const AssistantLayout = ({
               : {})}
             onSubmit={a.saveProject}
             onCancel={a.cancelProject}
-            headingLevel={next || framed ? 2 : 1}
+            headingLevel={2}
           />
         );
-  } else if (a.page === 'settings' && settingsOn) {
-    main = (
-      <Settings
-        headingLevel={framed ? 2 : 1}
-        colorScheme={a.colorScheme}
-        onColorSchemeChange={(scheme) => a.onColorSchemeChange?.(scheme)}
-        displayLevel={a.level}
-        onDisplayLevelChange={a.setLevel}
-        {...(experiments.length > 0
-          ? {
-              experiments: experiments.map((experiment) => ({
-                ...experiment,
-                on: a.flags.has(experiment.id),
-              })),
-              onExperimentChange: a.setFlag,
-            }
-          : {})}
-        note={a.profile?.settingsNote}
-      >
-        {a.memory ? <SettingsAboutYou {...aboutYouProps(a)} headingLevel={framed ? 3 : 2} /> : null}
-      </Settings>
-    );
   } else {
     // Chat alone is the shell's child, as in kunnskapsassistenten, with no wrapper around it. With
     // Dokumentvisning beside it the wrapper stays, so opening a document moves nothing.
@@ -1744,7 +1599,7 @@ const AssistantLayout = ({
             // place and the field its text, and the way back finds the footnote.
             chat: (
               <div key="chat" className="uia-main-chat" hidden={chatHidden || undefined}>
-                {chat(false, false)}
+                {chat(false)}
               </div>
             ),
           }
@@ -1787,17 +1642,9 @@ const AssistantLayout = ({
           {t('assembly.emptyMain')}
         </Paragraph>,
       );
-    main = chatAlone ? (
-      chat(false, true)
-    ) : (
-      <div className="uia-main">
-        {pageHeading}
-        {parts}
-      </div>
-    );
+    main = chatAlone ? chat(false) : <div className="uia-main">{parts}</div>;
   }
 
-  const settingsPage = a.page === 'settings' && settingsOn;
   const projectPage = a.page === 'project';
   // The top bar's title on «Prosjekter»: the page, the project, or the form (P1, P2).
   const onProject = projectPage ? a.projectView : undefined;
@@ -1828,18 +1675,14 @@ const AssistantLayout = ({
     <Shell
       {...(christmas ? { className: 'uib-christmas', ornament: <ChristmasLights /> } : {})}
       primary={primary}
-      // P3: «Legg i prosjekt» on the title's line in the next look, over the conversation otherwise.
-      {...(moveThread ? (next ? { mainActions: moveThread } : { mainPinned: moveThread }) : {})}
-      secondary={nextSettings ? undefined : secondary}
+      // P3: «Legg i prosjekt» on the title's line.
+      {...(moveThread ? { mainActions: moveThread } : {})}
+      secondary={settingsPage ? undefined : secondary}
       request={a.request}
-      // The next look: cards, and the thread's title as the page's `h1` over the conversation.
-      // «Innstillinger» keeps its own `h1` until it gets its own panels.
-      {...(next
-        ? {
-            frame: 'cards' as const,
-            mainTitle: settingsPage ? undefined : projectPage ? projectTitle : a.threadTitle,
-          }
-        : {})}
+      // Cards, and the thread's title as the page's `h1` over the conversation. «Innstillinger»
+      // keeps its own `h1` until it gets its own panels.
+      frame="cards"
+      mainTitle={settingsPage ? undefined : projectPage ? projectTitle : a.threadTitle}
       // Beside the filter's panel the conversation is 624 wide at 1720 (dev-filter-panel), so both
       // panels stay open there.
       {...(Object.keys(mainSize).length > 0 ? { mainSize } : {})}
@@ -1862,7 +1705,7 @@ const AssistantLayout = ({
         ) : null
       }
     >
-      {christmas && next && frameWidth === undefined ? <Snow /> : null}
+      {christmas && frameWidth === undefined ? <Snow /> : null}
       {settingsPage || projectPage ? (
         <Suspense fallback={<div aria-busy="true" />}>{main}</Suspense>
       ) : (
