@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: infra-state.sh <bicepparam> <resource group> [force]; prints fingerprint= and infrastructure= (infra/README.md).
+# Usage: infra-state.sh <bicepparam> <resource group> [force]; prints fingerprint=, infrastructure=, databaseFingerprint=, databases=, postgresCurrentStorageGB= and knowledgeCurrentStorageGB= (infra/README.md).
 set -euo pipefail
 
 params=$1
@@ -40,8 +40,16 @@ if [ "$force" != true ] && [ "$database_state" = Succeeded ] && [ -n "$database_
 fi
 if [ "$databases" = true ]; then infrastructure=true; fi
 
+servers=$(az postgres flexible-server list -g "$group" \
+  --query "[].{name: name, size: storage.storageSizeGb}" \
+  -o json)
+postgres_current_storage_gb=$(jq -r '[.[] | select((.name // "") | test("-pg-[a-z0-9]+$")) | .size // 0] | max // 0' <<< "${servers:-[]}")
+knowledge_current_storage_gb=$(jq -r '[.[] | select((.name // "") | test("-knowledge-[a-z0-9]+$")) | .size // 0] | max // 0' <<< "${servers:-[]}")
+
 echo "fingerprint=$fingerprint"
 echo "infrastructure=$infrastructure"
 echo "databaseFingerprint=$database_fingerprint"
 echo "databases=$databases"
+echo "postgresCurrentStorageGB=$postgres_current_storage_gb"
+echo "knowledgeCurrentStorageGB=$knowledge_current_storage_gb"
 echo "newest full deploy: ${state:-none} ${last:-without a fingerprint}" >&2
