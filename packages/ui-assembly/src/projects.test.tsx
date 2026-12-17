@@ -993,9 +993,7 @@ describe('«Arbeidsfiler», a trial in the hosted assistant', () => {
     ]);
     draw(fakes(), withProjects(), undefined, undefined, ['work-files'], { list });
     fireEvent.click(await workFilesLink());
-    expect(
-      await within(mainArea()).findByRole('button', { name: 'Tall på gevinster' }),
-    ).toBeTruthy();
+    expect(await within(mainArea()).findByText('Tall på gevinster')).toBeTruthy();
     expect(list).toHaveBeenCalledTimes(1);
   });
 
@@ -1009,9 +1007,7 @@ describe('«Arbeidsfiler», a trial in the hosted assistant', () => {
     draw(fakes(), withProjects(), undefined, undefined, ['work-files'], { list });
     fireEvent.click(await workFilesLink());
     fireEvent.click(await within(mainArea()).findByRole('button', { name: 'Prøv igjen' }));
-    expect(
-      await within(mainArea()).findByRole('button', { name: 'Tall på gevinster' }),
-    ).toBeTruthy();
+    expect(await within(mainArea()).findByText('Tall på gevinster')).toBeTruthy();
     expect(list).toHaveBeenCalledTimes(2);
   });
 

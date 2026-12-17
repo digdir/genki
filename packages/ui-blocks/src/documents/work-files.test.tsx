@@ -48,11 +48,25 @@ describe('«Arbeidsfiler»', () => {
     expect(onOpen).toHaveBeenCalledWith(table);
   });
 
+  it('draws a name as plain text where there is neither an address nor anything to open it', () => {
+    render(<WorkFiles files={files} now={now} />);
+    expect(screen.queryByRole('button', { name: table.name })).toBeNull();
+    expect(screen.getAllByRole('row')[1]?.firstElementChild?.textContent).toBe(table.name);
+  });
+
+  it('empties the search while the list reloads, so no hidden words filter the new rows', () => {
+    const { rerender } = render(<WorkFiles files={files} now={now} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'klima' } });
+    rerender(<WorkFiles files={undefined} now={now} />);
+    rerender(<WorkFiles files={files} now={now} />);
+    expect(screen.getAllByRole('row')).toHaveLength(3);
+  });
+
   it('filters the list by name as the reader types, and says so when nothing matches', () => {
     render(<WorkFiles files={files} now={now} />);
     const search = screen.getByRole('searchbox', { name: 'Søk i arbeidsfilene' });
     fireEvent.change(search, { target: { value: 'klima' } });
-    expect(screen.queryByText(table.name, { selector: 'button' })).toBeNull();
+    expect(screen.queryByText(table.name)).toBeNull();
     expect(screen.getByText(figure.name)).toBeTruthy();
     fireEvent.change(search, { target: { value: 'finnes ikke' } });
     expect(screen.queryByRole('table')).toBeNull();

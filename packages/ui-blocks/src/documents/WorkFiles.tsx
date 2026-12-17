@@ -65,6 +65,8 @@ export const WorkFiles = ({
   const f = useFormat();
   const statusId = useId();
   const [query, setQuery] = useState('');
+  // The search box goes while the list reloads, so its words go too.
+  if (files === undefined && query !== '') setQuery('');
   const wanted = query.trim().toLocaleLowerCase();
   const shown = files?.filter((file) => file.name.toLocaleLowerCase().includes(wanted));
   const changed = (at: number) =>
@@ -132,12 +134,14 @@ export const WorkFiles = ({
                         <Link href={file.href} onClick={onOpen && (() => onOpen(file))}>
                           {file.name}
                         </Link>
+                      ) : !onOpen ? (
+                        file.name
                       ) : (
                         <Link asChild>
                           <button
                             type="button"
                             className="uib-work-files-open"
-                            onClick={() => onOpen?.(file)}
+                            onClick={() => onOpen(file)}
                           >
                             {file.name}
                           </button>

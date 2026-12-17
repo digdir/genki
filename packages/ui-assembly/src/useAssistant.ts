@@ -995,6 +995,7 @@ export const useAssistant = ({
   useEffect(() => {
     if (page !== 'work-files') return;
     if (!workFilesApi) {
+      setWorkFilesFailed(false);
       setWorkFileRows([]);
       return;
     }
@@ -1007,6 +1008,9 @@ export const useAssistant = ({
     );
     return () => {
       live = false;
+      // Nothing from this visit shows on the next.
+      setWorkFileRows(undefined);
+      setWorkFilesFailed(false);
     };
   }, [page, workFilesApi, workFilesAttempt]);
   const documentsShown =
