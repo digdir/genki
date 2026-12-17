@@ -80,10 +80,7 @@ export interface SourcesThreadAnswer {
 
 export interface SourcesProps {
   sources?: readonly SourceDocument[] | undefined;
-  /**
-   * The thread's answers, in order, the shown one at `answerIndex`. With `onAnswerChange`, the tool
-   * offers «Hele tråden» and «Enkelte svar» and steps between the answers (dev-kilder-hoyre-h1b).
-   */
+  /** The thread's answers in order, the shown one at `answerIndex`; steps with `onAnswerChange`. */
   thread?: readonly SourcesThreadAnswer[] | undefined;
   /** What became of the answer, so an empty panel says why; `streaming` until sources come. */
   answerStatus?: SourcesAnswerStatus | undefined;
@@ -1119,8 +1116,7 @@ export const Sources = ({
     () => (citations ? pairCitations(sources ?? [], citations) : undefined),
     [sources, citations],
   );
-  // A document the app asks for that the answer cites nowhere, such as from a block's button,
-  // is not in the thread's list: the cards show it, with the way back to the answer.
+  // A document the app asks for that the answer cites nowhere shows in the cards, not the list.
   const goal = item.target;
   const askedUncited = useMemo(() => {
     if (!goal || goal.chunkId !== undefined || !pairing || !sources) return false;
@@ -1303,8 +1299,7 @@ export const Sources = ({
     !waiting && (answerStatus === 'unasked' || !sources?.length)
       ? emptyKind(answerStatus, citations?.length ?? 0, sourcesNotStored)
       : undefined;
-  // The thread in the tool: every answer's excerpts, the shown one's from the sources passed now,
-  // and an answer whose footnotes name documents with each document's excerpts.
+  // The thread in the tool: every answer's excerpts, the shown one's from the sources passed now.
   const threadView = threadable && !askedUncited;
   const stepping = !threadView && onAnswerChange !== undefined && answerCount > 1;
   const back: ItemProps['back'] =

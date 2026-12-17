@@ -46,10 +46,7 @@ export interface ExcerptAnswer {
   sources: readonly SourceDocument[];
   /** Per source, the name it is shown by. */
   names: readonly string[];
-  /**
-   * Its footnotes paired with what they cite. In excerpt mode each cited excerpt is a row; when
-   * the footnotes name documents, each cited document's excerpts are, under its number.
-   */
+  /** Its footnotes paired with what they cite: a row per excerpt, or per document's excerpts. */
   pairing: Pairing | undefined;
   /** The footnotes the thread's earlier answers drew, so the numbers run on from them. */
   offset?: number | undefined;
@@ -100,10 +97,7 @@ export interface ExcerptToolProps {
   onReturn?: (() => void) | undefined;
   /** The level of the groups' headings; the documents' titles are one under. */
   level: 2 | 3 | 4 | 5;
-  /**
-   * What stands in the list for the shown answer when it has no excerpts to list: its sources while
-   * they come, or why there are none.
-   */
+  /** Stands in the list for the shown answer without excerpts: its sources while they come, or why. */
   fallback?: ReactNode;
 }
 
@@ -175,10 +169,7 @@ const documentsOf = (rows: readonly Row[]): DocumentGroup[] => {
   return [...documents.values()];
 };
 
-/**
- * Kilder when the answers cite excerpts (dev-kilder-hoyre-h1b): «Hele tråden» or «Enkelte svar»,
- * the excerpts under their documents, the person's own documents first, or one excerpt whole.
- */
+/** Kilder for answers that cite excerpts (dev-kilder-hoyre-h1b): the whole thread or one answer. */
 export const ExcerptTool = ({
   answers,
   answer,

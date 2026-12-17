@@ -149,10 +149,7 @@ export const documentNumbers = (pairing: Pairing): ReadonlyMap<string, number> =
   return numbers;
 };
 
-/**
- * The highest number an answer's footnotes are drawn with, so the next answer in the thread
- * numbers on from it: footnote 4 in answer 2 after three in answer 1, never a second footnote 1.
- */
+/** The highest footnote number an answer draws, so the next answer in the thread numbers on from it. */
 export const lastFootnote = (
   pairing: Pairing,
   { documentFootnotes = false, numberEachFootnote = false } = {},

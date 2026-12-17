@@ -89,10 +89,7 @@ export interface AnswerProps {
   /** Footnotes that name documents drawn with each document's number, 1, 2, 3 by first citation. */
   documentFootnotes?: boolean | undefined;
   numberEachFootnote?: boolean | undefined;
-  /**
-   * Added to every footnote's number: the footnotes the thread's earlier answers drew, so the
-   * numbers run on through the thread (`lastFootnote`).
-   */
+  /** Added to every footnote's number, so the numbers run on through the thread (`lastFootnote`). */
   footnoteOffset?: number | undefined;
   /** The footnote Sources shows whole, by its index in the answer's footnotes: marked current. */
   shownFootnote?: number | undefined;

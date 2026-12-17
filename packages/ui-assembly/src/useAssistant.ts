@@ -1382,14 +1382,12 @@ export const useAssistant = ({
         : undefined,
     [activeAnswer, footnotes],
   );
-  const answered = turns.filter((t) => t.answer);
+  const answered = useMemo(() => turns.filter((t) => t.answer), [turns]);
   const shownIndex = Math.max(
     0,
     answered.findIndex((t) => t.id === active?.id),
   );
-  // Every answer's sources and footnotes, for Kilder's «Hele tråden» and its stepping (#299): the
-  // earlier answers' sources stay in the panel when a follow-up question is answered. The next
-  // look numbers the footnotes on through the thread: answer 2's first is 4 after three in answer 1.
+  // Every answer's sources, footnotes numbered on through the thread in the next look (#299).
   const thread = useMemo(() => {
     let before = 0;
     return answered.map((turn) => {

@@ -5090,6 +5090,40 @@ describe('Kilder in the next look', () => {
     expect(screen.getByRole('heading', { name: source.title })).toBeTruthy();
   });
 
+  it('keeps the thread’s sources the same between renders while no answer changes', async () => {
+    const { api } = fakeApi();
+    api.loadThread = vi.fn(async () => ({
+      title: 'En gammel tråd',
+      turns: [
+        {
+          id: 'm1',
+          question: 'Hva er fast?',
+          askedAt: 1,
+          answer: {
+            text: answer,
+            status: 'complete' as const,
+            sources: [read, source],
+            markers: [{ marker: '1', chunkId: 'c1', documentId: '42' }],
+            created: 2,
+          },
+        },
+      ],
+    }));
+    // Made once: the hook reads a new api or layout as a new setup.
+    const options = {
+      api,
+      layout: fromTemplate('knowledge-assistant-next').layout,
+      service: 'ka',
+      tenant: 'digdir',
+      openThread: 't-old',
+    };
+    const { result, rerender } = renderHook(() => useAssistant(options));
+    await waitFor(() => expect(result.current.thread).toHaveLength(1));
+    const thread = result.current.thread;
+    rerender();
+    expect(result.current.thread).toBe(thread);
+  });
+
   it('lists only the documents the answer cites, under their number, when it cites documents', async () => {
     drawStored('knowledge-assistant-next', false);
     await showKilder();
