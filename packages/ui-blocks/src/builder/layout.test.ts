@@ -278,17 +278,11 @@ describe('the options on a block', () => {
 });
 
 describe('the look of a layout', () => {
-  it('draws a layout without a look in its template’s, as before the look was a setting', () => {
+  it('draws every layout in the next look, whatever its template or stored look', () => {
+    expect(lookOf(emptyLayout)).toBe('next');
+    expect(lookOf({ ...emptyLayout, template: 'knowledge-assistant' })).toBe('next');
     expect(lookOf({ ...emptyLayout, template: 'knowledge-assistant-next' })).toBe('next');
-    expect(lookOf({ ...emptyLayout, template: 'knowledge-assistant' })).toBe('current');
-    expect(lookOf(emptyLayout)).toBe('current');
-  });
-
-  it('draws a layout in its own look, whatever its template', () => {
-    expect(lookOf({ ...emptyLayout, template: 'chat-only', look: 'next' })).toBe('next');
-    expect(lookOf({ ...emptyLayout, template: 'knowledge-assistant-next', look: 'current' })).toBe(
-      'current',
-    );
+    expect(lookOf({ ...emptyLayout, template: 'chat-only', look: 'current' })).toBe('next');
   });
 
   it('keeps the look through every change to the blocks and their options', () => {

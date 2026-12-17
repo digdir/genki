@@ -360,13 +360,13 @@ describe('the templates', () => {
     expect(switchIn('Midten', 'Fremgangsmåte').checked).toBe(false);
   });
 
-  it('mark the blocks not built yet as coming in a template’s list', () => {
+  it('show no block as coming in any template’s list', () => {
     render(<WithTemplates />);
-    const template = screen.getByRole('button', { name: 'Bruk Kunnskapsassistenten' });
-    const tagged = within(template)
-      .getAllByText('Kommer')
-      .map((tag) => tag.parentElement?.firstChild?.textContent);
-    expect(tagged).toContain('Notater');
+    for (const template of screen.getAllByRole('button', { name: /^Bruk / }))
+      expect(
+        within(template).queryAllByText('Kommer'),
+        template.getAttribute('aria-label') ?? '',
+      ).toEqual([]);
   });
 });
 
