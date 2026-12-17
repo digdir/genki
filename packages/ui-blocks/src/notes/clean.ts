@@ -1,6 +1,4 @@
-// The note holds only the formatting the answer has: headings, paragraphs, lists, quotes, rules,
-// links, emphasis and code, and its footnotes. Everything else is unwrapped to its words, so what
-// is pasted or brought in cannot carry a script, a style or a stray separator into the note.
+// The note keeps only the answer's formatting and footnotes; everything else becomes its words.
 
 const blocks = new Set(['p', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'pre', 'section']);
 const inline = new Set(['strong', 'em', 'code', 'a', 'br', 'sup']);
@@ -36,8 +34,7 @@ const cleanInto = (from: Node, into: Node, doc: Document) => {
       into.appendChild(doc.createTextNode(' '));
       continue;
     }
-    // A line the reader typed, as the browser wraps it, is a paragraph; a `div` holding blocks is
-    // only a wrapper.
+    // A typed line (a `div`) is a paragraph; a `div` holding blocks is only a wrapper.
     const tag =
       raw === 'div'
         ? child.querySelector(
@@ -112,10 +109,7 @@ export const cleanHtml = (html: string) => {
   return toHtml(cleanFragment(template.content));
 };
 
-/**
- * Numbers the note's footnotes 1, 2, 3 by the document each cites, in the order they first appear,
- * and gives the keys in that order: the source list is the documents the text still cites.
- */
+/** Numbers the footnotes by document in order of first use, and gives the documents' keys. */
 export const numberSources = (root: ParentNode): string[] => {
   const order: string[] = [];
   for (const sup of root.querySelectorAll<HTMLElement>('sup[data-source]')) {
@@ -138,10 +132,7 @@ export const plainText = (root: HTMLElement) => {
   return (copy.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim();
 };
 
-/**
- * What a paste puts in the note: only what the note allows, and no footnote of a document the note
- * does not know, which would number a source the list cannot name.
- */
+/** A paste, cleaned, without footnotes of documents the note does not know. */
 export const pastedHtml = (
   html: string,
   text: string,

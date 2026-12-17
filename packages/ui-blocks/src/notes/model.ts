@@ -106,10 +106,7 @@ const readOrigin = (value: unknown): NoteOrigin[] => {
   return [{ turnId, text, ...(threadId ? { threadId } : {}) }];
 };
 
-/**
- * A stored note book as this version reads it: anything it cannot read is left out, and nothing
- * readable gives an empty book. The HTML is cleaned again by the editor before it is drawn.
- */
+/** Reads a stored note book, leaving out what it cannot read; the editor cleans the HTML. */
 export const readBook = (stored: unknown): NoteBook => {
   if (!isRecord(stored) || !Array.isArray(stored.notes)) return emptyBook();
   const notes = stored.notes.flatMap((value): Note[] => {
@@ -154,10 +151,7 @@ export const joinPages = (runs: readonly PageRun[]): PageRun[] => {
 const attribute = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-/**
- * The note with an excerpt added at its end: its text in a section that names where it came
- * from, and its documents merged into the note's sources, pages joined.
- */
+/** Adds an excerpt at the note's end, in a section naming its origin, and merges its sources. */
 export const addExcerpt = (
   note: Note,
   excerpt: NoteExcerpt,

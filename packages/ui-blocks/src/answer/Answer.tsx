@@ -145,10 +145,7 @@ export interface AnswerProps {
   headingLevel?: 2 | 3 | 4 | undefined;
   /** Designsystemet's `data-color` for the card, set only when given. */
   color?: string | undefined;
-  /**
-   * Offers «Legg til i notat» under text the reader chooses in the finished answer: the text, with
-   * the documents its footnotes cite, or the footnote that ends its sentence.
-   */
+  /** Offers «Legg til i notat» under text chosen in the finished answer, with its sources. */
   onAddToNote?: ((excerpt: NoteExcerpt) => void) | undefined;
   /** Text the reader has brought into a note, marked in the answer. */
   noted?: readonly string[] | undefined;
@@ -638,8 +635,7 @@ export const Answer = ({
     [plain, sources, pairing, documentFootnotes, numberEachFootnote],
   );
 
-  // The document a footnote cites, as a note keeps it: keyed by the document, not by this answer,
-  // so the same document from two answers is one source in the note.
+  // Keyed by the document, not the answer, so one document from two answers is one source.
   const noteSourceOf = (citation: number): NoteSource | undefined => {
     const item = pairing.targets[citation];
     if (item === undefined) return undefined;

@@ -17,8 +17,7 @@ interface Place {
   range: Range;
 }
 
-// Under the chosen text's last line, its right edge at the text's end: the browser's own menu for
-// chosen text, as Edge's, stands over it or at its start, so the two do not cover each other.
+// Under the choice's end, clear of the browser's own menu for chosen text (Edge's).
 const GAP = 8;
 // About the button's width, so it never starts off the left edge.
 const MIN_RIGHT = 180;
@@ -31,11 +30,7 @@ const placeOf = (range: Range): Place | undefined => {
   return { top: last.bottom + GAP, left: Math.max(MIN_RIGHT, last.right), range };
 };
 
-/**
- * «Legg til i notat», under text the reader has chosen in an answer: a button of the service's own,
- * drawn once the choosing is done, and gone when the choice is. Mousedown on it keeps the text
- * chosen; Escape puts it away.
- */
+/** «Legg til i notat» under text chosen in an answer, once the choosing is done; Escape hides it. */
 export const AddToNote = ({ within, onAdd }: AddToNoteProps) => {
   const t = useT();
   const [place, setPlace] = useState<Place>();

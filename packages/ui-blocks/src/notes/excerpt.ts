@@ -12,22 +12,14 @@ const blockTags = new Set(['P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCK
 
 const elementOf = (node: Node) => (node instanceof Element ? node : node.parentElement);
 
-/**
- * The text a range chooses in an answer, as the note takes it: the answer's formatting, each
- * footnote turned into the note's own, naming its document, and the documents in the order the
- * excerpt first cites them. `sourceOf` gives the document a footnote cites, by its index in the
- * answer; a footnote with none is left out. When the range cites nothing, the footnote that ends
- * its sentence is taken, the first after the range in the same block, so a sentence chosen
- * without its mark keeps its source.
- */
+/** Chosen answer text as the note takes it; with no footnote, the one ending its sentence. */
 export const noteExcerpt = (
   range: Range,
   root: Element,
   sourceOf: (citation: number) => NoteSource | undefined,
 ): NoteExcerpt | undefined => {
   const raw = range.cloneContents();
-  // A range inside one list or one block clones without it: put it back, so a list stays a list
-  // and a sentence stays a paragraph.
+  // Wrap the clone back in its list or block, so a list stays a list.
   const common = elementOf(range.commonAncestorContainer);
   let holder: Node = raw;
   if (common && root.contains(common)) {

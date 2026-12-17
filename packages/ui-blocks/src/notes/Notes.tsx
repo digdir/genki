@@ -20,10 +20,7 @@ export interface NotesProps {
   note: Note;
   /** The reader wrote in the note: the note as it now stands. */
   onChange: (note: Note) => void;
-  /**
-   * «Vis i svaret», for text brought in from an answer: where it came from. Without it, the
-   * button is not drawn.
-   */
+  /** «Vis i svaret»: leads to the answer brought-in text came from; no button without it. */
   onShowOrigin?: ((origin: NoteOrigin) => void) | undefined;
   headingLevel?: 2 | 3 | 4 | undefined;
   className?: string | undefined;
@@ -80,12 +77,7 @@ const listText = (heading: string, lines: ReturnType<typeof sourceLines>) =>
         )
         .join('\n')}`;
 
-/**
- * The reader's note: one text they write in, which text chosen in an answer is added to with its
- * footnotes, and under it the documents the text cites, numbered in the order it first cites them.
- * The text is the reader's: they may rewrite what they brought in, and the footnotes stay with the
- * words they were on. Copy and download take the note whole, with its sources.
- */
+/** The reader's note: one editable text with its footnotes, and the documents it cites under it. */
 export const Notes = ({
   note,
   onChange,
@@ -112,8 +104,7 @@ export const Notes = ({
     setEmpty(!root.textContent?.trim());
   };
 
-  // The note from outside, as at the start or when text is brought in: drawn again, clean. What the
-  // reader writes is read back from the editor and not drawn again, so the caret stays.
+  // Redraw only a note changed from outside, so the caret stays while the reader writes.
   useLayoutEffect(() => {
     const root = editor.current;
     if (!root || note.html === drawn.current) return;
@@ -268,8 +259,7 @@ export const Notes = ({
           {t('notes.empty')}
         </Paragraph>
       ) : null}
-      {/* ds-ok: Designsystemet has no rich text field; Textarea holds plain text only, and the
-          note keeps headings, lists, links and footnotes. Its border and focus use the tokens. */}
+      {/* ds-ok: Designsystemet has no rich text field, and Textarea is plain text only */}
       <div
         ref={editor}
         className="uib-notes-editor uib-markdown"

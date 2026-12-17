@@ -1,5 +1,4 @@
-// The answer marks the text the reader has brought into the note, with the CSS Custom Highlight
-// API: nothing in the answer's DOM changes, so React, search and selection are left alone.
+// Marks noted text with the CSS Custom Highlight API, so the answer's DOM never changes.
 
 const NAME = 'uib-noted';
 const FLASH = 'uib-noted-shown';
@@ -64,10 +63,7 @@ const redraw = (name: string, sets: Map<object, Range[]>) => {
   else highlights.set(name, new Highlight(...ranges));
 };
 
-/**
- * Marks `ranges` under the answer's own name, replacing what it marked before; gives the undo.
- * Each answer keeps its own set, joined into one highlight for the page.
- */
+/** Marks `ranges` for one answer, replacing its earlier marks; gives the undo. */
 export const markNoted = (owner: object, ranges: Range[]) => {
   owned.set(owner, ranges);
   redraw(NAME, owned);

@@ -2187,8 +2187,7 @@ export const useAssistant = ({
   const [flagList, setFlagList] = useStoredValue<readonly string[]>(storage, 'flags', (stored) =>
     Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
   );
-  // genki's own trials beside the profile's, only for readers who turn them on: the step frames,
-  // and Notater while it is a first draft.
+  // genki's own trials beside the profile's: the step frames, and Notater while a first draft.
   const notesPlaced = has('notes');
   const experiments: readonly AssistantExperiment[] = [
     ...(profile?.experiments ?? []).filter(
@@ -2224,10 +2223,7 @@ export const useAssistant = ({
   // Without Innstillinger, the setup's level stands.
   const level = (settingsOn ? chosenLevel : undefined) ?? defaultLevel;
 
-  // ── Notes ──
-  // The reader's note, across threads: kept in this browser for whoever is signed in, so another
-  // person on the same machine does not see it. Without a known reader, only for the page.
-  // Placed, and turned on by the reader under «Beta-funksjoner».
+  // Notes: the reader's note across threads, shown when placed and turned on under «Beta-funksjoner».
   const notesOn = notesPlaced && flags.has(notesFlag);
   const kept = noteStorage(storage, draftOwner);
   const [noteBook, setNoteBook] = useStoredValue<NoteBook>(kept.storage, kept.key, readBook);
