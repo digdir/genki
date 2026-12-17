@@ -1344,6 +1344,7 @@ const AssistantLayout = ({
     };
 
   // ── The secondary panel's tools, in the catalogue's order ──
+
   // The next look's «Kilder» tool (dev-kilder-hoyre): no disclaimer or ids; it steps the thread itself.
   const sourcesBlock = (titled: boolean) => (
     <Sources
