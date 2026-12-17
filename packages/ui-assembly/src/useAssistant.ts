@@ -575,8 +575,7 @@ export const useAssistant = ({
   const [flagList, setFlagList] = useStoredValue<readonly string[]>(storage, 'flags', (stored) =>
     Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
   );
-  // genki's own trials beside the profile's, only for readers who turn them on: the step frames,
-  // and «Arbeidsfiler» where the service has chat and threads.
+  // genki's own trials beside the profile's: the step frames, and «Arbeidsfiler».
   const workFilesOffered = chatOn && threadsOn;
   const experiments: readonly AssistantExperiment[] = [
     ...(profile?.experiments ?? []).filter(

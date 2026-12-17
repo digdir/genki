@@ -1060,8 +1060,7 @@ const AssistantLayout = ({
   // With «Prosjekter», a thread in a project is listed on its project's page only (#1172).
   const looseThreads = a.projectsOn ? a.threadRows?.filter((row) => !row.projectId) : a.threadRows;
   const onScreen = a.projectView;
-  // «Arbeidsfiler» and «Prosjekter», one link each to their page: the panel lists no projects and
-  // makes none, «Nytt prosjekt» is on the projects page.
+  // «Arbeidsfiler» and «Prosjekter», one link each to their page.
   const shortcutLinks = [
     a.workFilesOn ? (
       <WorkFilesLink

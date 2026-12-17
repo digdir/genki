@@ -8,10 +8,7 @@ export interface ProjectsProps {
   onOpen: () => void;
 }
 
-/**
- * «Prosjekter» in the side panel, under «Ny tråd»: one link to the projects page, where projects
- * are listed and made. The panel lists no projects and makes none.
- */
+/** «Prosjekter» in the side panel: one link to the projects page, where projects are made. */
 export const Projects = ({ current, onOpen }: ProjectsProps) => {
   const t = useT();
   return (

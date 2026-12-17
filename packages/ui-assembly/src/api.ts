@@ -138,10 +138,7 @@ export interface KeptDocumentsApi {
   remove(id: string): Promise<void>;
 }
 
-/**
- * The reader's work files, «Arbeidsfiler»: tables and figures the assistant made in their threads,
- * and later their notes. No genki interface gives them yet; a host that has none leaves it out.
- */
+/** The reader's work files, «Arbeidsfiler»; a host without them leaves it out. */
 export interface WorkFilesApi {
   /** Newest first. */
   list(): Promise<WorkFile[]>;
