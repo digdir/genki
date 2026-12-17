@@ -603,7 +603,7 @@ describe('rate limits and quota', () => {
   it('no route-level quota lookup remains: entry points leave the refusal to the kernel and the gate', () => {
     const root = join(import.meta.dirname, '..', '..', '..');
     const composition = readdirSync(join(root, 'apps/api/src/composition'), { recursive: true })
-      .map(String)
+      .map((file) => String(file).replaceAll('\\', '/'))
       .filter((file) => file.endsWith('.ts'))
       .map((file) => `apps/api/src/composition/${file}`);
     expect(composition).toContain('apps/api/src/composition/index.ts');

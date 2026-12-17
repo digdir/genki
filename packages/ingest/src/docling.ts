@@ -286,7 +286,13 @@ const parsed = <T>(answer: Answer, what: string): T => {
 };
 
 /** Codes of a connection refused, reset or closed before its answer, as a restarting replica's are. */
-const earlyEnds = new Set(['ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET']);
+const earlyEnds = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'EPIPE',
+  'UND_ERR_SOCKET',
+]);
 
 const causeCode = (error: unknown) => {
   const code = (error as { cause?: { code?: unknown } } | undefined)?.cause?.code;

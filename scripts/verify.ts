@@ -325,6 +325,16 @@ const npmStep = (name: string, args: string[]): Step => {
   return { name, ...npm, display: `npm ${args.join(' ')}` };
 };
 
+export const vitestCli = 'node_modules/vitest/vitest.mjs';
+
+// Straight through node, not `npm exec`, which runs it in cmd.exe on Windows with its 8191-character limit.
+const vitestStep = (name: string, args: string[]): Step => ({
+  name,
+  command: process.execPath,
+  args: [vitestCli, ...args],
+  display: `npx vitest ${args.join(' ')}`,
+});
+
 export interface Plan {
   scope: Scope;
   base: string;
@@ -349,13 +359,22 @@ export const touchesAdrs = (paths: string[]) =>
 export const vitestWorkers = (load: number, cores: number) =>
   Math.max(1, Math.min(cores - 1, Math.floor(cores - load)));
 
+// Windows always reports a load average of 0, so take three quarters of the cores as busy there.
+export const testLoad = (platform: NodeJS.Platform, cores: number, measured: number) =>
+  platform === 'win32' ? (cores * 3) / 4 : measured;
+
 export const workersVariable = 'GENKI_VERIFY_WORKERS';
 
 export type Workers = { count: number; line: string; note?: string };
 
 // A positive integer in GENKI_VERIFY_WORKERS replaces the load-based count, held to 1..cores-1.
-export const testWorkers = (value: string | undefined, load: number, cores: number): Workers => {
-  const onLoad = `load ${load.toFixed(1)} on ${cores} cores`;
+export const testWorkers = (
+  value: string | undefined,
+  load: number,
+  cores: number,
+  loadName = 'load',
+): Workers => {
+  const onLoad = `${loadName} ${load.toFixed(1)} on ${cores} cores`;
   const asked = value?.trim() ?? '';
   if (/^\d+$/.test(asked) && Number(asked) >= 1) {
     const count = Math.max(1, Math.min(cores - 1, Number(asked)));
@@ -442,10 +461,7 @@ export const verifySteps = ({
   if (scope.size) steps.push(npmStep('size', ['run', 'size']));
   if (scope.tests !== 'none')
     steps.push(
-      npmStep('tests', [
-        'exec',
-        '--',
-        'vitest',
+      vitestStep('tests', [
         'related',
         '--run',
         '--passWithNoTests',
@@ -505,8 +521,7 @@ export const settleTests = (
     : { passedOnRerun: verdict.rerun };
 };
 
-export const rerunStep = (file: string): Step =>
-  npmStep('rerun', ['exec', '--', 'vitest', 'run', file]);
+export const rerunStep = (file: string): Step => vitestStep('rerun', ['run', file]);
 
 const readReport = (path: string): TestReport | undefined => {
   try {
@@ -664,8 +679,9 @@ const main = () => {
       continue;
     }
     // The load right before the tests, after the static steps, is what they run under.
-    const [load = 0] = loadavg();
-    const workers = testWorkers(process.env[workersVariable], load, cores);
+    const load = testLoad(process.platform, cores, loadavg()[0] ?? 0);
+    const loadName = process.platform === 'win32' ? 'assumed load' : 'load';
+    const workers = testWorkers(process.env[workersVariable], load, cores, loadName);
     const step =
       verifySteps({ ...plan, maxWorkers: workers.count }).find((s) => s.name === 'tests') ??
       planned;

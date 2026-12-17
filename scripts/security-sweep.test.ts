@@ -611,32 +611,35 @@ describe('a maintainer key', () => {
   const node = (args: string[]) =>
     spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
 
-  it('keygen writes the private key 0600 and refuses to overwrite one', () => {
-    const keyPath = join(mkdtempSync(join(tmpdir(), 'key-')), 'genki', 'sweep.pem');
-    const made = node(['keygen', keyPath]);
-    expect(made.status, made.stderr).toBe(0);
-    expect(made.stdout).not.toContain('PRIVATE KEY');
-    const fd = openSync(keyPath, 'r');
-    try {
-      const { mode, size } = fstatSync(fd);
-      expect(mode & 0o777).toBe(0o600);
-      const contents = () => {
-        const buffer = Buffer.alloc(size);
-        readSync(fd, buffer, 0, size, 0);
-        return buffer.toString('utf8');
-      };
-      const privateKey = contents();
-      const sealed = seal('secret report', publicKeys(made.stdout));
-      expect(open(sealed, privateKey)).toBe('secret report');
-      const again = node(['keygen', keyPath]);
-      expect(again.status).not.toBe(0);
-      expect(again.stderr).toContain('EEXIST');
-      expect(fstatSync(fd).size).toBe(size);
-      expect(contents()).toBe(privateKey);
-    } finally {
-      closeSync(fd);
-    }
-  });
+  it.skipIf(process.platform === 'win32')(
+    'keygen writes the private key 0600 and refuses to overwrite one',
+    () => {
+      const keyPath = join(mkdtempSync(join(tmpdir(), 'key-')), 'genki', 'sweep.pem');
+      const made = node(['keygen', keyPath]);
+      expect(made.status, made.stderr).toBe(0);
+      expect(made.stdout).not.toContain('PRIVATE KEY');
+      const fd = openSync(keyPath, 'r');
+      try {
+        const { mode, size } = fstatSync(fd);
+        expect(mode & 0o777).toBe(0o600);
+        const contents = () => {
+          const buffer = Buffer.alloc(size);
+          readSync(fd, buffer, 0, size, 0);
+          return buffer.toString('utf8');
+        };
+        const privateKey = contents();
+        const sealed = seal('secret report', publicKeys(made.stdout));
+        expect(open(sealed, privateKey)).toBe('secret report');
+        const again = node(['keygen', keyPath]);
+        expect(again.status).not.toBe(0);
+        expect(again.stderr).toContain('EEXIST');
+        expect(fstatSync(fd).size).toBe(size);
+        expect(contents()).toBe(privateKey);
+      } finally {
+        closeSync(fd);
+      }
+    },
+  );
 
   it('keys refuses to start the sweep without a hybrid key, a private store and the identity that writes to it', () => {
     const keys = (env: Record<string, string>) =>

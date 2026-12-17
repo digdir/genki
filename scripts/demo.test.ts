@@ -632,24 +632,27 @@ describe('demo recordings', () => {
     ]);
   });
 
-  it('never puts the demo key in the arguments of an agent-browser command', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'demo-launch-'));
-    const commands: string[][] = [
-      browserLaunch('demo', dir, 'nb-NO', { key: 'k3y', apps }),
-      ...demoSignIn(apps, now),
-    ];
-    signInBrowser(apps, now, (...args) => commands.push(args));
-    expect(commands.flat().join(' ')).not.toContain('k3y');
-    const keyFile = join(dir, 'api-key.js');
-    expect(commands[0]).toContain(keyFile);
-    const fd = openSync(keyFile, 'r');
-    try {
-      expect(fstatSync(fd).mode & 0o777).toBe(0o600);
-      expect(readFileSync(fd, 'utf8')).toContain('k3y');
-    } finally {
-      closeSync(fd);
-    }
-  });
+  it.skipIf(process.platform === 'win32')(
+    'never puts the demo key in the arguments of an agent-browser command',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'demo-launch-'));
+      const commands: string[][] = [
+        browserLaunch('demo', dir, 'nb-NO', { key: 'k3y', apps }),
+        ...demoSignIn(apps, now),
+      ];
+      signInBrowser(apps, now, (...args) => commands.push(args));
+      expect(commands.flat().join(' ')).not.toContain('k3y');
+      const keyFile = join(dir, 'api-key.js');
+      expect(commands[0]).toContain(keyFile);
+      const fd = openSync(keyFile, 'r');
+      try {
+        expect(fstatSync(fd).mode & 0o777).toBe(0o600);
+        expect(readFileSync(fd, 'utf8')).toContain('k3y');
+      } finally {
+        closeSync(fd);
+      }
+    },
+  );
 
   it('launches with no key script when the demo is not signed in', () => {
     const dir = mkdtempSync(join(tmpdir(), 'demo-launch-'));

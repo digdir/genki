@@ -19,7 +19,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const virtualDir = join(here, '__export__');
 
 const typeErrors = (fileName: string, source: string) => {
-  const file = join(virtualDir, fileName);
+  const file = join(virtualDir, fileName).replaceAll('\\', '/');
   const options: ts.CompilerOptions = {
     strict: true,
     noEmit: true,
