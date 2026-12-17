@@ -4,6 +4,8 @@ import {
   blocksIn,
   defaultLayout,
   factsFromDefinition,
+  fromTemplate,
+  listedTemplateIds,
   optionOfferOf,
   zones,
   type ServiceFacts,
@@ -11,7 +13,10 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { BlocksPanel } from './BlocksPanel';
 import { useBlocksState } from './BlocksStep';
+import { draftStart } from './layoutStore';
 import { draftChannels } from './channels';
+import { blocksUi as enBlocks } from '../../../i18n/en/build-blocksUi';
+import { blocksUi as nbBlocks } from '../../../i18n/nb/build-blocksUi';
 import { TemplatesPanel } from './TemplatesPanel';
 
 afterEach(cleanup);
@@ -200,11 +205,139 @@ describe('the blocks a draft cannot back yet', () => {
 });
 
 describe('the templates', () => {
-  it('start from Kunnskapsassistenten, nytt utseende, the next look, when no layout is kept', () => {
+  it('start from Kunnskapsassistenten, the next look, when no layout is kept', () => {
     render(<WithTemplates />);
     expect(
       screen.getAllByRole('button', { pressed: true }).map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Bruk Kunnskapsassistenten, nytt utseende']);
+    ).toEqual(['Bruk Kunnskapsassistenten']);
+  });
+
+  it('list one Kunnskapsassistenten, the one genki runs, and leave the previous look out', () => {
+    render(<WithTemplates />);
+    const names = screen
+      .getAllByRole('button', { name: /^Bruk / })
+      .map((b) => b.getAttribute('aria-label'));
+    expect(names.filter((name) => name?.includes('Kunnskapsassistenten'))).toEqual([
+      'Bruk Kunnskapsassistenten',
+    ]);
+    expect(listedTemplateIds).toContain('knowledge-assistant-next');
+    expect(listedTemplateIds).not.toContain('knowledge-assistant');
+  });
+
+  it('open a layout stored from the Kunnskapsassistenten left out of the list with its own blocks', () => {
+    const stored = fromTemplate('knowledge-assistant').layout;
+    const start = draftStart(stored);
+    if (start === 'foreign' || start === undefined)
+      throw new Error('the stored layout did not load');
+    expect(start.template).toBe('knowledge-assistant');
+    expect(start.layout).toEqual(stored);
+    const Stored = () => {
+      const blocks = useBlocksState(() => start);
+      return (
+        <>
+          <TemplatesPanel current={blocks.template} onPick={blocks.pick} />
+          <output aria-label="Tegnes">{JSON.stringify(blocks.layout)}</output>
+        </>
+      );
+    };
+    render(<Stored />);
+    expect(screen.queryAllByRole('button', { pressed: true })).toEqual([]);
+    expect(JSON.parse(screen.getByRole('status', { name: 'Tegnes' }).textContent ?? '')).toEqual(
+      stored,
+    );
+  });
+
+  it('draw each template’s picture with the panels and blocks its layout has, as the preview places them', () => {
+    const { container } = render(<WithTemplates />);
+    const pictures = [...container.querySelectorAll<HTMLElement>('.blocks-stamp')];
+    expect(pictures.map((p) => p.dataset.template)).toEqual([...listedTemplateIds]);
+    for (const picture of pictures) {
+      const { layout } = fromTemplate(
+        picture.dataset.template as (typeof listedTemplateIds)[number],
+      );
+      const drawn = Object.fromEntries(
+        [...picture.querySelectorAll<HTMLElement>('.blocks-stamp-panel')].map((panel) => [
+          panel.dataset.zone,
+          [...panel.children].map((bar) => (bar as HTMLElement).dataset.block),
+        ]),
+      );
+      const expected = Object.fromEntries(
+        zones
+          .filter((zone) => blocksIn(layout, zone).length > 0)
+          .map((zone) => [zone, blocksIn(layout, zone)]),
+      );
+      expect(drawn, picture.dataset.template).toEqual(expected);
+    }
+  });
+
+  it('draw no two templates with the same picture', () => {
+    const { container } = render(<WithTemplates />);
+    // What an owner sees: which panels are drawn, how many bars each has, and which sit at the foot.
+    const shapes = [...container.querySelectorAll<HTMLElement>('.blocks-stamp')].map((picture) =>
+      JSON.stringify(
+        [...picture.querySelectorAll<HTMLElement>('.blocks-stamp-panel')].map((panel) => [
+          panel.dataset.zone,
+          [...panel.children].map((bar) => (bar as HTMLElement).dataset.bottom),
+        ]),
+      ),
+    );
+    expect(shapes).toHaveLength(listedTemplateIds.length);
+    expect(new Set(shapes).size).toBe(shapes.length);
+  });
+
+  it('draw dashed what a draft cannot back yet, so the rest of each picture is what picking it draws', () => {
+    const Picked = () => {
+      const blocks = useBlocksState(undefined, plainChat);
+      return (
+        <>
+          <TemplatesPanel current={blocks.template} onPick={blocks.pick} facts={blocks.facts} />
+          <output aria-label="Tegnes">
+            {JSON.stringify(zones.map((zone) => blocksIn(blocks.layout, zone)))}
+          </output>
+        </>
+      );
+    };
+    render(<Picked />);
+    screen.getByText(String(nbBlocks.builderBlocks.templatesHeld));
+    let dashed = 0;
+    const count = screen.getAllByRole('button', { name: /^Bruk / }).length;
+    expect(count).toBe(listedTemplateIds.length);
+    for (let i = 0; i < count; i++) {
+      const button = screen.getAllByRole('button', { name: /^Bruk / })[i] as HTMLElement;
+      fireEvent.click(button);
+      const picture = button.querySelector('.blocks-stamp') as HTMLElement;
+      const solid = zones.map((zone) =>
+        [
+          ...picture.querySelectorAll<HTMLElement>(
+            `.blocks-stamp-panel[data-zone='${zone}'] > span:not([data-held])`,
+          ),
+        ].map((bar) => bar.dataset.block),
+      );
+      expect(solid, picture.dataset.template).toEqual(
+        JSON.parse(screen.getByRole('status', { name: 'Tegnes' }).textContent ?? ''),
+      );
+      for (const panel of picture.querySelectorAll<HTMLElement>('.blocks-stamp-panel'))
+        expect(
+          panel.dataset.held === 'true',
+          `${picture.dataset.template} ${panel.dataset.zone}`,
+        ).toBe([...panel.children].every((bar) => (bar as HTMLElement).dataset.held === 'true'));
+      dashed += picture.querySelectorAll('[data-held]').length;
+    }
+    expect(dashed).toBeGreaterThan(0);
+  });
+
+  it('draw nothing dashed, and say nothing of it, when the draft can back every block', () => {
+    const { container } = render(<WithTemplates />);
+    expect(container.querySelectorAll('[data-held]')).toHaveLength(0);
+    expect(screen.queryByText(String(nbBlocks.builderBlocks.templatesHeld))).toBeNull();
+  });
+
+  it('say what a structure is and what picking one replaces, in two sentences at most', () => {
+    const sentences = (text: string) => text.split(/[.!?](?:\s|$)/).filter((part) => part.trim());
+    render(<WithTemplates />);
+    screen.getByText(String(nbBlocks.builderBlocks.templatesIntro));
+    for (const intro of [nbBlocks, enBlocks].map((ui) => String(ui.builderBlocks.templatesIntro)))
+      expect(sentences(intro).length, intro).toBeLessThanOrEqual(2);
   });
 
   it('start from the kept layout and no template when one is kept', () => {

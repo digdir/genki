@@ -228,7 +228,7 @@ export const BlocksStep = ({
         </>
       ) : null}
       {state.tab === 'templates' ? (
-        <TemplatesPanel current={state.template} onPick={state.pick} />
+        <TemplatesPanel current={state.template} onPick={state.pick} facts={state.facts} />
       ) : null}
     </>
   );
