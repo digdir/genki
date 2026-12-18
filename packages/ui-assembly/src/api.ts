@@ -31,6 +31,7 @@ import type {
   ThreadItem,
   UploadError,
   DroppedDocument,
+  WorkFile,
 } from '@genai/ui-blocks';
 import { documentLink } from './links.js';
 import type { AssistantProfile, CorpusProfile, FieldSpec } from './profile.js';
@@ -135,6 +136,12 @@ export interface KeptDocumentsApi {
   /** The new row, `reading`; a refusal rejects with a `DocumentUploadError` that says why. */
   upload(file: File): Promise<OwnDocument>;
   remove(id: string): Promise<void>;
+}
+
+/** The reader's work files, «Arbeidsfiler»; a host without them leaves it out. */
+export interface WorkFilesApi {
+  /** Newest first. */
+  list(): Promise<WorkFile[]>;
 }
 
 /** An upload genki refused, with the reason a row shows. */

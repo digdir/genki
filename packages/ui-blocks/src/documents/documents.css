@@ -277,4 +277,84 @@
     background: var(--genai-documents-scope-type-background, var(--ds-color-accent-surface-tinted));
     color: var(--genai-documents-scope-type-color, var(--ds-color-accent-text-default));
   }
+
+  /* «Arbeidsfiler»: a page of its own, as wide as «Prosjekter». */
+  .uib-work-files {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-documents-work-gap, var(--ds-size-6));
+    box-sizing: border-box;
+    inline-size: 100%;
+    max-inline-size: var(--genai-documents-work-width, 60rem);
+    margin-inline: auto;
+    padding: var(--genai-documents-work-padding, var(--ds-size-6));
+  }
+  .uib-work-files-lead {
+    margin-block-start: var(--genai-documents-work-lead-gap, var(--ds-size-2));
+    color: var(--genai-documents-muted-color, var(--ds-color-neutral-text-subtle));
+  }
+  .uib-work-files-empty,
+  .uib-work-files-status {
+    color: var(--genai-documents-muted-color, var(--ds-color-neutral-text-subtle));
+  }
+  .uib-work-files-status:empty {
+    display: none;
+  }
+  .uib-work-files-search {
+    max-inline-size: var(--genai-documents-work-search-width, 26rem);
+  }
+  .uib-work-files-failed {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: var(--genai-documents-gap, var(--ds-size-2));
+  }
+  /* Designsystemet's Link draws the button; it only drops the button's own box. */
+  .uib-work-files-open {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: var(--genai-documents-work-name-weight, var(--ds-font-weight-medium));
+    text-align: start;
+    cursor: pointer;
+  }
+
+  /* The side panel's «Arbeidsfiler», drawn as «Prosjekter» beside it. */
+  .uib-work-files-link {
+    display: flex;
+    align-items: center;
+    gap: var(--genai-documents-work-icon-gap, var(--ds-size-2));
+    inline-size: 100%;
+    padding: var(--genai-documents-work-link-padding-block, var(--ds-size-2))
+      var(--genai-documents-work-link-padding-inline, var(--ds-size-3));
+    border: 0;
+    border-radius: var(--genai-documents-work-link-radius, var(--ds-border-radius-xl));
+    background: none;
+    color: var(--genai-documents-work-link-color, var(--ds-color-neutral-text-default));
+    font: inherit;
+    font-weight: var(--genai-documents-work-link-weight, var(--ds-font-weight-medium));
+    text-align: start;
+    cursor: pointer;
+  }
+  .uib-work-files-link svg {
+    flex-shrink: 0;
+    font-size: var(--genai-documents-work-icon-size, var(--ds-font-size-5));
+    color: var(--genai-documents-muted-color, var(--ds-color-neutral-text-subtle));
+  }
+  .uib-work-files-link:hover {
+    background: var(
+      --genai-documents-work-link-hover-background,
+      var(--ds-color-neutral-surface-hover)
+    );
+  }
+  .uib-work-files-link:focus-visible {
+    outline: var(--dsc-focus-outline);
+  }
+  .uib-work-files-link[aria-current='page'] {
+    background: var(--genai-documents-work-current-background, var(--ds-color-background-tinted));
+  }
+  .uib-work-files-link[aria-current='page'] svg {
+    color: var(--genai-documents-work-current-color, var(--ds-color-text-default));
+  }
 }

@@ -18,6 +18,7 @@ export * from './welcome/Welcome.js';
 export * from './filter/Filter.js';
 export * from './corpus/Corpus.js';
 export * from './documents/Documents.js';
+export * from './documents/WorkFiles.js';
 export * from './settings/index.js';
 export * from './answer-actions/index.js';
 export * from './memory/index.js';
