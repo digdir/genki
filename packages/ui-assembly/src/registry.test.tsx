@@ -491,5 +491,19 @@ describe('the block registry', () => {
         ),
       );
     });
+
+    it("a block's open-document button opens its own source, not the footnote of the same number", async () => {
+      const buttons = await drawHosted();
+
+      // Source 1 is footnote 1: an index taken as a footnote would show source 2 whole.
+      fireEvent.click(buttons[0] as HTMLElement);
+
+      await waitFor(() =>
+        expect(document.activeElement?.getAttribute('aria-label')).toBe(
+          'Fotnote 1: Utdrag, Tildelingsbrev 2022',
+        ),
+      );
+      expect(document.querySelector('.uib-sources-ex-detail')).toBeNull();
+    });
   });
 });

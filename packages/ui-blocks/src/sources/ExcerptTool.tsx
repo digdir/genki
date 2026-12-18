@@ -193,6 +193,12 @@ export const ExcerptTool = ({
   const [picked, setPicked] = useState<string | undefined>(undefined);
   // Back on the list, the choice is spent: a footnote followed later opens its document's first.
   if (footnote === undefined && picked !== undefined) setPicked(undefined);
+  // A new request from outside, such as a figure cell's mark, spends the choice too.
+  const [asked, setAsked] = useState(request);
+  if (asked !== request) {
+    setAsked(request);
+    setPicked(undefined);
+  }
 
   const threaded = onAnswerChange !== undefined;
   const inThread = threaded && scope === 'thread';
@@ -211,7 +217,11 @@ export const ExcerptTool = ({
   const target = footnote === undefined ? undefined : shownAnswer?.pairing?.targets[footnote];
   const leads =
     target === undefined ? [] : (rowsByAnswer[answer] ?? []).filter((row) => row.target === target);
-  const shown = leads.find((row) => row.key === picked) ?? leads[0];
+  // The row chosen, else the excerpt asked for, such as a figure cell's, else the document's first.
+  const shown =
+    leads.find((row) => row.key === picked) ??
+    leads.find((row) => row.excerpt.chunkId === request?.chunkId) ??
+    leads[0];
   const quote = footnote === undefined ? undefined : shownAnswer?.quotes?.[footnote];
   const shownText = shown ? excerptMarkdown(shown.excerpt.text) : '';
   const highlight = useMemo((): MarkdownHighlight | undefined => {
