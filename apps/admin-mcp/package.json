@@ -9,7 +9,7 @@
     "start": "tsx --conditions=source src/main.ts"
   },
   "dependencies": {
-    "@digdir/designsystemet-css": "~1.24.1",
+    "@digdir/designsystemet-css": "1.24.1",
     "@genai/ui-blocks": "0.0.0",
     "@modelcontextprotocol/server": "2.5.0",
     "yaml": "2.9.1",
