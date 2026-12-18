@@ -831,6 +831,23 @@ describe('a website fill keeps its host pace', () => {
     expect(options.hosts.tally?.()).toEqual([expect.objectContaining({ refused: 1 })]);
   });
 
+  it('a cf-mitigated header that is not one short word is logged as other', async () => {
+    const { options } = clockedSite({
+      'https://www.example.no/sitemap.xml': sitemap([{ loc: 'https://www.example.no/a.md' }]),
+      'https://www.example.no/a.md': () =>
+        new Response('', { status: 403, headers: { 'cf-mitigated': 'a/b?secret=1' } }),
+    });
+    const refusal = await all(
+      await knowledgeListingOf(
+        spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
+        options,
+        scope,
+        signal,
+      ),
+    ).catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ status: 403, mitigated: 'other' });
+  });
+
   it('a page the host answers with 404 ends a run of refusals, so isolated refusals never block it', async () => {
     const refused = (prefix: string) =>
       Array.from({ length: hostBlockRefusals - 1 }, (_, i) => `${prefix}${i}`);

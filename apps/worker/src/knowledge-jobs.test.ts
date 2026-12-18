@@ -572,12 +572,13 @@ describe('the worker and the knowledge queues', () => {
     );
   }, 90_000);
 
-  it('a run whose website blocks it stops at once, keeps the documents it saved and retries nothing', async () => {
+  it('a run whose website blocks it stops at once, keeps the documents it saved and dead-letters nothing', async () => {
     const started = await start(pipeline());
     await sendIndex(started.id, 'r-1');
     await sendIndex(started.id, 'r-2');
     const saved: string[] = [];
     const index = await work(knowledge(), knowledgeIndexQueue, async ({ job }) => {
+      if (job.data.run !== started.id) return;
       if (job.data.record.endsWith('r-1')) {
         saved.push(job.data.record);
         return;
@@ -606,7 +607,8 @@ describe('the worker and the knowledge queues', () => {
   it('an error that is not a block fails the job as before', async () => {
     const started = await start(pipeline());
     await sendIndex(started.id, 'r-1');
-    const index = await work(knowledge(), knowledgeIndexQueue, async () => {
+    const index = await work(knowledge(), knowledgeIndexQueue, async ({ job }) => {
+      if (job.data.run !== started.id) return;
       throw new Error('the page could not be fetched');
     });
     await expect

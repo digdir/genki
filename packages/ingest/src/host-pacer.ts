@@ -13,10 +13,10 @@ import {
 export interface HostPacer {
   /** Waits until one more request to the URL's host keeps its pace, and counts it. */
   take(url: string, options?: HostTurnOptions): Promise<void>;
-  /** Holds the host after a 403, 429 or 503; returns the time held, or throws past the limit or a block. */
-  refused(url: string, refusal: HttpStatusError, heldMs: number): number;
+  /** Holds the host after a 429 or 503 and counts a 403; throws past the limit, or a pipeline's block. */
+  refused(url: string, refusal: HttpStatusError, heldMs: number, pipeline?: string): number;
   /** Told that the host answered, so the next refusal backs off from the start again. */
-  served(url: string): void;
+  served(url: string, pipeline?: string): void;
   /** Each host's requests, waits and refusals since the last call, which starts them again (issue 1376). */
   tally?(): HostTally[];
 }
@@ -46,7 +46,7 @@ export interface HostTurnOptions {
 export interface HostWait {
   host: string;
   waitMs: number;
-  /** `turn`, `crawl-delay`, `blocked`, or the refusal, such as `HTTP 403 cf-mitigated=challenge`. */
+  /** `turn`, `crawl-delay`, or the refusal, such as `HTTP 403 cf-mitigated=challenge`. */
   cause: string;
 }
 
@@ -66,13 +66,11 @@ export interface HostPacerOptions {
   logOverMs?: number;
   /** How long one request may be held by its host's refusals before it fails. */
   holdLimitMs?: number;
-  /** 403 or 429 answers in a row that block a host; `hostBlockRefusals` by default. */
+  /** 403 or 429 answers in a row that block a pipeline at a host; `hostBlockRefusals` by default. */
   blockRefusals?: number;
-  /** How long a blocked host gets no request; `hostBlockedMs` by default. */
-  blockedMs?: number;
 }
 
-/** A host that refused `hostBlockRefusals` requests in a row with 403 or 429; never names a path. */
+/** A host that refused one pipeline's requests `hostBlockRefusals` times in a row; never names a path. */
 export class HostBlocked extends Error {
   override readonly name = 'HostBlocked';
   constructor(
@@ -99,17 +97,15 @@ export const hostBlockedOf = (error: unknown): HostBlocked | undefined => {
 export const hostIntervalMs = 1000;
 /** Stortinget allows 100 calls a minute and answers 429 above it: one call per 650 ms stays under. */
 export const stortingetGapMs = 650;
-/** regjeringen.no answered 403 after 40 minutes at one request a second (18 Dec); four seconds stays polite. */
+/** regjeringen.no answered 403 after about 40 minutes of fetching (18 Dec); four seconds stays polite. */
 export const regjeringenGapMs = 4000;
 /** Hosts whose operators name their own limit, or that refused a faster pace, by hostname (issue 1322). */
 export const hostGapsMs: Readonly<Record<string, number>> = {
   'data.stortinget.no': stortingetGapMs,
   'www.regjeringen.no': regjeringenGapMs,
 };
-/** This many 403 or 429 answers from one host with no other answer between them is a block. */
+/** This many 403 or 429 answers to one pipeline, with no other answer between them, is a block. */
 export const hostBlockRefusals = 10;
-/** A blocked host gets no request from this worker for this long; then one may try again. */
-export const hostBlockedMs = 30 * 60_000;
 /** A longer Crawl-delay counts as this: an index job lives 30 minutes. */
 export const longestCrawlDelayMs = 60_000;
 /** A request its host holds back longer than this fails, and the queue retries the job later. */
@@ -223,11 +219,6 @@ interface HostState {
   last: number;
   heldUntil: number;
   refusedInARow: number;
-  /** 403 and 429 answers since the host last answered otherwise. */
-  blockingInARow: number;
-  /** Set while the host is blocked: its turns fail with it until `blockedUntil`. */
-  block?: HostBlocked;
-  blockedUntil: number;
   crawlDelayMs: number;
   robotsReadAt: number;
   queue: Promise<void>;
@@ -274,7 +265,8 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
   const logOver = options.logOverMs ?? hostWaitLogOverMs;
   const holdLimit = options.holdLimitMs ?? hostHoldLimitMs;
   const blockAfter = options.blockRefusals ?? hostBlockRefusals;
-  const blockedFor = options.blockedMs ?? hostBlockedMs;
+  /** 403 and 429 answers to one pipeline at one host since it last had another answer. */
+  const blocking = new Map<string, number>();
   const hosts = new Map<string, HostState>();
   const tallies = new Map<string, HostTally>();
   const tallyOf = (host: string) => {
@@ -293,8 +285,6 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
         last: -Infinity,
         heldUntil: 0,
         refusedInARow: 0,
-        blockingInARow: 0,
-        blockedUntil: 0,
         crawlDelayMs: 0,
         robotsReadAt: -Infinity,
         queue: Promise.resolve(),
@@ -308,8 +298,6 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
   const slot = async (host: string, state: HostState, gap: number, signal?: AbortSignal) => {
     for (;;) {
       const start = now();
-      // A blocked host gets no request; a turn asked before the block fails with it too.
-      if (state.block && start < state.blockedUntil) throw state.block;
       const at = Math.max(start, state.last + gap, state.heldUntil);
       const wait = at - start;
       if (wait <= 0) {
@@ -373,6 +361,23 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
     tally.waitedMs += now() - asked;
   };
 
+  /** Holds the host after a 429 or 503 with the Kudos downloads' backoff, or its Retry-After. */
+  const backoff = (host: string, state: HostState, refusal: HttpStatusError) => {
+    state.refusedInARow += 1;
+    const ceiling = Math.min(
+      kudosDownloadLongestWaitMs,
+      kudosDownloadFirstWaitMs * 2 ** Math.min(state.refusedInARow - 1, 30),
+    );
+    let wait = Math.round(random() * ceiling);
+    if (refusal.retryAfter !== undefined)
+      wait = Math.max(wait, retryAfterMs(refusal.retryAfter, now()));
+    // Held first, so other jobs wait even when this request gives up; never past the limit.
+    state.heldUntil = Math.max(state.heldUntil, now() + Math.min(wait, holdLimit));
+    const mitigated = refusal.mitigated ? ` cf-mitigated=${refusal.mitigated}` : '';
+    options.onWait?.({ host, waitMs: wait, cause: `HTTP ${refusal.status}${mitigated}` });
+    return wait;
+  };
+
   return {
     take(url, turn = {}) {
       const host = hostOfUrl(url);
@@ -400,45 +405,30 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
         signal,
       );
     },
-    refused(url, refusal, heldMs) {
+    refused(url, refusal, heldMs, pipeline) {
       const host = hostOfUrl(url);
       const state = stateOf(host);
-      state.refusedInARow += 1;
       tallyOf(host).refused += 1;
-      const blocking = refusal.status === 403 || refusal.status === 429;
-      if (blocking) state.blockingInARow += 1;
-      const ceiling = Math.min(
-        kudosDownloadLongestWaitMs,
-        kudosDownloadFirstWaitMs * 2 ** Math.min(state.refusedInARow - 1, 30),
-      );
-      let wait = Math.round(random() * ceiling);
-      if (refusal.retryAfter !== undefined)
-        wait = Math.max(wait, retryAfterMs(refusal.retryAfter, now()));
-      const held = heldMs + wait;
-      // Held first, so other jobs wait even when this request gives up; never past the limit.
-      state.heldUntil = Math.max(state.heldUntil, now() + Math.min(wait, holdLimit));
       const mitigated = refusal.mitigated ? ` cf-mitigated=${refusal.mitigated}` : '';
-      options.onWait?.({ host, waitMs: wait, cause: `HTTP ${refusal.status}${mitigated}` });
-      if (blocking && state.blockingInARow >= blockAfter) {
-        state.block = new HostBlocked(
-          host,
-          refusal.status,
-          state.blockingInARow,
-          refusal.mitigated,
-        );
-        state.blockedUntil = now() + blockedFor;
-        options.onWait?.({ host, waitMs: blockedFor, cause: 'blocked' });
-        throw state.block;
-      }
-      if (held > holdLimit) throw refusal;
-      return held;
+      const counted = pipeline !== undefined && (refusal.status === 403 || refusal.status === 429);
+      const key = `${pipeline ?? ''}\n${host}`;
+      const inARow = counted ? (blocking.get(key) ?? 0) + 1 : 0;
+      if (counted) blocking.set(key, inARow);
+      // A 403 is one page's answer: it holds no other request to the host.
+      const wait = refusal.status === 403 ? 0 : backoff(host, state, refusal);
+      if (refusal.status === 403)
+        options.onWait?.({ host, waitMs: 0, cause: `HTTP 403${mitigated}` });
+      // Stays blocked until the host answers this pipeline otherwise, so each job left stops too.
+      if (counted && inARow >= blockAfter)
+        throw new HostBlocked(host, refusal.status, inARow, refusal.mitigated);
+      if (heldMs + wait > holdLimit) throw refusal;
+      return heldMs + wait;
     },
-    served(url) {
-      const state = hosts.get(hostOfUrl(url));
-      if (!state) return;
-      state.refusedInARow = 0;
-      state.blockingInARow = 0;
-      delete state.block;
+    served(url, pipeline) {
+      const host = hostOfUrl(url);
+      blocking.delete(`${pipeline ?? ''}\n${host}`);
+      const state = hosts.get(host);
+      if (state) state.refusedInARow = 0;
     },
     tally() {
       const all = [...tallies.values()];
@@ -457,8 +447,8 @@ export const webPace = (pacer: HostPacer, paceSeconds?: number, pipeline?: strin
       ...(web.signal ? { signal: web.signal } : {}),
       web,
     }),
-  refused: (url, refusal, heldMs) => pacer.refused(url, refusal, heldMs),
-  served: (url) => pacer.served(url),
+  refused: (url, refusal, heldMs) => pacer.refused(url, refusal, heldMs, pipeline ?? ''),
+  served: (url) => pacer.served(url, pipeline ?? ''),
 });
 
 /** The pacer every website and CELLAR request in this process goes through, unless one is passed. */

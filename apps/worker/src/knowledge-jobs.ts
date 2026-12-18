@@ -325,6 +325,7 @@ const stoppingAtBlock = async (
   run: IngestionExecution,
   what: string,
   work: () => Promise<void>,
+  othersWait = false,
 ) => {
   try {
     await work();
@@ -334,6 +335,8 @@ const stoppingAtBlock = async (
     // The host, status and cf-mitigated only: never the page's path or query.
     deps.onRefused?.(`${what} for run ${run.id}: ${blocked.message}; the run stops`);
     await deps.records.stopBlocked(run.id, (deps.now?.() ?? new Date()).toISOString());
+    // Other runs waiting on the same conversion keep the failure, so they count the file as failed.
+    if (othersWait) throw error;
   }
 };
 
@@ -480,14 +483,19 @@ export const admittedConversion = <T extends JobData & { run: string }>(
       tenant: scope === 'platform' ? deps.platformTenant : scope,
     };
     const sender = runs.find((r) => r.id === job.data.run);
-    await stoppingAtBlock(deps, run, `${queue.name} ${job.id}`, () =>
-      handler({
-        job,
-        run,
-        ...(sender ? { sender } : {}),
-        running: running.filter((r) => !admissionRefusal(r, now, deps.lockdown)),
-        principal: withModelAdmission(system),
-        cancelled: async () => Boolean((await deps.records.find(run.id))?.cancelRequestedAt),
-      }),
+    await stoppingAtBlock(
+      deps,
+      run,
+      `${queue.name} ${job.id}`,
+      () =>
+        handler({
+          job,
+          run,
+          ...(sender ? { sender } : {}),
+          running: running.filter((r) => !admissionRefusal(r, now, deps.lockdown)),
+          principal: withModelAdmission(system),
+          cancelled: async () => Boolean((await deps.records.find(run.id))?.cancelRequestedAt),
+        }),
+      running.length > 1,
     );
   });

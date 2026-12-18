@@ -1329,14 +1329,14 @@
                 robots.txt group for <code>genki</code> sets its Crawl-delay (#1307).
               </li>
               <li>
-                The User-Agent alone did not help: a fill on 18 December saved about 9,546 notes and
-                then got <code>403</code> on 6,792 requests in a row, retrying every note until a
+                The User-Agent alone did not help: a fill on 18 December saved 9,546 notes and then
+                had 6,792 failed fetches, every one a <code>403</code>, retrying every note until a
                 tidy-up ended the run two hours later. Every request to www.regjeringen.no now waits
-                four seconds, a <code>403</code> counts as the host's refusal like a
-                <code>429</code>, and ten of them in a row from one host stop the run: it ends
-                cancelled, keeps the notes it saved, and the worker asks that host nothing for 30
-                minutes. The log names the host, the status and Cloudflare's
-                <code>cf-mitigated</code> header, never the page.
+                four seconds. A <code>403</code> is counted as a refusal but not asked again, and
+                ten <code>403</code> or <code>429</code> answers in a row to one pipeline stop a run
+                as knowledge jobs: it ends cancelled with what it already wrote, and its other notes
+                are not tried. The log names the host, the status and Cloudflare's
+                <code>cf-mitigated</code> header, never the page (#1307).
               </li>
             </ul>
           </div>
