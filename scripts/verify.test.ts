@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, matchesGlob } from 'node:path';
+import { join, matchesGlob, posix } from 'node:path';
 import { ESLint } from 'eslint';
 import { afterEach, describe, expect, it } from 'vitest';
 import { scopeOf } from './ci-scope.ts';
@@ -10,6 +10,7 @@ import {
   changesSince,
   diskTests,
   diskTestsToRun,
+  failureSummary,
   fileReadingTests,
   git,
   gitleaksStep,
@@ -17,16 +18,23 @@ import {
   mergeBase,
   nodeMismatch,
   parseOptions,
+  phases,
   placeTest,
   readStamp,
+  repoImports,
   repoLocalGitVars,
+  rerunCommand,
   rerunNote,
   rerunStep,
   rerunsEverything,
+  runSideBySide,
   runTests,
+  running,
   settleTests,
   stampBase,
   stampFresh,
+  startStep,
+  staticBudget,
   testLoad,
   testReporter,
   testWorkers,
@@ -38,6 +46,9 @@ import {
   workingTree,
   writeStamp,
   type Plan,
+  type Resolve,
+  type StartStep,
+  type Step,
   type TestReport,
 } from './verify.ts';
 import { repoRoot } from './setup.ts';
@@ -290,6 +301,39 @@ describe('the steps verify runs', () => {
     expect(step?.display).toBe('npm run format:check -- --cache --cache-strategy content');
   });
 
+  it('checks the format of only the files the change holds, since CI keeps the rest formatted', () => {
+    const format = verifySteps(
+      plan({ changedFiles: ['apps/portal/src/a.tsx', 'docs/x.md'], changedPaths: undefined }),
+    ).find((s) => s.name === 'format');
+    expect(format?.display).toBe(
+      'npm exec -- prettier --check --cache --cache-strategy content --ignore-unknown apps/portal/src/a.tsx docs/x.md',
+    );
+    expect(format?.args).not.toContain('.');
+    expect(format?.args).not.toContain('format:check');
+    expect(format && rerunCommand(format)).toBe(
+      'npx prettier --check --cache --cache-strategy content --ignore-unknown apps/portal/src/a.tsx docs/x.md',
+    );
+  });
+
+  it('checks the format of every file when a prettier setting, package.json or the lockfile changes, with --all, with no file or with over 100, which also keeps cmd.exe under its line limit', () => {
+    const whole = 'npm run format:check -- --cache --cache-strategy content';
+    const format = (overrides: Partial<Plan>) =>
+      verifySteps(plan(overrides)).find((s) => s.name === 'format')?.display;
+    for (const path of [
+      '.prettierrc.json',
+      '.prettierignore',
+      '.editorconfig',
+      'package.json',
+      'apps/api/package.json',
+      'package-lock.json',
+    ])
+      expect(format({ changedFiles: ['apps/api/src/a.ts', path] }), path).toBe(whole);
+    expect(format({ changedFiles: [], changedPaths: ['apps/api/src/gone.ts'] })).toBe(whole);
+    expect(format({ changedFiles: ['apps/api/src/a.ts'], all: true })).toBe(whole);
+    const many = Array.from({ length: 101 }, (_, i) => `apps/api/src/f${i}.ts`);
+    expect(format({ changedFiles: many })).toBe(whole);
+  });
+
   it('lints with a content-keyed cache under node_modules/.cache, but never caches the type-aware lint', () => {
     const steps = verifySteps(plan());
     const lint = steps.find((s) => s.name === 'lint');
@@ -355,7 +399,7 @@ describe('the steps verify runs', () => {
   it('runs the tests related to the change plus every test that reads files from disk, never the whole suite', () => {
     const step = verifySteps(plan()).find((s) => s.name === 'tests');
     expect(step?.display).toBe(
-      'npx vitest related --run --passWithNoTests --maxWorkers=7 --reporter=default --reporter=./scripts/verify-reporter.ts apps/api/src/a.ts scripts/flags.test.ts',
+      'npx vitest related --run --passWithNoTests --bail=1 --maxWorkers=7 --reporter=default --reporter=./scripts/verify-reporter.ts apps/api/src/a.ts scripts/flags.test.ts',
     );
   });
 
@@ -381,6 +425,8 @@ describe('the steps verify runs', () => {
     ])
       expect(rerunsEverything.test(path), path).toBe(true);
     expect(rerunsEverything.test('apps/api/src/package-json.ts')).toBe(false);
+    expect(rerunsEverything.test('package-lock.json')).toBe(true);
+    expect(rerunsEverything.test('scripts/verify-sequencer.ts')).toBe(true);
   });
 
   it('runs only format, the API and component change checks and the comment check for a docs-only change, as CI does', () => {
@@ -422,6 +468,198 @@ describe('the steps verify runs', () => {
     expect(
       names(plan({ scope: scopeOf([{ status: 'M', path: 'apps/api/src/x.ts' }]) })),
     ).not.toContain('size');
+  });
+});
+
+// A fake step runner: each step ends when the test settles it, and records when it was stopped.
+const fakeRunner = () => {
+  const running = new Map<string, (ok: boolean, output?: string) => void>();
+  const started: string[] = [];
+  const stopped: string[] = [];
+  let most = 0;
+  const start: StartStep = (step) => {
+    started.push(step.name);
+    most = Math.max(most, running.size + 1);
+    const done = new Promise<{ ok: boolean; output: string }>((resolve) => {
+      running.set(step.name, (ok, output = '') => {
+        running.delete(step.name);
+        resolve({ ok, output });
+      });
+    });
+    return {
+      done,
+      stop: () => {
+        stopped.push(step.name);
+        running.get(step.name)?.(false, 'stopped');
+      },
+    };
+  };
+  const settle = async (name: string, ok = true, output = '') => {
+    running.get(name)?.(ok, output);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  return { start, settle, started, stopped, running, most: () => most };
+};
+
+const step = (name: string): Step => ({
+  name,
+  command: 'node',
+  args: [],
+  display: `run ${name}`,
+});
+
+describe('the static steps side by side', () => {
+  it('runs every static step before the tests and starts the type check first, as the slowest', () => {
+    const { sideBySide, tests } = phases(verifySteps(plan()));
+    expect(sideBySide[0]?.name).toBe('typecheck');
+    expect(sideBySide.map((s) => s.name)).not.toContain('tests');
+    expect(sideBySide.map((s) => s.name).sort()).toEqual(
+      names(plan())
+        .filter((name) => name !== 'tests')
+        .sort(),
+    );
+    expect(tests?.name).toBe('tests');
+    expect(phases(verifySteps(plan({ staticOnly: true }))).tests).toBeUndefined();
+  });
+
+  it('runs the secret scan with the static steps, so a leaked secret fails before the tests', () => {
+    const { sideBySide } = phases(verifySteps(plan()), gitleaksStep('abc123..HEAD'));
+    expect(sideBySide.map((s) => s.name)).toContain('secrets');
+  });
+
+  it('never runs more static steps at once than the budget', async () => {
+    const runner = fakeRunner();
+    const steps = ['typecheck', 'format', 'comments', 'lint', 'atlas'].map(step);
+    const outcome = runSideBySide(steps, 2, runner.start);
+    for (const name of ['format', 'typecheck', 'comments', 'lint', 'atlas'])
+      await runner.settle(name);
+    expect((await outcome).failed).toBeUndefined();
+    expect(runner.started).toEqual(['typecheck', 'format', 'comments', 'lint', 'atlas']);
+    expect(runner.most()).toBe(2);
+  });
+
+  it('stops the steps still running and starts no more on the first failure', async () => {
+    const runner = fakeRunner();
+    const steps = ['typecheck', 'format', 'comments', 'lint'].map(step);
+    const outcome = runSideBySide(steps, 3, runner.start);
+    await runner.settle('format', false, '[warn] apps/portal/src/x.tsx');
+    const { failed, stopped } = await outcome;
+    expect(failed?.step.name).toBe('format');
+    expect(failed?.output).toBe('[warn] apps/portal/src/x.tsx');
+    expect(runner.started).toEqual(['typecheck', 'format', 'comments']);
+    expect(runner.stopped.sort()).toEqual(['comments', 'typecheck']);
+    expect(stopped.map((s) => s.name).sort()).toEqual(['comments', 'lint', 'typecheck']);
+  });
+
+  it('gives the static steps one slot per core but one on an idle machine, and at least half the cores under load', () => {
+    expect(staticBudget(0.5, 11)).toBe(10);
+    expect(staticBudget(3, 11)).toBe(8);
+    expect(staticBudget(6, 11)).toBe(6);
+    expect(staticBudget(20, 11)).toBe(6);
+    expect(staticBudget(20, 4)).toBe(2);
+  });
+});
+
+describe('the summary of a failed run', () => {
+  it('names a failed static step, its error lines and the one command that reruns it', () => {
+    const summary = failureSummary({
+      step: verifySteps(plan()).find((s) => s.name === 'typecheck') ?? step('typecheck'),
+      seconds: 12.34,
+      output:
+        '> genki@ typecheck\n> tsc -b\n\npackages/kernel/src/x.ts(3,7): error TS2322: Type "string" is not assignable to type "number".\n',
+    });
+    expect(summary).toBe(
+      [
+        'verify failed at typecheck after 12.3 s',
+        '  packages/kernel/src/x.ts(3,7): error TS2322: Type "string" is not assignable to type "number".',
+        'Rerun only this step: npm run typecheck',
+      ].join('\n'),
+    );
+  });
+
+  it('names the failed tests with their first assertion line and reruns only their files', () => {
+    const summary = failureSummary({
+      step: testsStep(),
+      seconds: 41,
+      report: {
+        files: [
+          {
+            file: 'apps/portal/src/a.test.tsx',
+            errors: ['expected 1 to be 2\n- Expected\n+ Received'],
+            tests: [{ name: 'the list shows names', error: 'expected 1 to be 2\n- Expected' }],
+          },
+          { file: 'scripts/b.test.ts', errors: ['Cannot find module "./gone.ts"'] },
+        ],
+        unhandled: [],
+      },
+    });
+    expect(summary).toBe(
+      [
+        'verify failed at tests after 41.0 s',
+        '  apps/portal/src/a.test.tsx > the list shows names: expected 1 to be 2',
+        '  scripts/b.test.ts: Cannot find module "./gone.ts"',
+        'Rerun only this step: npx vitest run apps/portal/src/a.test.tsx scripts/b.test.ts',
+      ].join('\n'),
+    );
+  });
+
+  it('reruns the lint without the long list of ignore patterns, and quotes the type-aware globs', () => {
+    const rerun = (name: string) =>
+      rerunCommand(verifySteps(plan()).find((s) => s.name === name) ?? step(name));
+    expect(rerun('lint')).toBe('npm run lint');
+    expect(rerun('lint type-aware')).toContain("'apps/api/src/**/*.ts'");
+    expect(rerun('format')).toBe('npm run format:check -- --cache --cache-strategy content');
+  });
+
+  it('names the file above each eslint error and the leak gitleaks found', () => {
+    const lint = failureSummary({
+      step: step('lint'),
+      seconds: 3,
+      output:
+        "/repo/scripts/x.ts\n  3:7  error  'y' is assigned a value but never used  no-unused-vars\n\n✖ 1 problem (1 error, 0 warnings)\n",
+    });
+    expect(lint.split('\n').slice(1, 3)).toEqual([
+      '  /repo/scripts/x.ts',
+      "  3:7  error  'y' is assigned a value but never used  no-unused-vars",
+    ]);
+    const leak = failureSummary({
+      step: step('secrets'),
+      seconds: 3,
+      output:
+        'Finding:     token=REDACTED\nSecret:      REDACTED\nFile:        scripts/x.ts\n9:41AM WRN leaks found: 1\n',
+    });
+    expect(leak).toContain('  File:        scripts/x.ts');
+    expect(leak).toContain('leaks found: 1');
+  });
+
+  it('names unhandled errors in the test summary', () => {
+    const summary = failureSummary({
+      step: testsStep(),
+      seconds: 9,
+      report: { files: [], unhandled: ['leaked\n at x'] },
+    });
+    expect(summary).toContain('  unhandled: leaked');
+  });
+
+  it('points at the printed command instead of repeating one longer than 200 characters', () => {
+    const long = { ...step('tests'), display: `npx vitest related ${'x.ts '.repeat(60)}` };
+    expect(rerunCommand(long)).toBe('the command printed after "> tests:" above');
+  });
+
+  it('keeps at most five error lines and drops the colour codes', () => {
+    const output = Array.from(
+      { length: 8 },
+      (_, i) => `\u001b[33m[warn]\u001b[39m apps/x${i}.ts`,
+    ).join('\n');
+    const lines = failureSummary({ step: step('format'), seconds: 1, output }).split('\n');
+    expect(lines.slice(1, -1)).toEqual([
+      '  [warn] apps/x0.ts',
+      '  [warn] apps/x1.ts',
+      '  [warn] apps/x2.ts',
+      '  [warn] apps/x3.ts',
+      '  [warn] apps/x4.ts',
+      '  (3 more above)',
+    ]);
   });
 });
 
@@ -590,6 +828,121 @@ describe('the tests that read files from disk', () => {
     expect(readsOwn.reads).toEqual(['apps/api']);
   });
 
+  const modules: Record<string, string> = {
+    'packages/operations/src/index.ts':
+      "export * from './contract.js';\nexport { bundledDescriptorDir } from './registry.js';\n",
+    'packages/operations/src/registry.ts':
+      "export const bundledDescriptorDir = join(import.meta.dirname, '..', 'descriptors');\n",
+    'scripts/setup.ts': "export const hooksPathArgs = ['config', 'core.hooksPath', '.githooks'];\n",
+    'scripts/climb.ts': "export const outside = join(import.meta.dirname, '../../elsewhere/x');\n",
+    'scripts/star.ts': "export * from './paths.ts';\n",
+    'scripts/paths.ts': "export const docsDir = join(repoRoot, 'docs/api');\n",
+    'scripts/loop-a.ts': "export * from './loop-b.ts';\n",
+    'scripts/loop-b.ts': "export * from './loop-a.ts';\n",
+    'scripts/self.ts':
+      "import { selfDir } from './self.ts';\nexport const selfDir = join(selfDir, 'x');\nreadFileSync(join(selfDir, 'y'));\n",
+  };
+  const resolver: Resolve = (from, specifier) => {
+    if (specifier === '@genai/operations') return 'packages/operations/src/index.ts';
+    if (!specifier.startsWith('.')) return 'library';
+    const path = posix
+      .normalize(posix.join(posix.dirname(from), specifier))
+      .replace(/\.js$/, '.ts');
+    return path in modules ? path : 'missing';
+  };
+  const read = (path: string) => modules[path];
+  const placed = (path: string, source: string) =>
+    placeTest(path, source, [...topLevel, '.githooks'], [], { resolve: resolver, read }).reads;
+
+  it('follows a path it imports to the module that defines it, through re-exports', () => {
+    expect(
+      placed(
+        'packages/providers-openai/src/discovered-kinds.test.ts',
+        "import { bundledDescriptorDir } from '@genai/operations';\nreadFileSync(join(bundledDescriptorDir, 'compatible/rerank@1.yaml'), 'utf8');",
+      ),
+    ).toEqual(['packages/operations', 'packages/providers-openai']);
+    expect(
+      placed(
+        'scripts/agent-hook.test.ts',
+        "import { hooksPathArgs } from './setup.ts';\nopenSync(join(repoRoot, hooksPathArgs[2] ?? '', 'pre-push'));\nreadFileSync(join(repoRoot, hooksPathArgs[2], 'x'));",
+      ),
+    ).toEqual(['.githooks', 'scripts']);
+  });
+
+  it('follows an imported path through export * to the module that defines it', () => {
+    expect(
+      placed(
+        'scripts/x.test.ts',
+        "import { docsDir } from './star.ts';\nreadFileSync(join(docsDir, 'x'));",
+      ),
+    ).toEqual(['docs', 'scripts']);
+  });
+
+  it('still runs a test on every change when following an imported path goes round in a loop', () => {
+    expect(
+      placed(
+        'scripts/x.test.ts',
+        "import { loopDir } from './loop-a.ts';\nreadFileSync(join(loopDir, 'x'));",
+      ),
+    ).toBeUndefined();
+    expect(
+      placed(
+        'scripts/x.test.ts',
+        "import { selfDir } from './self.ts';\nreadFileSync(join(selfDir, 'x'));",
+      ),
+    ).toBeUndefined();
+  });
+
+  it('takes a name imported from an outside library as no path, since a library cannot name a place in this repository', () => {
+    expect(
+      placed(
+        'apps/api/src/schemas.test.ts',
+        "import { dir } from 'some-lib';\nreadFileSync(join(dir, 'x.yaml'), 'utf8');\nreadFileSync(join(import.meta.dirname, 'x.yaml'));",
+      ),
+    ).toEqual(['apps/api']);
+  });
+
+  it('still runs a test on every change when the module behind an imported path cannot be found or reaches outside', () => {
+    expect(
+      placed(
+        'scripts/x.test.ts',
+        "import { gone } from './gone.ts';\nreadFileSync(join(gone, 'x'));",
+      ),
+    ).toBeUndefined();
+    expect(
+      placed(
+        'scripts/x.test.ts',
+        "import { outside } from './climb.ts';\nreadFileSync(join(outside, 'x'));",
+      ),
+    ).toBeUndefined();
+    expect(
+      placed(
+        'packages/x/src/x.test.ts',
+        "import { missing } from '@genai/operations';\nreadFileSync(join(missing, 'x'));",
+      ),
+    ).toBeUndefined();
+  });
+
+  it('runs a Bicep test when a root file it names changes', () => {
+    const readsDockerfile = placeTest(
+      'scripts/hostname-binder-infra.test.ts',
+      "execFileSync('az', ['bicep', 'build', '--file', join(root, 'infra/main.bicep')]);\nread('Dockerfile');",
+      topLevel,
+      ['Dockerfile', 'package.json'],
+    );
+    expect(diskTestsToRun([readsDockerfile], ['Dockerfile'], false)).toHaveLength(1);
+    expect(diskTestsToRun([readsDockerfile], ['README.md'], false)).toHaveLength(0);
+  });
+
+  it('places a Bicep test that lists only a directory it names', () => {
+    const listsEnv = placeTest(
+      'scripts/demo-recorder-infra.test.ts',
+      "execFileSync('az', ['bicep', 'build', '--file', join(root, 'infra/main.bicep')]);\nreaddirSync(join(root, 'infra/env')).filter((f) => f.endsWith('.bicepparam'));",
+      topLevel,
+    );
+    expect(listsEnv.reads).toEqual(['.github', 'infra', 'scripts']);
+  });
+
   it('runs a test that names a root file when that file changes', () => {
     const readsDockerfile = placeTest(
       'scripts/docs-bundle.test.ts',
@@ -635,6 +988,29 @@ describe('the tests that read files from disk', () => {
     expect(parseOptions(['--all']).all).toBe(true);
   });
 
+  it('resolves workspace packages through their source export and relative .js imports to .ts files', () => {
+    const imports = repoImports(repoRoot);
+    expect(imports.resolve('packages/x/src/a.test.ts', '@genai/operations')).toBe(
+      'packages/operations/src/index.ts',
+    );
+    expect(imports.resolve('packages/operations/src/index.ts', './registry.js')).toBe(
+      'packages/operations/src/registry.ts',
+    );
+    expect(imports.resolve('scripts/a.ts', 'yaml')).toBe('library');
+    expect(imports.resolve('scripts/a.ts', './gone.js')).toBe('missing');
+  });
+
+  it('places a test that reads a descriptor directory it imports from another package in that package', () => {
+    const found = diskTests(repoRoot);
+    const kinds = found.find(
+      ({ path }) => path === 'packages/providers-openai/src/discovered-kinds.test.ts',
+    );
+    expect(kinds?.reads).toContain('packages/operations');
+    expect(diskTestsToRun(found, ['packages/operations/descriptors/x.yaml'], false)).toContain(
+      'packages/providers-openai/src/discovered-kinds.test.ts',
+    );
+  });
+
   it('places every test in the repository that starts Bicep, and those that read nothing else skip a portal change', () => {
     const found = diskTests(repoRoot);
     const bicep = found.filter(({ reads }) => reads?.includes('infra'));
@@ -659,10 +1035,12 @@ describe('the vitest workers', () => {
     expect(vitestWorkers(0, 1)).toBe(1);
   });
 
-  it('gives the tests fewer workers as the load rises, and never fewer than one', () => {
+  it('gives the tests fewer workers as the load rises, and never fewer than a quarter of the cores', () => {
     expect(vitestWorkers(3.5, 10)).toBe(6);
-    expect(vitestWorkers(9.2, 10)).toBe(1);
-    expect(vitestWorkers(40, 10)).toBe(1);
+    expect(vitestWorkers(9.2, 10)).toBe(3);
+    expect(vitestWorkers(40, 10)).toBe(3);
+    expect(vitestWorkers(40, 11)).toBe(3);
+    expect(vitestWorkers(40, 2)).toBe(1);
   });
 
   it('takes three quarters of the cores as busy on Windows, where the load average is always 0, and the measured load elsewhere', () => {
@@ -685,8 +1063,8 @@ describe('the vitest workers set with GENKI_VERIFY_WORKERS', () => {
 
   it('leaves the count to the load when the variable is unset or empty', () => {
     for (const value of [undefined, '', '  ']) {
-      const workers = testWorkers(value, 19.1, 16);
-      expect(workers).toEqual({ count: 1, line: 'load 19.1 on 16 cores: 1 vitest worker(s)' });
+      const workers = testWorkers(value, 13.1, 16);
+      expect(workers).toEqual({ count: 4, line: 'load 13.1 on 16 cores: 4 vitest worker(s)' });
     }
   });
 
@@ -833,6 +1211,68 @@ describe('a failed test run', () => {
     expect(settled).toEqual({ passedOnRerun: ['scripts/a.test.ts'] });
   });
 
+  it('stops the tests at the first failed test, so a real failure ends verify early', () => {
+    expect(testsStep().args).toContain('--bail=1');
+  });
+
+  it('runs the tests again without --bail when the first failures were only timeouts, since the bail may have skipped files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-verify-report-'));
+    dirs.push(dir);
+    const report = join(dir, 'genki-verify-report.json');
+    const runs: string[][] = [];
+    const displays: string[] = [];
+    const settled = runTests(report, testsStep(), (step, env) => {
+      if (step.name === 'rerun') return true;
+      runs.push(step.args);
+      displays.push(step.display);
+      const written: TestReport = {
+        files: [{ file: 'scripts/a.test.ts', errors: [testTimeout] }],
+        unhandled: [],
+      };
+      writeFileSync(env?.GENKI_VERIFY_REPORT ?? join(dir, 'nowhere.json'), JSON.stringify(written));
+      return false;
+    });
+    expect(runs.map((args) => args.includes('--bail=1'))).toEqual([true, false]);
+    expect(settled).toEqual({ passedOnRerun: ['scripts/a.test.ts'] });
+    expect(displays[1]).not.toContain('--bail');
+  });
+
+  it('names the files that timed out when the run without --bail then passes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-verify-report-'));
+    dirs.push(dir);
+    const report = join(dir, 'genki-verify-report.json');
+    let runs = 0;
+    const settled = runTests(report, testsStep(), (_step, env) => {
+      runs += 1;
+      if (runs > 1) return true;
+      const written: TestReport = {
+        files: [{ file: 'scripts/a.test.ts', errors: [testTimeout] }],
+        unhandled: [],
+      };
+      writeFileSync(env?.GENKI_VERIFY_REPORT ?? join(dir, 'nowhere.json'), JSON.stringify(written));
+      return false;
+    });
+    expect(settled).toEqual({ passedOnRerun: ['scripts/a.test.ts'] });
+  });
+
+  it('fails at the first real failure without running the tests a second time', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-verify-report-'));
+    dirs.push(dir);
+    const report = join(dir, 'genki-verify-report.json');
+    let runs = 0;
+    const settled = runTests(report, testsStep(), (step, env) => {
+      runs += 1;
+      const written: TestReport = {
+        files: [{ file: 'scripts/a.test.ts', errors: ['expected 1 to be 2'] }],
+        unhandled: [],
+      };
+      writeFileSync(env?.GENKI_VERIFY_REPORT ?? join(dir, 'nowhere.json'), JSON.stringify(written));
+      return false;
+    });
+    expect(runs).toBe(1);
+    expect(settled).toEqual({ fail: 'scripts/a.test.ts: expected 1 to be 2' });
+  });
+
   it('names the files that passed only on a rerun, and says nothing when none did', () => {
     expect(rerunNote(['scripts/a.test.ts'])).toMatch(
       /passed only on a rerun[\s\S]*scripts\/a\.test\.ts/,
@@ -904,4 +1344,66 @@ describe('the verify reporter', () => {
     expect(byFile['wrong.test.mjs']).toEqual([expect.stringMatching(/expected 1 to be 2/)]);
     expect(written.unhandled).toEqual([expect.stringMatching(/leaked/)]);
   }, 60_000);
+
+  it('names each failed test with its first error, and none for a hook that failed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-verify-reporter-'));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, 'vitest.config.mjs'),
+      'export default { test: { include: ["*.test.mjs"] } };\n',
+    );
+    writeFileSync(
+      join(dir, 'hook.test.mjs'),
+      `import { beforeAll, describe, it } from 'vitest';\ndescribe('a suite', () => {\n  beforeAll(() => { throw new Error('setup broke'); });\n  it('waits for the hook', () => {});\n});\n`,
+    );
+    writeFileSync(
+      join(dir, 'wrong.test.mjs'),
+      `import { expect, it } from 'vitest';\nit('is wrong', () => { expect(1).toBe(2); });\nit('is right', () => {});\n`,
+    );
+    const report = join(dir, 'report.json');
+    spawnSync(
+      process.execPath,
+      [
+        join(repoRoot, 'node_modules', 'vitest', 'vitest.mjs'),
+        'run',
+        '--root',
+        dir,
+        `--reporter=${join(repoRoot, testReporter)}`,
+      ],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, GENKI_VERIFY_REPORT: report } },
+    );
+    const written = JSON.parse(readFileSync(report, 'utf8')) as TestReport;
+    const of = (name: string) => written.files.find(({ file }) => file === name);
+    expect(of('wrong.test.mjs')?.tests).toEqual([
+      { name: 'is wrong', error: expect.stringMatching(/expected 1 to be 2/) },
+    ]);
+    expect(of('hook.test.mjs')?.tests).toBeUndefined();
+    expect(of('hook.test.mjs')?.errors).toEqual([expect.stringMatching(/setup broke/)]);
+  }, 60_000);
+});
+
+describe('a static step that is stopped', () => {
+  it.skipIf(process.platform === 'win32')(
+    'ends the whole process group of the step, and the step leaves the running list when it ends',
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'genki-verify-stop-'));
+      dirs.push(dir);
+      const marker = join(dir, 'still-running.txt');
+      // A shell that starts a grandchild, as npm does, which writes the marker unless it is stopped.
+      const started = startStep(dir)({
+        name: 'slow',
+        command: '/bin/sh',
+        args: ['-c', `(sleep 2; echo late > ${marker}) & wait`],
+        display: 'slow',
+      });
+      expect(running.size).toBeGreaterThan(0);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      started.stop();
+      expect((await started.done).ok).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      expect(existsSync(marker)).toBe(false);
+      expect([...running]).not.toContain(started.stop);
+    },
+    20_000,
+  );
 });
