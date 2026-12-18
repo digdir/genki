@@ -161,10 +161,12 @@ describe('«Spør» on a setup section', () => {
       await askVia('Spør om Instruksjoner', turns);
       const [shown] = await cards();
       fireEvent.click(within(shown as HTMLElement).getByRole('button', { name: 'Spør om Modell' }));
-      const form = (
-        await within(await rail()).findByRole('textbox', { name: 'Spørsmål om tjenesten' })
-      ).closest('form') as HTMLElement;
+      const box = await within(await rail()).findByRole('textbox', {
+        name: 'Spørsmål om tjenesten',
+      });
+      const form = box.closest('form') as HTMLElement;
       expect(await within(form).findByText('Om: Modell')).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(box));
       expect(await send(turns)).toMatchObject({ section: 'model' });
     },
   );
@@ -205,6 +207,7 @@ describe('«Spør» on a setup section', () => {
       await waitFor(() =>
         expect(within(box.closest('form') as HTMLElement).queryByText('Om: Kunnskap')).toBeNull(),
       );
+      await waitFor(() => expect(document.activeElement).toBe(box));
       fireEvent.change(box, { target: { value: 'Hva mangler?' } });
       fireEvent.keyDown(box, { key: 'Enter' });
       await waitFor(() => expect(turns).toHaveLength(1), { timeout: 10000 });
