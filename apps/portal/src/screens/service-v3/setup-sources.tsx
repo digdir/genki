@@ -1,4 +1,4 @@
-import { Button, Details, Heading, Paragraph, Search } from '@digdir/designsystemet-react';
+import { Alert, Button, Details, Heading, Paragraph, Search } from '@digdir/designsystemet-react';
 import { ChevronUpIcon, DatabaseIcon, PlusIcon, WrenchIcon } from '@navikt/aksel-icons';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
@@ -16,6 +16,7 @@ import { useT } from '../../i18n';
 import { platformToolBlock } from '../../data/platform-tools';
 import { datasetName, platformToolReason } from '../services/SetupTab';
 import { findWord, matchesWords, queryWords } from '../../word-search';
+import { needsDataset } from '../service/publish';
 import { useServiceV3, type DatasetOption, type ToolOption } from './context';
 import { SetupRow, SetupSection } from './setup-parts';
 
@@ -280,9 +281,11 @@ const AddFromCatalog = ({
 /** Kunnskap: the document collections the service answers from. */
 export const SourcesSection = () => {
   const t = useT();
-  const { definition, inUse, datasets, patch, readOnly, isNew } = useServiceV3();
+  const { definition, inUse, datasets, patch, readOnly, isNew, checkProblems } = useServiceV3();
   const [startOpen] = useState(() => isNew && datasetsOf(definition.spec).length === 0);
   const refs = datasetsOf(definition.spec);
+  // The draft check says the technique searches: say so here, before «Publiser» refuses it.
+  const needed = !readOnly && refs.length === 0 && checkProblems.some(needsDataset);
   const namesOf = (spec: ServiceSpec) =>
     datasetsOf(spec)
       .map((ref) => datasets?.find((d) => d.id === ref.dataset)?.name ?? datasetName(ref.dataset))
@@ -305,6 +308,11 @@ export const SourcesSection = () => {
       inUseNote={inUseNote}
     >
       <div className="v3-setup-rows">
+        {needed ? (
+          <Alert data-color="warning" data-size="sm">
+            {t('v3Setup.sourcesNeeded')}
+          </Alert>
+        ) : null}
         {readOnly && refs.length === 0 ? (
           <Paragraph data-size="sm" className="v3-setup-meta">
             {t('v3Setup.noSources')}

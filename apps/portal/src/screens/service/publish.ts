@@ -141,7 +141,17 @@ export const sectionOf = (path: string, t: T = translator('nb')) => {
   return key ? t(key) : undefined;
 };
 
+// The API's dataset check (`packages/definitions/src/dataset-needs.ts`), on spec.strategy or on a step flow.
+const missingDataset = /searches a dataset.*, and spec\.knowledge\.datasets is empty/;
+// A technique setting that is required and has no default (`checkFlowSettings`).
+const missingSetting = /^\S+ is required \(step flow \S+\)$/;
+
+/** The technique searches and the service has no document collection, which is fixed under Kunnskap. */
+export const needsDataset = (problem: PublishProblem) => missingDataset.test(problem.message);
+
 const messages: [RegExp, (m: RegExpExecArray, t: T) => string][] = [
+  [missingDataset, (_m, t) => t('service.datasetMissing')],
+  [missingSetting, (_m, t) => t('service.techniqueChoiceMissing')],
   [
     /^step \S+ in \S+: \S+ takes (\S+) input, which cannot be masked/,
     (m, t) => t('unmaskedInput.refused', { kind: mediaKind(t, m[1] ?? ''), mediaType: m[1] ?? '' }),
@@ -172,7 +182,9 @@ const messages: [RegExp, (m: RegExpExecArray, t: T) => string][] = [
 ];
 
 export const describeProblem = (problem: PublishProblem, t: T = translator('nb')) => {
-  const section = sectionOf(problem.path, t) ?? t('service.areaDefinition');
+  const section = needsDataset(problem)
+    ? t('service.areaKnowledge')
+    : (sectionOf(problem.path, t) ?? t('service.areaDefinition'));
   for (const [pattern, text] of messages) {
     const match = pattern.exec(problem.message);
     if (match) return { section, message: text(match, t) };

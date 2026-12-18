@@ -107,6 +107,7 @@ export const v3Setup = defineNamespace({
   showAllSets: 'Vis alle {count}',
   filters: 'Filter: {filters}',
   noSources: 'Ingen kunnskap ennå.',
+  sourcesNeeded: 'Teknikken søker i dokumenter. Velg en dokumentsamling før du publiserer.',
   add: 'Legg til',
   addLabel: 'Legg til {name}',
   searchCatalog: 'Søk i Katalog',

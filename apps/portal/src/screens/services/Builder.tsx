@@ -121,7 +121,12 @@ import { useDraftChanges } from '../service/draft-events';
 import { SettingsSection } from '../service/SettingsSection';
 import { StrategyPanel } from '../service/StrategyPanel';
 import { problemErrors } from '../service/definition';
-import { describeProblem, publishDraft, type PublishProblem } from '../service/publish';
+import {
+  describeProblem,
+  needsDataset,
+  publishDraft,
+  type PublishProblem,
+} from '../service/publish';
 import { addDatasetParam } from '../datasets/model';
 import { LanguageInstructionTabs } from './LanguageInstructionTabs';
 import { isAssistantLayout, type AssistantLayout } from '@genai/ui-blocks/builder';
@@ -145,7 +150,7 @@ import { ServiceV3Page, type ServiceV3Base } from '../service-v3/ServiceV3Page';
 import { TestEditionMenu } from '../service-v3/Frame';
 import { catalogName, v3Changes } from '../service-v3/design-changes';
 import { isGateProblem, refusedGateIds } from '../service-v3/publish-refusal';
-import { v3Redirect, v3TabOf, type V3AdvancedItem } from '../service-v3/tabs';
+import { setupAnchor, v3Redirect, v3TabOf, type V3AdvancedItem } from '../service-v3/tabs';
 import { residencyNeed, ResidencyFixProvider, type ResidencyFix } from '../service-v3/residency';
 import { ResidencyRequirement } from '../service-v3/residency-requirement';
 import '../service/service.css';
@@ -200,6 +205,10 @@ const areaOfSection: Partial<Record<string, SetupArea>> = {
   guards: 'guards',
   start: 'channels',
 };
+
+/** Where a problem is fixed: a missing document collection under Kunnskap. */
+const problemArea = (p: { path: string; message: string }): SetupArea | undefined =>
+  needsDataset(p) ? 'sources' : areaOfPath(p.path);
 
 const areaOf = (detail: string | undefined): SetupArea | undefined =>
   detail && (setupAreas as string[]).includes(detail)
@@ -1481,7 +1490,7 @@ export const Builder = ({
   const riskProblem = riskOpen && !riskChecked ? t('serviceDraft.missingRisk') : undefined;
   const areaProblems = new Map<SetupArea, string[]>();
   for (const p of live ? checkProblems : []) {
-    const area = areaOfPath(p.path);
+    const area = problemArea(p);
     if (area)
       areaProblems.set(area, [...(areaProblems.get(area) ?? []), describeProblem(p, t).message]);
   }
@@ -1738,7 +1747,7 @@ export const Builder = ({
 
   const formAreas: SetupArea[] = ['purpose', 'sources', 'input', 'result', 'model'];
   const leftFor = (p: { path: string; message: string }, key: string): Left => {
-    const area = areaOfPath(p.path);
+    const area = problemArea(p);
     const problem = describeProblem(p as PublishProblem, t);
     const where = area === 'risk' ? 'risk' : area === 'guards' ? 'guards' : undefined;
     return {
@@ -1752,11 +1761,13 @@ export const Builder = ({
       href:
         area && formAreas.includes(area)
           ? `#${servicePath(routeId, 'setup', `/${area}`)}`
-          : area && (advancedItems as readonly string[]).includes(area)
-            ? `#${servicePath(routeId, 'advanced', `/${area}`)}`
-            : area === 'risk' && !riskStep
-              ? `#${servicePath(routeId, 'advanced', '/access')}`
-              : `#${servicePath(routeId, 'setup', '/publish')}`,
+          : area === 'how'
+            ? `#${servicePath(routeId, 'setup', `/${setupAnchor('how')}`)}`
+            : area && (advancedItems as readonly string[]).includes(area)
+              ? `#${servicePath(routeId, 'advanced', `/${area}`)}`
+              : area === 'risk' && !riskStep
+                ? `#${servicePath(routeId, 'advanced', '/access')}`
+                : `#${servicePath(routeId, 'setup', '/publish')}`,
     };
   };
   const listed: Left[] = [
