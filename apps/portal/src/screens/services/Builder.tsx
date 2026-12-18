@@ -311,7 +311,8 @@ const archivedSections: ServiceSection[] = ['overview', 'quality', 'versions', '
 /** A refused publish whose reason, a taken or archived id, the page already shows in an alert. */
 class ShownRefusal extends Error {}
 
-// New services whose Publiser was pressed this page session; the publish page remounts the Builder.
+// The version the last publish made, by service id; the new version remounts the Builder, which says so.
+const publishedNow = new Map<string, number>();
 
 const closeMenuOf = (item: Element | null): HTMLElement | null => {
   const menu = item?.closest<HTMLElement>('[popover]');
@@ -501,6 +502,12 @@ export const Builder = ({
   const discardedAlert = useRef<HTMLDivElement>(null);
   const wasDiscarding = useRef(false);
   const discardedNow = useRef(false);
+  const [publishedTo, setPublishedTo] = useState(() => {
+    const n = publishedNow.get(id);
+    return n === undefined ? undefined : { n, section };
+  });
+  if (publishedTo && publishedTo.section !== section) setPublishedTo(undefined);
+  const publishedAlert = useRef<HTMLDivElement>(null);
   const [baseline, setBaseline] = useState<PublishedDefinition>();
 
   const change = useCallback((next: (d: ServiceDefinition) => ServiceDefinition) => {
@@ -586,6 +593,12 @@ export const Builder = ({
   }, [section, detail]);
 
   useEffect(() => setDiscardedTo(undefined), [section]);
+
+  useEffect(() => {
+    if (!publishedTo) return;
+    publishedAlert.current?.focus();
+    return () => publishedNow.clear();
+  }, [publishedTo]);
 
   useEffect(() => {
     if (discarding) {
@@ -1341,7 +1354,9 @@ export const Builder = ({
       reason,
     );
     await giveUsers(result, reason);
+    publishedNow.set(result.id, result.version);
     if (isNew && serverDraft) window.location.replace(`#${servicePath(result.id)}`);
+    else setPublishedTo({ n: result.version, section });
   };
 
   const giveUsers = async (result: PublishResult, reason: string) => {
@@ -1946,6 +1961,18 @@ export const Builder = ({
       {discardedTo !== undefined ? (
         <Alert ref={discardedAlert} tabIndex={-1} data-color="success" data-size="sm" role="status">
           {t('serviceDraft.discarded', { n: discardedTo })}
+        </Alert>
+      ) : null}
+      {publishedTo ? (
+        <Alert
+          ref={publishedAlert}
+          tabIndex={-1}
+          data-color="success"
+          data-size="sm"
+          // ds-ok: the status role sits on Designsystemet's own Alert, so the publish is announced
+          role="status"
+        >
+          {t('serviceDraft.published', { name, n: publishedTo.n })}
         </Alert>
       ) : null}
       {archived && lifecycle ? (

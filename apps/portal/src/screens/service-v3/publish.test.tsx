@@ -472,6 +472,26 @@ describe('Publiser while the risk step is off', () => {
   );
 
   it(
+    'puts keyboard focus on the message that the service is published, after Publiser',
+    { timeout: 30000 },
+    async () => {
+      await publishing({ riskClass: 'minimal', riskConfirmation: undefined });
+      await waitFor(() => expect(publishButton().getAttribute('aria-disabled')).toBeNull());
+      publishButton().focus();
+      fireEvent.click(publishButton());
+      await waitFor(
+        () => {
+          expect(window.location.hash).toBe('#/services/rapportassistenten/setup');
+          expect(screen.queryByRole('heading', { name: /^Publiser / })).toBeNull();
+          const status = screen.getByText(/^Rapportassistenten er publisert som versjon \d+\.$/);
+          expect(document.activeElement).toBe(status.closest('[role="status"]'));
+        },
+        { timeout: 12000 },
+      );
+    },
+  );
+
+  it(
     'says in one line that a limited service must confirm its risk level, and confirms it there',
     { timeout: 30000 },
     async () => {
