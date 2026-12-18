@@ -23,6 +23,7 @@ import {
   failedStep,
   FileChanged,
   FileGone,
+  hostBlockedOf,
   HttpStatusError,
   IndexFault,
   PageGone,
@@ -314,7 +315,30 @@ export interface RunRecords {
     at: string,
     rules: QueuedRunRules,
   ): Promise<{ ended?: IngestionExecution; started?: IngestionExecution }>;
+  /** Cancels a running run whose website blocked it; the reconciler ends it (`hostBlockedMessage`). */
+  stopBlocked?(id: string, at: string): Promise<void>;
 }
+
+/** A job a website blocked (`HostBlocked`) stops its run and ends without a retry. */
+const stoppingAtBlock = async (
+  deps: AdmissionDeps,
+  run: IngestionExecution,
+  what: string,
+  work: () => Promise<void>,
+  othersWait = false,
+) => {
+  try {
+    await work();
+  } catch (error) {
+    const blocked = hostBlockedOf(error);
+    if (!blocked || !deps.records.stopBlocked) throw error;
+    // The host, status and cf-mitigated only: never the page's path or query.
+    deps.onRefused?.(`${what} for run ${run.id}: ${blocked.message}; the run stops`);
+    await deps.records.stopBlocked(run.id, (deps.now?.() ?? new Date()).toISOString());
+    // Other runs waiting on the same conversion keep the failure, so they count the file as failed.
+    if (othersWait) throw error;
+  }
+};
 
 export interface KnowledgeJob<T extends JobData> {
   job: Job<T>;
@@ -367,12 +391,14 @@ export const admittedWork = <T extends JobData & { run: string }>(
       subject: `knowledge-jobs:${run.id}`,
       tenant: scope === 'platform' ? deps.platformTenant : scope,
     };
-    await handler({
-      job,
-      run,
-      principal: withModelAdmission(system),
-      cancelled: async () => Boolean((await deps.records.find(run.id))?.cancelRequestedAt),
-    });
+    await stoppingAtBlock(deps, run, `${queue.name} ${job.id}`, () =>
+      handler({
+        job,
+        run,
+        principal: withModelAdmission(system),
+        cancelled: async () => Boolean((await deps.records.find(run.id))?.cancelRequestedAt),
+      }),
+    );
   });
 
 /** The waits of a run's records on conversions, as the reconciler counts and cancels them. */
@@ -457,12 +483,19 @@ export const admittedConversion = <T extends JobData & { run: string }>(
       tenant: scope === 'platform' ? deps.platformTenant : scope,
     };
     const sender = runs.find((r) => r.id === job.data.run);
-    await handler({
-      job,
+    await stoppingAtBlock(
+      deps,
       run,
-      ...(sender ? { sender } : {}),
-      running: running.filter((r) => !admissionRefusal(r, now, deps.lockdown)),
-      principal: withModelAdmission(system),
-      cancelled: async () => Boolean((await deps.records.find(run.id))?.cancelRequestedAt),
-    });
+      `${queue.name} ${job.id}`,
+      () =>
+        handler({
+          job,
+          run,
+          ...(sender ? { sender } : {}),
+          running: running.filter((r) => !admissionRefusal(r, now, deps.lockdown)),
+          principal: withModelAdmission(system),
+          cancelled: async () => Boolean((await deps.records.find(run.id))?.cancelRequestedAt),
+        }),
+      running.length > 1,
+    );
   });

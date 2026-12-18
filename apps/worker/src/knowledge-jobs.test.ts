@@ -29,7 +29,7 @@ import {
   runtimeRole,
   workerRole,
 } from '@genai/providers-postgres';
-import { CellarQueryRefused } from '@genai/ingest';
+import { CellarQueryRefused, HostBlocked } from '@genai/ingest';
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -47,6 +47,7 @@ import {
 } from './knowledge-jobs.js';
 import {
   failureBudgetMessage,
+  hostBlockedMessage,
   listingFailedMessage,
   reconcileKnowledgeRuns,
 } from './reconciler.js';
@@ -569,6 +570,54 @@ describe('the worker and the knowledge queues', () => {
     expect(await knowledgeStates(started.id, 'knowledge.index')).toEqual(
       expect.arrayContaining(['cancelled']),
     );
+  }, 90_000);
+
+  it('a run whose website blocks it stops at once, keeps the documents it saved and dead-letters nothing', async () => {
+    const started = await start(pipeline());
+    await sendIndex(started.id, 'r-1');
+    await sendIndex(started.id, 'r-2');
+    const saved: string[] = [];
+    const index = await work(knowledge(), knowledgeIndexQueue, async ({ job }) => {
+      if (job.data.run !== started.id) return;
+      if (job.data.record.endsWith('r-1')) {
+        saved.push(job.data.record);
+        return;
+      }
+      throw new Error('the page could not be fetched', {
+        cause: new HostBlocked('www.example.no', 403, 10, 'challenge'),
+      });
+    });
+    await expect
+      .poll(() => knowledgeStates(started.id), { timeout: 30_000 })
+      .toEqual(['completed', 'completed']);
+    await index();
+    // A job sent after the block is dropped with the rest, never tried.
+    await sendIndex(started.id, 'r-3');
+    await reconcile();
+    expect(await run(started.id)).toMatchObject({
+      status: 'cancelled',
+      error: hostBlockedMessage,
+      report: { failedDocuments: 0 },
+    });
+    expect(saved).toEqual([`${started.id}-r-1`]);
+    expect(await knowledgeStates(started.id, 'knowledge.index.dead')).toEqual([]);
+    expect(await knowledgeStates(started.id)).toEqual(['completed', 'completed', 'cancelled']);
+  }, 90_000);
+
+  it('an error that is not a block fails the job as before', async () => {
+    const started = await start(pipeline());
+    await sendIndex(started.id, 'r-1');
+    const index = await work(knowledge(), knowledgeIndexQueue, async ({ job }) => {
+      if (job.data.run !== started.id) return;
+      throw new Error('the page could not be fetched');
+    });
+    await expect
+      .poll(async () => (await knowledgeStates(started.id, 'knowledge.index.dead')).length, {
+        timeout: 30_000,
+      })
+      .toBe(1);
+    await index();
+    expect(await run(started.id)).toMatchObject({ status: 'running' });
   }, 90_000);
 
   it('the reconciler drops the jobs of a finished run', async () => {

@@ -8,7 +8,7 @@ import { documentId } from './ids.js';
 import { toIndexDocument } from './index-writer.js';
 import { metadataHash, PageGone, type ListedDocument, type Listing } from './document-records.js';
 import { parquetSource } from './parquet.js';
-import { hostPacer, type HostTurnOptions } from './host-pacer.js';
+import { HostBlocked, hostBlockRefusals, hostPacer, type HostTurnOptions } from './host-pacer.js';
 import {
   knowledgeListingOf,
   knowledgeSourceRefusal,
@@ -810,6 +810,69 @@ describe('a website fill keeps its host pace', () => {
     const [, refused, again] = sent;
     expect(again?.url).toBe('https://www.example.no/a.md');
     expect((again?.at ?? 0) - (refused?.at ?? 0)).toBeGreaterThanOrEqual(30_000);
+  });
+
+  it('a 403 counts as its host’s refusal with its cf-mitigated header, and the page is not fetched again', async () => {
+    const { options, sent } = clockedSite({
+      'https://www.example.no/sitemap.xml': sitemap([{ loc: 'https://www.example.no/a.md' }]),
+      'https://www.example.no/a.md': () =>
+        new Response('', { status: 403, headers: { 'cf-mitigated': 'challenge' } }),
+    });
+    const refusal = await all(
+      await knowledgeListingOf(
+        spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
+        options,
+        scope,
+        signal,
+      ),
+    ).catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ status: 403, mitigated: 'challenge' });
+    expect(sent.filter((s) => s.url.endsWith('/a.md'))).toHaveLength(1);
+    expect(options.hosts.tally?.()).toEqual([expect.objectContaining({ refused: 1 })]);
+  });
+
+  it('a cf-mitigated header that is not one short word is logged as other', async () => {
+    const { options } = clockedSite({
+      'https://www.example.no/sitemap.xml': sitemap([{ loc: 'https://www.example.no/a.md' }]),
+      'https://www.example.no/a.md': () =>
+        new Response('', { status: 403, headers: { 'cf-mitigated': 'a/b?secret=1' } }),
+    });
+    const refusal = await all(
+      await knowledgeListingOf(
+        spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
+        options,
+        scope,
+        signal,
+      ),
+    ).catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ status: 403, mitigated: 'other' });
+  });
+
+  it('a page the host answers with 404 ends a run of refusals, so isolated refusals never block it', async () => {
+    const refused = (prefix: string) =>
+      Array.from({ length: hostBlockRefusals - 1 }, (_, i) => `${prefix}${i}`);
+    const pages = [...refused('a'), 'gone', ...refused('b')];
+    const { options } = clockedSite({
+      'https://www.example.no/sitemap.xml': sitemap([]),
+      ...Object.fromEntries(
+        pages
+          .filter((p) => p !== 'gone')
+          .map((p) => [`https://www.example.no/${p}.md`, () => new Response('', { status: 403 })]),
+      ),
+    });
+    const listing = await knowledgeListingOf(
+      spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
+      options,
+      scope,
+      signal,
+    );
+    const errors: unknown[] = [];
+    for (const page of pages)
+      await listing
+        .load({ loc: `https://www.example.no/${page}.md` } as never)
+        .catch((error: unknown) => errors.push(error));
+    expect(errors).toHaveLength(pages.length);
+    expect(errors.filter((e) => e instanceof HostBlocked)).toEqual([]);
   });
 
   it('a pace under 1 or over 60 seconds is refused', () => {

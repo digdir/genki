@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   crawlDelayOf,
+  hostBlockRefusals,
+  HostBlocked,
+  hostBlockedOf,
   hostPacer,
   robotsKeptMs,
   robotsRetryMs,
@@ -54,10 +57,110 @@ describe('host pacer', () => {
   it('gives data.stortinget.no its own gap of 650 ms and every other host one second', async () => {
     const { request, times } = clocked();
     for (let i = 0; i < 4; i++) await request(`https://data.stortinget.no/eksport/sak?sakid=${i}`);
-    for (let i = 0; i < 4; i++) await request(`https://www.regjeringen.no/${i}`);
+    for (let i = 0; i < 4; i++) await request(`https://www.digdir.no/${i}`);
 
     expect(gaps(times['data.stortinget.no'])).toEqual([650, 650, 650]);
-    expect(gaps(times['www.regjeringen.no'])).toEqual([1000, 1000, 1000]);
+    expect(gaps(times['www.digdir.no'])).toEqual([1000, 1000, 1000]);
+  });
+
+  it('gives www.regjeringen.no its own gap of four seconds', async () => {
+    const { request, times } = clocked();
+    for (let i = 0; i < 4; i++) await request(`https://www.regjeringen.no/no/${i}`);
+
+    expect(gaps(times['www.regjeringen.no'])).toEqual([4000, 4000, 4000]);
+  });
+
+  it('a 403 holds no other request to its host, and a 429 still does', async () => {
+    const { pacer, request, times } = clocked();
+    const url = 'https://www.example.no/private';
+    await request(url);
+    expect(pacer.refused(url, refusal(403), 0, 'p')).toBe(0);
+    await request('https://www.example.no/next');
+    expect(gaps(times['www.example.no'])).toEqual([1000]);
+    expect(pacer.refused(url, refusal(429), 0, 'p')).toBe(5_000);
+  });
+
+  it('a pipeline whose host refuses ten requests in a row with 403 or 429 is blocked until the host answers it', () => {
+    const { pacer } = clocked();
+    const url = 'https://www.example.no/note';
+    for (let i = 1; i < hostBlockRefusals; i++)
+      pacer.refused(url, refusal(i % 2 ? 403 : 429), 0, 'eea-notes');
+    let blocked: unknown;
+    try {
+      pacer.refused(url, refusal(403), 0, 'eea-notes');
+    } catch (error) {
+      blocked = error;
+    }
+    expect(blocked).toBeInstanceOf(HostBlocked);
+    expect(blocked).toMatchObject({ host: 'www.example.no', status: 403, refusals: 10 });
+    // Every job it has left stops too, until the host answers.
+    expect(() => pacer.refused(url, refusal(403), 0, 'eea-notes')).toThrow(HostBlocked);
+    pacer.served(url, 'eea-notes');
+    expect(() => pacer.refused(url, refusal(403), 0, 'eea-notes')).not.toThrow();
+  });
+
+  it("one pipeline's refusals never block another pipeline on the same host", () => {
+    const { pacer } = clocked();
+    const url = 'https://www.example.no/note';
+    for (let i = 0; i < hostBlockRefusals * 2; i++)
+      try {
+        pacer.refused(url, refusal(403), 0, 'tenant-a');
+      } catch {
+        // tenant-a is blocked
+      }
+    expect(() => pacer.refused(url, refusal(403), 0, 'tenant-b')).not.toThrow();
+  });
+
+  it('refusals to a caller that names no pipeline, such as Stortinget or CELLAR, never block', () => {
+    const { pacer } = clocked();
+    const url = 'https://data.stortinget.no/eksport/sak';
+    for (let i = 0; i < hostBlockRefusals * 2; i++)
+      expect(() => pacer.refused(url, refusal(429), 0)).not.toThrow(HostBlocked);
+  });
+
+  it('refusals with an answer between them never block the pipeline', () => {
+    const { pacer } = clocked();
+    const url = 'https://www.example.no/note';
+    for (let round = 0; round < 5; round++) {
+      for (let i = 1; i < hostBlockRefusals; i++) pacer.refused(url, refusal(403), 0, 'p');
+      pacer.served(url, 'p');
+    }
+    // A 503 is a busy host, not a block.
+    for (let i = 0; i < hostBlockRefusals * 2; i++) pacer.refused(url, refusal(503), 0, 'p');
+    expect(() => pacer.refused(url, refusal(429), 0, 'p')).not.toThrow();
+  });
+
+  it("a block's error and log name the host, the status and cf-mitigated, never the path or query", () => {
+    const { pacer, waits } = clocked();
+    const url = 'https://www.example.no/eos-notatbasen/notatene/secret-note?token=x';
+    const refused = new HttpStatusError(
+      403,
+      `Website answered HTTP 403 for ${url}`,
+      undefined,
+      'challenge',
+    );
+    let blocked: unknown;
+    for (let i = 0; i < hostBlockRefusals; i++)
+      try {
+        pacer.refused(url, refused, 0, 'p');
+      } catch (error) {
+        blocked = error;
+      }
+    expect((blocked as Error).message).toBe(
+      'www.example.no refused 10 requests in a row (HTTP 403, cf-mitigated: challenge)',
+    );
+    expect(waits[0]).toEqual({
+      host: 'www.example.no',
+      waitMs: 0,
+      cause: 'HTTP 403 cf-mitigated=challenge',
+    });
+    expect(JSON.stringify(waits) + (blocked as Error).message).not.toMatch(/secret|token|notat/);
+  });
+
+  it('finds a block behind the errors that wrap it', () => {
+    const block = new HostBlocked('www.example.no', 403, 10);
+    expect(hostBlockedOf(new Error('fetch failed', { cause: block }))).toBe(block);
+    expect(hostBlockedOf(new Error('other'))).toBeUndefined();
   });
 
   it('eight jobs on one host get one request a second between them', async () => {
@@ -74,7 +177,7 @@ describe('host pacer', () => {
   it('two hosts do not wait for each other', async () => {
     const { request, times, now } = clocked();
     await Promise.all([
-      ...[1, 2, 3].map((page) => request(`https://www.regjeringen.no/${page}`)),
+      ...[1, 2, 3].map((page) => request(`https://www.example.no/${page}`)),
       ...[1, 2, 3].map((page) => request(`https://www.digdir.no/${page}`)),
     ]);
     // Each host: one slot for robots.txt and three pages, a second apart, side by side.

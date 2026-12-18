@@ -480,6 +480,13 @@ export class PostgresJobRunRecords {
     );
   }
 
+  /** Cancels a running run whose website blocked its requests (`HostBlocked`). */
+  async stopBlocked(id: string, at: string): Promise<void> {
+    await this.#platform('knowledge-run-blocked', (client) =>
+      client.query('select stop_blocked_job_ingestion_execution($1, $2)', [id, at]),
+    );
+  }
+
   /** Ends a running run and, in the same transaction, starts its pipeline's queued run. */
   async end(
     run: IngestionExecution,
