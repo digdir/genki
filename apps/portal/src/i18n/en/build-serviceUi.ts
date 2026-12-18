@@ -525,6 +525,7 @@ export const serviceUi = {
     discarded:
       'The changes are discarded. You now see edition {n}, which is in use. The discard is in Log, Changes.',
     publishing: 'Publishing ...',
+    published: '{name} is published. Users now have version {n}.',
     changeName: 'The name is changed to “{after}”',
     changePurpose: 'The purpose is changed',
     changeAudience: 'The audience is changed',

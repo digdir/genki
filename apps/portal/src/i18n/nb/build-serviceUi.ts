@@ -518,6 +518,7 @@ export const serviceUi = {
     discarded:
       'Endringene er forkastet. Du ser nå utgave {n}, som er i bruk. Forkastingen står i Logg, Endringer.',
     publishing: 'Publiserer ...',
+    published: '{name} er publisert. Brukerne har nå versjon {n}.',
     changeName: 'Navnet er endret til «{after}»',
     changePurpose: 'Formålet er endret',
     changeAudience: 'Målgruppen er endret',
