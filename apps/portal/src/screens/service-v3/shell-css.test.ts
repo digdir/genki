@@ -1,11 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
-const sheets = { v3: '', launcher: '' };
+const sheets = { v3: '', launcher: '', setup: '' };
 beforeAll(async () => {
   const fs = (await import(/* @vite-ignore */ `node:${'fs'}`)) as {
     readFileSync: (path: URL, encoding: 'utf8') => string;
   };
-  for (const name of ['v3', 'launcher'] as const)
+  for (const name of ['v3', 'launcher', 'setup'] as const)
     sheets[name] = fs.readFileSync(new URL(`./${name}.css`, import.meta.url), 'utf8');
 });
 
@@ -37,5 +37,20 @@ describe('the service page shell', () => {
   it('keeps page content out of the launcher column on wide screens', () => {
     const wide = block(sheets.launcher, '@container page (min-width: 761px) {');
     expect(wide).toMatch(/padding-inline-end: max\(var\(--v3-gutter\), calc\(var\(--ds-size-14\)/);
+  });
+
+  it('hides the launcher tip while a Katalog picker is in use, and the launcher too on narrow pages', () => {
+    const css = sheets.launcher.replace(/\s+/g, ' ');
+    const dock =
+      '.v3-page:has(.v3-setup-catalog:focus-within, .v3-setup-catalog input:not(:placeholder-shown)) ~ .v3-launcher-dock';
+    expect(block(css, `${dock} .v3-launcher-intro {`)).toContain('display: none;');
+    const narrow = block(css, '@container page (max-width: 760px) {');
+    expect(narrow).toContain(`${dock} { visibility: hidden; }`);
+  });
+
+  it('hyphenates a long name in a Katalog picker instead of breaking it anywhere', () => {
+    const name = block(sheets.setup, '.v3-setup-catalog-name {');
+    expect(name).toMatch(/hyphens: auto;/);
+    expect(name).toMatch(/hyphenate-limit-chars: 15 6 6;/);
   });
 });

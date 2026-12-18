@@ -265,6 +265,9 @@ textarea.v3-setup-instr {
   min-inline-size: 0;
   display: flex;
   flex-direction: column;
+  /* Only a long word, like an agency's name, breaks, and then with a hyphen. */
+  hyphens: auto;
+  hyphenate-limit-chars: 15 6 6;
 }
 
 .v3-setup-row-action a {

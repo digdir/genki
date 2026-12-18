@@ -107,6 +107,20 @@
   }
 }
 
+/* While a Katalog picker is in use, the tip steps aside, and on narrow pages the launcher too. */
+.v3-page:has(.v3-setup-catalog:focus-within, .v3-setup-catalog input:not(:placeholder-shown))
+  ~ .v3-launcher-dock
+  .v3-launcher-intro {
+  display: none;
+}
+
+@container page (max-width: 760px) {
+  .v3-page:has(.v3-setup-catalog:focus-within, .v3-setup-catalog input:not(:placeholder-shown))
+    ~ .v3-launcher-dock {
+    visibility: hidden;
+  }
+}
+
 @media print {
   .v3-launcher-dock {
     display: none;
