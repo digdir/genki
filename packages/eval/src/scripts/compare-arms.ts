@@ -3,12 +3,17 @@ import { readFileSync } from 'node:fs';
 import {
   chatObservation,
   judgeApiKey,
+  readChatStream,
   runArmsCli,
+  threadQuestion,
+  unresolvedMarkers,
   type Arm,
   type ArmRecord,
   type ArmsDeps,
   type ArmsOptions,
+  type ListModels,
 } from '../arms.js';
+import type { Observation } from '../observe.js';
 import type { JudgeMessage } from '../evaluators.js';
 import { parseTestSetYaml, type TestCase } from '../schema.js';
 
@@ -18,7 +23,7 @@ const env = (name: string) => {
   return value;
 };
 
-const post = async (url: string, headers: Record<string, string>, body: unknown) => {
+const postText = async (url: string, headers: Record<string, string>, body: unknown) => {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
@@ -26,6 +31,11 @@ const post = async (url: string, headers: Record<string, string>, body: unknown)
   });
   const text = await response.text();
   if (!response.ok) throw new Error(`${url} answered ${response.status}: ${text.slice(0, 300)}`);
+  return text;
+};
+
+const post = async (url: string, headers: Record<string, string>, body: unknown) => {
+  const text = await postText(url, headers, body);
   return text === '' ? {} : (JSON.parse(text) as Record<string, unknown>);
 };
 
@@ -34,41 +44,92 @@ const questionOf = (c: TestCase) =>
 
 const genkiAsk = (options: ArmsOptions) => {
   const auth = { authorization: `Bearer ${env('GENKI_API_KEY')}` };
-  const chat = (body: Record<string, unknown>) =>
-    post(`${options.genkiUrl}/v1/chat/completions`, auth, { stream: false, ...body });
-  return async (arm: Arm, testCase: TestCase) => {
-    const started = Date.now();
-    const request = {
+  const chat = async (body: Record<string, unknown>) =>
+    readChatStream(
+      await postText(`${options.genkiUrl}/v1/chat/completions`, auth, {
+        stream: true,
+        genai_stream: 'live',
+        ...body,
+      }),
+    );
+  const turn = async (
+    arm: Arm,
+    question: string,
+    conversation: { id?: string; start: boolean },
+  ) => {
+    const base = {
       model: arm.model,
-      messages: [{ role: 'user', content: questionOf(testCase) }],
+      messages: [{ role: 'user', content: question }],
       ...(arm.mode ? { genai_mode: arm.mode } : {}),
     };
-    let body = await chat(request);
-    if (arm.mode && body.plan !== undefined)
-      body = await chat({
-        ...request,
-        genai_plan: body.plan,
-        ...(typeof body.conversation_id === 'string'
-          ? { conversation_id: body.conversation_id }
+    const first = await chat({
+      ...base,
+      ...(conversation.id
+        ? { conversation_id: conversation.id }
+        : conversation.start
+          ? { genai_conversation: true }
           : {}),
+    });
+    const id =
+      typeof first.body.conversation_id === 'string' ? first.body.conversation_id : conversation.id;
+    if (!arm.mode || first.body.plan === undefined) return { ...first, conversationId: id };
+    const second = await chat({
+      ...base,
+      genai_plan: first.body.plan,
+      ...(id ? { conversation_id: id } : {}),
+    });
+    return { ...second, retracts: first.retracts + second.retracts, conversationId: id };
+  };
+  return async (arm: Arm, testCase: TestCase) => {
+    const started = Date.now();
+    const earlier: Observation[] = [];
+    let conversation: string | undefined;
+    let retracts = 0;
+    for (const question of testCase.thread ?? []) {
+      const reply = await turn(arm, question, {
+        ...(conversation ? { id: conversation } : {}),
+        start: true,
       });
+      if (!reply.conversationId)
+        throw new Error('the service sent no conversation_id for the thread');
+      conversation = reply.conversationId;
+      retracts += reply.retracts;
+      earlier.push(chatObservation(reply.body));
+    }
+    const last = await turn(arm, questionOf(testCase), {
+      ...(conversation ? { id: conversation } : {}),
+      start: false,
+    });
+    const unresolved = unresolvedMarkers(last.body);
     return {
-      observation: chatObservation(body),
+      observation: chatObservation(last.body),
       seconds: Math.round((Date.now() - started) / 1000),
+      retracts: retracts + last.retracts,
+      ...(unresolved === undefined ? {} : { unresolvedMarkers: unresolved }),
+      ...(earlier.length > 0 ? { earlier } : {}),
     };
   };
 };
 
-const listModels = async (options: ArmsOptions) => {
-  const response = await fetch(`${options.genkiUrl}/v1/models`, {
-    headers: { authorization: `Bearer ${env('GENKI_API_KEY')}` },
-  });
-  const text = await response.text();
-  if (!response.ok)
-    throw new Error(`/v1/models answered ${response.status}: ${text.slice(0, 300)}`);
-  const data = (JSON.parse(text) as { data?: { id?: unknown }[] }).data ?? [];
-  return data.flatMap((m) => (typeof m.id === 'string' ? [m.id] : []));
-};
+const listModels =
+  (options: ArmsOptions): ListModels =>
+  async (url) => {
+    const key =
+      url === options.genkiUrl
+        ? env('GENKI_API_KEY')
+        : judgeApiKey(url, options.genkiUrl, {
+            genki: process.env.GENKI_API_KEY,
+            judge: process.env.JUDGE_API_KEY,
+          });
+    const response = await fetch(`${url}/v1/models`, {
+      headers: { authorization: `Bearer ${key}` },
+    });
+    const text = await response.text();
+    if (!response.ok)
+      throw new Error(`/v1/models answered ${response.status}: ${text.slice(0, 300)}`);
+    const data = (JSON.parse(text) as { data?: { id?: unknown }[] }).data ?? [];
+    return data.flatMap((m) => (typeof m.id === 'string' ? [m.id] : []));
+  };
 
 const openAiJudge = (options: ArmsOptions): ArmsDeps['judge'] => {
   const judge = options.judge;
@@ -111,7 +172,7 @@ const langfuseRecorder = (options: ArmsOptions) => {
     await post(`${base}/api/public/dataset-items`, auth, {
       datasetName: dataset,
       id: itemId,
-      input: { question: questionOf(entry.item.testCase) },
+      input: { question: threadQuestion(entry.item.testCase) },
       expectedOutput: entry.item.testCase.expected,
       metadata: { testSet: set.metadata.id, version: set.metadata.version },
     });
@@ -126,13 +187,15 @@ const langfuseRecorder = (options: ArmsOptions) => {
           body: {
             id: traceId,
             name: `arms ${entry.arm.id} ${entry.item.testCase.id}`,
-            input: { question: questionOf(entry.item.testCase) },
+            input: { question: threadQuestion(entry.item.testCase) },
             output: entry.answer?.observation.answer ?? null,
             metadata: {
               model: entry.arm.model,
               mode: entry.arm.mode ?? null,
               seconds: entry.answer?.seconds ?? null,
               error: entry.error ?? null,
+              retracts: entry.answer?.retracts ?? null,
+              turns: 1 + (entry.answer?.earlier?.length ?? 0),
             },
             tags: ['arms', entry.arm.id],
           },

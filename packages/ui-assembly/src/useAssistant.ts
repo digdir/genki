@@ -13,6 +13,8 @@
 // - with one variant, no picker.
 import {
   answerCitations,
+  lastFootnote,
+  pairCitations,
   chatModeChoices,
   withFigureCitations,
   blockSpec,
@@ -90,7 +92,13 @@ import { figureOf, type Figure, type FigureText } from '@genai/contracts/figures
 import { useT } from './i18n.js';
 import type { StepFrame } from './procedure.js';
 import { withOwnNames } from './own-names.js';
-import { profileOf, type AssistantProfile, type FieldSpec } from './profile.js';
+import {
+  profileOf,
+  technicalDetailsFlag,
+  type AssistantExperiment,
+  type AssistantProfile,
+  type FieldSpec,
+} from './profile.js';
 import { blockRegistry } from './registry.js';
 import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
 import { useUserMemory } from './memory.js';
@@ -1374,10 +1382,41 @@ export const useAssistant = ({
         : undefined,
     [activeAnswer, footnotes],
   );
-  const answered = turns.filter((t) => t.answer);
+  const answered = useMemo(() => namedTurns.filter((t) => t.answer), [namedTurns]);
   const shownIndex = Math.max(
     0,
     answered.findIndex((t) => t.id === active?.id),
+  );
+  // Every answer's sources, footnotes numbered on through the thread in the next look (#299).
+  const thread = useMemo(() => {
+    let before = 0;
+    return answered.map((turn) => {
+      const citations =
+        turn.answer && footnotes
+          ? withFigureCitations(
+              answerCitations(turn.answer.text, turn.answer.sources, turn.answer.markers),
+              turn.answer.figures,
+              turn.answer.sources,
+            )
+          : undefined;
+      const footnoteOffset = look === 'next' ? before : 0;
+      if (citations?.length)
+        before += lastFootnote(pairCitations(turn.answer?.sources ?? [], citations), {
+          documentFootnotes: true,
+          numberEachFootnote: true,
+        });
+      return {
+        id: turn.id,
+        question: turn.question,
+        sources: turn.answer?.sources,
+        citations,
+        footnoteOffset,
+      };
+    });
+  }, [answered, footnotes, look]);
+  const footnoteOffsets = useMemo(
+    () => new Map(thread.map((one) => [one.id, one.footnoteOffset] as const)),
+    [thread],
   );
 
   // The line under each title in «Dokumenter», where the profile says how to find it.
@@ -2172,7 +2211,20 @@ export const useAssistant = ({
   const [flagList, setFlagList] = useStoredValue<readonly string[]>(storage, 'flags', (stored) =>
     Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
   );
-  const offered = new Set((profile?.experiments ?? []).map((e) => e.id));
+  // genki's own trial beside the profile's: the step frames, only for readers who turn them on.
+  const experiments: readonly AssistantExperiment[] = [
+    ...(profile?.experiments ?? []).filter((e) => e.id !== technicalDetailsFlag),
+    ...(approachOn
+      ? [
+          {
+            id: technicalDetailsFlag,
+            title: t('assembly.technicalDetails'),
+            description: t('assembly.technicalDetailsDescription'),
+          },
+        ]
+      : []),
+  ];
+  const offered = new Set(experiments.map((e) => e.id));
   const flags: ReadonlySet<string> = new Set(
     settingsOn ? flagList.filter((id) => offered.has(id)) : [],
   );
@@ -2522,6 +2574,8 @@ export const useAssistant = ({
     activeAnswer,
     citations,
     answered,
+    thread,
+    footnoteOffsets,
     shownIndex,
     sourceTarget,
     shownFootnote,
@@ -2574,6 +2628,7 @@ export const useAssistant = ({
     // settings
     level,
     setLevel,
+    experiments,
     flags,
     setFlag,
     flagsOff,

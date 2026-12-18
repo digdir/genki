@@ -240,7 +240,15 @@ const DatasetWithStatus = Dataset.extend({
   effectiveResidency: Residency,
   embeddingResidency: Residency.nullable().optional(),
   editable: z.boolean(),
-  state: z.enum(['needs-pipeline', 'configured', 'running', 'ready', 'degraded', 'external']),
+  state: z.enum([
+    'needs-pipeline',
+    'configured',
+    'running',
+    'ready',
+    'degraded',
+    'paused',
+    'external',
+  ]),
   source: z.enum([
     'website',
     'upload',
@@ -430,6 +438,13 @@ const PipelineChunking = z
 const ScheduledPipeline = Pipeline.extend({ nextRunAt: z.string().nullable() }).openapi(
   'IngestionPipeline',
 );
+const ListedPipeline = ScheduledPipeline.extend({
+  availability: z
+    .object({ available: z.boolean(), reason: z.string().optional() })
+    .describe(
+      'Whether a run of this pipeline would start: a pipeline that is off says why, in the language Accept-Language names (issue 1436)',
+    ),
+}).openapi('IngestionListedPipeline');
 const BackendStatus = z
   .object({ name: z.string(), available: z.boolean(), reason: z.string().optional() })
   .openapi('IngestionBackendStatus');
@@ -1167,7 +1182,7 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
       responses: {
         200: json(
           z.object({
-            data: z.array(ScheduledPipeline),
+            data: z.array(ListedPipeline),
             backend: BackendStatus,
             chunking: PipelineChunking,
           }),

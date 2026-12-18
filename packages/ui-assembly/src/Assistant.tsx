@@ -89,6 +89,7 @@ import { AfterAnswer } from './after-answer.js';
 import { phrase, useT, type AssemblyTranslator } from './i18n.js';
 import { PlanTurn } from './plan-turn.js';
 import { stepsOf } from './procedure.js';
+import { technicalDetailsFlag } from './profile.js';
 import { blockData, blockState, type BlockContext } from './block-data.js';
 import { BlockHostContext, type BlockHost } from './block-events.js';
 import { BlockPlaceholder } from './block-placeholder.js';
@@ -322,6 +323,7 @@ const AnswerRow = ({
                 locale: t.locale,
                 documentFootnotes: a.look === 'next',
                 numberEachFootnote: a.look === 'next',
+                footnoteOffset: a.footnoteOffsets.get(turn.id) ?? 0,
                 format: 'markdown',
               });
               void copy(text, { kind: 'answer', sources });
@@ -427,8 +429,8 @@ const approachOf = (
         {...(changed && !card ? { note: t('filter.changed') } : {})}
         {...(scope && !card ? { scope } : {})}
       />
-      {a.level === 'detailed' && place !== 'compact' ? (
-        // No block draws the detailed level yet: the step frames as genki sent them, for now.
+      {a.flags.has(technicalDetailsFlag) && place !== 'compact' ? (
+        // The step frames as genki sent them, for those who turn on the trial «Tekniske detaljer».
         <Details data-size="sm">
           <Details.Summary>{t('assembly.technicalDetails')}</Details.Summary>
           <Details.Content>
@@ -744,6 +746,9 @@ const AssistantLayout = ({
                   ? {
                       documentFootnotes: true,
                       numberEachFootnote: true,
+                      // Footnotes number on through the thread, as Kilder numbers them.
+                      footnoteOffset: (turn: ConversationAnswer) =>
+                        a.footnoteOffsets.get(turn.id) ?? 0,
                       ...(a.option('chat', 'copy')
                         ? {
                             onCopyReferences: (_turn: ConversationAnswer, markdown: string) =>
@@ -1297,7 +1302,7 @@ const AssistantLayout = ({
   // ── The next look's «Innstillinger» (dev-innstillinger-1 to -4): the primary panel turns into
   // the settings menu, each page stands in the main card, and there is no secondary panel. ──
   const nextSettings = next && a.page === 'settings' && settingsOn;
-  const experimentRows = (a.profile?.experiments ?? []).map((experiment) => ({
+  const experimentRows = a.experiments.map((experiment) => ({
     ...experiment,
     on: a.flags.has(experiment.id),
   }));
@@ -1339,9 +1344,8 @@ const AssistantLayout = ({
     };
 
   // ── The secondary panel's tools, in the catalogue's order ──
-  // The next look's «Kilder» tool (dev-kilder-hoyre): its search and caption, the documents' light
-  // blue heads with their titles in the text's grey, and no disclaimer, answer pager or ids, which
-  // the board does not draw. The answer it shows follows the footnote or the latest answer.
+
+  // The next look's «Kilder» tool (dev-kilder-hoyre): no disclaimer or ids; it steps the thread itself.
   const sourcesBlock = (titled: boolean) => (
     <Sources
       color="neutral"
@@ -1364,6 +1368,9 @@ const AssistantLayout = ({
             headerColor: 'brand3',
             disclaimer: false,
             foldUncited: true,
+            // «Hele tråden» and «Enkelte svar», and stepping between the answers (dev-kilder-hoyre-h1b).
+            thread: a.thread,
+            onAnswerChange: a.showAnswer,
             footnote: a.shownFootnote,
             // A card opened in Kilder makes it the chosen tool, so its footnote is filled.
             onFootnoteChange: (footnote: number | undefined) => {
@@ -1569,7 +1576,7 @@ const AssistantLayout = ({
       : undefined;
 
   // ── The main column ──
-  const experiments = a.profile?.experiments ?? [];
+  const experiments = a.experiments;
   let main: ReactNode;
   if (nextSettings) {
     // Each page draws only what works here: the colour scheme the host keeps, the reader from the

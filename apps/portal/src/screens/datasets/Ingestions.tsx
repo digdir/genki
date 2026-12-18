@@ -63,6 +63,7 @@ export const scheduleLine = (
   nextRun: string | null | undefined,
 ) => {
   if (!pipeline) return '';
+  if (pipeline.spec.enabled === false) return t('datasets.scheduleLinePaused');
   const kind = pipeline.spec.source.kind;
   const schedule = pipeline.spec.schedule;
   const base =

@@ -135,8 +135,9 @@
                 secondary panel, or both, as the layout places it. The tool is the detailed one:
                 each step's time as genki reports it for the step's tool calls, the filter the
                 answer read from with its values, the sources used, how long it took, and the step
-                frames at the detailed level. Beside the tool, the card keeps only the steps, the
-                totals and «filteret er endret». In the next look the card is Approach's
+                frames for a reader who turned on the trial «Tekniske detaljer». Beside the tool,
+                the card keeps only the steps, the totals and «filteret er endret». In the next look
+                the card is Approach's
                 <code>sections</code> card (dev-fremgangsmate-1 and -2), wherever the tool is: when
                 the service has a filter, «Filteret svaret bygger på» with how many documents the
                 answer read from and used, each field's values and what changed since the answer
@@ -193,9 +194,13 @@
               </li>
               <li>
                 <strong>The next look's «Kilder»</strong>, when the answer cites excerpts
-                (dev-kilder-hoyre and -2-detalj): every cited excerpt as a card, and a footnote or a
-                card shows that excerpt whole, with «Alle utdrag» and ‹ 2 av 7 › through the
-                footnotes; the Sources block's <code>footnote</code> and
+                (dev-kilder-hoyre-h1b): «Hele tråden» or «Enkelte svar», each cited excerpt as a row
+                under its document, the person's own documents first, from the state's
+                <code>thread</code> and <code>showAnswer</code> (the Sources block's
+                <code>thread</code> and <code>onAnswerChange</code>). A footnote or a row shows that
+                excerpt whole, with «Alle kilder» and «Utdrag 2 av 7» through the list. The answers'
+                footnotes number on through the thread (<code>footnoteOffsets</code>, the Answer's
+                <code>footnoteOffset</code>). The Sources block's <code>footnote</code> and
                 <code>onFootnoteChange</code>, held in the state as <code>shownFootnote</code>, so
                 the answer marks the same footnote. «Åpne i dokumentvisning» is there when
                 Dokumentvisning is on. When the answer cites documents, it folds the documents the

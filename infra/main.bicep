@@ -132,6 +132,8 @@ param postgresVersion string = '17'
 param postgresSkuName string = 'Standard_B1ms'
 param postgresSkuTier string = 'Burstable'
 param postgresStorageSizeGB int = 32
+@description('The platform server\'s current disk size in GB, read at deploy time so autogrow never shrinks it; 0 when the server does not exist yet.')
+param postgresCurrentStorageGB int = 0
 
 @minValue(7)
 @maxValue(35)
@@ -177,6 +179,8 @@ param knowledgeDatabaseName string = 'genai_knowledge'
 param knowledgePostgresSkuName string = 'Standard_D2ds_v5'
 param knowledgePostgresSkuTier string = 'GeneralPurpose'
 param knowledgePostgresStorageSizeGB int = 64
+@description('The knowledge server\'s current disk size in GB, read at deploy time so autogrow never shrinks it; 0 when the server does not exist yet.')
+param knowledgeCurrentStorageGB int = 0
 
 @description('The knowledge disk\'s performance tier, such as P30; empty sends none. See infra/README.md, "Disk tier".')
 param knowledgePostgresPerformanceTier string = ''
@@ -410,7 +414,7 @@ resource existingStorage 'Microsoft.Storage/storageAccounts@2023-05-01' existing
 resource existingPostgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' existing = {
   name: postgresServerName
 }
-resource existingOutboundIp 'Microsoft.Network/publicIPAddresses@2024-05-01' existing = {
+resource existingOutboundIp 'Microsoft.Network/publicIPAddresses@2024-10-01' existing = {
   name: outboundIpName
 }
 
@@ -521,6 +525,7 @@ module postgres 'modules/postgres.bicep' = if (infra && deployDatabases) {
     skuName: postgresSkuName
     skuTier: postgresSkuTier
     storageSizeGB: postgresStorageSizeGB
+    currentStorageSizeGB: postgresCurrentStorageGB
     backupRetentionDays: postgresBackupRetentionDays
     geoRedundantBackup: postgresGeoRedundantBackup
     highAvailability: postgresHighAvailability
@@ -598,6 +603,7 @@ module knowledgePostgres 'modules/postgres.bicep' = if (knowledgeOn && infra && 
     skuName: knowledgePostgresSkuName
     skuTier: knowledgePostgresSkuTier
     storageSizeGB: knowledgePostgresStorageSizeGB
+    currentStorageSizeGB: knowledgeCurrentStorageGB
     performanceTier: knowledgePostgresPerformanceTier
     backupRetentionDays: knowledgePostgresBackupRetentionDays
     geoRedundantBackup: knowledgePostgresGeoRedundantBackup

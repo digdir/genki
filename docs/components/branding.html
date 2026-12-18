@@ -84,13 +84,12 @@
           <div class="wide">
             <h2>1. Load a theme</h2>
             <p>
-              Designsystemet's CSS first, then the theme, then the blocks. Here with Altinn's theme,
-              one of the four in <code>@digdir/designsystemet-theme</code> (<code>altinn</code>,
-              <code>digdir</code>, <code>portal</code> and <code>uutilsynet</code>). genki's portal
-              and console load <code>digdir.css</code> from the same package.
+              Designsystemet's CSS first, then the theme, then the blocks. Here with Digdir's
+              default theme, which genki builds with its own theme builder (ADR 0063). genki's apps
+              load the same file.
             </p>
             <pre><code>@import '@digdir/designsystemet-css';
-@import '@digdir/designsystemet-theme/altinn.css';
+@import '@genai/ui-blocks/digdir-theme.css';
 @import '@genai/ui-blocks/styles.css';</code></pre>
             <p>
               A service with colours of its own makes its theme with Designsystemet's

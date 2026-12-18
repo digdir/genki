@@ -149,6 +149,19 @@ export const documentNumbers = (pairing: Pairing): ReadonlyMap<string, number> =
   return numbers;
 };
 
+/** The highest footnote number an answer draws, so the next answer in the thread numbers on from it. */
+export const lastFootnote = (
+  pairing: Pairing,
+  { documentFootnotes = false, numberEachFootnote = false } = {},
+): number =>
+  pairing.mode === 'excerpt'
+    ? numberEachFootnote
+      ? pairing.targets.length
+      : pairing.numbers.size
+    : documentFootnotes
+      ? documentNumbers(pairing).size
+      : 0;
+
 /**
  * The answer's footnotes in order, for `Sources`' `citations`: the same list the answer pairs
  * from, so both blocks number the same excerpts, or nothing.

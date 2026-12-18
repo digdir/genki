@@ -13,6 +13,8 @@ import type { DatasetDocument, ExecutionStatus } from '../../api/datasets';
 import { useAsync } from '../../hooks';
 import type { CatItem, Version } from '../../mock/catalogue-v4';
 import type { Tx } from '../techniques/text';
+import { datasetTabPath, toIngestionSwitch } from '../datasets/model';
+import { sentence } from '../datasets/live-model';
 import { MoreMenu } from './actions';
 import { useCatalogueEnv } from './env';
 import { when } from './when';
@@ -194,12 +196,21 @@ export const RunsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
       const pipeline = pipelines[0];
       if (!pipeline) return undefined;
       const runs = await env.api.datasets.executions(env.tenant, item.id, pipeline.id, signal);
-      return { pipeline: pipeline.id, runs: runs.data.slice(0, 3) };
+      return {
+        pipeline: pipeline.id,
+        runs: runs.data.slice(0, 3),
+        // The API's reason a run would be refused, before a click (issue 1436).
+        refusal:
+          pipeline.availability?.available === false
+            ? (pipeline.availability.reason ?? '')
+            : undefined,
+      };
     },
-    [env.api, env.tenant, item.id],
+    // A pause saved in Katalog's settings changes the item's status, so the runs are read again.
+    [env.api, env.tenant, item.id, item.status],
   );
   if (state.status !== 'ready' || !state.data) return null;
-  const { pipeline, runs } = state.data;
+  const { pipeline, runs, refusal } = state.data;
   const running = runs.some((r) => r.status === 'queued' || r.status === 'running');
   return (
     <section className="c4-card2" aria-labelledby="c4-runs-h">
@@ -210,7 +221,10 @@ export const RunsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
             data-size="sm"
             variant="tertiary"
             disabled={busy || running}
+            aria-disabled={refusal !== undefined || undefined}
+            aria-describedby={refusal !== undefined ? 'c4-run-refusal' : undefined}
             onClick={async () => {
+              if (refusal !== undefined) return;
               setBusy(true);
               setFailed(false);
               try {
@@ -228,6 +242,14 @@ export const RunsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
         ) : null}
       </div>
       <div className="c4-card2-body">
+        {own && refusal !== undefined ? (
+          <Paragraph data-size="sm" id="c4-run-refusal">
+            {sentence(refusal)}{' '}
+            <Link href={`#${datasetTabPath(item.id, 'source', toIngestionSwitch)}`}>
+              {t('cat4.turnOnInSettings')}
+            </Link>
+          </Paragraph>
+        ) : null}
         {failed ? (
           <Alert data-color="danger" data-size="sm">
             {t('cat4.actionFailed')}

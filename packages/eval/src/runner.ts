@@ -396,6 +396,11 @@ export const runEval = async (options: RunEvalOptions): Promise<EvalRun> => {
   const cases = testSet.spec.cases.filter((c) => chosen.includes(c.split));
   if (cases.length === 0)
     throw new EvalError(`test set ${testSet.metadata.id} has no cases in ${chosen.join(', ')}`);
+  const threads = cases.filter((c) => c.thread).map((c) => c.id);
+  if (threads.length > 0)
+    throw new EvalError(
+      `cases ${threads.join(', ')} are threads of several turns; run them with npm run eval:arms`,
+    );
 
   const startedAt = now().toISOString();
   const results: EvalRun['results'] = [];

@@ -111,6 +111,7 @@ export const testCase = z.preprocess(
       z.string().min(1),
       z.strictObject({ data: z.unknown().optional(), parts: z.array(z.unknown()).optional() }),
     ]),
+    thread: z.array(z.string().min(1)).min(1).max(5).optional(),
     expected: z
       .strictObject({
         sources: z.array(sourceRef).default([]),

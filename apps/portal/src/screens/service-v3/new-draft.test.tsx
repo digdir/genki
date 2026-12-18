@@ -27,18 +27,23 @@ interface SavedDraft {
   };
 }
 
-const techniquesOn = { features: { flags: { tenant: { techniques: true as const } } } };
+const flagsOn = (riskStep = false) => ({
+  features: { flags: { tenant: { techniques: true as const, riskStep } } },
+});
 
-const start = async (flagsHeld?: Promise<void>) => {
-  const base = mockFetch(undefined, undefined, undefined, undefined, techniquesOn);
+const start = async (flagsHeld?: Promise<void>, riskStep = false) => {
+  const base = mockFetch(undefined, undefined, undefined, undefined, flagsOn(riskStep));
   const saved: SavedDraft[] = [];
   const writes: string[] = [];
+  const published: SavedDraft[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     const method = (init?.method ?? 'GET').toUpperCase();
     if (method !== 'GET' && method !== 'HEAD') writes.push(`${method} ${url}`);
     if (/\/draft$/.test(url) && method === 'PUT')
       saved.push(JSON.parse(String(init?.body)) as SavedDraft);
+    if (/\/definitions$/.test(url) && method === 'POST')
+      published.push(JSON.parse(String(init?.body)) as SavedDraft);
     if (/\/me\/flags$/.test(url)) await flagsHeld;
     return base(input, init);
   };
@@ -46,7 +51,7 @@ const start = async (flagsHeld?: Promise<void>) => {
   await auth.login();
   window.location.hash = '#/services/new';
   render(<App auth={auth} fetch={fetch} live />);
-  return { saved, writes };
+  return { saved, writes, published };
 };
 
 const onSetup = () =>
@@ -54,8 +59,8 @@ const onSetup = () =>
     timeout: 10_000,
   });
 
-const newDraft = async () => {
-  const run = await start();
+const newDraft = async (riskStep = false) => {
+  const run = await start(undefined, riskStep);
   await onSetup();
   await screen.findByRole('textbox', { name: 'Navn' }, { timeout: 10_000 });
   return run;
@@ -361,8 +366,30 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
     expect(writes.slice(before).filter((w) => /\/draft$/.test(w))).toEqual([]);
   });
 
-  it('the publish step asks who the service is for and the risk level', async () => {
-    const { saved } = await newDraft();
+  it('a new minimal service publishes with no risk step while the risk step is off', async () => {
+    const { published } = await newDraft();
+    window.location.hash = window.location.hash.replace(/\/setup$/, '/setup/publish');
+    const reason = await screen.findByRole(
+      'textbox',
+      { name: 'Hvorfor publiserer du?' },
+      { timeout: 8000 },
+    );
+    expect(screen.queryByRole('heading', { name: 'Risikonivå' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Minimal risiko' })).toBeNull();
+    expect(screen.queryByText(/risikonivå/i)).toBeNull();
+    fireEvent.change(reason, { target: { value: 'Første utgave av tjenesten' } });
+    const publish = screen.getAllByRole('button', { name: 'Publiser' }).at(-1) as HTMLElement;
+    await waitFor(() => expect(publish.getAttribute('aria-disabled')).toBeNull(), {
+      timeout: 8000,
+    });
+    fireEvent.click(publish);
+    await waitFor(() => expect(published).toHaveLength(1), { timeout: 8000 });
+    expect(published[0]?.definition.spec.riskClass).toBe('minimal');
+    expect(published[0]?.definition.spec.riskConfirmation).toBeUndefined();
+  });
+
+  it('the publish step asks who the service is for and the risk level while the risk step is on', async () => {
+    const { saved } = await newDraft(true);
     window.location.hash = window.location.hash.replace(/\/setup$/, '/setup/publish');
     const audience = await screen.findByRole(
       'group',
@@ -370,6 +397,7 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
       { timeout: 8000 },
     );
     fireEvent.click(within(audience).getByRole('radio', { name: 'Ansatte i virksomheten' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Begrenset risiko' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Bekreft risikonivå' }));
     await waitFor(
       () => {
@@ -382,9 +410,12 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
     );
   });
 
-  it('the v3 publish step shows the risk level once', async () => {
-    await newDraft();
+  it('the v3 publish step shows the risk level once while the risk step is on', async () => {
+    await newDraft(true);
     window.location.hash = window.location.hash.replace(/\/setup$/, '/setup/publish');
+    fireEvent.click(
+      await screen.findByRole('radio', { name: 'Begrenset risiko' }, { timeout: 8000 }),
+    );
     await screen.findByRole('button', { name: 'Bekreft risikonivå' }, { timeout: 8000 });
     const section = document.getElementById('v3-publish-risk')?.closest('section') as HTMLElement;
     expect(within(section).getAllByText('Begrenset risiko')).toHaveLength(1);
@@ -407,7 +438,7 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
       within(section)
         .getAllByRole('heading', { level: 3 })
         .map((h) => h.textContent),
-    ).toEqual(['Risikonivå', 'Hvem er tjenesten for', 'Formål']);
+    ).toEqual(['Hvem er tjenesten for', 'Formål']);
     fireEvent.change(purpose, { target: { value: 'Svarer på spørsmål om permisjon.' } });
     await waitFor(
       () => expect(saved.at(-1)?.definition.spec.purpose).toBe('Svarer på spørsmål om permisjon.'),
@@ -415,9 +446,12 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
     );
   });
 
-  it('a prohibited use on the publish step blocks the risk confirmation', async () => {
-    await newDraft();
+  it('a prohibited use on the publish step blocks the risk confirmation while the risk step is on', async () => {
+    await newDraft(true);
     window.location.hash = window.location.hash.replace(/\/setup$/, '/setup/publish');
+    fireEvent.click(
+      await screen.findByRole('radio', { name: 'Begrenset risiko' }, { timeout: 8000 }),
+    );
     await screen.findByRole('button', { name: 'Bekreft risikonivå' }, { timeout: 8000 });
     fireEvent.click(await screen.findByRole('button', { name: 'Velg et annet nivå' }));
     const prohibited = await screen.findByRole('group', {

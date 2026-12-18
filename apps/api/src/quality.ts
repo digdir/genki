@@ -41,6 +41,8 @@ import {
   RunRefused,
   serviceEval,
   shownRun,
+  threadCases,
+  threadCasesMessage,
   TraceRefused,
   type ServiceDraft,
 } from './service-eval.js';
@@ -809,6 +811,11 @@ export const createQualityModule =
           if (casesIn(set, split, only).length === 0)
             return problem(c, 409, 'Testsettet har ingen testtilfeller', [
               { path: 'testSet', message: 'no cases to run' },
+            ]);
+          const threads = threadCases(casesIn(set, split, only));
+          if (threads.length > 0)
+            return problem(c, 409, 'Testsettet har samtaler med flere spørsmål', [
+              { path: 'testSet', message: threadCasesMessage(threads) },
             ]);
           try {
             const runner = trial ? withCandidateTrial(principal) : principal;

@@ -15,6 +15,7 @@ apps/parity/reports/**/*-runs.jsonl
 .data/
 .venv/
 __pycache__/
+.agents/
 .claude/*
 !.claude/skills/
 !.claude/settings.json

@@ -31,7 +31,7 @@ import { diagramText, filmPalettes } from '../packages/contracts/src/demo-scenes
 describe('film scenes', () => {
   it('takes every colour of the Digdir film look from the Digdir theme the portal and console load', () => {
     const theme = readFileSync(
-      new URL('../node_modules/@digdir/designsystemet-theme/brand/digdir.css', import.meta.url),
+      new URL('../packages/ui-blocks/src/digdir-theme.css', import.meta.url),
       'utf8',
     ).toLowerCase();
     for (const [name, colour] of Object.entries(filmPalettes.digdir))

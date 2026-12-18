@@ -109,6 +109,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--ds-size-2);
+  container: templates / inline-size;
 }
 
 .blocks-template {
@@ -139,6 +140,23 @@
   outline-offset: 2px;
 }
 
+.blocks-template > .stack-xs {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Too narrow for the picture beside the longest name («Kunnskapsassistenten»): the picture goes on top. */
+@container templates (max-width: 359px) {
+  .blocks-template {
+    flex-direction: column;
+  }
+
+  .blocks-template > .blocks-stamp {
+    flex: none;
+    width: 104px;
+  }
+}
+
 .blocks-template-name {
   font-weight: 500;
 }
@@ -149,21 +167,61 @@
 }
 
 .blocks-stamp {
-  flex: 0 0 56px;
-  height: 40px;
-  display: grid;
-  grid-template-columns: 1fr 2fr 1fr;
-  gap: 2px;
-}
-
-.blocks-stamp > span {
-  border-radius: 2px;
-  background: var(--ds-color-accent-surface-tinted);
-}
-
-.blocks-stamp > span[data-empty='true'] {
+  flex: 0 0 104px;
+  height: 68px;
+  display: flex;
+  gap: var(--ds-size-1);
+  padding: var(--ds-size-1);
+  box-sizing: border-box;
+  border-radius: var(--ds-border-radius-sm);
   background: var(--ds-color-neutral-surface-tinted);
-  opacity: 0.4;
+}
+
+/* The panels as the preview draws them (.preview-panel): the side panels' widths, the middle the rest. */
+.blocks-stamp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-1);
+  padding: var(--ds-size-1);
+  box-sizing: border-box;
+  min-width: 0;
+  border-radius: var(--ds-border-radius-sm);
+  background: var(--ds-color-neutral-background-default);
+}
+
+.blocks-stamp-panel[data-zone='primary'] {
+  flex: 0 0 26%;
+}
+
+.blocks-stamp-panel[data-zone='main'] {
+  flex: 1 1 0;
+}
+
+.blocks-stamp-panel[data-zone='secondary'] {
+  flex: 0 0 30%;
+}
+
+.blocks-stamp-panel > span {
+  flex: none;
+  height: 6px;
+  border-radius: var(--ds-border-radius-sm);
+  background: var(--ds-color-accent-surface-active);
+}
+
+.blocks-stamp-panel > span[data-bottom='true'] {
+  margin-top: auto;
+}
+
+/* What the service cannot back yet: picking the template holds it, so «Plasser» leaves it out for now. */
+.blocks-stamp-panel[data-held='true'] {
+  background: none;
+  border: 1px dashed var(--ds-color-neutral-border-default);
+}
+
+.blocks-stamp-panel > span[data-held='true'] {
+  box-sizing: border-box;
+  background: none;
+  border: 1px dashed var(--ds-color-accent-border-default);
 }
 
 .service-preview {

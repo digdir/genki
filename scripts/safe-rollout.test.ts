@@ -496,6 +496,9 @@ describe('a deploy that takes minutes, not half an hour', () => {
     expect(step(job('candidate'), 'deploy').run).toContain(
       'deployDatabases="${{ steps.infra.outputs.databases }}" databaseFingerprint="${{ steps.infra.outputs.databaseFingerprint }}"',
     );
+    expect(step(job('candidate'), 'deploy').run).toContain(
+      'postgresCurrentStorageGB="${{ steps.infra.outputs.postgresCurrentStorageGB }}" knowledgeCurrentStorageGB="${{ steps.infra.outputs.knowledgeCurrentStorageGB }}"',
+    );
     expect(job('candidate').outputs?.infrastructure).toBe(
       '${{ steps.infra.outputs.infrastructure }}',
     );
@@ -516,6 +519,9 @@ describe('a deploy that takes minutes, not half an hour', () => {
     expect(users.run).toContain(
       '--parameters deployDatabases="$databases" databaseFingerprint="$database_fingerprint"',
     );
+    expect(users.run).toContain(
+      '--parameters postgresCurrentStorageGB="$postgres_current_storage_gb" knowledgeCurrentStorageGB="$knowledge_current_storage_gb"',
+    );
   });
 
   it('records the fingerprint when infra runs alone', () => {
@@ -527,7 +533,10 @@ describe('a deploy that takes minutes, not half an hour', () => {
       'infraFingerprint="${{ steps.fingerprint.outputs.fingerprint }}"',
     );
     expect(infra.find((s) => s.id === 'fingerprint')?.run).toContain(
-      "grep -E '^(fingerprint|databaseFingerprint)='",
+      "grep -E '^(fingerprint|databaseFingerprint|postgresCurrentStorageGB|knowledgeCurrentStorageGB)='",
+    );
+    expect(infra.map((s) => s.run ?? '').join('\n')).toContain(
+      'postgresCurrentStorageGB="${{ steps.fingerprint.outputs.postgresCurrentStorageGB }}" knowledgeCurrentStorageGB="${{ steps.fingerprint.outputs.knowledgeCurrentStorageGB }}"',
     );
   });
 
@@ -568,59 +577,65 @@ describe('a deploy that takes minutes, not half an hour', () => {
     }
   });
 
-  it('every health poll waits past a revision that skips a catalog entry, and passes one that skips none', () => {
-    const polls = Object.values(deploy.jobs)
-      .flatMap((j) => j.steps ?? [])
-      .map((s) => s.run ?? '')
-      .filter((run) => run.includes('/health"'));
-    const sha = 'a'.repeat(40);
-    const passes = (filter: string, body: object) => {
-      try {
-        execFileSync('jq', ['-e', '--arg', 'v', sha, filter], { input: JSON.stringify(body) });
-        return true;
-      } catch {
-        return false;
+  it.skipIf(!posix)(
+    'every health poll waits past a revision that skips a catalog entry, and passes one that skips none',
+    () => {
+      const polls = Object.values(deploy.jobs)
+        .flatMap((j) => j.steps ?? [])
+        .map((s) => s.run ?? '')
+        .filter((run) => run.includes('/health"'));
+      const sha = 'a'.repeat(40);
+      const passes = (filter: string, body: object) => {
+        try {
+          execFileSync('jq', ['-e', '--arg', 'v', sha, filter], { input: JSON.stringify(body) });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const healthy = { status: 'ok', version: sha, modelDiscovery: { state: 'ok' } };
+      for (const run of polls) {
+        const filter = /jq -e --arg v "[^"]+" '([^']+)'/.exec(run)?.[1] ?? '';
+        expect(passes(filter, healthy)).toBe(true);
+        expect(passes(filter, { ...healthy, catalog: { skipped: [] } })).toBe(true);
+        expect(
+          passes(filter, {
+            ...healthy,
+            status: 'degraded',
+            catalog: { skipped: [{ kind: 'dataset', id: 'digdir/kudos' }] },
+          }),
+        ).toBe(false);
       }
-    };
-    const healthy = { status: 'ok', version: sha, modelDiscovery: { state: 'ok' } };
-    for (const run of polls) {
-      const filter = /jq -e --arg v "[^"]+" '([^']+)'/.exec(run)?.[1] ?? '';
-      expect(passes(filter, healthy)).toBe(true);
-      expect(passes(filter, { ...healthy, catalog: { skipped: [] } })).toBe(true);
-      expect(
-        passes(filter, {
-          ...healthy,
-          status: 'degraded',
-          catalog: { skipped: [{ kind: 'dataset', id: 'digdir/kudos' }] },
-        }),
-      ).toBe(false);
-    }
-  });
+    },
+  );
 
-  it('a skipped dataset blocks the deploy, and a leftover model nobody uses does not', () => {
-    const polls = Object.values(deploy.jobs)
-      .flatMap((j) => j.steps ?? [])
-      .map((s) => s.run ?? '')
-      .filter((run) => run.includes('/health"'));
-    const sha = 'a'.repeat(40);
-    const passes = (filter: string, skipped: object[]) => {
-      const body = { status: 'degraded', version: sha, catalog: { skipped } };
-      try {
-        execFileSync('jq', ['-e', '--arg', 'v', sha, filter], { input: JSON.stringify(body) });
-        return true;
-      } catch {
-        return false;
+  it.skipIf(!posix)(
+    'a skipped dataset blocks the deploy, and a leftover model nobody uses does not',
+    () => {
+      const polls = Object.values(deploy.jobs)
+        .flatMap((j) => j.steps ?? [])
+        .map((s) => s.run ?? '')
+        .filter((run) => run.includes('/health"'));
+      const sha = 'a'.repeat(40);
+      const passes = (filter: string, skipped: object[]) => {
+        const body = { status: 'degraded', version: sha, catalog: { skipped } };
+        try {
+          execFileSync('jq', ['-e', '--arg', 'v', sha, filter], { input: JSON.stringify(body) });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const leftover = { kind: 'model', id: 'nimbrel-cortex/cortex', unused: true };
+      for (const run of polls) {
+        const filter = /jq -e --arg v "[^"]+" '([^']+)'/.exec(run)?.[1] ?? '';
+        expect(passes(filter, [leftover])).toBe(true);
+        expect(passes(filter, [{ kind: 'dataset', id: 'digdir/kudos' }])).toBe(false);
+        expect(passes(filter, [{ kind: 'model', id: 'digdir/used' }])).toBe(false);
+        expect(passes(filter, [leftover, { kind: 'dataset', id: 'digdir/kudos' }])).toBe(false);
       }
-    };
-    const leftover = { kind: 'model', id: 'nimbrel-cortex/cortex', unused: true };
-    for (const run of polls) {
-      const filter = /jq -e --arg v "[^"]+" '([^']+)'/.exec(run)?.[1] ?? '';
-      expect(passes(filter, [leftover])).toBe(true);
-      expect(passes(filter, [{ kind: 'dataset', id: 'digdir/kudos' }])).toBe(false);
-      expect(passes(filter, [{ kind: 'model', id: 'digdir/used' }])).toBe(false);
-      expect(passes(filter, [leftover, { kind: 'dataset', id: 'digdir/kudos' }])).toBe(false);
-    }
-  });
+    },
+  );
 
   it('gives up on a health call after ten seconds, so a hanging one cannot stall the polling', () => {
     const polls = Object.values(deploy.jobs)

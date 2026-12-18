@@ -15,7 +15,7 @@ export const v3Frame = defineNamespace({
   editionInUse: 'In use',
   try: 'Try and ask',
   publish: 'Publish',
-  toInterface: 'Go to design',
+  tryNext: 'Try the service',
   toPublish: 'Go to publishing',
   saveRecipe: 'Save as technique',
   railLabel: 'Try and Ask',

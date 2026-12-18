@@ -218,19 +218,24 @@ const fakeCellar = (fake: FakeCellar) => {
             n: String(asked(sentBefore) ?? Number(rows[0]?.n) + (fake.countOff?.[slice] ?? 0)),
           },
         ];
-      const bindings =
-        fake.terms?.[name] ??
-        rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { value: v }])));
+      const terms = fake.terms?.[name];
+      const found: readonly object[] = terms ?? rows;
       // A query's row count, which no short page changes.
       if (rowCount)
         return json(200, {
           results: {
-            bindings: [{ n: { value: String(asked(sentBefore) ?? bindings.length) } }],
+            bindings: [{ n: { value: String(asked(sentBefore) ?? found.length) } }],
           },
         });
       const from = Math.max(0, offset - (fake.shift?.(name, offset) ?? 0));
-      const page = bindings.slice(from, from + limit);
-      const kept = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
+      const page = found.slice(from, from + limit);
+      const sentRows = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
+      // Only the page's rows are wrapped: wrapping every row for each page took most of a large listing's test.
+      const kept = terms
+        ? sentRows
+        : sentRows.map((r) =>
+            Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { value: v as unknown }])),
+          );
       return json(200, { results: { bindings: kept } });
     }
     // CELLAR answers 404 to a CELEX whose brackets or slashes are not percent-encoded.
@@ -1098,7 +1103,15 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
     } catch (thrown) {
       error = thrown as Error;
     }
-    return { listed, complete: listing.complete(), error, sent, sleeps, checks: progress.counts };
+    return {
+      listed,
+      complete: listing.complete(),
+      newOnly: listing.newOnly?.() ?? false,
+      error,
+      sent,
+      sleeps,
+      checks: progress.counts,
+    };
   };
   const checkOf = (run: { checks: ListingCount[] }, query: string) =>
     run.checks.find((c) => c.query === query);
@@ -1149,8 +1162,8 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
     expect(checkOf(run, 'cellar:works:REG')?.counts).toEqual([7, 7, 7, 7]);
   });
 
-  it('accepts a gap within 0.1% of the nearest count, rounded up, as written but not complete', async () => {
-    // Two rows and a count of 3: a gap of 1, and 0.1% of 3 rounded up is 1.
+  it('accepts a gap within 5% of the nearest count, rounded up, as written but not complete', async () => {
+    // Two rows and a count of 3: a gap of 1, and 5% of 3 rounded up is 1.
     const run = await counting({
       works: [aiAct],
       counts: (name) => (name === 'works:REG:rows' ? 3 : undefined),
@@ -1178,18 +1191,19 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
     const beef = recordOf(first.listed, beefDecision.celex);
     const records = first.listed.map((d) => owned(d));
     // The decision left CELLAR's listing, but CELLAR still counts one decision: a gap of 1, within the cap.
-    const renamed = { ...aiAct, title: 'Artificial Intelligence Act' };
     for (let night = 0; night < 2; night++) {
       const run = await counting({
-        works: [renamed],
+        works: [aiAct],
         counts: (name) => (name === 'count:DEC' ? 1 : undefined),
       });
       expect(run.error).toBeUndefined();
       expect(checkOf(run, 'cellar:count:DEC')?.outcome).toBe('in_cap');
       expect(run.complete).toBe(false);
-      const plan = planRun(run.listed, records, { complete: run.complete, deletes: 'listed' });
-      // New and changed acts are written.
-      expect(plan.counts.changed).toBeGreaterThan(0);
+      const plan = planRun(run.listed, records, {
+        complete: run.complete,
+        deletes: 'listed',
+        newOnly: run.newOnly,
+      });
       // No miss is counted towards a delete, so the next night starts where this one did.
       expect(plan.writes.filter((w) => 'id' in w && w.id === beef.id)).toEqual([]);
       expect(plan.writes.filter((w) => w.kind === 'missing' || w.kind === 'delete')).toEqual([]);
@@ -1197,43 +1211,156 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
     }
   });
 
-  it('fails a listing whose gap to every count is over 0.1%', async () => {
-    const before = (await listAll({ works: [aiAct, beefDecision] })).listed.map((d) => owned(d));
-    // Two rows, and counts of 4 and 0 in turn: every one is 2 off, over the cap of 1.
+  it("writes a listing within 5% of CELLAR's count and deletes nothing", async () => {
+    // Run 3eb4345c's gap of 7 (3,377 read, 3,384 counted), against a count of 200: within its cap of 10.
+    const decision = (i: number): FakeWork => ({
+      celex: `32026D${String(i).padStart(4, '0')}`,
+      slice: 'DEC_IMPL',
+      title: `Implementing decision ${i}`,
+      date: '2026-01-01',
+    });
+    const all = Array.from({ length: 200 }, (_, i) => decision(i));
+    const lagging = all.slice(0, 193);
+    // Yesterday's acts, and one CELLAR dropped and missed once, which a complete listing would delete.
+    const yesterday = (await listAll({ works: [...lagging.slice(0, 192), decision(9999)] })).listed;
+    const records = yesterday.map((d) => owned(d, d.record.celex === '32026D9999' ? 1 : 0));
     const run = await counting({
-      works: [aiAct, beefDecision],
-      counts: (name, asked) => (name === 'works:REG:rows' ? (asked % 2 === 0 ? 4 : 0) : undefined),
+      works: lagging,
+      counts: (name) => (name === 'count:DEC_IMPL' ? 200 : undefined),
+    });
+    expect(run.error).toBeUndefined();
+    expect(checkOf(run, 'cellar:count:DEC_IMPL')).toEqual({
+      query: 'cellar:count:DEC_IMPL',
+      rows: 193,
+      counts: [200, 200, 200, 200],
+      outcome: 'in_cap',
+    });
+    expect(run.complete).toBe(false);
+    expect(new Set(run.listed.map((d) => d.record.celex)).size).toBe(193);
+    const plan = planRun(run.listed, records, {
+      complete: run.complete,
+      deletes: 'listed',
+      newOnly: run.newOnly,
+    });
+    // The act new since yesterday is stored; the dropped one is neither deleted nor missed.
+    expect(plan.counts).toMatchObject({ new: 1, deleted: 0 });
+    expect(
+      plan.writes
+        .filter((w) => w.kind === 'new')
+        .map((w) => 'listed' in w && w.listed.record.celex),
+    ).toEqual(['32026D0192']);
+    expect(plan.writes.filter((w) => w.kind === 'missing' || w.kind === 'delete')).toEqual([]);
+  });
+
+  it("accepts a side query's rows within 5% of its count, and the listing is inexact", async () => {
+    // aiAct has one subject row; CELLAR counts 2 subject rows: a gap of 1, within 5% of 2 rounded up.
+    const run = await counting({
+      works: [aiAct],
+      counts: (name) => (name === 'subjects:REG:rows' ? 2 : undefined),
+    });
+    expect(run.error).toBeUndefined();
+    expect(checkOf(run, 'cellar:subjects:REG')).toMatchObject({ rows: 1, outcome: 'in_cap' });
+    expect(run.complete).toBe(false);
+    expect(run.newOnly).toBe(true);
+    expect(run.listed.map((d) => d.record.celex)).toContain(aiAct.celex);
+  });
+
+  it('an inexact CELLAR listing writes new records only and keeps changed ones as seen', async () => {
+    const before = (await listAll({ works: [aiAct] })).listed.map((d) => owned(d));
+    // A lagging side list misses the act's subject; a new decision is listed against a count of 2.
+    const run = await counting({
+      works: [{ ...aiAct, subjects: [] }, beefDecision],
+      counts: (name) => (name === 'count:DEC' ? 2 : undefined),
+    });
+    expect(run.error).toBeUndefined();
+    expect(run.newOnly).toBe(true);
+    const plan = planRun(run.listed, before, {
+      complete: run.complete,
+      deletes: 'listed',
+      newOnly: run.newOnly,
+    });
+    const ai = run.listed.filter((d) => d.record.celex === aiAct.celex).map((d) => d.id);
+    expect(ai.length).toBeGreaterThan(0);
+    // The act with its subject dropped stays as stored, counted as held; the decision is written.
+    expect(plan.counts.changed).toBe(0);
+    expect(plan.counts.held).toBeGreaterThan(0);
+    for (const id of ai) expect(plan.writes).toContainEqual({ kind: 'seen', id });
+    expect(
+      plan.writes
+        .filter((w) => w.kind === 'new')
+        .map((w) => 'listed' in w && w.listed.record.celex),
+    ).toEqual(expect.arrayContaining([beefDecision.celex]));
+    expect(plan.process.some((id) => ai.includes(id))).toBe(false);
+  });
+
+  it('a rebuild fill within 5% writes every listed act into its new generation, a held one as stored', async () => {
+    // The records are shared across generations: the new one has applied none of them yet.
+    const records = (await listAll({ works: [aiAct, beefDecision] })).listed.map((d) => {
+      const record = owned(d);
+      delete record.applied;
+      return record;
+    });
+    // The act's subject list lags, and the decision is gone against a count of 1: within the cap.
+    const run = await counting({
+      works: [{ ...aiAct, subjects: [] }],
+      counts: (name) => (name === 'count:DEC' ? 1 : undefined),
+    });
+    expect(run.newOnly).toBe(true);
+    const plan = planRun(run.listed, records, {
+      complete: run.complete,
+      deletes: 'listed',
+      newOnly: run.newOnly,
+    });
+    const ai = run.listed.map((d) => d.id);
+    expect(ai.length).toBeGreaterThan(0);
+    expect(plan.counts).toMatchObject({ new: 0, changed: 0, deleted: 0, held: ai.length });
+    // Each listed act is written into the generation from its stored record, not the lagging listing.
+    expect(plan.process).toEqual(ai);
+    for (const id of ai) expect(plan.writes).toContainEqual({ kind: 'seen', id });
+    // The decision this listing missed is neither written nor missed: a later run that lists it writes it.
+    expect(plan.writes.filter((w) => w.kind === 'missing' || w.kind === 'delete')).toEqual([]);
+  });
+
+  it('fails a listing whose gap to every count is over 5%', async () => {
+    // 94 rows against counts of 100: a gap of 6, over the cap of 5 (5% of 100).
+    const works: FakeWork[] = Array.from({ length: 94 }, (_, i) => ({
+      celex: `32020R${String(i).padStart(4, '0')}`,
+      slice: 'REG',
+      title: `Regulation ${i}`,
+      date: '2020-01-01',
+    }));
+    const before = (await listAll({ works })).listed.map((d) => owned(d));
+    const run = await counting({
+      works,
+      counts: (name) => (name === 'works:REG:rows' ? 100 : undefined),
     });
     expect(run.error?.name).toBe('CellarListingIncomplete');
     expect(run.complete).toBe(false);
     expect(run.listed).toEqual([]);
-    expect(checkOf(run, 'cellar:works:REG')?.outcome).toBe('failed');
+    expect(checkOf(run, 'cellar:works:REG')).toMatchObject({ rows: 94, outcome: 'failed' });
     const plan = planRun(run.listed, before, { complete: run.complete, deletes: 'listed' });
     expect(plan.writes.filter((w) => w.kind !== 'seen')).toEqual([]);
     expect(plan.counts).toMatchObject({ new: 0, changed: 0, deleted: 0 });
   });
 
   it('passes a gap within the cap of either count tied for nearest', async () => {
-    // 1,002 rows, counts of 1,000 and 1,004 in turn: both 2 off, over 1,000's cap of 1, within 1,004's of 2.
-    const works: FakeWork[] = Array.from({ length: 1002 }, (_, i) => ({
+    // 106 rows, counts of 100 and 112 in turn: both 6 off, over 100's cap of 5, within 112's of 6.
+    const works: FakeWork[] = Array.from({ length: 106 }, (_, i) => ({
       celex: `32020R${String(i).padStart(4, '0')}`,
       slice: 'REG',
       title: `Regulation ${i}`,
       date: '2020-01-01',
     }));
-    const run = await counting(
-      {
-        works,
-        counts: (name, asked) =>
-          name === 'works:REG:rows' ? (asked % 2 === 0 ? 1000 : 1004) : undefined,
-      },
-      5000,
-    );
+    const run = await counting({
+      works,
+      counts: (name, asked) =>
+        name === 'works:REG:rows' ? (asked % 2 === 0 ? 100 : 112) : undefined,
+    });
     expect(run.error).toBeUndefined();
     expect(checkOf(run, 'cellar:works:REG')).toEqual({
       query: 'cellar:works:REG',
-      rows: 1002,
-      counts: [1000, 1004, 1000, 1004],
+      rows: 106,
+      counts: [100, 112, 100, 112],
       outcome: 'in_cap',
     });
   });
@@ -1246,7 +1373,7 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
     });
     expect(more.error).toBeUndefined();
     expect(checkOf(more, 'cellar:works:REG')?.outcome).toBe('in_cap');
-    // Two rows and a count of 0: the cap of 0.1% of 0 is 0, so the gap of 2 fails.
+    // Two rows and a count of 0: the cap of 5% of 0 is 0, so the gap of 2 fails.
     const over = await counting({
       works: [aiAct],
       counts: (name) => (name === 'works:REG:rows' ? 0 : undefined),

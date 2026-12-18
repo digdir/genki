@@ -345,37 +345,46 @@ describe('the private folder', () => {
     expect(calls.some((c) => c[1] === 'download')).toBe(false);
   });
 
-  it('opens the latest run with the key path, keeps the report private and prints no key', () => {
-    const base = mkdtempSync(join(tmpdir(), 'sweep-'));
-    const keyDir = mkdtempSync(join(tmpdir(), 'key-'));
-    const { deps, key, lines } = sweep({
-      GENKI_SWEEP_DIR: base,
-      GENKI_SWEEP_KEY: join(keyDir, 'k.pem'),
-    });
-    writeFileSync(join(keyDir, 'k.pem'), key.privateKey, { mode: 0o600 });
-    const result = fetchAndTriage(undefined, deps);
-    expect(result?.fresh).toHaveLength(1);
-    expect(statSync(join(base, '7', 'report.md')).mode & 0o077).toBe(0);
-    expect(statSync(join(base, '7')).mode & 0o077).toBe(0);
-    const printed = lines.join('\n');
-    expect(printed).not.toContain('PRIVATE KEY');
-    expect(printed).toContain('rights=failure');
-    expect(printed).toContain('may miss findings');
-  });
+  it.skipIf(process.platform === 'win32')(
+    'opens the latest run with the key path, keeps the report private and prints no key',
+    () => {
+      const base = mkdtempSync(join(tmpdir(), 'sweep-'));
+      const keyDir = mkdtempSync(join(tmpdir(), 'key-'));
+      const { deps, key, lines } = sweep({
+        GENKI_SWEEP_DIR: base,
+        GENKI_SWEEP_KEY: join(keyDir, 'k.pem'),
+      });
+      writeFileSync(join(keyDir, 'k.pem'), key.privateKey, { mode: 0o600 });
+      const result = fetchAndTriage(undefined, deps);
+      expect(result?.fresh).toHaveLength(1);
+      expect(statSync(join(base, '7', 'report.md')).mode & 0o077).toBe(0);
+      expect(statSync(join(base, '7')).mode & 0o077).toBe(0);
+      const printed = lines.join('\n');
+      expect(printed).not.toContain('PRIVATE KEY');
+      expect(printed).toContain('rights=failure');
+      expect(printed).toContain('may miss findings');
+    },
+  );
 
-  it('records a decision in the ledger, readable only by the maintainer, so the next triage drops it', () => {
-    const base = mkdtempSync(join(tmpdir(), 'sweep-'));
-    const keyDir = mkdtempSync(join(tmpdir(), 'key-'));
-    const { deps, key } = sweep({ GENKI_SWEEP_DIR: base, GENKI_SWEEP_KEY: join(keyDir, 'k.pem') });
-    writeFileSync(join(keyDir, 'k.pem'), key.privateKey, { mode: 0o600 });
-    const print = fetchAndTriage('7', deps)?.fresh[0]?.fingerprint ?? '';
-    recordDecision(['7', print, 'refuted', 'the', 'guard', 'holds'], deps);
-    expect(readLedger(join(base, 'ledger.json')).findings[print]).toMatchObject({
-      state: 'refuted',
-      reason: 'the guard holds',
-      at: '2026-11-16T10:00:00.000Z',
-    });
-    expect(statSync(join(base, 'ledger.json')).mode & 0o077).toBe(0);
-    expect(fetchAndTriage('7', deps)?.fresh).toEqual([]);
-  });
+  it.skipIf(process.platform === 'win32')(
+    'records a decision in the ledger, readable only by the maintainer, so the next triage drops it',
+    () => {
+      const base = mkdtempSync(join(tmpdir(), 'sweep-'));
+      const keyDir = mkdtempSync(join(tmpdir(), 'key-'));
+      const { deps, key } = sweep({
+        GENKI_SWEEP_DIR: base,
+        GENKI_SWEEP_KEY: join(keyDir, 'k.pem'),
+      });
+      writeFileSync(join(keyDir, 'k.pem'), key.privateKey, { mode: 0o600 });
+      const print = fetchAndTriage('7', deps)?.fresh[0]?.fingerprint ?? '';
+      recordDecision(['7', print, 'refuted', 'the', 'guard', 'holds'], deps);
+      expect(readLedger(join(base, 'ledger.json')).findings[print]).toMatchObject({
+        state: 'refuted',
+        reason: 'the guard holds',
+        at: '2026-11-16T10:00:00.000Z',
+      });
+      expect(statSync(join(base, 'ledger.json')).mode & 0o077).toBe(0);
+      expect(fetchAndTriage('7', deps)?.fresh).toEqual([]);
+    },
+  );
 });

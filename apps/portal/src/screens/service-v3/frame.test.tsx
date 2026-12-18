@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
@@ -15,10 +24,29 @@ import { availableSections, locate } from '../service/sections';
 import { ServiceV3Provider, type ServiceV3Value } from './context';
 import { ServiceV3Tabs } from './Frame';
 import { whereOf } from './publish-changes';
+import { nextStepOf, useTried } from './next-step';
+import type { ApiClient } from '../../api';
+import { tryKey, tryStore } from './try-store';
 
 const v3On = { features: { flags: { tenant: {} } } };
 
 const serviceTabs = () => screen.findByRole('tablist', { name: /^Deler av / });
+
+const triedOnce = (id: string, status: 'done' | 'failed' = 'done') =>
+  tryStore.add(tryKey('999888777', id), {
+    id: 'svar-1',
+    question: 'Hva kan du hjelpe med?',
+    at: 1,
+    primary: 'test',
+    sides: { test: { edition: 'test', status, text: 'Svar', steps: [], model: 'm' } },
+  });
+
+const endOfSetup = async () =>
+  waitFor(() => {
+    const last = document.querySelector('.v3-setup .v3-layout-main')?.lastElementChild;
+    if (!last?.classList.contains('v3-setup-next')) throw new Error('no next step yet');
+    return last as HTMLElement;
+  });
 
 const openNeverPublished = async (id: string, rest = '/setup') => {
   const base = mockFetch(undefined, undefined, undefined, undefined, v3On);
@@ -57,6 +85,7 @@ beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   window.localStorage.clear();
   window.location.hash = '';
+  tryStore.clear();
 });
 afterEach(() => {
   cleanup();
@@ -121,31 +150,32 @@ describe('the v3 service page', () => {
     expect(v3Published({ isNew: true })).toBe(false);
   });
 
-  it('on Oppsett of a never-published service the header leads to Utforming instead of Publiser', async () => {
-    await openNeverPublished('til-utforming');
+  it('a never-published service nobody has tried leads to Prøv tjenesten in the header, on Utforming too', async () => {
+    await openNeverPublished('til-proving', '/interface');
     await serviceTabs();
     const head = document.querySelector('.v3-head') as HTMLElement;
-    const next = await within(head).findByRole('link', { name: 'Gå til utforming' });
-    expect(next.getAttribute('href')).toBe('#/services/til-utforming/interface');
+    expect(await within(head).findByRole('button', { name: 'Prøv tjenesten' })).toBeTruthy();
     expect(within(head).queryByRole('link', { name: 'Publiser' })).toBeNull();
+    expect(within(head).queryByRole('link', { name: 'Gå til publisering' })).toBeNull();
   });
 
-  it('a never-published service leads to the publish step with Gå til publisering on every tab but Oppsett', async () => {
-    await openNeverPublished('publiser-fra-utforming', '/interface');
+  it('a never-published service that has been tried leads to Gå til publisering in the header, on Utforming too', async () => {
+    triedOnce('publiser-etter-proving');
+    await openNeverPublished('publiser-etter-proving', '/interface');
     await serviceTabs();
     const head = document.querySelector('.v3-head') as HTMLElement;
     const next = await within(head).findByRole('link', { name: 'Gå til publisering' });
-    expect(next.getAttribute('href')).toBe('#/services/publiser-fra-utforming/setup/publish');
+    expect(next.getAttribute('href')).toBe('#/services/publiser-etter-proving/setup/publish');
+    expect(within(head).queryByRole('button', { name: 'Prøv tjenesten' })).toBeNull();
     expect(within(head).queryByRole('link', { name: 'Publiser' })).toBeNull();
-    expect(within(head).queryByRole('link', { name: 'Gå til utforming' })).toBeNull();
   });
 
-  it('a published service has Publiser on Oppsett, never Gå til utforming or Gå til publisering', async () => {
+  it('a published service has Publiser on Oppsett, never a next step', async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On);
     await serviceTabs();
     const head = document.querySelector('.v3-head') as HTMLElement;
     expect(await within(head).findByRole('link', { name: /^Publiser/ })).toBeTruthy();
-    expect(within(head).queryByRole('link', { name: 'Gå til utforming' })).toBeNull();
+    expect(within(head).queryByRole('button', { name: 'Prøv tjenesten' })).toBeNull();
     expect(within(head).queryByRole('link', { name: 'Gå til publisering' })).toBeNull();
   });
 
@@ -617,5 +647,125 @@ describe('the service page with the new Katalog', () => {
     expect(
       await screen.findByRole('button', { name: 'Prøv tjenesten eller få hjelp' }),
     ).toBeTruthy();
+  });
+});
+
+describe('the next step after Oppsett', () => {
+  it('is Prøv tjenesten before a try, Gå til publisering after, and nothing once published', () => {
+    const publishHref = '#/services/ny/setup/publish';
+    expect(nextStepOf({ published: false, tried: false, publishHref })).toEqual({ kind: 'try' });
+    expect(nextStepOf({ published: false, tried: true, publishHref })).toEqual({
+      kind: 'publish',
+      href: publishHref,
+    });
+    expect(nextStepOf({ published: false, tried: true, publishHref: undefined })).toBeUndefined();
+    expect(nextStepOf({ published: true, tried: false, publishHref })).toBeUndefined();
+  });
+
+  it(
+    'a new service ends Oppsett with Prøv tjenesten, which opens the try pane, then with Gå til publisering after a try, like the header',
+    { timeout: 30000 },
+    async () => {
+      await openNeverPublished('neste-steg');
+      await serviceTabs();
+      const end = await endOfSetup();
+      fireEvent.click(within(end).getByRole('button', { name: 'Prøv tjenesten' }));
+      const rail = await screen.findByRole('complementary', { name: 'Assistent' });
+      expect(
+        within(rail).getByRole('tab', { name: 'Prøv tjenesten' }).getAttribute('aria-selected'),
+      ).toBe('true');
+      fireEvent.change(
+        await within(rail).findByRole('textbox', { name: 'Spørsmål til tjenesten' }),
+        { target: { value: 'Hva kan du hjelpe med?' } },
+      );
+      fireEvent.click(within(rail).getByRole('button', { name: 'Send' }));
+      const next = await within(await endOfSetup()).findByRole(
+        'link',
+        { name: 'Gå til publisering' },
+        { timeout: 10000 },
+      );
+      expect(next.getAttribute('href')).toBe('#/services/neste-steg/setup/publish');
+      const head = document.querySelector('.v3-head') as HTMLElement;
+      expect(
+        within(head).getByRole('link', { name: 'Gå til publisering' }).getAttribute('href'),
+      ).toBe('#/services/neste-steg/setup/publish');
+      expect(
+        within(await endOfSetup()).queryByRole('button', { name: 'Prøv tjenesten' }),
+      ).toBeNull();
+    },
+  );
+
+  it('counts a completed trial in the service log as tried', async () => {
+    const page = vi.fn(async () => ({ data: [], total: 1, limit: 1, offset: 0 }));
+    const api = { serviceTabs: { taskPage: page } } as unknown as ApiClient;
+    const { result } = renderHook(() =>
+      useTried({ api, tenant: '999888777', id: 'logget', live: true }, true),
+    );
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(page).toHaveBeenCalledWith(
+      '999888777',
+      { service: 'logget', origin: 'playground', status: 'completed', limit: 1, offset: 0 },
+      expect.anything(),
+    );
+  });
+
+  it('does not count a failed answer as tried, nor ask the log for a service that is not live or needs no next step', async () => {
+    const page = vi.fn(async () => ({ data: [], total: 1, limit: 1, offset: 0 }));
+    const api = { serviceTabs: { taskPage: page } } as unknown as ApiClient;
+    const service = { api, tenant: '999888777', id: 'feilet' };
+    triedOnce('feilet', 'failed');
+    const draft = renderHook(() => useTried({ ...service, live: false }, true));
+    const published = renderHook(() => useTried({ ...service, live: true }, false));
+    await act(async () => {});
+    expect(draft.result.current).toBe(false);
+    expect(published.result.current).toBe(false);
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it('moves focus into the try pane from Prøv tjenesten, also when the pane is open, and back to the button when the pane closes', async () => {
+    await openNeverPublished('fokus-proving');
+    await serviceTabs();
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    const button = await within(head).findByRole('button', { name: 'Prøv tjenesten' });
+    button.focus();
+    fireEvent.click(button);
+    const rail = await screen.findByRole('complementary', { name: 'Assistent' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(rail).getByRole('tab', { name: 'Prøv tjenesten' }),
+      ),
+    );
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(rail).getByRole('tab', { name: 'Prøv tjenesten' }),
+      ),
+    );
+    fireEvent.click(within(rail).getByRole('button', { name: 'Lukk' }));
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
+  it('puts focus on the publish step when Gå til publisering at the end of Oppsett opens it', async () => {
+    triedOnce('fokus-publisering');
+    await openNeverPublished('fokus-publisering');
+    await serviceTabs();
+    const link = await within(await endOfSetup()).findByRole('link', {
+      name: 'Gå til publisering',
+    });
+    link.focus();
+    act(() => {
+      window.location.hash = link.getAttribute('href') as string;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    const title = await screen.findByRole('heading', { level: 2, name: /^Publiser / });
+    await waitFor(() => expect(document.activeElement).toBe(title));
+  });
+
+  it('a published service ends Oppsett with no next step', async () => {
+    await renderLive('#/services/rapportassistenten/setup', v3On);
+    await serviceTabs();
+    await screen.findByRole('textbox', { name: 'Instruksjoner' }, { timeout: 10000 });
+    expect(document.querySelector('.v3-setup-next')).toBeNull();
   });
 });

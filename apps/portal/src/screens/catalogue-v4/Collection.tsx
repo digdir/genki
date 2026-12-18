@@ -63,6 +63,7 @@ export const CollectionEditor = ({
         tenantName={env.tenantName}
         view={view}
         pipeline={pipelines[0]}
+        onlyPipeline={pipelines.length === 1}
         onDirty={onDirty}
         onSaved={() => {
           env.reload();

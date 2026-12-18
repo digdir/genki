@@ -135,6 +135,14 @@ spec:
         models: { verifier: foundry-openai/gpt-5.4-mini }
         rounds: 2
         budget: { kr: 12, seconds: 285 }
+    testSets:
+      - ka-research
+      - ka-research-comparison
+    gates:
+      - research-delivered
+      - research-entity-recall
+      - research-key-fact-recall
+      - research-document-recall
   steps:
     - id: scope
       name: Avgrens spørsmålet

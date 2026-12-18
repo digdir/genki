@@ -77,7 +77,8 @@ export interface DatasetView {
   facets?: string[];
   filters?: Record<string, unknown>;
   source: DatasetSourceKind;
-  state?: 'needs-pipeline' | 'configured' | 'running' | 'ready' | 'degraded' | 'external';
+  state?:
+    'needs-pipeline' | 'configured' | 'running' | 'ready' | 'degraded' | 'paused' | 'external';
   documents: number | null;
   chunks: number | null;
   lastExecution: LastExecution | null;
@@ -157,12 +158,16 @@ export interface PipelineInput {
   name: string;
   source: PipelineSource;
   schedule: Schedule;
+  /** Off: no scheduled or manual run starts, and the documents stay (issue 1436). */
+  enabled?: boolean;
 }
 
 export interface PipelineView {
   id: string;
   version: number;
   spec: PipelineInput & Record<string, unknown>;
+  /** Whether a run would start, and the API's reason when not, in the person's language. */
+  availability?: { available: boolean; reason?: string };
 }
 
 export interface ExecutionView {

@@ -71,29 +71,116 @@ const Host = (props: Partial<SourcesProps> & { start?: number | undefined }) => 
   );
 };
 
-const cards = () =>
-  within(screen.getByRole('list', { name: 'Utdrag i svaret' })).getAllByRole('button');
+const rows = () => [...document.querySelectorAll<HTMLElement>('button.uib-sources-ex-row')];
+const labels = () => rows().map((row) => row.getAttribute('aria-label'));
+const group = (name: string) => screen.getByRole('region', { name });
 
-describe('the excerpts in Kilder (dev-kilder-hoyre)', () => {
-  it('says how many excerpts from how many documents, and lists each cited excerpt once in footnote order', () => {
+describe('the excerpts in Kilder (dev-kilder-hoyre-h1b)', () => {
+  it('lists each cited excerpt once under its document, in the order of its first footnote', () => {
     render(<Host />);
+    const base = group('Fra kunnskapsbasen');
     expect(
-      screen.getByText('Viser 3 utdrag fra 2 dokumenter. Trykk på et utdrag for å lese hele.'),
-    ).toBeTruthy();
-    expect(cards().map((card) => card.getAttribute('aria-label'))).toEqual([
-      'Fotnoter 1 og 4: Ressursbruk og måloppnåelse, Årsrapport Nkom 2021',
+      within(base)
+        .getAllByRole('heading', { level: 4 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['Årsrapport Nkom 2021', 'Årsrapport Nkom 2022']);
+    expect(labels()).toEqual([
+      'Fotnoter 1 og 4: Ressursbruk og måloppnåelse, Årsrapport Nkom 2021, (side 32–33)',
+      'Fotnote 3: Internkontroll og risikovurdering, Årsrapport Nkom 2021, (side 41)',
       'Fotnote 2: Ressursbruk, Årsrapport Nkom 2022',
-      'Fotnote 3: Internkontroll og risikovurdering, Årsrapport Nkom 2021',
     ]);
-    const first = cards()[0] as HTMLElement;
-    expect(first.textContent).toContain('Årsrapport Nkom 2021 (side 32–33)');
   });
 
-  it('a dataset card shows the page as «(side N)» (#1377)', () => {
+  it('shows the keyboard focus on each row with Designsystemet’s inset focus', () => {
     render(<Host />);
-    expect((cards()[2] as HTMLElement).textContent).toContain('Årsrapport Nkom 2021 (side 41)');
-    expect((cards()[1] as HTMLElement).textContent).toContain('Årsrapport Nkom 2022');
-    expect((cards()[1] as HTMLElement).textContent).not.toContain(',');
+    expect(rows().length).toBeGreaterThan(0);
+    for (const row of rows()) expect(row.classList.contains('ds-focus--inset')).toBe(true);
+  });
+
+  it('gives a row its footnotes on top, its heading, a preview and «(Side N)» on a line of its own', () => {
+    render(<Host />);
+    const [first] = rows() as [HTMLElement];
+    expect(first.querySelector('.uib-sources-ex-label')?.textContent).toBe('Fotnoter');
+    expect([...first.querySelectorAll('.uib-sources-ex-number')].map((n) => n.textContent)).toEqual(
+      ['1', '4'],
+    );
+    expect(first.querySelector('.uib-sources-ex-title')?.textContent).toBe(
+      'Ressursbruk og måloppnåelse',
+    );
+    expect(first.querySelector('.uib-sources-ex-preview')?.textContent).toContain('594,2');
+    expect(first.querySelector('.uib-sources-ex-page')?.textContent).toBe('(Side 32–33)');
+    expect(rows()[2]?.querySelector('.uib-sources-ex-page')).toBeNull();
+  });
+
+  it('puts the person’s own documents first, under «Fra dine dokumenter», marked «Lastet opp av deg»', () => {
+    const own: SourceDocument = {
+      index: 1,
+      title: 'Innspill til nasjonal KI-strategi',
+      documentId: 'attached:abc',
+      own: 'conversation',
+      excerpts: [
+        { chunkId: 'attached:abc:s1', text: 'Vi støtter.', heading: '2 Kompetanse', page: 2 },
+      ],
+    };
+    render(<Host sources={[r2021, own]} citations={cite('kudos::2021-1', 'attached:abc:s1')} />);
+
+    const sections = screen
+      .getAllByRole('region')
+      .map((section) => section.getAttribute('aria-labelledby'));
+    expect(sections).toHaveLength(2);
+    const [mine, base] = screen.getAllByRole('region') as [HTMLElement, HTMLElement];
+    expect(within(mine).getByRole('heading', { level: 3 }).textContent).toBe('Fra dine dokumenter');
+    expect(within(base).getByRole('heading', { level: 3 }).textContent).toBe('Fra kunnskapsbasen');
+    expect(within(mine).getByRole('img', { name: 'Lastet opp av deg' })).toBeTruthy();
+    expect(within(base).queryByRole('img', { name: 'Lastet opp av deg' })).toBeNull();
+    expect(labels()[0]).toContain('2 Kompetanse');
+  });
+
+  it('a searched or kept own file is marked by its own field, whatever its id', () => {
+    const kept: SourceDocument = {
+      index: 1,
+      title: 'Eget dokument',
+      documentId: '@kept::k1',
+      own: 'kept',
+      excerpts: [{ chunkId: '@kept::k1#0', text: 'Ferieplan.', page: 3 }],
+    };
+    render(<Host sources={[kept]} citations={cite('@kept::k1#0')} />);
+    expect(
+      within(group('Fra dine dokumenter')).getByRole('img', { name: 'Lastet opp av deg' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Fra kunnskapsbasen' })).toBeNull();
+  });
+
+  it('an excerpt with no heading is titled «Utdrag» (#1377)', () => {
+    render(<Host sources={[r2023]} citations={cite('kudos::2023-1')} />);
+    expect(rows()[0]?.querySelector('.uib-sources-ex-title')?.textContent).toBe('Utdrag');
+  });
+
+  it('draws no search, no fold of the sources nothing cites and no choice of scope for one answer', () => {
+    render(<Host />);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByText(/Andre kilder som ble lest/)).toBeNull();
+    expect(screen.queryByText('Årsrapport Nkom 2023')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Hele tråden' })).toBeNull();
+  });
+
+  it('opens an excerpt whole from its row, at its first footnote, with the focus on its document', async () => {
+    render(<Host />);
+    fireEvent.click(rows()[0] as HTMLElement);
+    await frame();
+    expect(screen.getByText('Utdrag 1 av 3')).toBeTruthy();
+    const title = screen.getByRole('heading', { level: 3, name: 'Årsrapport Nkom 2021' });
+    expect(document.activeElement).toBe(title);
+    expect(
+      screen.getByRole('heading', { level: 4, name: 'Ressursbruk og måloppnåelse' }),
+    ).toBeTruthy();
+    expect(screen.getByText(/594,2 mill\. kroner/)).toBeTruthy();
+  });
+
+  it('offers no «Meld fra om feil kilde» and no line of where the excerpt is used, in an excerpt shown whole', () => {
+    render(<Host start={0} />);
+    expect(screen.queryByText(/Meld fra/)).toBeNull();
+    expect(screen.queryByText(/Brukt (ved|i)/)).toBeNull();
   });
 
   it('gives an excerpt shown whole its document type, year and pages, as «Årsrapport, 2022 (side 32–33)»', () => {
@@ -109,107 +196,46 @@ describe('the excerpts in Kilder (dev-kilder-hoyre)', () => {
     expect(screen.getByText('2022 (side 41)')).toBeTruthy();
   });
 
-  it("an own file's card shows a document icon and the page as «(side N)» (#1377)", () => {
-    const own: SourceDocument = {
-      index: 1,
-      title: 'Innspill til nasjonal KI-strategi',
-      documentId: 'attached:abc',
-      own: 'conversation',
-      excerpts: [
-        { chunkId: 'attached:abc:s1', text: 'Vi støtter.', heading: '2 Kompetanse', page: 2 },
-      ],
-    };
-    render(<Host sources={[own, r2021]} citations={cite('attached:abc:s1', 'kudos::2021-1')} />);
-
-    const [mine, dataset] = cards() as [HTMLElement, HTMLElement];
-    const name = mine.querySelector('.uib-sources-ex-doc');
-    expect(name?.textContent).toBe('Innspill til nasjonal KI-strategi (side 2)');
-    expect(name?.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
-    expect(mine.textContent).toContain('2 Kompetanse');
-    // A dataset's card has no document icon.
-    expect(dataset.querySelector('.uib-sources-ex-doc svg')).toBeNull();
-  });
-
-  it('a searched or kept own file is marked by its own field, whatever its id', () => {
-    const kept: SourceDocument = {
-      index: 1,
-      title: 'Eget dokument',
-      documentId: '@kept::k1',
-      own: 'kept',
-      excerpts: [{ chunkId: '@kept::k1#0', text: 'Ferieplan.', page: 3 }],
-    };
-    render(<Host sources={[kept]} citations={cite('@kept::k1#0')} />);
-
-    expect(cards()[0]?.querySelector('.uib-sources-ex-doc svg')).toBeTruthy();
-  });
-
-  it('an excerpt with no heading is titled «Utdrag» (#1377)', () => {
-    render(<Host />);
-    expect((cards()[1] as HTMLElement).textContent).toContain('Ressursbruk');
-    cleanup();
-    render(<Host sources={[r2023]} citations={cite('kudos::2023-1')} />);
-    expect(cards()[0]?.querySelector('.uib-sources-ex-title')?.textContent).toBe('Utdrag');
-  });
-
-  it('draws no search and no fold of the sources nothing cites', () => {
-    render(<Host />);
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.queryByText(/Andre kilder som ble lest/)).toBeNull();
-    expect(screen.queryByText('Årsrapport Nkom 2023')).toBeNull();
-  });
-
-  it('opens an excerpt whole from its card, at its first footnote, with the focus on its document', async () => {
-    render(<Host />);
-    fireEvent.click(cards()[0] as HTMLElement);
-    await frame();
-    expect(screen.getByText('1 av 4')).toBeTruthy();
-    const title = screen.getByRole('heading', { level: 3, name: 'Årsrapport Nkom 2021' });
-    expect(document.activeElement).toBe(title);
-    expect(
-      screen.getByRole('heading', { level: 4, name: 'Ressursbruk og måloppnåelse' }),
-    ).toBeTruthy();
-    expect(screen.getByText(/594,2 mill\. kroner/)).toBeTruthy();
-  });
-
-  it('steps through the footnotes, not the excerpts, and wraps at both ends', () => {
+  it('steps through the excerpts in the order the list draws them, and wraps at both ends', () => {
     render(<Host start={0} />);
-    const next = screen.getByRole('button', { name: 'Neste fotnote' });
-    const previous = screen.getByRole('button', { name: 'Forrige fotnote' });
+    const next = screen.getByRole('button', { name: 'Neste utdrag' });
+    const previous = screen.getByRole('button', { name: 'Forrige utdrag' });
     fireEvent.click(next);
-    expect(screen.getByText('2 av 4')).toBeTruthy();
+    expect(screen.getByText('Utdrag 2 av 3')).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 4, name: 'Internkontroll og risikovurdering' }),
+    ).toBeTruthy();
+    fireEvent.click(next);
+    expect(screen.getByText('Utdrag 3 av 3')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: 'Årsrapport Nkom 2022' })).toBeTruthy();
     fireEvent.click(next);
-    fireEvent.click(next);
-    expect(screen.getByText('4 av 4')).toBeTruthy();
-    expect(screen.getByText(/594,2 mill\. kroner/)).toBeTruthy();
-    fireEvent.click(next);
-    expect(screen.getByText('1 av 4')).toBeTruthy();
+    expect(screen.getByText('Utdrag 1 av 3')).toBeTruthy();
     fireEvent.click(previous);
-    expect(screen.getByText('4 av 4')).toBeTruthy();
+    expect(screen.getByText('Utdrag 3 av 3')).toBeTruthy();
   });
 
   it('steps past a footnote whose excerpt never arrived', () => {
     render(<Host start={0} citations={cite('kudos::2021-1', 'kudos::lost', 'kudos::2022-1')} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Neste fotnote' }));
-    expect(screen.getByText('3 av 3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Neste utdrag' }));
+    expect(screen.getByText('Utdrag 2 av 2')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: 'Årsrapport Nkom 2022' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Forrige fotnote' }));
-    expect(screen.getByText('1 av 3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige utdrag' }));
+    expect(screen.getByText('Utdrag 1 av 2')).toBeTruthy();
   });
 
-  it('goes back to all excerpts with the focus on the card it came from', async () => {
+  it('goes back to all sources with the focus on the row it came from', async () => {
     render(<Host start={2} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Alle utdrag' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Alle kilder' }));
     await frame();
-    expect(document.activeElement).toBe(cards()[2]);
+    expect(document.activeElement).toBe(rows()[1]);
   });
 
-  it('gives the focus to the card it came from even after a step that had nowhere to go', async () => {
+  it('gives the focus to the row it came from even after a step that had nowhere to go', async () => {
     render(<Host start={0} citations={cite('kudos::2021-1')} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Neste fotnote' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Alle utdrag' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Neste utdrag' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Alle kilder' }));
     await frame();
-    fireEvent.click(cards()[0] as HTMLElement);
+    fireEvent.click(rows()[0] as HTMLElement);
     await frame();
     expect(document.activeElement).toBe(
       screen.getByRole('heading', { level: 3, name: 'Årsrapport Nkom 2021' }),
@@ -225,7 +251,7 @@ describe('the excerpts in Kilder (dev-kilder-hoyre)', () => {
   it('goes back to the answer on Escape', () => {
     const back = vi.fn();
     render(<Host start={1} onReturn={back} />);
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Neste fotnote' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Neste utdrag' }), { key: 'Escape' });
     expect(back).toHaveBeenCalledOnce();
   });
 
@@ -242,12 +268,12 @@ describe('the excerpts in Kilder (dev-kilder-hoyre)', () => {
   it('keeps the footnote shown when the same answer’s sources come again', () => {
     const { rerender } = render(<Host start={1} />);
     rerender(<Host start={1} sources={[{ ...r2021 }, { ...r2022 }, { ...r2023 }]} />);
-    expect(screen.getByText('2 av 4')).toBeTruthy();
+    expect(screen.getByText('Utdrag 3 av 3')).toBeTruthy();
   });
 
   it('keeps the documents’ cards when the footnotes name only documents', () => {
     render(<Host citations={[{ index: 1, documentId: 'kudos::2021' }]} />);
-    expect(screen.queryByRole('list', { name: 'Utdrag i svaret' })).toBeNull();
+    expect(rows()).toHaveLength(0);
     expect(screen.getByRole('heading', { name: 'Årsrapport Nkom 2021' })).toBeTruthy();
   });
 
@@ -260,8 +286,209 @@ describe('the excerpts in Kilder (dev-kilder-hoyre)', () => {
         answerStatus="complete"
       />,
     );
-    expect(screen.queryByRole('list', { name: 'Utdrag i svaret' })).toBeNull();
+    expect(rows()).toHaveLength(0);
     expect(screen.getByRole('searchbox')).toBeTruthy();
+  });
+});
+
+describe('the sources of the whole thread in Kilder (dev-kilder-hoyre-h1b)', () => {
+  const thread = [
+    {
+      question: 'Hva brukte Nkom i 2021, og på hva, fordelt på de største postene?',
+      sources: [r2021, r2022],
+      citations: cite('kudos::2021-1', 'kudos::2022-1'),
+    },
+    {
+      question: 'Og i 2023?',
+      sources: [r2023],
+      citations: cite('kudos::2023-1'),
+      footnoteOffset: 2,
+    },
+  ];
+  const ThreadHost = ({ first = 1 }: { first?: number }) => {
+    const [answer, setAnswer] = useState(first);
+    const [footnote, setFootnote] = useState<number | undefined>();
+    const shown = thread[answer] ?? thread[0];
+    return (
+      <Sources
+        variant="tool"
+        title={false}
+        disclaimer={false}
+        sources={shown?.sources}
+        citations={shown?.citations}
+        answerStatus="complete"
+        thread={thread}
+        answerIndex={answer}
+        answerCount={thread.length}
+        onAnswerChange={(index) => {
+          setAnswer(index);
+          setFootnote(undefined);
+        }}
+        footnote={footnote}
+        onFootnoteChange={setFootnote}
+      />
+    );
+  };
+  const checked = (name: string) =>
+    (screen.getByRole('radio', { name }) as HTMLInputElement).checked;
+
+  it('offers «Hele tråden» and «Enkelte svar», with «Enkelte svar» chosen', () => {
+    render(<ThreadHost />);
+    expect(checked('Enkelte svar')).toBe(true);
+    expect(checked('Hele tråden')).toBe(false);
+  });
+
+  it('heads one answer’s sources «Kilder til svar N», «Svar N av M», with the whole question under', () => {
+    render(<ThreadHost first={0} />);
+    expect(screen.getByText('Kilder til svar 1')).toBeTruthy();
+    expect(screen.getByText('Svar 1 av 2')).toBeTruthy();
+    expect(
+      screen.getByText('«Hva brukte Nkom i 2021, og på hva, fordelt på de største postene?»'),
+    ).toBeTruthy();
+    expect(labels()).toHaveLength(2);
+  });
+
+  it('keeps an earlier answer’s sources after a follow-up, and steps between the answers, wrapping', () => {
+    render(<ThreadHost />);
+    expect(screen.getByText('Kilder til svar 2')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige svar' }));
+    expect(screen.getByText('Svar 1 av 2')).toBeTruthy();
+    expect(screen.getByText('Årsrapport Nkom 2021')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige svar' }));
+    expect(screen.getByText('Svar 2 av 2')).toBeTruthy();
+  });
+
+  it('lists every answer’s sources in «Hele tråden», each row with its «Svar N»', () => {
+    render(<ThreadHost />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Hele tråden' }));
+    expect(screen.queryByText('Kilder til svar 2')).toBeNull();
+    expect(
+      rows().map((row) => row.querySelector('.uib-sources-ex-in-answer')?.textContent),
+    ).toEqual(['Svar 1', 'Svar 1', 'Svar 2']);
+    expect(labels()[2]).toContain('svar 2');
+  });
+
+  it('numbers the footnotes on through the thread, never a second footnote 1', () => {
+    render(<ThreadHost />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Hele tråden' }));
+    expect(rows().map((row) => row.querySelector('.uib-sources-ex-numbers')?.textContent)).toEqual([
+      '1',
+      '2',
+      '3',
+    ]);
+    fireEvent.click(rows()[2] as HTMLElement);
+    expect(document.querySelector('.uib-sources-ex-head .uib-sources-ex-number')?.textContent).toBe(
+      '3',
+    );
+  });
+
+  it('lists the excerpts of each document an answer cites whole, under the document’s number', () => {
+    const answered = {
+      question: 'Hva sier rapportene?',
+      sources: [r2021, r2022, r2023],
+      citations: [{ documentId: 'kudos::2022' }, { documentId: 'kudos::2021' }],
+      footnoteOffset: 0,
+    };
+    const documents = [answered];
+    const Documents = () => {
+      const [footnote, setFootnote] = useState<number | undefined>();
+      return (
+        <Sources
+          variant="tool"
+          title={false}
+          disclaimer={false}
+          sources={answered.sources}
+          citations={answered.citations}
+          answerStatus="complete"
+          thread={documents}
+          answerIndex={0}
+          answerCount={1}
+          onAnswerChange={() => {}}
+          footnote={footnote}
+          onFootnoteChange={setFootnote}
+        />
+      );
+    };
+    render(<Documents />);
+    const base = group('Fra kunnskapsbasen');
+    // The cited documents in the order of their numbers; 2023, which nothing cites, is left out.
+    expect(
+      within(base)
+        .getAllByRole('heading', { level: 4 })
+        .map((h) => h.textContent),
+    ).toEqual(['Årsrapport Nkom 2022', 'Årsrapport Nkom 2021']);
+    expect(rows().map((row) => row.querySelector('.uib-sources-ex-numbers')?.textContent)).toEqual([
+      '1',
+      '2',
+      '2',
+    ]);
+    // The second excerpt of 2021 whole: the one chosen, not the document's first.
+    fireEvent.click(rows()[2] as HTMLElement);
+    expect(screen.getByText('Utdrag 3 av 3')).toBeTruthy();
+    expect(screen.getByText(/internkontroll tar utgangspunkt/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige utdrag' }));
+    expect(screen.getByText('Utdrag 2 av 3')).toBeTruthy();
+    expect(screen.getByText(/594,2 mill/)).toBeTruthy();
+  });
+
+  it('shows a document the app asks for that the answer cites nowhere in the cards, not the list', () => {
+    const asked = { question: 'Hva?', sources: [r2021, r2023], citations: cite('kudos::2021-1') };
+    const one = [asked];
+    render(
+      <Sources
+        variant="tool"
+        title={false}
+        disclaimer={false}
+        sources={asked.sources}
+        citations={asked.citations}
+        answerStatus="complete"
+        thread={one}
+        answerIndex={0}
+        answerCount={1}
+        onAnswerChange={() => {}}
+        footnote={undefined}
+        onFootnoteChange={() => {}}
+        target={{ documentId: 'kudos::2023' }}
+      />,
+    );
+    expect(screen.queryByRole('radio', { name: 'Hele tråden' })).toBeNull();
+    expect(document.querySelector('.uib-sources-document')).not.toBeNull();
+  });
+
+  it('draws no answer pager in the tool for a document the shown answer cites nowhere', () => {
+    const first = { question: 'Hva?', sources: [r2021], citations: cite('kudos::2021-1') };
+    const asked = { question: 'Og?', sources: [r2021, r2023], citations: cite('kudos::2021-1') };
+    render(
+      <Sources
+        variant="tool"
+        title={false}
+        disclaimer={false}
+        sources={asked.sources}
+        citations={asked.citations}
+        answerStatus="complete"
+        thread={[first, asked]}
+        answerIndex={1}
+        answerCount={2}
+        onAnswerChange={() => {}}
+        footnote={undefined}
+        onFootnoteChange={() => {}}
+        target={{ documentId: 'kudos::2023' }}
+      />,
+    );
+    expect(document.querySelector('.uib-sources-document')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forrige svar' })).toBeNull();
+    expect(screen.queryByText('Kilder til svar 2 av 2')).toBeNull();
+  });
+
+  it('opens a row of another answer at that answer, and steps across the answers', () => {
+    render(<ThreadHost />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Hele tråden' }));
+    fireEvent.click(rows()[0] as HTMLElement);
+    expect(screen.getByText('Utdrag 1 av 3')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 3, name: 'Årsrapport Nkom 2021' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige utdrag' }));
+    expect(screen.getByText('Utdrag 3 av 3')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 3, name: 'Årsrapport Nkom 2023' })).toBeTruthy();
   });
 });
 

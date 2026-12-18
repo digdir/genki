@@ -45,6 +45,8 @@ export interface TurnEntry {
   policy?: AssistantPolicy;
   turn?: AssistantTurn;
   answered?: boolean;
+  /** The answers sent, by question id, so the questions still show them after the pane remounts. */
+  answers?: Record<string, string>;
   alternativeUsed?: boolean;
 }
 
@@ -346,7 +348,7 @@ export const useAssistant = ({
   };
 
   const answer = (entry: TurnEntry, answers: Record<string, string>) => {
-    update(entry.id, { answered: true });
+    update(entry.id, { answered: true, answers });
     const display = entry.questions.map((q, i) => `${i + 1}. ${answers[q.id] ?? ''}`).join('\n');
     void send(display, answers, display, entry.request.section);
   };

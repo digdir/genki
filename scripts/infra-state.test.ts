@@ -78,7 +78,13 @@ describe.skipIf(process.platform === 'win32' || (!hasJq && !process.env.CI))(
     let fingerprint = '';
     let databaseFingerprint = '';
     const settings = built();
-    const state = (params: string, found: string, force?: string, databaseNewest?: string) => {
+    const state = (
+      params: string,
+      found: string,
+      force?: string,
+      databaseNewest?: string,
+      servers = '[]',
+    ) => {
       const out = execFileSync(
         script,
         ['infra/env/test.bicepparam', 'rg-test', ...(force ? [force] : [])],
@@ -90,6 +96,7 @@ describe.skipIf(process.platform === 'win32' || (!hasJq && !process.env.CI))(
             FAKE_PARAMS: params,
             FAKE_NEWEST: found,
             FAKE_DATABASE_NEWEST: databaseNewest ?? newest('Succeeded', databaseFingerprint),
+            FAKE_SERVERS: servers,
             FAKE_ASKED: join(dir, 'asked'),
           },
           stdio: ['ignore', 'pipe', 'ignore'],
@@ -101,6 +108,8 @@ describe.skipIf(process.platform === 'win32' || (!hasJq && !process.env.CI))(
         infrastructure: value('infrastructure'),
         databaseFingerprint: value('databaseFingerprint') ?? '',
         databases: value('databases'),
+        postgresCurrentStorageGB: value('postgresCurrentStorageGB'),
+        knowledgeCurrentStorageGB: value('knowledgeCurrentStorageGB'),
       };
     };
 
@@ -113,6 +122,10 @@ if [ "$1 $2" = "bicep build-params" ]; then printf '%s' "$FAKE_PARAMS"; exit 0; 
 if [ "$1 $2 $3" = "deployment group list" ]; then
   printf '%s\\n' "$*" > "$FAKE_ASKED"
   case "$*" in *databaseFingerprint.value*) printf '%s\\n' "$FAKE_DATABASE_NEWEST" ;; *) printf '%s\\n' "$FAKE_NEWEST" ;; esac
+  exit 0
+fi
+if [ "$1 $2 $3" = "postgres flexible-server list" ]; then
+  printf '%s\\n' "\${FAKE_SERVERS:-[]}"
   exit 0
 fi
 exit 1
@@ -294,6 +307,54 @@ exit 1
         state(settings, newest('Succeeded', fingerprint), undefined, newest('Succeeded', null))
           .databases,
       ).toBe('true');
+    });
+
+    it('reports the current storage size of both postgres servers', () => {
+      const result = state(
+        settings,
+        newest('Succeeded', fingerprint),
+        undefined,
+        undefined,
+        JSON.stringify([
+          { name: 'genai-test-pg-q63pldec6ldck', size: 64 },
+          { name: 'genai-test-knowledge-q63pldec6ldck', size: 256 },
+        ]),
+      );
+      expect(result.postgresCurrentStorageGB).toBe('64');
+      expect(result.knowledgeCurrentStorageGB).toBe('256');
+    });
+
+    it('reports 0 when a postgres server does not exist yet', () => {
+      const none = state(settings, newest('Succeeded', fingerprint), undefined, undefined, '[]');
+      expect(none.postgresCurrentStorageGB).toBe('0');
+      expect(none.knowledgeCurrentStorageGB).toBe('0');
+
+      const onlyPlatform = state(
+        settings,
+        newest('Succeeded', fingerprint),
+        undefined,
+        undefined,
+        JSON.stringify([{ name: 'genai-test-pg-q63pldec6ldck', size: 32 }]),
+      );
+      expect(onlyPlatform.postgresCurrentStorageGB).toBe('32');
+      expect(onlyPlatform.knowledgeCurrentStorageGB).toBe('0');
+    });
+
+    it('ignores restore-drill servers when reading current storage sizes', () => {
+      const result = state(
+        settings,
+        newest('Succeeded', fingerprint),
+        undefined,
+        undefined,
+        JSON.stringify([
+          { name: 'genai-test-pg-q63pldec6ldck', size: 32 },
+          { name: 'genai-test-pg-restore-drill', size: 512 },
+          { name: 'genai-test-knowledge-q63pldec6ldck', size: 256 },
+          { name: 'genai-test-knowledge-restore-drill', size: 1024 },
+        ]),
+      );
+      expect(result.postgresCurrentStorageGB).toBe('32');
+      expect(result.knowledgeCurrentStorageGB).toBe('256');
     });
   },
 );
