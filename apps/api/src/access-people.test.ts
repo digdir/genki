@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createAccessPeopleModule,
   peopleSourceFrom,
-  selectedPeople,
+  serviceSelection,
   type PeopleSource,
 } from './access-people.js';
 import { draftServices } from './access-draft-services.js';
@@ -71,8 +71,20 @@ const person = (subject: string, tenant: string, actions?: string[]): Principal 
   ...(actions ? { authorizedFor: [{ org: tenant, resource, actions }] } : {}),
 });
 
+const PILOTS = '0f0e0d0c-0b0a-4908-8706-050403020100';
+const OTHERS = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+
+const entraLogin = (subject: string, groups: string[]): Principal => ({
+  ...person(subject, digdir, ['use-services']),
+  issuer: 'ansattporten',
+  assurance: 'entraid',
+  entraGroups: groups,
+});
+
 const people = {
   kari: person('Kari Nordmann', digdir),
+  pilot: entraLogin('Pia Pilot', [OTHERS, PILOTS]),
+  outsider: entraLogin('Otto Utenfor', [OTHERS]),
   per: person('Per Hansen', digdir, ['use-services']),
   user: person('Ingrid Bruker', digdir, ['use-services']),
   data: person('Dag Data', digdir, ['manage-datasets']),
@@ -128,7 +140,7 @@ const boot = async (source: PeopleSource = testSource(), now?: () => number) => 
     services: ['rapport', 'oversetter'],
     policy: (_altinn, store) =>
       serviceAccessPolicy(allowedByAltinn, {
-        selectedFor: selectedPeople(store),
+        selectedFor: serviceSelection(store),
         identities: { personId: async (_issuer, subject) => pids[subject] },
         key: source.key,
         draftServiceOf: draftServices.of,
@@ -801,5 +813,141 @@ describe('personal data around access', () => {
     for (const pid of Object.values(pids)) expect(everything).not.toContain(pid);
     expect(everything).not.toContain(secret);
     expect(everything).not.toMatch(/\b\d{11}\b/);
+  });
+});
+
+describe('limiting a service to Entra ID groups', () => {
+  const limitTo = (
+    send: Awaited<ReturnType<typeof boot>>['send'],
+    body: Record<string, unknown>,
+    reason = 'Bare pilotgruppen skal bruke tjenesten',
+  ) => send(`/tenants/${digdir}/access/services/rapport`, 'kari', { method: 'PUT', body, reason });
+
+  it('stores the groups in lower case and once each, and lists them with the limit', async () => {
+    const { send } = await boot();
+    const res = await limitTo(send, {
+      mode: 'selected',
+      entraGroups: [PILOTS.toUpperCase(), ` ${PILOTS} `],
+    });
+    expect(res.status).toBe(200);
+    expect(await readJson(res)).toMatchObject({
+      mode: 'selected',
+      members: [],
+      entraGroups: [PILOTS],
+    });
+    const listed = await readJson<{ services: unknown[] }>(
+      await send(`/tenants/${digdir}/access/services`, 'user'),
+    );
+    expect(listed.services).toEqual([
+      expect.objectContaining({ id: 'rapport', members: [], entraGroups: [PILOTS] }),
+    ]);
+  });
+
+  it('refuses a group that is not named by its object id', async () => {
+    const { send } = await boot();
+    const res = await limitTo(send, { mode: 'selected', entraGroups: ['genki-test-users'] });
+    expect(res.status).toBe(400);
+    expect(await readJson(res)).toMatchObject({ errors: [{ path: 'entraGroups' }] });
+  });
+
+  it('keeps a rejected group out of the answer and the audit log, since it may be personal data', async () => {
+    const { send } = await boot();
+    const mistake = 'kari.nordmann@example.no';
+    for (const body of [
+      { mode: 'selected', entraGroups: [PILOTS, mistake] },
+      { mode: 'selected', entraGroups: [PILOTS, { email: mistake }] },
+      { mode: 'all', entraGroups: mistake },
+    ]) {
+      const res = await limitTo(send, body);
+      expect(res.status).toBe(400);
+      expect(res.headers.get('genai-task')).toBeNull();
+      const answer = await res.text();
+      expect(answer).toContain('entraGroups');
+      expect(answer).not.toContain(mistake);
+    }
+    const audit = await (await send(`/tenants/${digdir}/audit`, 'kari')).text();
+    expect(audit).not.toContain(mistake);
+  });
+
+  it('refuses a list of groups that is not a list of strings', async () => {
+    const { send } = await boot();
+    expect((await limitTo(send, { mode: 'selected', entraGroups: PILOTS })).status).toBe(400);
+    expect((await limitTo(send, { mode: 'selected', entraGroups: [7] })).status).toBe(400);
+  });
+
+  it('refuses more than twenty groups on one service', async () => {
+    const { send } = await boot();
+    const many = Array.from(
+      { length: 21 },
+      (_, i) => `0f0e0d0c-0b0a-4908-8706-${String(i).padStart(12, '0')}`,
+    );
+    const res = await limitTo(send, { mode: 'selected', entraGroups: many });
+    expect(res.status).toBe(400);
+    expect(await readJson(res)).toMatchObject({ errors: [{ path: 'entraGroups' }] });
+  });
+
+  it('counts the groups as sent, so a list of more than twenty is refused even when it repeats one', async () => {
+    const { send } = await boot();
+    const repeated = Array.from({ length: 21 }, () => PILOTS);
+    const res = await limitTo(send, { mode: 'selected', entraGroups: repeated });
+    expect(res.status).toBe(400);
+    expect(res.headers.get('genai-task')).toBeNull();
+    expect(await readJson(res)).toMatchObject({ errors: [{ path: 'entraGroups' }] });
+  });
+
+  it('refuses a limit with neither people nor groups', async () => {
+    const { send } = await boot();
+    const res = await limitTo(send, { mode: 'selected', members: [], entraGroups: [] });
+    expect(res.status).toBe(400);
+    expect(await readJson(res)).toMatchObject({ errors: [{ path: 'members' }] });
+  });
+
+  it('records the groups before and after in the audit entry', async () => {
+    const { send, admin } = await boot();
+    await limitTo(send, { mode: 'selected', entraGroups: [PILOTS] });
+    const res = await limitTo(send, { mode: 'selected', members: [perId], entraGroups: [OTHERS] });
+    const events = await admin.events(String(res.headers.get('genai-task')));
+    const change = events.find((e) => 'after' in (e.data as object))?.data;
+    expect(change).toMatchObject({
+      before: { mode: 'selected', members: [], entraGroups: [PILOTS] },
+      after: { mode: 'selected', members: [perId], entraGroups: [OTHERS] },
+    });
+  });
+
+  it('keeps the groups when a change leaves them out, and clears them only when told to', async () => {
+    const { send } = await boot();
+    await limitTo(send, { mode: 'selected', entraGroups: [PILOTS] });
+    const kept = await limitTo(send, { mode: 'selected', members: [perId] });
+    expect(await readJson(kept)).toMatchObject({ members: [{ id: perId }], entraGroups: [PILOTS] });
+    expect((await ask(send, 'pilot', 'rapport')).status).toBe(200);
+    const cleared = await limitTo(send, { mode: 'selected', members: [perId], entraGroups: [] });
+    expect(await readJson(cleared)).toMatchObject({ members: [{ id: perId }], entraGroups: [] });
+    expect((await ask(send, 'pilot', 'rapport')).status).toBe(403);
+  });
+
+  it('forgets the groups when the service is opened to everyone again', async () => {
+    const { send } = await boot();
+    await limitTo(send, { mode: 'selected', entraGroups: [PILOTS] });
+    const res = await limitTo(send, { mode: 'all' }, 'Piloten er ferdig nå');
+    expect(await readJson(res)).toMatchObject({ mode: 'all', members: [], entraGroups: [] });
+    expect((await ask(send, 'outsider', 'rapport')).status).toBe(200);
+  });
+
+  it('lets only Entra logins in a chosen group use a service limited to groups', async () => {
+    const { send } = await boot();
+    await limitTo(send, { mode: 'selected', entraGroups: [PILOTS] });
+    expect((await ask(send, 'pilot', 'rapport')).status).toBe(200);
+    expect((await ask(send, 'outsider', 'rapport')).status).toBe(403);
+    expect((await ask(send, 'kari', 'rapport')).status).toBe(403);
+    expect((await ask(send, 'outsider', 'oversetter')).status).toBe(200);
+  });
+
+  it('lets both the chosen people and the chosen groups in when the limit names both', async () => {
+    const { send } = await boot();
+    await limitTo(send, { mode: 'selected', members: [kariId], entraGroups: [PILOTS] });
+    expect((await ask(send, 'kari', 'rapport')).status).toBe(200);
+    expect((await ask(send, 'pilot', 'rapport')).status).toBe(200);
+    expect((await ask(send, 'per', 'rapport')).status).toBe(403);
+    expect((await ask(send, 'outsider', 'rapport')).status).toBe(403);
   });
 });

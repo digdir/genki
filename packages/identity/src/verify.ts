@@ -269,7 +269,11 @@ const trustedEntraLogin = (
   const email = typeof payload.email === 'string' ? payload.email.toLowerCase() : '';
   if (trusted.emailDomain && !email.endsWith(`@${trusted.emailDomain.toLowerCase()}`))
     throw new AuthenticationError('entra_not_trusted', 'the email is outside the trusted domain');
-  return groupLogin(issuer, trusted, payload, grant, 'entraid');
+  const login = groupLogin(issuer, trusted, payload, grant, 'entraid');
+  // A service's access list may name Entra groups (ADR 0060); only this login carries them.
+  return claimed.size > 0
+    ? { ...login, principal: { ...login.principal, entraGroups: [...claimed] } }
+    : login;
 };
 
 const groupLogin = (

@@ -5,8 +5,10 @@ import {
   altinnDirectory,
   altinnTokens,
   httpAltinnPeople,
+  isEntraGroupId,
   isPrivateSigningJwk,
   maskinportenTokens,
+  maxServiceEntraGroups,
   peopleFromTestData,
   personKeys,
   personKeySecretsFromEnv,
@@ -15,6 +17,7 @@ import {
   type OrgPerson,
   withoutTrailingSlashes,
   type PersonKey,
+  type ServiceSelection,
 } from '@genai/identity';
 import type { Context } from 'hono';
 import type { JWK } from 'jose';
@@ -39,6 +42,8 @@ export interface ServiceAccess {
   id: string;
   mode: 'all' | 'selected';
   members: Member[];
+  /** Entra ID group object ids, in lower case, whose members may use the service (ADR 0060). */
+  entraGroups: string[];
   by?: string;
   byName?: string;
   at?: string;
@@ -47,6 +52,7 @@ export interface ServiceAccess {
 
 interface Spec {
   members: Member[];
+  entraGroups?: string[];
   byName?: string;
 }
 
@@ -56,12 +62,13 @@ export const serviceAccessOf = async (
   service: string,
 ): Promise<ServiceAccess> => {
   const latest = (await store.history(serviceAccessKind, tenant, service)).at(-1);
-  if (!latest || latest.deleted) return { id: service, mode: 'all', members: [] };
+  if (!latest || latest.deleted) return { id: service, mode: 'all', members: [], entraGroups: [] };
   const spec = latest.spec as Spec;
   return {
     id: service,
     mode: 'selected',
     members: spec.members,
+    entraGroups: spec.entraGroups ?? [],
     by: latest.by,
     ...(spec.byName ? { byName: spec.byName } : {}),
     at: latest.at,
@@ -69,12 +76,14 @@ export const serviceAccessOf = async (
   };
 };
 
-/** The person ids a service is limited to, or undefined when everyone with use-services may call it. */
-export const selectedPeople =
+/** The people and Entra groups a service is limited to, or undefined when everyone with use-services may call it. */
+export const serviceSelection =
   (store: ConfigEntryStore) =>
-  async (tenant: string, service: string): Promise<readonly string[] | undefined> => {
+  async (tenant: string, service: string): Promise<ServiceSelection | undefined> => {
     const access = await serviceAccessOf(store, tenant, service);
-    return access.mode === 'selected' ? access.members.map((m) => m.id) : undefined;
+    return access.mode === 'selected'
+      ? { people: access.members.map((m) => m.id), entraGroups: access.entraGroups }
+      : undefined;
   };
 
 export type PeopleSource =
@@ -206,6 +215,21 @@ const failed = (target: string, path: string, message: string): AdminOutcome => 
   target,
 });
 
+/** What is wrong with a group list, without repeating the rejected values (they may be personal data). */
+const entraGroupsError = (value: unknown) => {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.some((g) => typeof g !== 'string'))
+    return { path: 'entraGroups', message: 'entraGroups must be a list of group object ids' };
+  if (value.length > maxServiceEntraGroups)
+    return {
+      path: 'entraGroups',
+      message: `at most ${maxServiceEntraGroups} Entra groups on one service`,
+    };
+  if (!value.every((g: string) => isEntraGroupId(g.trim())))
+    return { path: 'entraGroups', message: 'an Entra group is named by its object id, a GUID' };
+  return undefined;
+};
+
 const forTenant = (principal: Principal, tenant: string) =>
   principal.tenant === tenant && (principal.kind !== 'operator' || principal.actor !== undefined);
 
@@ -244,9 +268,17 @@ export const createAccessPeopleModule =
           const wanted = Array.isArray(input.members)
             ? [...new Set(input.members.filter((m): m is string => typeof m === 'string'))]
             : [];
+          const groupsError = entraGroupsError(input.entraGroups);
+          if (groupsError) return { ok: false, errors: [groupsError], target } as AdminOutcome;
+          // Left out, the stored groups stay; an explicit [] clears them.
+          const groupsIn = (input.entraGroups ?? before.entraGroups) as string[];
+          const groups = [...new Set(groupsIn.map((g) => g.trim().toLowerCase()))];
           let members: Member[] = [];
+          let entraGroups: string[] = [];
           if (mode === 'selected') {
-            if (wanted.length === 0) return failed(target, 'members', 'choose at least one person');
+            if (wanted.length === 0 && groups.length === 0)
+              return failed(target, 'members', 'choose at least one person or Entra group');
+            entraGroups = groups;
             const known = new Map<string, OrgPerson | Member>(before.members.map((m) => [m.id, m]));
             const view = await peopleOf(tenant);
             const usable =
@@ -266,7 +298,11 @@ export const createAccessPeopleModule =
             kind: serviceAccessKind,
             scope: tenant,
             id,
-            spec: { members, ...(actor.name ? { byName: actor.name } : {}) },
+            spec: {
+              members,
+              ...(entraGroups.length > 0 ? { entraGroups } : {}),
+              ...(actor.name ? { byName: actor.name } : {}),
+            },
             deleted: mode === 'all',
             by: actorOf(actor),
             reason: String(input.reason ?? ''),
@@ -277,8 +313,12 @@ export const createAccessPeopleModule =
             value: { id, mode },
             target,
             audit: {
-              before: { mode: before.mode, members: ids(before.members) },
-              after: { mode, members: ids(members) },
+              before: {
+                mode: before.mode,
+                members: ids(before.members),
+                entraGroups: before.entraGroups,
+              },
+              after: { mode, members: ids(members), entraGroups },
             },
           } as AdminOutcome;
         }),
@@ -362,13 +402,18 @@ export const createAccessPeopleModule =
           const body = (await c.req.json().catch(() => ({}))) as {
             mode?: unknown;
             members?: unknown;
+            entraGroups?: unknown;
           };
+          // Checked before the change becomes a task, since the task's input is kept in the audit log.
+          const groupsError = entraGroupsError(body.entraGroups);
+          if (groupsError) return problem(c, 400, 'Invalid request', [groupsError]);
           const id = c.req.param('service') ?? '';
           const result = await mounted.admin.perform(guard.principal, serviceAccessAction, {
             tenant: guard.tenant,
             id,
             mode: body.mode,
             members: body.members,
+            entraGroups: body.entraGroups,
             reason: changeReasonOf(c)?.trim() ?? '',
           });
           c.header('genai-task', result.task);

@@ -69,6 +69,8 @@ export interface Principal {
   supplier?: string;
   systemUser?: string;
   roles?: string[];
+  /** Lower-case group ids of an Entra ID login admitted by group; only the verifier sets it (ADR 0060). */
+  entraGroups?: string[];
   actor?: Principal;
   expiresAt?: string;
   confinedTo?: Confinement;
