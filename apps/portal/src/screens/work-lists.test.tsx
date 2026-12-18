@@ -395,7 +395,9 @@ describe('Oversikt in live mode', () => {
   it('lists own datasets whose last ingestion failed or was cancelled under what needs you', async () => {
     await open('#/overview');
 
-    const section = await screen.findByRole('region', { name: 'Trenger deg nå' });
+    const section = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     await within(section).findByText('stopp');
 
     expect(within(section).getByText('avbrutt')).toBeTruthy();
@@ -408,7 +410,9 @@ describe('Oversikt in live mode', () => {
   it('lists a dataset it cannot change as needing follow-up, with a link and no retry', async () => {
     await open('#/overview');
 
-    const section = await screen.findByRole('region', { name: 'Trenger deg nå' });
+    const section = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     expect(
       await within(section).findByRole('link', { name: 'Se dokumentsamlingen: delt' }),
     ).toBeTruthy();

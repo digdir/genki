@@ -118,7 +118,7 @@ describe('the try view', () => {
     const client = fakeClient(answered('Ja.'));
     const base = fromTemplate('knowledge-assistant').layout;
     const { rerender } = render(preview(base, client));
-    await screen.findByRole('textbox', { name: /Spørsmål til Byggesaksveileder/ });
+    await screen.findByText(/Byggesaksveileder kan gjøre feil/);
     const edited: AssistantLayout = {
       ...base,
       profile: {
@@ -130,7 +130,7 @@ describe('the try view', () => {
     await act(async () => {
       rerender(preview(edited, client));
     });
-    expect(await screen.findByRole('textbox', { name: /Spørsmål til Byggehjelpen/ })).toBeTruthy();
+    expect(await screen.findByText(/Byggehjelpen kan gjøre feil/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Trenger jeg søknad for en garasje?' })).toBeTruthy();
     // An empty suggestion draws no button.
     expect(screen.queryByRole('button', { name: '' })).toBeNull();

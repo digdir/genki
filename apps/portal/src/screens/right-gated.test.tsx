@@ -148,7 +148,7 @@ describe('rights in live mode', () => {
   });
 });
 
-describe('runs waiting for approval in «Trenger deg nå»', () => {
+describe('runs waiting for approval in «Det som trenger din oppmerksomhet»', () => {
   const asksFor = (calls: string[]) =>
     calls.filter((c) => c.startsWith('GET') && c.includes('status=interrupted'));
 

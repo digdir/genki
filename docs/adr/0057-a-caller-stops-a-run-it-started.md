@@ -39,7 +39,7 @@ A run goes on when its client stops reading the stream, on purpose: a reader who
 - A task stored before this change has no entry point and cannot be stopped through `/v1`.
 - A2A still lets whoever started a run answer its interrupt, a system included (`input-required`, then a message with the task id); the people-only rule holds for the tenant route only.
 - Two answers to the same approval that reach two instances at the same moment are not serialised across instances; each kernel refuses a second answer only while it takes up the first.
-- The portal's run page offers «Godkjenn», «Avvis» and «Stopp kjøringen», and «Trenger deg nå» lists runs that wait for approval.
+- The portal's run page offers «Godkjenn», «Avvis» and «Stopp kjøringen», and «Det som trenger din oppmerksomhet» lists runs that wait for approval.
 
 ## Verified by
 

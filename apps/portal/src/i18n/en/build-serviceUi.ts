@@ -68,7 +68,7 @@ export const serviceUi = {
     residencyEu: 'the EU/EEA',
     residencyGlobal: 'a global region, possibly outside the EU/EEA',
     notAvailable: 'Not available',
-    needsYou: 'Needs you now',
+    needsYou: 'What needs your attention',
     costAtLeast: 'at least {cost}',
     selectedOnly: {
       one: 'Only selected people: {count} person',

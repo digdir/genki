@@ -145,7 +145,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Too narrow for the picture beside the longest name («Kunnskapsassistenten»): the picture goes on top. */
+/* Too narrow for the picture beside the longest name: the picture goes on top. */
 @container templates (max-width: 359px) {
   .blocks-template {
     flex-direction: column;

@@ -72,7 +72,7 @@ describe('the templates', () => {
     const today = templates['knowledge-assistant'];
     expect(next.primary).toEqual(today.primary);
     expect(next.main).toEqual(today.main);
-    expect(next.secondary).toEqual(['sources', 'document-view', 'notes']);
+    expect(next.secondary).toEqual(['sources', 'document-view']);
     expect(placedAt(fromTemplate('knowledge-assistant-next').layout, 'approach')).toBe('main');
     expect(blocksIn(fromTemplate('knowledge-assistant-next').layout, 'secondary')).toEqual([
       'sources',
@@ -80,20 +80,25 @@ describe('the templates', () => {
     ]);
   });
 
-  it('draw the dev boards’ look only for knowledge-assistant-next, and today’s for the rest', () => {
-    expect(templateLook('knowledge-assistant-next')).toBe('next');
-    for (const id of templateIds.filter((one) => one !== 'knowledge-assistant-next')) {
-      expect(templateLook(id), id).toBe('current');
-      expect(lookOf(fromTemplate(id).layout), id).toBe('current');
+  it('draw every template in the next look, the one genki runs', () => {
+    for (const id of templateIds) {
+      expect(templateLook(id), id).toBe('next');
+      expect(lookOf(fromTemplate(id).layout), id).toBe('next');
     }
-    expect(templateLook(undefined)).toBe('current');
-    expect(lookOf(fromTemplate('knowledge-assistant-next').layout)).toBe('next');
+    expect(templateLook(undefined)).toBe('next');
   });
 
-  it('store the next look in a layout from knowledge-assistant-next, and no look in the others', () => {
-    expect(fromTemplate('knowledge-assistant-next').layout.look).toBe('next');
-    for (const id of templateIds.filter((one) => one !== 'knowledge-assistant-next'))
-      expect(fromTemplate(id).layout, id).not.toHaveProperty('look');
+  it('list only blocks that are built, so no template shows one as coming', () => {
+    for (const id of templateIds)
+      for (const block of Object.values(templates[id]).flat())
+        expect(blockSpec(block).status, `${id}: ${block}`).toBe('built');
+  });
+
+  it('list one Kunnskapsassistenten, the one genki runs, and keep the previous one known for stored layouts', () => {
+    expect(listedTemplateIds).not.toContain('knowledge-assistant');
+    expect(listedTemplateIds).toContain('knowledge-assistant-next');
+    expect(templateIds).toContain('knowledge-assistant');
+    expect(blocksIn(fromTemplate('knowledge-assistant').layout, 'primary')).toContain('settings');
   });
 
   it('turn feedback on and follow-ups off in knowledge-assistant-next, as kunnskapsassistenten’s next client runs', () => {
@@ -125,26 +130,16 @@ describe('the templates', () => {
       }
   });
 
-  it('keep the look when another template without a look of its own is chosen', () => {
-    const next = fromTemplate('knowledge-assistant-next');
-    const changed = changeTemplate(next, 'sources-only');
-    expect(lookOf(changed.layout)).toBe('next');
-    expect(blocksIn(changed.layout, 'secondary')).toEqual(['sources']);
-    const today = changeTemplate(fromTemplate('chat-only'), 'sources-only');
-    expect(today).toEqual(fromTemplate('sources-only'));
-  });
-
   it('take the look of a template that sets one, whatever look the layout had', () => {
     const current = withLook(fromTemplate('chat-only'), 'current');
     expect(lookOf(changeTemplate(current, 'knowledge-assistant-next').layout)).toBe('next');
   });
 
-  it('keep a chosen look through turning blocks off, and let it differ from the template’s', () => {
-    const chosen = withLook(fromTemplate('without-filter'), 'next');
-    expect(lookOf(turnOff(chosen, 'sources').layout)).toBe('next');
-    expect(lookOf(withLook(fromTemplate('knowledge-assistant-next'), 'current').layout)).toBe(
-      'current',
-    );
+  it('draw a layout stored with the classic look in the next look', () => {
+    const stored = withLook(fromTemplate('knowledge-assistant-next'), 'current');
+    expect(stored.layout.look).toBe('current');
+    expect(lookOf(stored.layout)).toBe('next');
+    expect(lookOf(turnOff(stored, 'sources').layout)).toBe('next');
   });
 
   it('name every look in both languages', () => {

@@ -1,4 +1,5 @@
-// The board's templates («Maler»); blocks not built yet show as «kommer» and are left out.
+// The board's templates («Maler»). Notater, not built, is left out, so no structure shows a block
+// as «kommer».
 import { blockSpec, type BlockId, type Look, type Zone } from './catalogue.js';
 import {
   lookOf,
@@ -36,7 +37,7 @@ export const templates: Readonly<Record<TemplateId, Readonly<Record<Zone, readon
   'knowledge-assistant': {
     primary: ['threads', 'filter', 'settings'],
     main: ['approach', 'chat'],
-    secondary: ['sources', 'notes'],
+    secondary: ['sources'],
   },
   // The same blocks in the dev boards' look (`templateSetups`), built here step by step, and
   // Dokumentvisning as kunnskapsassistenten's next client draws it.
@@ -44,7 +45,7 @@ export const templates: Readonly<Record<TemplateId, Readonly<Record<Zone, readon
     primary: ['threads', 'filter', 'settings'],
     // Fremgangsmåte only as the bar over each answer: the panel's tools are about the sources.
     main: ['approach', 'chat'],
-    secondary: ['sources', 'document-view', 'notes'],
+    secondary: ['sources', 'document-view'],
   },
   'sources-only': { primary: ['threads', 'filter'], main: ['chat'], secondary: ['sources'] },
   'approach-only': { primary: ['threads'], main: ['chat'], secondary: ['approach'] },

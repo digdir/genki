@@ -45,7 +45,7 @@ const settings = defineNamespace({
   commonQuotaMonthly: 'Månedlig kvote',
   commonQuotaLine: '{quota} millioner tokens. {used} millioner er brukt i {month}.',
   commonQuotaLater:
-    'Varsel når kvoten nesten er brukt opp kommer senere. Til da vises det under Trenger deg nå på Oversikt.',
+    'Varsel når kvoten nesten er brukt opp kommer senere. Til da vises det under Det som trenger din oppmerksomhet på Oversikt.',
   commonData: 'Data og lagring',
   commonRetention: 'Hvor lenge spørsmål og svar lagres',
   commonRetentionHelp:

@@ -81,7 +81,7 @@ export const nbBuilder = defineNamespace({
   coverCollectExcerpts: 'Samle utdrag og skrive med kildene for hånden',
 
   templateKnowledgeAssistant: 'Kunnskapsassistenten, forrige utseende',
-  templateKnowledgeAssistantNext: 'Kunnskapsassistenten',
+  templateKnowledgeAssistantNext: 'Klassikeren',
   templateSourcesOnly: 'Bare kilder',
   templateApproachOnly: 'Bare fremgangsmåte',
   templateWithoutFilter: 'Uten filter',
@@ -187,7 +187,7 @@ export const enBuilder = {
   coverCollectExcerpts: 'Collect excerpts and write with the sources at hand',
 
   templateKnowledgeAssistant: 'Knowledge assistant, previous look',
-  templateKnowledgeAssistantNext: 'Knowledge assistant',
+  templateKnowledgeAssistantNext: 'The classic',
   templateSourcesOnly: 'Sources only',
   templateApproachOnly: 'Approach only',
   templateWithoutFilter: 'Without filter',

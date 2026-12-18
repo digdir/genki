@@ -285,21 +285,22 @@
           <div class="wide">
             <h2>The templates</h2>
             <p>
-              Nine templates. The builder lists eight, <code>listedTemplateIds</code>: one
-              Kunnskapsassistenten, <code>knowledge-assistant-next</code>, the one genki runs.
-              <code>knowledge-assistant</code> stays a known id, so a layout stored from it still
-              opens. Each is drawn in the list as a picture of its layout, the panels that have
-              blocks with a bar per built block, as the preview places them. A block the draft
-              cannot back yet is drawn dashed, and a line under the intro says so: picking the
+              Nine templates. The builder lists eight, <code>listedTemplateIds</code>:
+              «Klassikeren», <code>knowledge-assistant-next</code>, is Kunnskapsassistenten's, the
+              one genki runs. <code>knowledge-assistant</code> stays a known id, so a layout stored
+              from it still opens. Each is drawn in the list as a picture of its layout, the panels
+              that have blocks with a bar per built block, as the preview places them. A block the
+              draft cannot back yet is drawn dashed, and a line under the intro says so: picking the
               template holds it, and the preview leaves it out until the draft can. A template lists
-              the blocks the design puts in each zone, also those not built: the builder shows them
-              marked «kommer», and <code>fromTemplate</code> leaves them out, with the blocks the
-              service cannot back. Choosing one replaces the layout. «Kunnskapsassistenten» has
-              Innstillinger and no Dokumentvisning, unlike the canvas, so it draws the same app as
-              the UI blocks preview. After it, <code>knowledge-assistant-next</code> has the same
-              blocks in the look of the «_Ready for dev» boards, with Fremgangsmåte in both places,
-              the bar over each answer and the tool, built there step by step, and Dokumentvisning
-              after Kilder, as Kunnskapsassistenten's next client draws it.
+              the built blocks the design puts in each zone. Notater, not built, is left out, so no
+              structure shows a block as «kommer». <code>fromTemplate</code> leaves out the blocks
+              the service cannot back. Choosing one replaces the layout. «Kunnskapsassistenten,
+              forrige utseende» has Innstillinger and no Dokumentvisning, unlike the canvas, so it
+              draws the same app as the UI blocks preview. After it,
+              <code>knowledge-assistant-next</code> has the same blocks in the look of the «_Ready
+              for dev» boards, with Fremgangsmåte in both places, the bar over each answer and the
+              tool, built there step by step, and Dokumentvisning after Kilder, as
+              Kunnskapsassistenten's next client draws it.
             </p>
             <p>
               A template may also set a look and options that differ from the defaults,
@@ -307,9 +308,9 @@
               <code>knowledge-assistant-next</code> sets the look <code>next</code>, Chat's
               <code>feedback</code> on, as Kunnskapsassistenten's next client runs. Fremgangsmåte
               keeps the <code>standard</code> level there: in the secondary panel it is the detailed
-              tool by its place. The other templates set nothing, so they draw what they draw today.
-              <code>changeTemplate</code> replaces the blocks and keeps the look the layout had,
-              unless the new template sets its own.
+              tool by its place. Every template is drawn in the next look, whatever it sets (below).
+              <code>changeTemplate</code> replaces the blocks and options; the layout it gives is
+              drawn in the next look too.
             </p>
             <div class="table-wrap">
               <table>
@@ -329,16 +330,16 @@
                     </th>
                     <td>threads, filter, settings</td>
                     <td>approach, chat</td>
-                    <td>sources, notes</td>
+                    <td>sources</td>
                   </tr>
                   <tr>
                     <th scope="row">
                       <code>knowledge-assistant-next</code>
-                      <small>«Kunnskapsassistenten»</small>
+                      <small>«Klassikeren»</small>
                     </th>
                     <td>threads, filter, settings</td>
                     <td>approach, chat</td>
-                    <td>approach, sources, document-view, notes</td>
+                    <td>approach, sources, document-view</td>
                   </tr>
                   <tr>
                     <th scope="row"><code>sources-only</code> <small>«Bare kilder»</small></th>
@@ -424,11 +425,11 @@
                 where it says something (<a href="ui-assembly.html">UI assembly</a>).
               </li>
               <li>
-                <code>look</code> is <code>current</code> or <code>next</code>. <code>lookOf</code>
-                reads it, and a layout without it is drawn in its template's look,
-                <code>templateLook</code>: <code>next</code> for
-                <code>knowledge-assistant-next</code>, <code>current</code> for the rest, as before
-                the look was a setting. <code>withLook</code> changes it, and every other change to
+                <code>look</code> is <code>current</code> or <code>next</code>, and a stored layout
+                may hold either. Every layout is drawn in the next look, the one genki runs:
+                <code>lookOf</code> and <code>templateLook</code> give <code>next</code> whatever
+                the layout or its template says, so a layout stored with <code>current</code> opens
+                in the next look too. <code>withLook</code> changes it, and every other change to
                 the blocks and their options keeps it. <code>lookKey</code> gives a look's name in
                 the catalogue's words, «Nåværende utseende» and «Nytt utseende».
               </li>
