@@ -257,6 +257,7 @@ export const agentLoopKeys = [
   'maxOutputTokens',
   'effort',
   'continueCutAnswers',
+  'followUpSources',
   'evaluatorTemperature',
   'noToolCallRetry',
   'noAnswerText',

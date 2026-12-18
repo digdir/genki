@@ -84,6 +84,7 @@ import {
   soundsLikeRefusal,
 } from './citation-backfill.js';
 import { attachedChunks, attachedNote } from './attached.js';
+import { seedFollowUp } from './follow-up.js';
 import {
   isLookup,
   lookupRecord,
@@ -323,6 +324,7 @@ export const agentLoopConfig = z.strictObject({
     .optional(),
   effort: z.enum(efforts).optional(),
   continueCutAnswers: z.boolean().optional(),
+  followUpSources: z.boolean().optional(),
   evaluatorTemperature: z.number().min(0).max(2).meta({ 'x-fallback': 0 }).optional(),
   noToolCallRetry: z.boolean().optional(),
   noAnswerText: z.string().min(1).max(500).optional(),
@@ -903,6 +905,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const searchable = opened && runSources ? withFileNames(opened, runSources) : opened;
     workspace.sourceIds = (runSources ?? []).map((s) => s.id);
     const recorded = withoutFileNames(runSources);
+    const followUp =
+      settings.followUpSources && searchable
+        ? await seedFollowUp(workspace, input.data, searchable, ctx.signal, citeBy === 'excerpt')
+        : undefined;
+    if (followUp?.chunkIds.length)
+      yield { type: 'x.follow-up.sources', audience: 'audit', data: { chunks: followUp.chunkIds } };
     // The card then names no files and search takes no sources: the audit log says why.
     if (sourcesError)
       yield { type: 'x.sources.error', audience: 'audit', data: { error: sourcesError } };
@@ -1047,6 +1055,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           skillCatalog(skills) +
           (activeFilters.length ? `\n\n${activeFiltersInstruction(activeFilters)}` : '') +
           attachedNote(workspace.attached, Boolean(searchable), input) +
+          (followUp ? `\n\n${followUp.note}` : '') +
           (plan ? `\n\n${planNote(plan)}` : '') +
           `\n\n${untrustedDataNote(config.languages)}`,
       },
