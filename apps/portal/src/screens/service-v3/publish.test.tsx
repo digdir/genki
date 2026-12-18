@@ -483,7 +483,7 @@ describe('Publiser while the risk step is off', () => {
         () => {
           expect(window.location.hash).toBe('#/services/rapportassistenten/setup');
           expect(screen.queryByRole('heading', { name: /^Publiser / })).toBeNull();
-          const status = screen.getByText(/^Rapportassistenten er publisert\. Brukerne har nå/);
+          const status = screen.getByText(/^Rapportassistenten er publisert som versjon \d+\.$/);
           expect(document.activeElement).toBe(status.closest('[role="status"]'));
         },
         { timeout: 12000 },

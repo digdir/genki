@@ -1964,7 +1964,14 @@ export const Builder = ({
         </Alert>
       ) : null}
       {publishedTo ? (
-        <Alert ref={publishedAlert} tabIndex={-1} data-color="success" data-size="sm" role="status">
+        <Alert
+          ref={publishedAlert}
+          tabIndex={-1}
+          data-color="success"
+          data-size="sm"
+          // ds-ok: the status role sits on Designsystemet's own Alert, so the publish is announced
+          role="status"
+        >
           {t('serviceDraft.published', { name, n: publishedTo.n })}
         </Alert>
       ) : null}

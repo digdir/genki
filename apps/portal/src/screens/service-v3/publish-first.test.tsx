@@ -83,7 +83,7 @@ describe('Publiser for a service never published', () => {
       await waitFor(
         () => {
           expect(window.location.hash).toMatch(/^#\/services\/(?!utkast-)[^/?]+$/);
-          const status = screen.getByText(/er publisert\. Brukerne har nå versjon 1\.$/);
+          const status = screen.getByText(/er publisert som versjon 1\.$/);
           expect(document.activeElement).toBe(status.closest('[role="status"]'));
         },
         { timeout: 12_000 },
