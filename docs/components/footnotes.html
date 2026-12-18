@@ -155,8 +155,16 @@
               <li>
                 <code>numberEachFootnote</code>: when the footnotes name excerpts, each footnote has
                 its own number, 1, 2, 3 as they stand, named «Fotnote 2: …», so two that cite one
-                excerpt have two numbers (dev-kilder-hoyre). Sources' cards show every number an
-                excerpt has, and its ‹ 2 av 7 › counts footnotes. The next look turns it on.
+                excerpt have two numbers (dev-kilder-hoyre). Kilder's rows show every number an
+                excerpt has, and its «Utdrag 2 av 7» steps through the excerpts in the list's order.
+                The next look turns it on.
+              </li>
+              <li>
+                <code>footnoteOffset</code>: added to every number the answer draws, in its text,
+                its figures, its Kildeliste and <code>answerCopy</code>: the footnotes the thread's
+                earlier answers drew (<code>lastFootnote</code>), so answer 2's first footnote is 4
+                after three in answer 1, never a second footnote 1. Kilder numbers the same
+                (digdir/kunnskapsassistenten#299). The next look gives it.
               </li>
               <li>
                 <code>shownFootnote</code>: the footnote Sources shows whole, by its index in the

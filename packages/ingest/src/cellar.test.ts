@@ -218,19 +218,24 @@ const fakeCellar = (fake: FakeCellar) => {
             n: String(asked(sentBefore) ?? Number(rows[0]?.n) + (fake.countOff?.[slice] ?? 0)),
           },
         ];
-      const bindings =
-        fake.terms?.[name] ??
-        rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { value: v }])));
+      const terms = fake.terms?.[name];
+      const found: readonly object[] = terms ?? rows;
       // A query's row count, which no short page changes.
       if (rowCount)
         return json(200, {
           results: {
-            bindings: [{ n: { value: String(asked(sentBefore) ?? bindings.length) } }],
+            bindings: [{ n: { value: String(asked(sentBefore) ?? found.length) } }],
           },
         });
       const from = Math.max(0, offset - (fake.shift?.(name, offset) ?? 0));
-      const page = bindings.slice(from, from + limit);
-      const kept = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
+      const page = found.slice(from, from + limit);
+      const sentRows = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
+      // Only the page's rows are wrapped: wrapping every row for each page took most of a large listing's test.
+      const kept = terms
+        ? sentRows
+        : sentRows.map((r) =>
+            Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { value: v as unknown }])),
+          );
       return json(200, { results: { bindings: kept } });
     }
     // CELLAR answers 404 to a CELEX whose brackets or slashes are not percent-encoded.
@@ -1207,32 +1212,31 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
   });
 
   it("writes a listing within 5% of CELLAR's count and deletes nothing", async () => {
-    // Run 3eb4345c on 16 Dec 2026: 3,377 implementing decisions read while every count said 3,384.
+    // Run 3eb4345c's gap of 7 (3,377 read, 3,384 counted), against a count of 200: within its cap of 10.
     const decision = (i: number): FakeWork => ({
       celex: `32026D${String(i).padStart(4, '0')}`,
       slice: 'DEC_IMPL',
       title: `Implementing decision ${i}`,
       date: '2026-01-01',
     });
-    const all = Array.from({ length: 3384 }, (_, i) => decision(i));
-    const lagging = all.slice(0, 3377);
+    const all = Array.from({ length: 200 }, (_, i) => decision(i));
+    const lagging = all.slice(0, 193);
     // Yesterday's acts, and one CELLAR dropped and missed once, which a complete listing would delete.
-    const yesterday = (await listAll({ works: [...lagging.slice(0, 3376), decision(9999)] }))
-      .listed;
+    const yesterday = (await listAll({ works: [...lagging.slice(0, 192), decision(9999)] })).listed;
     const records = yesterday.map((d) => owned(d, d.record.celex === '32026D9999' ? 1 : 0));
     const run = await counting({
       works: lagging,
-      counts: (name) => (name === 'count:DEC_IMPL' ? 3384 : undefined),
+      counts: (name) => (name === 'count:DEC_IMPL' ? 200 : undefined),
     });
     expect(run.error).toBeUndefined();
     expect(checkOf(run, 'cellar:count:DEC_IMPL')).toEqual({
       query: 'cellar:count:DEC_IMPL',
-      rows: 3377,
-      counts: [3384, 3384, 3384, 3384],
+      rows: 193,
+      counts: [200, 200, 200, 200],
       outcome: 'in_cap',
     });
     expect(run.complete).toBe(false);
-    expect(new Set(run.listed.map((d) => d.record.celex)).size).toBe(3377);
+    expect(new Set(run.listed.map((d) => d.record.celex)).size).toBe(193);
     const plan = planRun(run.listed, records, {
       complete: run.complete,
       deletes: 'listed',
@@ -1244,7 +1248,7 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
       plan.writes
         .filter((w) => w.kind === 'new')
         .map((w) => 'listed' in w && w.listed.record.celex),
-    ).toEqual(['32026D3376']);
+    ).toEqual(['32026D0192']);
     expect(plan.writes.filter((w) => w.kind === 'missing' || w.kind === 'delete')).toEqual([]);
   });
 

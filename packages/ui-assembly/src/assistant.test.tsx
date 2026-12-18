@@ -4750,7 +4750,9 @@ describe('footnotes per document in the next look, until genki cites excerpts', 
       ),
     );
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Tildelingsbrev 2022'));
-    expect(screen.getByRole('button', { name: /Tilbake til svaret/ })).toBeTruthy();
+    // One of the document's excerpts whole, as for a footnote that names an excerpt.
+    expect(screen.getByRole('button', { name: 'Alle kilder' })).toBeTruthy();
+    expect(document.querySelector('.uib-sources-ex-number')?.textContent).toBe('1');
   });
 
   it('copies the marks as drawn, with a numbered line per document', async () => {
@@ -4971,10 +4973,10 @@ describe('Kilder in the next look', () => {
     );
   });
 
-  it('shows each cited excerpt as a card, and a footnote shows it whole, marked in the answer', async () => {
+  it('shows each cited excerpt under its document, and a footnote shows it whole, marked in the answer', async () => {
     drawStored('knowledge-assistant-next');
     await showKilder();
-    const cards = await screen.findByRole('list', { name: 'Utdrag i svaret' });
+    const cards = await screen.findByRole('region', { name: 'Fra kunnskapsbasen' });
     expect(
       within(cards)
         .getAllByRole('button')
@@ -4986,7 +4988,7 @@ describe('Kilder in the next look', () => {
 
     const mark = screen.getByRole('link', { name: 'Fotnote 1: Tildelingsbrev 2022' });
     fireEvent.click(mark);
-    await screen.findByText('1 av 1');
+    await screen.findByText('Utdrag 1 av 1');
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole('heading', { name: 'Tildelingsbrev 2022' }),
@@ -4994,9 +4996,9 @@ describe('Kilder in the next look', () => {
     );
     expect(mark.getAttribute('aria-current')).toBe('true');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Alle utdrag' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Alle kilder' }));
     await waitFor(() => expect(mark.getAttribute('aria-current')).toBeNull());
-    expect(screen.getByRole('list', { name: 'Utdrag i svaret' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Fra kunnskapsbasen' })).toBeTruthy();
   });
 
   it('draws the threads beside their filter, the tools and the main column at the theme’s shell sizes', async () => {
@@ -5020,29 +5022,118 @@ describe('Kilder in the next look', () => {
     expect(edge.getAttribute('aria-valuenow')).toBe('482');
   });
 
-  it('fills the footnote of an excerpt opened from its card in Kilder, as one followed from the answer', async () => {
+  it('fills the footnote of an excerpt opened from its row in Kilder, as one followed from the answer', async () => {
     drawStored('knowledge-assistant-next');
     await showKilder();
-    const cards = await screen.findByRole('list', { name: 'Utdrag i svaret' });
+    const cards = await screen.findByRole('region', { name: 'Fra kunnskapsbasen' });
     const mark = screen.getByRole('link', { name: 'Fotnote 1: Tildelingsbrev 2022' });
     expect(mark.getAttribute('aria-current')).toBeNull();
 
     fireEvent.click(
       within(cards).getByRole('button', { name: 'Fotnote 1: Utdrag, Tildelingsbrev 2022' }),
     );
-    await screen.findByText('1 av 1');
+    await screen.findByText('Utdrag 1 av 1');
     await waitFor(() => expect(mark.getAttribute('aria-current')).toBe('true'));
   });
 
-  it('folds the sources the answer read but did not cite under «Andre kilder som ble lest (N)» when it cites documents', async () => {
+  it('keeps the earlier answers’ sources after a follow-up, under «Hele tråden» and a step back', async () => {
+    const { api } = fakeApi();
+    const turn = (
+      id: string,
+      question: string,
+      chunkId: string,
+      documentId: string,
+      at: number,
+    ) => ({
+      id,
+      question,
+      askedAt: at,
+      answer: {
+        text: answer,
+        status: 'complete' as const,
+        sources: [read, source],
+        markers: [{ marker: '1', chunkId, documentId }],
+        created: at + 1,
+      },
+    });
+    api.loadThread = vi.fn(async () => ({
+      title: 'En gammel tråd',
+      turns: [
+        turn('m1', 'Hva er fast?', 'c1', '42', 1),
+        turn('m2', 'Og hva ble lest?', 'c2', '43', 3),
+      ],
+    }));
+    history.replaceState(null, '', '/?t=t-old');
+    draw(fromTemplate('knowledge-assistant-next').layout, api, true);
+    await waitFor(() => expect(document.querySelectorAll('.uib-answer-mark')).toHaveLength(2));
+    // The second answer's footnote numbers on from the first's: never a second footnote 1.
+    expect([...document.querySelectorAll('.uib-answer-mark')].map((m) => m.textContent)).toEqual([
+      '[1]',
+      '[2]',
+    ]);
+    const shown = screen.queryByRole('button', { name: 'Vis verktøypanelet' });
+    if (shown) fireEvent.click(shown);
+    chooseTool('Kilder');
+
+    await screen.findByText('Kilder til svar 2');
+    expect(screen.getByText('«Og hva ble lest?»')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Hele tråden' }));
+    expect(
+      [...document.querySelectorAll('.uib-sources-ex-in-answer')].map((n) => n.textContent),
+    ).toEqual(['Svar 1', 'Svar 2']);
+    expect(
+      [...document.querySelectorAll('.uib-sources-ex-numbers')].map((n) => n.textContent),
+    ).toEqual(['1', '2']);
+    fireEvent.click(screen.getByRole('radio', { name: 'Enkelte svar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige svar' }));
+    await screen.findByText('Kilder til svar 1');
+    expect(screen.getByRole('heading', { name: source.title })).toBeTruthy();
+  });
+
+  it('keeps the thread’s sources the same between renders while no answer changes', async () => {
+    const { api } = fakeApi();
+    api.loadThread = vi.fn(async () => ({
+      title: 'En gammel tråd',
+      turns: [
+        {
+          id: 'm1',
+          question: 'Hva er fast?',
+          askedAt: 1,
+          answer: {
+            text: answer,
+            status: 'complete' as const,
+            sources: [read, source],
+            markers: [{ marker: '1', chunkId: 'c1', documentId: '42' }],
+            created: 2,
+          },
+        },
+      ],
+    }));
+    // Made once: the hook reads a new api or layout as a new setup.
+    const options = {
+      api,
+      layout: fromTemplate('knowledge-assistant-next').layout,
+      service: 'ka',
+      tenant: 'digdir',
+      openThread: 't-old',
+    };
+    const { result, rerender } = renderHook(() => useAssistant(options));
+    await waitFor(() => expect(result.current.thread).toHaveLength(1));
+    const thread = result.current.thread;
+    rerender();
+    expect(result.current.thread).toBe(thread);
+  });
+
+  it('lists only the documents the answer cites, under their number, when it cites documents', async () => {
     drawStored('knowledge-assistant-next', false);
     await showKilder();
-    expect(fold()?.open).toBe(false);
-    expect(fold()?.querySelector('summary')?.textContent).toBe('Andre kilder som ble lest (1)');
-    expect(within(fold() as HTMLElement).getByRole('heading', { name: read.title })).toBeTruthy();
-    const cited = screen.getByRole('list', { name: 'Utdrag svaret bygger på' });
-    expect(within(cited).getByRole('heading', { name: source.title })).toBeTruthy();
-    expect(within(cited).queryByRole('heading', { name: read.title })).toBeNull();
+    const base = await screen.findByRole('region', { name: 'Fra kunnskapsbasen' });
+    expect(within(base).getByRole('heading', { name: source.title })).toBeTruthy();
+    expect(within(base).queryByRole('heading', { name: read.title })).toBeNull();
+    expect(fold()).toBeNull();
+    expect([...base.querySelectorAll('.uib-sources-ex-numbers')].map((n) => n.textContent)).toEqual(
+      ['1'],
+    );
   });
 
   it('leaves «Kunnskapsassistenten»’s Kilder listing every source together', async () => {

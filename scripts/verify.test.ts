@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
 import { ESLint } from 'eslint';
@@ -27,9 +27,12 @@ import {
   settleTests,
   stampBase,
   stampFresh,
+  testLoad,
   testReporter,
+  testWorkers,
   typeAwareLint,
   verifySteps,
+  vitestCli,
   vitestWorkers,
   withoutRepoGitVars,
   workingTree,
@@ -352,9 +355,22 @@ describe('the steps verify runs', () => {
   it('runs the tests related to the change plus every test that reads files from disk, never the whole suite', () => {
     const step = verifySteps(plan()).find((s) => s.name === 'tests');
     expect(step?.display).toBe(
-      'npm exec -- vitest related --run --passWithNoTests --maxWorkers=7 --reporter=default --reporter=./scripts/verify-reporter.ts apps/api/src/a.ts scripts/flags.test.ts',
+      'npx vitest related --run --passWithNoTests --maxWorkers=7 --reporter=default --reporter=./scripts/verify-reporter.ts apps/api/src/a.ts scripts/flags.test.ts',
     );
   });
+
+  it('starts vitest through node without a shell, so every file-reading test fits on the Windows command line', () => {
+    const all = diskTestsToRun(diskTests(repoRoot), [], true);
+    const step = verifySteps(plan({ changedFiles: [], fileReadingTests: all })).find(
+      (s) => s.name === 'tests',
+    );
+    expect(step?.command).toBe(process.execPath);
+    expect(step?.args[0]).toBe(vitestCli);
+    expect(existsSync(join(repoRoot, vitestCli))).toBe(true);
+    expect(rerunStep('scripts/a.test.ts').command).toBe(process.execPath);
+    const commandLine = [step?.command ?? '', ...(step?.args ?? [])].join(' ');
+    expect(commandLine.length).toBeLessThan(32_767);
+  }, 60_000);
 
   it('leaves out the files that make vitest run the whole suite', () => {
     for (const path of [
@@ -648,6 +664,66 @@ describe('the vitest workers', () => {
     expect(vitestWorkers(9.2, 10)).toBe(1);
     expect(vitestWorkers(40, 10)).toBe(1);
   });
+
+  it('takes three quarters of the cores as busy on Windows, where the load average is always 0, and the measured load elsewhere', () => {
+    expect(vitestWorkers(testLoad('win32', 20, 0), 20)).toBe(5);
+    expect(vitestWorkers(testLoad('win32', 2, 0), 2)).toBe(1);
+    expect(testLoad('darwin', 20, 3.5)).toBe(3.5);
+    expect(testLoad('linux', 20, 0)).toBe(0);
+  });
+});
+
+describe('the vitest workers set with GENKI_VERIFY_WORKERS', () => {
+  it('overrides the load assumed on Windows, and says the load there is assumed', () => {
+    const load = testLoad('win32', 20, 0);
+    expect(testWorkers(undefined, load, 20, 'assumed load')).toEqual({
+      count: 5,
+      line: 'assumed load 15.0 on 20 cores: 5 vitest worker(s)',
+    });
+    expect(testWorkers('10', load, 20, 'assumed load').count).toBe(10);
+  });
+
+  it('leaves the count to the load when the variable is unset or empty', () => {
+    for (const value of [undefined, '', '  ']) {
+      const workers = testWorkers(value, 19.1, 16);
+      expect(workers).toEqual({ count: 1, line: 'load 19.1 on 16 cores: 1 vitest worker(s)' });
+    }
+  });
+
+  it('uses a positive integer instead of the load, and says so in the line', () => {
+    expect(testWorkers('8', 19.1, 16)).toEqual({
+      count: 8,
+      line: 'load 19.1 on 16 cores: 8 vitest worker(s) from GENKI_VERIFY_WORKERS=8',
+    });
+    expect(testWorkers(' 4 ', 0, 16).count).toBe(4);
+  });
+
+  it('holds the count to one per core but one', () => {
+    expect(testWorkers('40', 19.1, 16)).toEqual({
+      count: 15,
+      line: 'load 19.1 on 16 cores: 15 vitest worker(s) from GENKI_VERIFY_WORKERS=40 (at most one per core but one)',
+    });
+    expect(testWorkers('15', 0, 16).count).toBe(15);
+  });
+
+  it('holds the count to at least one, even on one core', () => {
+    expect(testWorkers('1', 19.1, 16).count).toBe(1);
+    expect(testWorkers('3', 0, 1)).toEqual({
+      count: 1,
+      line: 'load 0.0 on 1 cores: 1 vitest worker(s) from GENKI_VERIFY_WORKERS=3 (at most one per core but one)',
+    });
+  });
+
+  it('falls back to the load with a note when the value is not a positive integer', () => {
+    for (const value of ['0', '-2', '2.5', 'four', '8x', '1e3']) {
+      const workers = testWorkers(value, 3.5, 10);
+      expect(workers.count).toBe(6);
+      expect(workers.line).toBe('load 3.5 on 10 cores: 6 vitest worker(s)');
+      expect(workers.note).toBe(
+        `GENKI_VERIFY_WORKERS=${JSON.stringify(value)} is not a positive integer, so the load sets the count.`,
+      );
+    }
+  });
 });
 
 const testTimeout =
@@ -765,7 +841,7 @@ describe('a failed test run', () => {
   });
 
   it('reruns a file with vitest run on that file alone', () => {
-    expect(rerunStep('scripts/a.test.ts').display).toBe('npm exec -- vitest run scripts/a.test.ts');
+    expect(rerunStep('scripts/a.test.ts').display).toBe('npx vitest run scripts/a.test.ts');
   });
 
   it('never edits test/quarantine.json, because a quarantined test is skipped in CI too', () => {

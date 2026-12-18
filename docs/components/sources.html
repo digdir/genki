@@ -117,23 +117,37 @@
                 document is folded under «Andre kilder som ble lest».
               </li>
               <li>
-                <strong>The excerpts, one by one</strong> (dev-kilder-hoyre and
-                dev-kilder-hoyre-2-detalj): in the <code>tool</code> variant, when every footnote
-                names its excerpt, at least one pairs with a shown excerpt, and the app holds
-                <code>footnote</code>. The footnotes are numbered 1, 2, 3 as they stand in the
-                answer, and one excerpt can have several numbers. All the cited excerpts stand as
-                tinted Designsystemet cards in the order the footnotes first cite them, «Viser 3
-                utdrag fra 2 dokumenter»: each card is one button with its footnote numbers, the
-                document and pages («Årsrapport Nkom 2021 (side 32–33)»), the section and two lines
-                of text. A card or a footnote in the answer shows that excerpt whole, under a row
-                that stays put: «Alle utdrag» back to the cards, and ‹ 2 av 7 › through the
-                footnotes, round at both ends. Under the document stand its type, year and pages
-                («Årsrapport, 2022 (side 32–33)»), and the words the footnote rests on are tinted in
-                accent, as the footnote mark is. There is no search and no fold of the sources
-                nothing cites. When the footnotes name documents, the tool keeps the document cards.
-                An excerpt from a Word file or a web page chunked by section has no pages: its card
-                shows the document and the section, and no page (<a
-                  href="https://github.com/digdir/genki/issues/1277"
+                <strong>The excerpts, one by one</strong> (dev-kilder-hoyre-h1b): in the
+                <code>tool</code> variant, when every footnote names its excerpt, at least one pairs
+                with a shown excerpt, and the app holds <code>footnote</code>. The footnotes are
+                numbered 1, 2, 3 as they stand in the answer, and one excerpt can have several
+                numbers. With the <code>thread</code>, the numbers run on through it as the answer's
+                marks do: answer 2's first footnote is 4 after three in answer 1. An answer whose
+                footnotes name whole documents is listed too: each cited document's excerpts, every
+                row under the document's number. With the <code>thread</code>, a Designsystemet
+                ToggleGroup on top chooses «Enkelte svar» (first) or «Hele tråden». «Enkelte svar»
+                heads one answer's sources «Kilder til svar 2» with ‹ «Svar 2 av 3» ›, and the whole
+                question on a line of its own under. «Hele tråden» lists every answer's excerpts,
+                each with its «Svar N». The excerpts stand under their documents, one Card per
+                document with only its title in the head, grouped «Fra dine dokumenter» (always
+                first, each title after Aksel's Upload icon named «Lastet opp av deg») and «Fra
+                kunnskapsbasen», a Divider straight under each group's title. Each excerpt is one
+                button: «Fotnote 1» on top, the section, two lines of text, and «(Side 32)» on a
+                line of its own. A row or a footnote in the answer shows that excerpt whole, under a
+                row that stays put: «Alle kilder» back to the list, and ‹ «Utdrag 2 av 7» › through
+                the excerpts in the list's order, round at both ends and across the answers in «Hele
+                tråden». Under the document stand its type, year and pages («Årsrapport, 2022 (side
+                32–33)»), the words the footnote rests on are tinted in accent, and «Åpne i
+                dokumentvisning» is the only action. There is no search and no fold of the sources
+                nothing cites: the sources an answer read but cites nowhere are not listed. Without
+                the <code>thread</code>, when the footnotes name documents, the tool keeps the
+                document cards, and so it does with the <code>thread</code> for a
+                <code>target</code> document the answer cites nowhere, such as one a block's button
+                asks for. A <code>target</code> document the answer cites puts the focus on its
+                first row. A <code>target</code> excerpt of a document the footnote names, such as a
+                figure cell's, opens that excerpt whole, not the document's first. An excerpt from a
+                Word file or a web page chunked by section has no pages: its card shows the document
+                and the section, and no page (<a href="https://github.com/digdir/genki/issues/1277"
                   >genki#1277</a
                 >). An excerpt of a web page whose index knows the element it starts in, such as
                 Article 26 of an EU act (<code>#art_26</code>), gets «Les avsnittet», which opens
@@ -213,6 +227,16 @@
                 and passes its sources.
               </li>
               <li>
+                <code>thread</code>: every answer's question, sources and footnotes, in order, and
+                its <code>footnoteOffset</code>: the footnotes the earlier answers drew, the same
+                the answer's marks are offset by, so both number on through the thread. With it and
+                <code>onAnswerChange</code>, the tool variant offers «Hele tråden» and «Enkelte
+                svar» (dev-kilder-hoyre-h1b). «Enkelte svar» is chosen first and shows «Kilder til
+                svar N», «Svar N av M» and the whole question under. «Hele tråden» lists every
+                answer's excerpts, each with its «Svar N». A follow-up no longer hides an earlier
+                answer's sources.
+              </li>
+              <li>
                 <code>answerStatus</code> and <code>sourcesNotStored</code>: an empty panel says
                 why. Nothing asked yet, stopped before the sources came, failed, waiting on a
                 question back, a plan not started yet (<code>plan</code>), the answer being checked
@@ -237,11 +261,11 @@
               </li>
               <li>
                 <code>footnote</code> and <code>onFootnoteChange</code>: the footnote shown whole,
-                by its index in <code>citations</code>, or none for the cards. The app holds it, so
+                by its index in <code>citations</code>, or none for the list. The app holds it, so
                 the answer can mark the same footnote (<code>Answer</code>'s
                 <code>shownFootnote</code>). Given in the <code>tool</code> variant, they turn on
                 the excerpts one by one. Into an excerpt, the focus goes to its document's title; a
-                step keeps it on the step; «Alle utdrag» puts it back on the card; Escape calls
+                step keeps it on the step; «Alle kilder» puts it back on the row; Escape calls
                 <code>onReturn</code>. <code>onOpenDocument</code> draws «Åpne i dokumentvisning»
                 under the excerpt shown. When the footnote's marker carries a <code>quote</code>,
                 the excerpt shown marks those words; the list does the same through
@@ -449,7 +473,7 @@
                   <td><code>--genai-sources-ex-button-radius</code></td>
                   <td><code>--ds-border-radius-xl</code></td>
                   <td>
-                    The excerpts: the corners of «Alle utdrag», the steps and «Åpne i
+                    The excerpts: the corners of «Alle kilder», the steps and «Åpne i
                     dokumentvisning»
                   </td>
                 </tr>
@@ -658,32 +682,50 @@
                 <tr>
                   <td><code>--genai-sources-ex-lead-color</code></td>
                   <td><code>--ds-color-text-subtle</code></td>
-                  <td>The excerpts: «Viser 6 utdrag fra 4 dokumenter …»</td>
+                  <td>
+                    The excerpts: «Viser 6 utdrag fra 4 dokumenter …» (no longer drawn since
+                    dev-kilder-hoyre-h1b; kept until a later release drops it)
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-list-gap</code></td>
                   <td><code>--ds-size-2</code></td>
-                  <td>The excerpts: between the excerpts’ cards</td>
+                  <td>
+                    The excerpts: between the excerpts’ cards (no longer drawn since
+                    dev-kilder-hoyre-h1b; kept until a later release drops it)
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-card-gap</code></td>
                   <td><code>--ds-size-2</code></td>
-                  <td>The excerpts: between a card’s lines</td>
+                  <td>
+                    The excerpts: between a card’s lines (no longer drawn since
+                    dev-kilder-hoyre-h1b; kept until a later release drops it)
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-card-background</code></td>
                   <td><code>--ds-color-background-tinted</code></td>
-                  <td>The excerpts: an excerpt’s card</td>
+                  <td>
+                    The excerpts: an excerpt’s card (no longer drawn since dev-kilder-hoyre-h1b;
+                    kept until a later release drops it)
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-card-radius</code></td>
                   <td><code>--ds-border-radius-xl</code></td>
-                  <td>The excerpts: an excerpt’s card’s corners</td>
+                  <td>
+                    The excerpts: an excerpt’s card’s corners (no longer drawn since
+                    dev-kilder-hoyre-h1b; kept until a later release drops it)
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-card-hover-background</code></td>
                   <td><code>--ds-color-accent-surface-tinted</code></td>
-                  <td>The excerpts: a card under the pointer, pinned to accent</td>
+                  <td>
+                    The excerpts: a card under the pointer, pinned to accent (no longer drawn since
+                    dev-kilder-hoyre-h1b; kept until a later release drops it)
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-top-gap</code></td>
@@ -788,9 +830,149 @@
                   <td>The excerpts: a card’s two lines of text</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-sources-ex-overview-gap</code></td>
+                  <td><code>--ds-size-12</code></td>
+                  <td>The excerpts: between the scope, the answer and the groups</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-answer-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>The excerpts: between «Kilder til svar N» and the question</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-answer-row-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>The excerpts: between «Kilder til svar N» and its steps</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-answer-label-font-size</code></td>
+                  <td><code>--ds-font-size-3</code></td>
+                  <td>The excerpts: size of «Kilder til svar N»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-answer-label-font-weight</code></td>
+                  <td><code>--ds-font-weight-semibold</code></td>
+                  <td>The excerpts: weight of «Kilder til svar N»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-question-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>The excerpts: size of the question under the answer</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-question-line-height</code></td>
+                  <td><code>--ds-body-sm-line-height</code></td>
+                  <td>The excerpts: line height of the question</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-question-color</code></td>
+                  <td><code>--ds-color-text-subtle</code></td>
+                  <td>The excerpts: colour of the question</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-group-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>The excerpts: between a group’s title, its Divider and its documents</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-documents-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>The excerpts: between the documents’ cards</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-doc-head-background</code></td>
+                  <td><code>--ds-color-surface-tinted</code></td>
+                  <td>The excerpts: a document card’s head</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-doc-title-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>The excerpts: between the Upload icon and a document’s title</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-own-offset</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>The excerpts: the Upload icon’s offset from the title’s top</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-own-color</code></td>
+                  <td><code>--ds-color-text-subtle</code></td>
+                  <td>The excerpts: colour of the Upload icon</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-border-width</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>The excerpts: the line between a document’s excerpts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-border-color</code></td>
+                  <td><code>--ds-color-border-subtle</code></td>
+                  <td>The excerpts: colour of the line between excerpts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>The excerpts: between an excerpt row’s lines</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-padding-block</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>The excerpts: an excerpt row’s padding over and under</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-padding-inline</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>The excerpts: an excerpt row’s padding at the sides</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-background</code></td>
+                  <td><code>--ds-color-surface-default</code></td>
+                  <td>The excerpts: an excerpt row</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-hover-background</code></td>
+                  <td><code>--ds-color-surface-hover</code></td>
+                  <td>The excerpts: an excerpt row under the pointer</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-preview-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>The excerpts: size of a row’s two lines</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-preview-line-height</code></td>
+                  <td><code>--ds-body-sm-line-height</code></td>
+                  <td>The excerpts: line height of a row’s two lines</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-label-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>The excerpts: size of «Fotnote» and «(Side N)»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-label-color</code></td>
+                  <td><code>--ds-color-text-subtle</code></td>
+                  <td>The excerpts: colour of «Fotnote» and «(Side N)»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-row-page-offset</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>The excerpts: space over «(Side N)»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-in-answer-font-size</code></td>
+                  <td><code>--ds-font-size-1</code></td>
+                  <td>The excerpts: size of «Svar N» in «Hele tråden»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-in-answer-color</code></td>
+                  <td><code>--ds-color-text-subtle</code></td>
+                  <td>The excerpts: colour of «Svar N»</td>
+                </tr>
+                <tr>
                   <td><code>--genai-sources-ex-nav-gap</code></td>
                   <td><code>--ds-size-1</code></td>
-                  <td>The excerpts: between «Alle utdrag» and the steps</td>
+                  <td>The excerpts: between «Alle kilder» and the steps</td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-nav-padding</code></td>
@@ -815,7 +997,7 @@
                 <tr>
                   <td><code>--genai-sources-ex-all-pull</code></td>
                   <td><code>--ds-size-2</code></td>
-                  <td>The excerpts: how far «Alle utdrag» stands out to line its icon up</td>
+                  <td>The excerpts: how far «Alle kilder» stands out to line its icon up</td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-step-gap</code></td>
@@ -1064,6 +1246,15 @@
             <h2>What we have learned</h2>
             <ul>
               <li>
+                Readers could not tell which documents an answer built on, the excerpt cards looked
+                alike, and a follow-up replaced the panel, so the first answer's sources seemed gone
+                (digdir/kunnskapsassistenten#299). Grouping the excerpts under their documents, own
+                documents first, and keeping every answer's sources in reach under «Hele tråden» and
+                the answer stepper answers the first four points. The fifth, that the model forgets
+                the earlier answers' sources, is the backend's: the history sent to the model
+                carries each turn's text only.
+              </li>
+              <li>
                 A 2023 annual report published in 2024 read as 2024. A source with
                 <code>concerned_year</code> now says «Gjelder 2023» before its publish date, in a
                 live answer as after a reload: the client keeps a source's publisher, type,
@@ -1129,11 +1320,24 @@
                 www.stortinget.no. The committee's «vedtak:» stays text, not a heading, so the
                 proposed decision is in the same excerpt as the recommendation it ends (#1322).
               </li>
+              <li>
+                The EØS notes on regjeringen.no print their CELEX number, ministry and EEA stage on
+                the page, not in meta tags, so <code>digdir/eea-notes</code> reads them from the
+                page's labels and its selected stage. A fill read about 9,550 note pages and then
+                got <code>403</code> from the site's Cloudflare on every request; website fills sent
+                no User-Agent then. Every request through the website guard now names genki, and a
+                robots.txt group for <code>genki</code> sets its Crawl-delay (#1307).
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
             <h2>Open questions</h2>
             <ul>
+              <li>
+                An answer whose footnotes name whole documents lists every excerpt of each cited
+                document, each row under the document's number. Should the rows say that the
+                footnote names the document, not that excerpt?
+              </li>
               <li>Should less relevant sources be hidden by default?</li>
               <li>
                 Every card now writes its page «(side 2)». The reference list, the document view and
@@ -1150,6 +1354,11 @@
               <li>
                 A Stortinget excerpt opens its innstilling's page at the top, not at the cited
                 section. Should it open there too, as the EU acts wait to (#1322)?
+              </li>
+              <li>
+                A fill whose host refuses every page runs on until its failure budget ends it: the
+                EØS notes' fill on 11 December made 25,821 requests that all got <code>403</code>.
+                Should a fill stop early when a host refuses every page (#1307)?
               </li>
             </ul>
           </div>

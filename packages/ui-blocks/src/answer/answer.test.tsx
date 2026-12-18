@@ -96,6 +96,13 @@ describe('the footnotes in the answer', () => {
     ]);
   });
 
+  it('numbers on from the thread’s earlier footnotes with `footnoteOffset`', () => {
+    draw({ numberEachFootnote: true, footnoteOffset: 5 });
+    const marks = [...document.querySelectorAll<HTMLElement>('.uib-answer-mark')];
+    expect(marks.map((link) => link.textContent)).toEqual(['[6]', '[7]', '[8]', '[9]']);
+    expect(marks[0]?.getAttribute('aria-label')).toBe('Fotnote 6: Tildelingsbrev Nkom 2022');
+  });
+
   it('marks the footnote Sources shows whole as the current one, and no other', () => {
     draw({ numberEachFootnote: true, shownFootnote: 2 });
     const marks = [...document.querySelectorAll<HTMLElement>('.uib-answer-mark')];
@@ -914,6 +921,17 @@ describe('the answer as copied', () => {
     expect(copied.text).toContain('[1, 4] Tildelingsbrev Nkom 2022.');
   });
 
+  it('copies the numbers run on through the thread with `footnoteOffset`, as drawn', () => {
+    const copied = answerCopy(text, {
+      sources: [paged, tildeling, memo],
+      markers,
+      numberEachFootnote: true,
+      footnoteOffset: 3,
+    });
+    expect(copied.text).toContain('Rapporteringen er fast [7].');
+    expect(copied.text).toContain('[4, 7] Tildelingsbrev Nkom 2022.');
+  });
+
   it('tells two excerpts of one report apart in the reference list, as the screen does: by page, else section, else their first words', () => {
     const answered = 'Bevilgningen var 594,2 mill. kroner [2], og internkontrollen følger DFØ [3].';
     const both = (report: SourceDocument) =>
@@ -1288,6 +1306,25 @@ describe('marks per document until a service cites excerpts, `documentFootnotes`
     expect(second.getAttribute('href')).toBe('#kilde-kudos::2021');
     expect(fireEvent.click(second)).toBe(false);
     expect(onOpenCitation).toHaveBeenCalledWith(1, { documentId: 'kudos::2021', index: 1 });
+  });
+
+  it('numbers the documents on from the thread’s earlier footnotes with `footnoteOffset`, in the text, the Kildeliste and the copy', () => {
+    render(
+      <Answer
+        text={byDocuments}
+        sources={sources}
+        documentFootnotes
+        footnoteOffset={4}
+        variant="plain"
+      />,
+    );
+    expect(
+      [...document.querySelectorAll('.uib-answer-mark')].map((mark) => mark.textContent),
+    ).toEqual(['[5]', '[6]', '[5]']);
+    const list = screen.getByRole('list', { name: 'Kildeliste' });
+    expect(within(list).getAllByRole('listitem')[0]?.textContent).toMatch(/^Fotnote 5/);
+    const copied = answerCopy(byDocuments, { sources, documentFootnotes: true, footnoteOffset: 4 });
+    expect(copied.text).toContain('Rapporteringen er fast [6], som før [5].');
   });
 
   it('lists the documents in the Kildeliste in the order of their marks, with their numbers', () => {

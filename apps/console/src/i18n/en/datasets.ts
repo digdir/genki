@@ -45,6 +45,7 @@ export const datasets = {
   failedLink: { one: '{count} document failed', other: '{count} documents failed' },
   noneFailed: 'None failed',
   noNextRun: 'Not scheduled',
+  nextRunPaused: 'Paused',
   conversion: 'Conversion',
   conversionLead: "The collection's files on the knowledge server, each file counted once.",
   conversionLoading: 'Counting conversions …',

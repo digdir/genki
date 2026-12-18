@@ -24,6 +24,7 @@ import {
   type TurnStatus,
   type UnavailableReason,
 } from '@genai/strategy-builder';
+import { askSections } from '@genai/definitions';
 import type { Context } from 'hono';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
@@ -114,6 +115,7 @@ const interfaceBlocksBody = z
 
 export const turnBody = z.object({
   message: z.string(),
+  section: z.enum(askSections).optional(),
   draft: z.object({ definition: z.union([z.record(z.string(), z.unknown()), z.string()]) }),
   answers: z.record(z.string(), z.string()).optional(),
   previousTurn: z.string().min(1).optional(),
@@ -722,6 +724,7 @@ export const createAssistantModule =
             target,
             tenant,
             message: body.message,
+            ...(target === 'service' && body.section ? { section: body.section } : {}),
             ...(body.answers ? { answers: labelled(body.answers, previous) } : {}),
             ...(history.length > 0 ? { history } : {}),
             intent,

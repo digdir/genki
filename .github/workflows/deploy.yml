@@ -243,6 +243,7 @@ jobs:
             --parameters apiImage="${{ steps.plan.outputs.image }}" apiRevisionSuffix="${{ steps.plan.outputs.suffix }}" apiLiveRevision="${{ steps.plan.outputs.live }}" apiPreviousRevision="" workerImage="${{ steps.plan.outputs.worker }}" appsImage="${{ steps.plan.outputs.apps }}" doclingImage="${{ steps.plan.outputs.docling }}" recorderImage="${{ steps.plan.outputs.recorder }}" appVersion="${{ steps.plan.outputs.version }}" workerVersion="${{ steps.plan.outputs.worker_version }}" \
               candidate=true deployInfrastructure="${{ steps.infra.outputs.infrastructure }}" infraFingerprint="${{ steps.infra.outputs.fingerprint }}" \
               deployDatabases="${{ steps.infra.outputs.databases }}" databaseFingerprint="${{ steps.infra.outputs.databaseFingerprint }}" \
+              postgresCurrentStorageGB="${{ steps.infra.outputs.postgresCurrentStorageGB }}" knowledgeCurrentStorageGB="${{ steps.infra.outputs.knowledgeCurrentStorageGB }}" \
             --query properties.outputs > outputs.json
           {
             echo "revision=$(jq -r .apiCandidateRevision.value outputs.json)"
@@ -288,7 +289,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -455,6 +456,8 @@ jobs:
           fingerprint=$(sed -n 's/^fingerprint=//p' <<< "$state")
           databases=$(sed -n 's/^databases=//p' <<< "$state")
           database_fingerprint=$(sed -n 's/^databaseFingerprint=//p' <<< "$state")
+          postgres_current_storage_gb=$(sed -n 's/^postgresCurrentStorageGB=//p' <<< "$state")
+          knowledge_current_storage_gb=$(sed -n 's/^knowledgeCurrentStorageGB=//p' <<< "$state")
           echo "Users' deploy applies infrastructure: $infrastructure; databases: $databases" >> "$GITHUB_STEP_SUMMARY"
           url=$(az deployment group create \
             --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
@@ -462,6 +465,7 @@ jobs:
             --parameters infra/env/test.bicepparam \
             --parameters deployInfrastructure="$infrastructure" infraFingerprint="$fingerprint" \
             --parameters deployDatabases="$databases" databaseFingerprint="$database_fingerprint" \
+            --parameters postgresCurrentStorageGB="$postgres_current_storage_gb" knowledgeCurrentStorageGB="$knowledge_current_storage_gb" \
             --parameters apiImage="${{ needs.candidate.outputs.image }}" apiRevisionSuffix="${{ needs.candidate.outputs.suffix }}" apiLiveRevision="${{ steps.api.outputs.live }}" apiPreviousRevision="${{ steps.api.outputs.previous }}" workerImage="${{ needs.build.outputs.worker }}" appsImage="${{ needs.build.outputs.apps }}" doclingImage="${{ needs.build.outputs.docling }}" recorderImage="${{ needs.build.outputs.recorder }}" appVersion="${{ needs.candidate.outputs.version }}" \
             --query properties.outputs.apiUrl.value -o tsv)
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -512,7 +516,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
       - id: login
         if: vars.AZURE_REVIEW_FOUNDRY_RESOURCE != ''
         continue-on-error: true
@@ -549,7 +553,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:

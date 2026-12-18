@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { demoBriefMaxChars } from '@genai/contracts';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   ApiError,
   createApiClient,
   type ApiClient,
   type DirectorMessage,
   type DirectorReply,
+  type LinePreview,
 } from './api';
 import { Demos } from './screens/Demos';
 import { commandLine, describeCommand, parseCommands } from './screens/demos/commands';
@@ -1408,6 +1409,27 @@ describe('changing a line in place', () => {
         body: { costCapUsd: expect.any(Number) },
       }),
     );
+  });
+
+  it('stops following a line preview once the studio is closed', async () => {
+    const { api } = studio();
+    let queued: (preview: LinePreview) => void = () => undefined;
+    vi.spyOn(api, 'previewLine').mockReturnValue(new Promise((resolve) => (queued = resolve)));
+    const polls = vi.spyOn(api, 'linePreview');
+    render(<Demos api={api} demo="portal-tour" />);
+    const scene = await screen.findByRole('article', { name: 'Scene 3' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+
+    fireEvent.click(within(scene).getByRole('button', { name: 'Lytt' }));
+    await act(async () =>
+      queued({ id: 'lp-1', voice: 'x', text: 'x', status: 'queued', needsApproval: false }),
+    );
+    expect(vi.getTimerCount()).toBe(1);
+    cleanup();
+    await vi.runAllTimersAsync();
+
+    expect(polls).not.toHaveBeenCalled();
   });
 
   it('keeps the scene ids when the whole demo is saved', async () => {

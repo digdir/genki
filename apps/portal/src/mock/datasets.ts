@@ -851,7 +851,17 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
 
     const own = pipelines.get(dataset.fullId) ?? [];
     if (!item) {
-      if (method === 'GET') return json({ data: own });
+      // As the API: a pipeline that is off says why no run starts (issue 1436).
+      if (method === 'GET')
+        return json({
+          data: own.map((p) => ({
+            ...p,
+            availability:
+              p.spec.enabled === false
+                ? { available: false, reason: 'innlesingen er slått av' }
+                : { available: true },
+          })),
+        });
       if (method === 'POST') {
         const input = request.body<PipelineView['spec'] & { id?: string }>();
         const { id, ...spec } = input;
@@ -904,12 +914,12 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
       if (method === 'PUT') {
         const spec = request.body<PipelineView['spec']>();
         const saved: PipelineView = { ...pipeline, version: pipeline.version + 1, spec };
-        pipelines.set(
-          dataset.fullId,
-          own.map((p) => (p.id === pipeline.id ? saved : p)),
-        );
+        const after = own.map((p) => (p.id === pipeline.id ? saved : p));
+        pipelines.set(dataset.fullId, after);
         dataset.source = spec.source.kind;
-        dataset.nextRunAt = nextRun(spec.schedule);
+        dataset.nextRunAt = spec.enabled === false ? null : nextRun(spec.schedule);
+        if (after.every((p) => p.spec.enabled === false)) dataset.state = 'paused';
+        else if (dataset.state === 'paused') dataset.state = 'configured';
         return json(saved);
       }
       return undefined;
@@ -952,6 +962,15 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
       return json(reopened, 202);
     }
     if (action === 'execute' && method === 'POST') {
+      if (pipeline.spec.enabled === false)
+        return json(
+          {
+            title: 'Invalid request',
+            status: 400,
+            errors: [{ path: 'enabled', message: 'the pipeline is turned off' }],
+          },
+          400,
+        );
       const running: ExecutionView = {
         id: `ex-${Date.now()}-${Math.round(Math.random() * 1000)}`,
         status: 'running',

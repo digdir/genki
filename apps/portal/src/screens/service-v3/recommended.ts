@@ -31,10 +31,10 @@ const requiredWithoutDefault = (recipe: Recipe) => {
 
 export const startsWithoutChoices = (recipe: Recipe) => requiredWithoutDefault(recipe).length === 0;
 
+/** A technique that needs a choice cannot publish as it starts, so it is never the default. */
 export const firstReadyRecipe = (recipes: Recipe[]): Recipe | undefined =>
   recipes.find((r) => r.origin === 'shared' && startsWithoutChoices(r)) ??
-  recipes.find(startsWithoutChoices) ??
-  recipes[0];
+  recipes.find(startsWithoutChoices);
 
 export const recipeStrategy = (recipe: Recipe): StrategyRef => ({
   id: 'step-flow',

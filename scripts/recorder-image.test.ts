@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, normalize, relative } from 'node:path';
+import { join, posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const root = join(import.meta.dirname, '..');
@@ -34,13 +34,13 @@ const recorderReads = () => {
     const source = withoutTypeImports(read(file));
     for (const [, specifier = ''] of source.matchAll(/from\s*'([^']+)'/g)) {
       if (specifier.startsWith('node:')) continue;
-      if (specifier.startsWith('.')) queue.push(normalize(join(dirname(file), specifier)));
+      if (specifier.startsWith('.')) queue.push(posix.join(posix.dirname(file), specifier));
       else packages.add(packageOf(specifier) ?? specifier);
     }
     for (const [, target = ''] of source.matchAll(
       /new URL\('(\.\.?\/[^'$]+)', import\.meta\.url\)/g,
     ))
-      paths.add(relative(root, join(root, dirname(file), target)).replace(/\/$/, ''));
+      paths.add(posix.join(posix.dirname(file), target).replace(/\/$/, ''));
   }
   return { files: [...files], packages: [...packages], paths: [...paths] };
 };

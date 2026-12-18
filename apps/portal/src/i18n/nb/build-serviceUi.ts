@@ -35,6 +35,9 @@ export const serviceUi = {
     gatesRefused: 'Kravene {gates} er ikke oppfylt. Kjør testsettene på testutgaven først.',
     residencyMismatch: 'Modellen behandler data i {actual}, mens tjenesten krever {required}.',
     required: 'Må fylles ut.',
+    datasetMissing:
+      'Teknikken søker i dokumenter, men tjenesten har ingen dokumentsamling. Velg en dokumentsamling under Kunnskap.',
+    techniqueChoiceMissing: 'Teknikken trenger et valg som ikke er gjort. Velg det under Teknikk.',
   }),
   serviceOverrides: defineNamespace({
     allAbout: 'Alt om {name}',

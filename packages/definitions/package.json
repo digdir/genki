@@ -19,6 +19,11 @@
       "source": "./src/flow-inputs.ts",
       "types": "./dist/flow-inputs.d.ts",
       "default": "./dist/flow-inputs.js"
+    },
+    "./setup-sections": {
+      "source": "./src/setup-sections.ts",
+      "types": "./dist/setup-sections.d.ts",
+      "default": "./dist/setup-sections.js"
     }
   },
   "scripts": {

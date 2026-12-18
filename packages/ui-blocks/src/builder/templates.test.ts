@@ -15,6 +15,7 @@ import { en, nb } from '../i18n.js';
 import {
   changeTemplate,
   fromTemplate,
+  listedTemplateIds,
   lookKey,
   templateIds,
   templates,
@@ -34,6 +35,11 @@ describe('the templates', () => {
       'without-primary',
       'chat-only',
     ]);
+  });
+
+  it('list one Kunnskapsassistenten, the one genki runs, and keep the other known for stored layouts', () => {
+    expect(listedTemplateIds).toEqual(templateIds.filter((id) => id !== 'knowledge-assistant'));
+    expect(fromTemplate('knowledge-assistant').layout.template).toBe('knowledge-assistant');
   });
 
   it('put every block only in a zone it may stand in', () => {

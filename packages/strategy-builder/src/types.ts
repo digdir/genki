@@ -1,3 +1,5 @@
+import type { AskSection } from '@genai/definitions';
+
 export type JsonPatchOp =
   | { op: 'add' | 'replace' | 'test'; path: string; value: unknown }
   | { op: 'remove'; path: string }
@@ -231,6 +233,8 @@ export interface BuilderTurnInput {
   target: BuilderTarget;
   tenant: string;
   message: string;
+  /** The setup section the person asked about; a change must stay inside it. */
+  section?: AskSection;
   answers?: Record<string, string>;
   history?: ConversationEntry[];
   intent: BuilderIntent;

@@ -608,7 +608,19 @@ export const draftErrorLines = (
     : lines;
 };
 
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+// Ends early, and leaves no timer, when the signal aborts.
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done) => {
+    const stop = () => {
+      clearTimeout(timer);
+      done();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      done();
+    }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
 
 const StudioView = ({
   api,
@@ -814,7 +826,8 @@ const StudioView = ({
       );
       const signal = leaving.current.signal;
       for (let i = 0; preview.status === 'queued' && i < 120 && !signal.aborted; i++) {
-        await sleep(linePollMs);
+        await sleep(linePollMs, signal);
+        if (signal.aborted) break;
         preview = await api.linePreview(preview.id, signal);
       }
       if (signal.aborted) return;
@@ -830,11 +843,12 @@ const StudioView = ({
         color: 'danger',
       });
     } finally {
-      setListening((all) => {
-        const next = new Set(all);
-        next.delete(scene.n);
-        return next;
-      });
+      if (!leaving.current.signal.aborted)
+        setListening((all) => {
+          const next = new Set(all);
+          next.delete(scene.n);
+          return next;
+        });
     }
   };
   const saveLook = (change: Partial<DemoSpec> | 'no-music', reason: string) =>

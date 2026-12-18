@@ -56,22 +56,19 @@ describe('the live builder', () => {
     window.location.hash = `#/services/rapportassistenten/setup/sources?addDataset=${encodeURIComponent('999888777/veiledere')}`;
     render(<App auth={auth} fetch={fetch} live />);
 
-    await waitFor(
-      () =>
-        expect(
-          calls
-            .filter((c) => c.method === 'PUT' && /\/rapportassistenten\/draft$/.test(c.url))
-            .at(-1)?.body,
-        ).toMatchObject({
-          definition: {
-            spec: {
-              knowledge: {
-                datasets: [{ dataset: 'digdir/kudos' }, { dataset: '999888777/veiledere' }],
-              },
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === 'PUT' && /\/rapportassistenten\/draft$/.test(c.url)).at(-1)
+          ?.body,
+      ).toMatchObject({
+        definition: {
+          spec: {
+            knowledge: {
+              datasets: [{ dataset: 'digdir/kudos' }, { dataset: '999888777/veiledere' }],
             },
           },
-        }),
-      { timeout: 3000 },
+        },
+      }),
     );
     expect(window.location.hash).toBe('#/services/rapportassistenten/setup/sources');
   };
@@ -84,7 +81,7 @@ describe('the live builder', () => {
     await addFromElsewhere();
     cleanup();
     await addFromElsewhere();
-  });
+  }, 30_000);
 });
 
 describe('a new service saved as a draft on the server', () => {

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exampleServices, exampleTimeline, mockFetch } from '../mock';
+import { exampleLiveDatasets } from '../mock/datasets';
 import { expectAccessible, failingFetch, heldFetch, renderAt } from '../test-utils';
 import type { Overview, UsageReport, UsageTotals } from '../types';
 
@@ -103,6 +104,50 @@ describe('Oversikt', () => {
     expect(calls.some((url) => /datasets\/nettsider\/pipelines\/website\/execute$/.test(url))).toBe(
       true,
     );
+  });
+
+  it('a paused dataset whose last run failed offers no retry and is not on the follow-up list', async () => {
+    const nettsider = exampleLiveDatasets.find((d) => d.id === 'nettsider');
+    if (nettsider?.lastExecution?.status !== 'failed') throw new Error('the example changed');
+    await renderAt(
+      '#/overview',
+      replacing(
+        /\/overview$/,
+        calm,
+        withUsage(normalUsage, {
+          tasks: [],
+          features: { datasets: { datasets: [{ ...nettsider, state: 'paused' }] } },
+        }),
+      ),
+    );
+
+    expect(await screen.findByText(/Ingenting trenger deg nå. Sist sjekket kl./)).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Prøv igjen: Nettsidene til Testetaten' }),
+    ).toBeNull();
+  });
+
+  it('a paused dataset whose last run failed with skipped documents is not listed as partly read', async () => {
+    const nettsider = exampleLiveDatasets.find((d) => d.id === 'nettsider');
+    if (!nettsider?.lastExecution || nettsider.lastExecution.status !== 'failed')
+      throw new Error('the example changed');
+    const lastExecution = { ...nettsider.lastExecution, stored: 9, skipped: 3 };
+    await renderAt(
+      '#/overview',
+      replacing(
+        /\/overview$/,
+        calm,
+        withUsage(normalUsage, {
+          tasks: [],
+          features: {
+            datasets: { datasets: [{ ...nettsider, state: 'paused', lastExecution }] },
+          },
+        }),
+      ),
+    );
+
+    expect(await screen.findByText(/Ingenting trenger deg nå. Sist sjekket kl./)).toBeTruthy();
+    expect(screen.queryByText('Delvis')).toBeNull();
   });
 
   it('says the datasets could not be checked instead of that nothing needs you', async () => {

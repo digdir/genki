@@ -80,8 +80,8 @@ export const nbBuilder = defineNamespace({
   coverReadInContext: 'Lese utdraget i sammenheng med resten av dokumentet',
   coverCollectExcerpts: 'Samle utdrag og skrive med kildene for hånden',
 
-  templateKnowledgeAssistant: 'Kunnskapsassistenten',
-  templateKnowledgeAssistantNext: 'Kunnskapsassistenten, nytt utseende',
+  templateKnowledgeAssistant: 'Kunnskapsassistenten, forrige utseende',
+  templateKnowledgeAssistantNext: 'Kunnskapsassistenten',
   templateSourcesOnly: 'Bare kilder',
   templateApproachOnly: 'Bare fremgangsmåte',
   templateWithoutFilter: 'Uten filter',
@@ -186,8 +186,8 @@ export const enBuilder = {
   coverReadInContext: 'Read the excerpt in the context of the rest of the document',
   coverCollectExcerpts: 'Collect excerpts and write with the sources at hand',
 
-  templateKnowledgeAssistant: 'Knowledge assistant',
-  templateKnowledgeAssistantNext: 'Knowledge assistant, new look',
+  templateKnowledgeAssistant: 'Knowledge assistant, previous look',
+  templateKnowledgeAssistantNext: 'Knowledge assistant',
   templateSourcesOnly: 'Sources only',
   templateApproachOnly: 'Approach only',
   templateWithoutFilter: 'Without filter',

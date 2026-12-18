@@ -8,6 +8,7 @@ import { changeText, type ChangeNames } from '../services/setup-change-text';
 import type { DraftChange } from '../services/setup-diff';
 import { AdvancedV3 } from './AdvancedV3';
 import { AskPane } from './AskPane';
+import { askSectionOf, type AskSection } from './ask-section';
 import {
   ServiceV3Provider,
   type RailControls,
@@ -23,6 +24,7 @@ import {
 } from './Frame';
 import { AssistantLauncher, markLauncherIntroSeen } from './launcher';
 import { LogV3 } from './LogV3';
+import { nextStepOf, useNextStepLabel, useTried } from './next-step';
 import { OverviewV3 } from './OverviewV3';
 import { PublishV3 } from './PublishV3';
 import { gateName } from './quality-gates';
@@ -155,9 +157,11 @@ export const ServiceV3Page = ({
   const [highlighted, setHighlighted] = useState('');
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [askTopic, setAskTopic] = useState<string>();
+  const [askSection, setAskSection] = useState<AskSection>();
   const [askQuestion, setAskQuestion] = useState<string>();
   useEffect(() => () => clearTimeout(highlightTimer.current), []);
   const publishing = publish !== undefined;
+  const tried = useTried(base, !published && !publishing);
   useEffect(() => {
     if (publishing) setRailOpen(false);
   }, [publishing]);
@@ -166,8 +170,17 @@ export const ServiceV3Page = ({
     clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlighted(''), 1000);
   }, []);
+  const focusPane = useRef(false);
+  // Runs the focus effect also when the pane is already open on the same tab.
+  const [focusAsked, setFocusAsked] = useState(0);
+  const opener = useRef<Element | null>(null);
   const show = useCallback(
-    (next: RailPane) => {
+    (next: RailPane, { focus = false }: { focus?: boolean } = {}) => {
+      if (focus) {
+        focusPane.current = true;
+        opener.current = document.activeElement;
+        setFocusAsked((count) => count + 1);
+      }
       setRun(undefined);
       setPane(next);
       setOpen(true);
@@ -176,19 +189,28 @@ export const ServiceV3Page = ({
   );
   const launcher = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(open);
-  const openedByLauncher = useRef(false);
   useEffect(() => {
     if (open) markLauncherIntroSeen();
-    if (wasOpen.current && !open) launcher.current?.focus();
-    if (!wasOpen.current && open && openedByLauncher.current)
+    if (wasOpen.current && !open) {
+      const back = opener.current;
+      opener.current = null;
+      if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus();
+      else launcher.current?.focus();
+    }
+    if (open && focusPane.current)
       document
         .getElementById(`v3-rail-${routeId}`)
         ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
         ?.focus();
-    openedByLauncher.current = false;
+    focusPane.current = false;
     wasOpen.current = open;
-  }, [open, routeId]);
+  }, [open, pane, focusAsked, routeId]);
   const close = useCallback(() => setOpen(false), [setOpen]);
+  const clearAskTopic = useCallback(() => {
+    setAskTopic(undefined);
+    setAskSection(undefined);
+    setAskQuestion(undefined);
+  }, []);
   const startImprove = base.assistant.startImprove;
   const definitionRef = useRef(base.definition);
   definitionRef.current = base.definition;
@@ -199,8 +221,9 @@ export const ServiceV3Page = ({
       show,
       close,
       toggle: () => setOpen((now) => !now),
-      askAbout: (topic, question, improve) => {
+      askAbout: (section, topic, question, improve) => {
         setAskTopic(topic);
+        setAskSection(askSectionOf(section));
         setAskQuestion(improve ? undefined : question);
         show('ask');
         if (readOnly) return;
@@ -211,6 +234,8 @@ export const ServiceV3Page = ({
         setOpen(true);
       },
       askTopic,
+      askSection,
+      clearAskTopic,
       askQuestion,
       run,
       closeRun: () => setRun(undefined),
@@ -228,6 +253,8 @@ export const ServiceV3Page = ({
       startImprove,
       readOnly,
       askTopic,
+      askSection,
+      clearAskTopic,
       askQuestion,
       run,
       comparing,
@@ -277,12 +304,16 @@ export const ServiceV3Page = ({
           ? { text: t('v3Frame.statusNew'), tone: 'neutral' }
           : { text: t('v3Frame.statusPublished'), tone: 'published' };
   const value: ServiceV3Value = { ...base, tab, changeNames, rail, highlight, highlighted };
+  const publishHref =
+    canPublish && !readOnly ? `#${v3Path(routeId, 'setup', '/publish')}` : undefined;
+  const nextStep = nextStepOf({ published: published || publishing, tried, publishHref });
+  const nextLabel = useNextStepLabel();
   const main = publish ? (
     <PublishV3 setup={publish} />
   ) : tab === 'overview' ? (
     <OverviewV3 />
   ) : tab === 'setup' ? (
-    <SetupV3 />
+    <SetupV3 next={nextStep} />
   ) : tab === 'interface' ? (
     interfaceTab
   ) : tab === 'quality' ? (
@@ -292,8 +323,6 @@ export const ServiceV3Page = ({
   ) : (
     <AdvancedV3 legacy={legacyAdvanced} />
   );
-  const publishHref =
-    canPublish && !readOnly ? `#${v3Path(routeId, 'setup', '/publish')}` : undefined;
   const switchable = !isNew && base.inUse !== undefined;
   return (
     <ServiceV3Provider value={value}>
@@ -313,13 +342,11 @@ export const ServiceV3Page = ({
             }
             publishPrimary={changes.length > 0 || isNew}
             next={
-              published || publish
+              !nextStep
                 ? undefined
-                : tab === 'setup'
-                  ? { label: t('v3Frame.toInterface'), href: v3Href(routeId, 'interface', edition) }
-                  : publishHref
-                    ? { label: t('v3Frame.toPublish'), href: publishHref }
-                    : undefined
+                : nextStep.kind === 'try'
+                  ? { label: nextLabel(nextStep), onClick: () => show('try', { focus: true }) }
+                  : { label: nextLabel(nextStep), href: nextStep.href }
             }
             more={more}
             compact
@@ -369,8 +396,8 @@ export const ServiceV3Page = ({
         <AssistantLauncher
           ref={launcher}
           onOpen={() => {
-            openedByLauncher.current = true;
-            show('try');
+            clearAskTopic();
+            show('try', { focus: true });
           }}
         />
       ) : null}

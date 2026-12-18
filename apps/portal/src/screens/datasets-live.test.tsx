@@ -1254,6 +1254,165 @@ describe('live dataset tabs and polling', () => {
   });
 });
 
+describe('pausing a dataset (issue 1436)', () => {
+  const nettsiderView = () => {
+    const found = exampleLiveDatasets.find((d) => d.id === 'nettsider');
+    if (found?.lastExecution?.status !== 'failed') throw new Error('the example datasets changed');
+    return found;
+  };
+  const websitePipeline = (enabled?: boolean, id = 'website') => ({
+    id,
+    version: 2,
+    spec: {
+      name: 'Nettsidene til Testetaten',
+      source: {
+        kind: 'website' as const,
+        sitemap: 'https://testetaten.example.no/sitemap.xml',
+        include: [],
+        exclude: ['/sok', '/sok/**'],
+      },
+      schedule: 'daily' as const,
+      ...(enabled === undefined ? {} : { enabled }),
+    },
+  });
+  const paused = () =>
+    recorded({
+      datasets: [{ ...nettsiderView(), state: 'paused' }],
+      pipelines: { '999888777/nettsider': [websitePipeline(false)] },
+    });
+  const saveWith = (reason: string) => {
+    const bar = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    fireEvent.change(within(bar).getByLabelText('Begrunnelse'), { target: { value: reason } });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Lagre endringene' }));
+  };
+
+  it("turning ingestion off in the dataset settings saves enabled false in the pipeline's spec, with the reason", async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    const toggle = await screen.findByRole('switch', { name: 'Innlesing på' });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(toggle);
+    saveWith('Nettstedet bygges om');
+
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+    const put = calls.filter((c) => c.method === 'PUT').at(-1);
+    expect(put?.url).toMatch(/\/datasets\/nettsider\/pipelines\/website$/);
+    expect(put?.body).toMatchObject({ enabled: false, schedule: 'daily' });
+    expect(put?.reason).toBe('Nettstedet bygges om');
+  });
+
+  it('the settings save re-reads the pipeline and keeps a pause made after the form was opened', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}/source`, fetch);
+    await screen.findByRole('switch', { name: 'Innlesing på' });
+    const listUrl = calls.find((c) => c.method === 'GET' && c.url.endsWith('/pipelines'))?.url;
+    if (!listUrl) throw new Error('the settings read no pipelines');
+    const pausedElsewhere = await fetch(`${listUrl}/website`, {
+      method: 'PUT',
+      headers: {
+        'content-type': 'application/json',
+        'change-reason': 'Satt på pause et annet sted',
+      },
+      body: JSON.stringify(websitePipeline(false).spec),
+    });
+    expect(pausedElsewhere.status).toBe(200);
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Hver uke' }));
+    saveWith('Holder med en gang i uken');
+
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toMatchObject({
+      enabled: false,
+      schedule: 'weekly',
+    });
+  });
+
+  it('a paused dataset is shown as paused in the list, not by its last run', async () => {
+    const { fetch } = paused();
+    await renderLive('#/datasets', fetch);
+    const name = await screen.findByRole('link', { name: 'Nettsidene til Testetaten' });
+    const card = name.closest('article, li, .c4-card');
+    if (!card) throw new Error('the dataset is not on a card');
+    expect(within(card as HTMLElement).getByText('Satt på pause')).toBeTruthy();
+  });
+
+  it("a paused pipeline offers no run, and says why in the API's words, with a link to the switch", async () => {
+    const { calls, fetch } = paused();
+    await renderLive(`${nettsider}/ingestions`, fetch);
+    expect(await screen.findByText('Innlesingen er slått av.')).toBeTruthy();
+    const run = screen.getByRole('button', { name: 'Les inn på nytt' });
+    expect(run.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(run);
+    expect(calls.some((c) => c.url.endsWith('/execute'))).toBe(false);
+    expect(screen.getByText('Satt på pause')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /feilet/ })).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Slå den på under Innstillinger' }).getAttribute('href'),
+    ).toBe(`${nettsider}/source?til=innlesing`);
+
+    cleanup();
+    const katalog = paused();
+    await renderLive(nettsider, katalog.fetch);
+    const readNow = await screen.findByRole('button', { name: 'Les inn nå' });
+    expect(readNow.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(readNow);
+    expect(katalog.calls.some((c) => c.url.endsWith('/execute'))).toBe(false);
+    const why = document.getElementById(readNow.getAttribute('aria-describedby') ?? '');
+    expect(why?.textContent).toMatch(/^Innlesingen er slått av\./);
+    expect(
+      within(why as HTMLElement)
+        .getByRole('link', { name: 'Slå den på under Innstillinger' })
+        .getAttribute('href'),
+    ).toBe('#/datasets/nettsider/source?til=innlesing');
+  });
+
+  it('a pipeline the API says is unavailable without a reason starts no run either', async () => {
+    const { calls, fetch } = recorded({ datasets: [nettsiderView()] }, (url, method) =>
+      method === 'GET' && /\/datasets\/nettsider\/pipelines$/.test(url)
+        ? new Response(
+            JSON.stringify({
+              data: [{ ...websitePipeline(true), availability: { available: false } }],
+            }),
+            { headers: { 'content-type': 'application/json' } },
+          )
+        : undefined,
+    );
+    await renderLive(`${nettsider}/ingestions`, fetch);
+    const run = await screen.findByRole('button', { name: 'Les inn på nytt' });
+    await waitFor(() => expect(run.getAttribute('aria-disabled')).toBe('true'));
+    fireEvent.click(run);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls.some((c) => c.url.endsWith('/execute'))).toBe(false);
+  });
+
+  it('the link to the switch lands on the switch, not at the top of the settings', async () => {
+    const { fetch } = paused();
+    await renderLive(`${nettsider}/ingestions`, fetch);
+    fireEvent.click(await screen.findByRole('link', { name: 'Slå den på under Innstillinger' }));
+    const toggle = await screen.findByRole('switch', { name: 'Innlesing på' });
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
+  });
+
+  it("an upload dataset's settings offer no ingestion switch", async () => {
+    const { fetch } = recorded();
+    await renderLive(`${veiledere}/source`, fetch);
+    await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
+    await screen.findByRole('radio', { name: 'Hver natt' });
+    expect(screen.queryByRole('switch', { name: 'Innlesing på' })).toBeNull();
+  });
+
+  it('a dataset with more than one pipeline offers no ingestion switch', async () => {
+    const { fetch } = recorded({
+      pipelines: {
+        '999888777/nettsider': [websitePipeline(true), websitePipeline(true, 'website-to')],
+      },
+    });
+    await renderLive(`${nettsider}/source`, fetch);
+    await screen.findByRole('radio', { name: 'Hver natt' });
+    expect(screen.queryByRole('switch', { name: 'Innlesing på' })).toBeNull();
+  });
+});
+
 describe('live new dataset prerequisites', () => {
   const toReview = async () => {
     expect(

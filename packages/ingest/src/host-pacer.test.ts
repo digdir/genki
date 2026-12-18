@@ -131,6 +131,16 @@ describe('host pacer', () => {
     expect(gaps(times['www.example.no'])).toEqual([60_000]);
   });
 
+  it("a robots.txt group naming genki sets genki's Crawl-delay, in place of the group for every client", () => {
+    expect(crawlDelayOf('User-agent: genki\nCrawl-delay: 10\n')).toBe(10_000);
+    expect(
+      crawlDelayOf('User-agent: *\nCrawl-delay: 2\n\nUser-agent: Genki\nCrawl-delay: 10\n'),
+    ).toBe(10_000);
+    expect(crawlDelayOf('User-agent: genki\nAllow: /\n\nUser-agent: *\nCrawl-delay: 10\n')).toBe(
+      undefined,
+    );
+  });
+
   it('a host without robots.txt keeps one request a second', async () => {
     const { request, times } = clocked({ readRobots: async () => undefined });
     await Promise.all([1, 2, 3].map((page) => request(`https://www.example.no/${page}`)));

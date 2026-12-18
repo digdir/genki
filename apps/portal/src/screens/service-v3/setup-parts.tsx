@@ -180,7 +180,7 @@ export const SetupSection = ({
           data-size="sm"
           className="v3-setup-ask"
           aria-label={t('v3Setup.ask', { section: title })}
-          onClick={() => rail.askAbout(title, question, improve)}
+          onClick={() => rail.askAbout(id, title, question, improve)}
         >
           <Icon icon={ChatIcon} size={18} />
           {t('v3Setup.askShort')}

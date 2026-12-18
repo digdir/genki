@@ -13,6 +13,8 @@
 // - with one variant, no picker.
 import {
   answerCitations,
+  lastFootnote,
+  pairCitations,
   chatModeChoices,
   withFigureCitations,
   blockSpec,
@@ -1380,10 +1382,41 @@ export const useAssistant = ({
         : undefined,
     [activeAnswer, footnotes],
   );
-  const answered = turns.filter((t) => t.answer);
+  const answered = useMemo(() => namedTurns.filter((t) => t.answer), [namedTurns]);
   const shownIndex = Math.max(
     0,
     answered.findIndex((t) => t.id === active?.id),
+  );
+  // Every answer's sources, footnotes numbered on through the thread in the next look (#299).
+  const thread = useMemo(() => {
+    let before = 0;
+    return answered.map((turn) => {
+      const citations =
+        turn.answer && footnotes
+          ? withFigureCitations(
+              answerCitations(turn.answer.text, turn.answer.sources, turn.answer.markers),
+              turn.answer.figures,
+              turn.answer.sources,
+            )
+          : undefined;
+      const footnoteOffset = look === 'next' ? before : 0;
+      if (citations?.length)
+        before += lastFootnote(pairCitations(turn.answer?.sources ?? [], citations), {
+          documentFootnotes: true,
+          numberEachFootnote: true,
+        });
+      return {
+        id: turn.id,
+        question: turn.question,
+        sources: turn.answer?.sources,
+        citations,
+        footnoteOffset,
+      };
+    });
+  }, [answered, footnotes, look]);
+  const footnoteOffsets = useMemo(
+    () => new Map(thread.map((one) => [one.id, one.footnoteOffset] as const)),
+    [thread],
   );
 
   // The line under each title in «Dokumenter», where the profile says how to find it.
@@ -2541,6 +2574,8 @@ export const useAssistant = ({
     activeAnswer,
     citations,
     answered,
+    thread,
+    footnoteOffsets,
     shownIndex,
     sourceTarget,
     shownFootnote,

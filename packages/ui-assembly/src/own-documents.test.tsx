@@ -1,5 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import {
   fromTemplate,
   turnOn,
@@ -18,6 +27,7 @@ import {
   type Turn,
 } from './api.js';
 import { Assistant } from './Assistant.js';
+import { useAssistant } from './useAssistant.js';
 
 // «Dine dokumenter» in the hosted assistant (#1171): genki's kept documents, wired to OwnDocuments.
 
@@ -417,5 +427,39 @@ describe('«Dine dokumenter» in the hosted assistant', () => {
     await waitFor(() => expect(cited()).toContain('Notat'));
     expect(cited()).not.toContain('Notat.pdf');
     expect(cited()).toContain('Eget dokument');
+  });
+
+  it('names a cited own document by its file name in every answer of the thread Kilder lists, not only the shown one', async () => {
+    const turn = (id: string, at: number, cites: boolean): Turn => ({
+      id,
+      question: `Spørsmål ${id}`,
+      askedAt: at,
+      answer: {
+        text: cites ? 'Fristen er 1. mars [1].' : 'Ingenting nytt.',
+        status: 'complete',
+        created: at + 1,
+        sources: cites
+          ? [
+              {
+                title: 'Eget dokument',
+                documentId: `@kept::${keptId}`,
+                excerpts: [{ chunkId: `${keptId}#0`, text: 'Fristen er 1. mars.' }],
+              },
+            ]
+          : [],
+      },
+    });
+    const given = fakes({ stored: [turn('turn-1', 1, true), turn('turn-2', 3, false)] });
+    // Made once: the hook reads a new api or layout as a new setup.
+    const options = {
+      api: given.api,
+      keptDocuments: given.kept,
+      layout: withFilter(),
+      service: 'ka',
+      tenant: 'digdir',
+      openThread: 't-1',
+    };
+    const { result } = renderHook(() => useAssistant(options));
+    await waitFor(() => expect(result.current.thread[0]?.sources?.[0]?.title).toBe('Notat'));
   });
 });

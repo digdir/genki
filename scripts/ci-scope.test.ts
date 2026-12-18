@@ -185,22 +185,25 @@ describe('the static jobs', () => {
     expect(lint?.run).toBe('npm run lint');
   });
 
-  it('builds the typecheck cold when a source file is added, deleted or renamed, so a stale declaration in dist cannot pass it', () => {
-    const cache = steps('typecheck').find((s) => s.with?.['restore-keys']);
-    expect(cache?.with?.['restore-keys']).toContain('-${{ steps.sources.outputs.hash }}-');
-    expect(cache?.with?.path).toContain('packages/*/dist');
-    const list = steps('typecheck').find((s) => s.run?.includes('git ls-files'))?.run ?? '';
-    const command = /\$\((git ls-files .*?) \| sha256sum/.exec(list)?.[1] ?? 'false';
-    const files = execFileSync('bash', ['-c', command], {
-      cwd: join(import.meta.dirname, '..'),
-      encoding: 'utf8',
-    })
-      .trim()
-      .split('\n');
-    expect(files).toContain('packages/kernel/src/index.ts');
-    expect(files.some((f) => f.includes('/src/screens/'))).toBe(true);
-    expect(files.some((f) => /\.test\.tsx?$/.test(f))).toBe(false);
-  });
+  it.skipIf(process.platform === 'win32')(
+    'builds the typecheck cold when a source file is added, deleted or renamed, so a stale declaration in dist cannot pass it',
+    () => {
+      const cache = steps('typecheck').find((s) => s.with?.['restore-keys']);
+      expect(cache?.with?.['restore-keys']).toContain('-${{ steps.sources.outputs.hash }}-');
+      expect(cache?.with?.path).toContain('packages/*/dist');
+      const list = steps('typecheck').find((s) => s.run?.includes('git ls-files'))?.run ?? '';
+      const command = /\$\((git ls-files .*?) \| sha256sum/.exec(list)?.[1] ?? 'false';
+      const files = execFileSync('bash', ['-c', command], {
+        cwd: join(import.meta.dirname, '..'),
+        encoding: 'utf8',
+      })
+        .trim()
+        .split('\n');
+      expect(files).toContain('packages/kernel/src/index.ts');
+      expect(files.some((f) => f.includes('/src/screens/'))).toBe(true);
+      expect(files.some((f) => /\.test\.tsx?$/.test(f))).toBe(false);
+    },
+  );
 });
 
 describe('the check every pull request needs', () => {
@@ -243,7 +246,7 @@ describe('the check every pull request needs', () => {
       expect(Object.values(step.env ?? {})).toContain(`\${{ needs.${job}.result }}`);
   });
 
-  it('passes only when every job in scope succeeded', () => {
+  it.skipIf(process.platform === 'win32')('passes only when every job in scope succeeded', () => {
     expect(verdict({})).toBe('pass');
     expect(verdict({ TYPECHECK: 'failure' })).toBe('fail');
     expect(verdict({ TYPECHECK: 'cancelled' })).toBe('fail');

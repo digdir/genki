@@ -1,10 +1,11 @@
 import {
   Alert,
   Button,
-  Chip,
+  Fieldset,
   Heading,
   Link,
   Paragraph,
+  Radio,
   Table,
   TableBody,
   TableCell,
@@ -146,14 +147,21 @@ export const Questions = ({
 }) => {
   const t = useT();
   const id = useId();
-  const [chosen, setPicked] = useState<Record<string, string>>({});
+  const sent = Object.entries(entry.answers ?? {}).filter(([, a]) => a);
+  const freeText = (qid: string, a: string) =>
+    !entry.questions.find((q) => q.id === qid)?.options.includes(a);
+  const [chosen, setPicked] = useState<Record<string, string>>(() =>
+    Object.fromEntries(sent.map(([qid, a]) => [qid, freeText(qid, a) ? otherKey : a])),
+  );
+  const [other, setOther] = useState<Record<string, string>>(() =>
+    Object.fromEntries(sent.filter(([qid, a]) => freeText(qid, a))),
+  );
   const picked = Object.fromEntries(
     entry.questions.flatMap((q) => {
       const choice = chosen[q.id] ?? q.options.find((o) => keepAsIs.test(o.trim()));
       return choice ? [[q.id, choice]] : [];
     }),
   );
-  const [other, setOther] = useState<Record<string, string>>({});
   const done = !!entry.answered;
   const answers = Object.fromEntries(
     entry.questions.map((q) => [
@@ -174,25 +182,25 @@ export const Questions = ({
     <>
       <ol className="ax-questions">
         {entry.questions.map((q, i) => {
-          const label = `${id}-q${i}`;
+          const group = `${id}-q${i}`;
           return (
             <li key={q.id}>
-              <span id={label} className="ax-question-label">
-                {i + 1}. {q.label}
-              </span>
-              <div role="group" aria-labelledby={label} className="ax-chips">
+              <Fieldset data-size="sm">
+                <Fieldset.Legend>
+                  {i + 1}. {q.label}
+                </Fieldset.Legend>
                 {[...q.options, ...(q.allowOther ? [otherKey] : [])].map((o) => (
-                  <Chip.Button
+                  <Radio
                     key={o}
-                    data-size="sm"
-                    aria-pressed={picked[q.id] === o}
-                    aria-disabled={done || undefined}
-                    onClick={() => !done && setPicked((p) => ({ ...p, [q.id]: o }))}
-                  >
-                    {o === otherKey ? t('assistant.other') : o}
-                  </Chip.Button>
+                    name={group}
+                    value={o}
+                    label={o === otherKey ? t('assistant.other') : o}
+                    checked={picked[q.id] === o}
+                    disabled={done}
+                    onChange={() => setPicked((p) => ({ ...p, [q.id]: o }))}
+                  />
                 ))}
-              </div>
+              </Fieldset>
               {picked[q.id] === otherKey ? (
                 <Textfield
                   data-size="sm"

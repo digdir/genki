@@ -909,7 +909,7 @@ export const serviceTemplate = (tenant: string, models: ModelOption[] = exampleM
     spec: {
       purpose: 'Ny tjeneste',
       audience: ['employees'],
-      riskClass: 'limited',
+      riskClass: 'minimal',
       variants: [{ id: 'default', aliases: [], overrides: {} }],
       input: { accepts: ['text/plain'], ocr: false },
       output: { kind: 'answer', withSources: true },

@@ -22,13 +22,13 @@ const recipe = (id: string, origin: Recipe['origin'], needsChoice: boolean): Rec
 });
 
 describe('firstReadyRecipe', () => {
-  it('suggests the first shared recipe that starts without choices, then any that does, then the first', () => {
+  it('suggests the first shared recipe that starts without choices, then any that does, never one that needs a choice', () => {
     const ownReady = recipe('own-ready', 'own', false);
     const sharedChoice = recipe('shared-choice', 'shared', true);
     const sharedReady = recipe('shared-ready', 'shared', false);
     expect(firstReadyRecipe([ownReady, sharedChoice, sharedReady])).toBe(sharedReady);
     expect(firstReadyRecipe([sharedChoice, ownReady])).toBe(ownReady);
-    expect(firstReadyRecipe([sharedChoice])).toBe(sharedChoice);
+    expect(firstReadyRecipe([sharedChoice])).toBeUndefined();
     expect(firstReadyRecipe([])).toBeUndefined();
   });
 });

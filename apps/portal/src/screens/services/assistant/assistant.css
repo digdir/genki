@@ -36,17 +36,6 @@
   gap: 8px;
 }
 
-.ax-question-label {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.ax-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .ax-row {
   display: flex;
   flex-wrap: wrap;

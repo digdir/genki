@@ -54,23 +54,26 @@ describe('readLocalFile', () => {
     );
   });
 
-  it('refuses a file whose folder is swapped for a link out between checking and opening it', async () => {
-    const { root, outside } = await folders();
-    await mkdir(join(root, 'kode'));
-    await writeFile(join(root, 'kode', 'figur.js'), 'figur');
-    let calls = 0;
-    const arm = () => {
-      swap.at = async () => {
-        calls += 1;
-        if (calls < 2) return arm();
-        await rename(join(root, 'kode'), join(root, 'gammel'));
-        await symlink(outside, join(root, 'kode'));
+  it.skipIf(process.platform === 'win32')(
+    'refuses a file whose folder is swapped for a link out between checking and opening it',
+    async () => {
+      const { root, outside } = await folders();
+      await mkdir(join(root, 'kode'));
+      await writeFile(join(root, 'kode', 'figur.js'), 'figur');
+      let calls = 0;
+      const arm = () => {
+        swap.at = async () => {
+          calls += 1;
+          if (calls < 2) return arm();
+          await rename(join(root, 'kode'), join(root, 'gammel'));
+          await symlink(outside, join(root, 'kode'));
+        };
       };
-    };
-    arm();
+      arm();
 
-    await expect(readLocalFile('kode/figur.js', root, 1024, 'bundlePath', '1 KiB')).rejects.toThrow(
-      /changed while it was read/,
-    );
-  });
+      await expect(
+        readLocalFile('kode/figur.js', root, 1024, 'bundlePath', '1 KiB'),
+      ).rejects.toThrow(/changed while it was read/);
+    },
+  );
 });

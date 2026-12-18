@@ -30,6 +30,7 @@ const datasets = {
   statusFailed: 'Failed',
   statusRunning: 'Ingestion in progress',
   statusNotRead: 'Not ingested',
+  statusPaused: 'Paused',
   statusExternal: 'Shared, ingested outside the platform',
   sourceExternal: '{endpoint}, collection {collection}',
   lastExternal: 'Unknown, outside the platform',
@@ -268,6 +269,12 @@ const datasets = {
   scheduleLineWeekly:
     'The document collection is ingested again every week, on the night before Monday.',
   scheduleLineManual: 'The document collection is ingested only when someone asks for it.',
+  scheduleLinePaused:
+    'Ingestion is paused. The document collection is not ingested until ingestion is turned on again.',
+  ingestionOn: 'Ingestion on',
+  ingestionOnHelp:
+    'When off, the document collection is not ingested, neither on schedule nor when someone asks, and its documents stay. Turned on again, it is ingested at the next scheduled time.',
+  turnOnInSettings: 'Turn it on under Settings',
   scheduleLineUpload:
     'The document collection is ingested when someone asks for it, for example after you have uploaded files. On the knowledge server, once it has been ingested, uploaded files are ingested at once.',
   nextRunAt: 'Next ingestion: {when}.',

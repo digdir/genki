@@ -166,3 +166,26 @@ describe("a pipeline's chunking on the pipelines list (issue 1276)", () => {
     expect(locked.chunking.locked.filer).toMatch(/^oppdeling endres gjennom en ny generasjon/);
   });
 });
+
+describe('a paused pipeline on the pipelines list (issue 1436)', () => {
+  it("a paused pipeline's availability says it is turned off, in the language asked", async () => {
+    const { call, pipelines } = await boot();
+    await call(pipelines('annet'), { body: { id: 'av', ...upload, enabled: false } });
+    await call(pipelines('annet'), { body: { id: 'paa', ...upload } });
+    const listed = async (language?: string) =>
+      (
+        (await (await call(pipelines('annet'), language ? { language } : {})).json()) as {
+          data: { id: string; availability: { available: boolean; reason?: string } }[];
+        }
+      ).data;
+
+    expect((await listed('nb')).map((p) => [p.id, p.availability])).toEqual([
+      ['av', { available: false, reason: 'innlesingen er slått av' }],
+      ['paa', { available: true }],
+    ]);
+    expect((await listed())[0]?.availability).toEqual({
+      available: false,
+      reason: 'the pipeline is turned off',
+    });
+  });
+});

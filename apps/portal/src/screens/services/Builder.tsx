@@ -14,6 +14,7 @@ import {
 import { ApiError, type ApiClient } from '../../api';
 import type { AssistantProposal } from '../../api/assistant';
 import type { PublishInput } from '../../components/PublishSummary';
+import { useFlag } from '../../flags';
 import {
   assistantStates,
   assistantUserMessages,
@@ -120,7 +121,12 @@ import { useDraftChanges } from '../service/draft-events';
 import { SettingsSection } from '../service/SettingsSection';
 import { StrategyPanel } from '../service/StrategyPanel';
 import { problemErrors } from '../service/definition';
-import { describeProblem, publishDraft, type PublishProblem } from '../service/publish';
+import {
+  describeProblem,
+  needsDataset,
+  publishDraft,
+  type PublishProblem,
+} from '../service/publish';
 import { addDatasetParam } from '../datasets/model';
 import { LanguageInstructionTabs } from './LanguageInstructionTabs';
 import { isAssistantLayout, type AssistantLayout } from '@genai/ui-blocks/builder';
@@ -144,7 +150,7 @@ import { ServiceV3Page, type ServiceV3Base } from '../service-v3/ServiceV3Page';
 import { TestEditionMenu } from '../service-v3/Frame';
 import { catalogName, v3Changes } from '../service-v3/design-changes';
 import { isGateProblem, refusedGateIds } from '../service-v3/publish-refusal';
-import { v3Redirect, v3TabOf, type V3AdvancedItem } from '../service-v3/tabs';
+import { setupAnchor, v3Redirect, v3TabOf, type V3AdvancedItem } from '../service-v3/tabs';
 import { residencyNeed, ResidencyFixProvider, type ResidencyFix } from '../service-v3/residency';
 import { ResidencyRequirement } from '../service-v3/residency-requirement';
 import '../service/service.css';
@@ -199,6 +205,10 @@ const areaOfSection: Partial<Record<string, SetupArea>> = {
   guards: 'guards',
   start: 'channels',
 };
+
+/** Where a problem is fixed: a missing document collection under Kunnskap. */
+const problemArea = (p: { path: string; message: string }): SetupArea | undefined =>
+  needsDataset(p) ? 'sources' : areaOfPath(p.path);
 
 const areaOf = (detail: string | undefined): SetupArea | undefined =>
   detail && (setupAreas as string[]).includes(detail)
@@ -1045,7 +1055,9 @@ export const Builder = ({
   const improveSlot = <ImproveInstructions {...improveProps} />;
   const improveChip = readOnly ? null : <ImproveInstructions {...improveProps} look="chip" />;
   const riskSet = !!service.spec.riskClass;
-  const riskPassed = riskConfirmed && riskSet;
+  // Without the risk step, only the classes the API confirms need a confirmation.
+  const riskStep = useFlag('riskStep');
+  const riskPassed = riskSet && (riskStep ? riskConfirmed : !riskOpen);
 
   const [problems, setProblems] = useState<{
     errors: PublishProblem[];
@@ -1478,7 +1490,7 @@ export const Builder = ({
   const riskProblem = riskOpen && !riskChecked ? t('serviceDraft.missingRisk') : undefined;
   const areaProblems = new Map<SetupArea, string[]>();
   for (const p of live ? checkProblems : []) {
-    const area = areaOfPath(p.path);
+    const area = problemArea(p);
     if (area)
       areaProblems.set(area, [...(areaProblems.get(area) ?? []), describeProblem(p, t).message]);
   }
@@ -1735,7 +1747,7 @@ export const Builder = ({
 
   const formAreas: SetupArea[] = ['purpose', 'sources', 'input', 'result', 'model'];
   const leftFor = (p: { path: string; message: string }, key: string): Left => {
-    const area = areaOfPath(p.path);
+    const area = problemArea(p);
     const problem = describeProblem(p as PublishProblem, t);
     const where = area === 'risk' ? 'risk' : area === 'guards' ? 'guards' : undefined;
     return {
@@ -1749,9 +1761,13 @@ export const Builder = ({
       href:
         area && formAreas.includes(area)
           ? `#${servicePath(routeId, 'setup', `/${area}`)}`
-          : area && (advancedItems as readonly string[]).includes(area)
-            ? `#${servicePath(routeId, 'advanced', `/${area}`)}`
-            : `#${servicePath(routeId, 'setup', '/publish')}`,
+          : area === 'how'
+            ? `#${servicePath(routeId, 'setup', `/${setupAnchor('how')}`)}`
+            : area && (advancedItems as readonly string[]).includes(area)
+              ? `#${servicePath(routeId, 'advanced', `/${area}`)}`
+              : area === 'risk' && !riskStep
+                ? `#${servicePath(routeId, 'advanced', '/access')}`
+                : `#${servicePath(routeId, 'setup', '/publish')}`,
     };
   };
   const listed: Left[] = [
@@ -2009,6 +2025,9 @@ export const Builder = ({
           riskToConfirm && service.spec.riskClass
             ? t(riskLabelKey[service.spec.riskClass] ?? 'setup.riskLimited')
             : undefined,
+        ...(!riskStep && riskToConfirm
+          ? { confirmRisk: () => confirmRisk(service.spec.riskClass) }
+          : {}),
         firstPublish: !draftBar,
         onPublish: async (reason: string, stampRisk: boolean) => {
           try {

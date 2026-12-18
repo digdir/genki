@@ -2,6 +2,10 @@ import { defineNamespace } from '@genai/i18n';
 
 export const v3Ask = defineNamespace({
   topic: 'About: {topic}',
+  topicRemove: 'Remove the topic {topic}',
+  outsideTopic:
+    'The proposal changes something outside {topic}, so it cannot be applied from here.',
+  askWithoutTopic: 'Ask without a topic',
   intro: 'Ask about the service, or ask for a change. Nothing changes until you press Apply.',
   improve: 'Improve the instructions',
   instructions: 'Instructions',

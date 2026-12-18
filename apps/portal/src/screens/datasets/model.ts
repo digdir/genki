@@ -16,6 +16,9 @@ export const detailTabOf = (route: Route): DetailTab =>
 export const datasetTabPath = (id: string, tab: DetailTab, query = '') =>
   `/datasets/${encodeURIComponent(id)}/${tab}${query ? `?${query}` : ''}`;
 
+/** The query that opens Innstillinger on the ingestion switch (issue 1436). */
+export const toIngestionSwitch = 'til=innlesing';
+
 export type NewSource = 'web' | 'upload' | 'endpoint' | 'kudos';
 
 const newSources: readonly NewSource[] = ['web', 'upload', 'endpoint', 'kudos'];

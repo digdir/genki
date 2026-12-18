@@ -195,14 +195,114 @@ describe('Spør', () => {
       const box = within(pane).getByRole('textbox', { name: 'Spørsmål om tjenesten' });
       fireEvent.change(box, { target: { value: 'Hjelp meg med instruksjonene.' } });
       fireEvent.keyDown(box, { key: 'Enter' });
-      const keep = await within(await rail()).findByRole(
-        'button',
+      const keep = await within(await rail()).findByRole<HTMLInputElement>(
+        'radio',
         { name: 'Behold som nå' },
         { timeout: 10000 },
       );
-      expect(keep.getAttribute('aria-pressed')).toBe('true');
+      expect(keep.checked).toBe(true);
       fireEvent.click(within(await rail()).getByRole('button', { name: 'Send svarene' }));
       await waitFor(() => expect(turns.at(-1)?.answers).toEqual({ q1: 'Behold som nå' }));
+    },
+  );
+
+  it(
+    'shows the picked answer as the one checked radio in its question, and keeps the sent answers locked and shown after the pane reopens',
+    { timeout: 40000 },
+    async () => {
+      const turns: AssistantTurnRequest[] = [];
+      const asking = (): AssistantTurn => ({
+        turnId: 'trn_pick',
+        status: 'completed',
+        message: 'To spørsmål først.',
+        questions: [
+          {
+            id: 'q1',
+            label: 'Hvor kommer klagen inn?',
+            options: ['E-post', 'Skjema'],
+            allowOther: false,
+          },
+          {
+            id: 'q2',
+            label: 'Hva skal skje etterpå?',
+            options: ['Opprette sak', 'Svare direkte'],
+            allowOther: true,
+          },
+        ],
+        proposals: [],
+        usage: { tokens: 10, budgetLeftToday: 1000, dailyBudget: 2000 },
+      });
+      await renderLive('#/services/rapportassistenten/setup', {
+        features: {
+          flags: { tenant: {} },
+          playground: { runs: [] },
+          assistant: { turns, reply: asking },
+        },
+      });
+      const pane = await openAsk();
+      const box = within(pane).getByRole('textbox', { name: 'Spørsmål om tjenesten' });
+      fireEvent.change(box, { target: { value: 'Lag en klagetjeneste.' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      const first = await within(await rail()).findByRole(
+        'group',
+        { name: '1. Hvor kommer klagen inn?' },
+        { timeout: 10000 },
+      );
+      const second = within(await rail()).getByRole('group', {
+        name: '2. Hva skal skje etterpå?',
+      });
+      const radios = (group: HTMLElement) => within(group).getAllByRole<HTMLInputElement>('radio');
+      expect(radios(first).some((r) => r.checked)).toBe(false);
+
+      fireEvent.click(within(first).getByRole('radio', { name: 'Skjema' }));
+      fireEvent.click(within(first).getByRole('radio', { name: 'E-post' }));
+      expect(
+        radios(first)
+          .filter((r) => r.checked)
+          .map((r) => r.value),
+      ).toEqual(['E-post']);
+      expect(radios(second).some((r) => r.checked)).toBe(false);
+
+      fireEvent.click(within(second).getByRole('radio', { name: 'Opprette sak' }));
+      expect(
+        radios(first)
+          .filter((r) => r.checked)
+          .map((r) => r.value),
+      ).toEqual(['E-post']);
+      fireEvent.click(within(second).getByRole('radio', { name: 'Annet' }));
+      fireEvent.change(within(await rail()).getByRole('textbox', { name: 'Skriv eget svar' }), {
+        target: { value: 'Ringe tilbake' },
+      });
+      fireEvent.click(within(await rail()).getByRole('button', { name: 'Send svarene' }));
+      await waitFor(() =>
+        expect(turns.at(-1)?.answers).toEqual({ q1: 'E-post', q2: 'Ringe tilbake' }),
+      );
+      await waitFor(() =>
+        expect([...radios(first), ...radios(second)].every((r) => r.disabled)).toBe(true),
+      );
+
+      fireEvent.click(within(await rail()).getByRole('tab', { name: 'Prøv tjenesten' }));
+      const again = await openAsk();
+      const [firstAgain] = await within(again).findAllByRole(
+        'group',
+        { name: '1. Hvor kommer klagen inn?' },
+        { timeout: 10000 },
+      );
+      const [secondAgain] = within(again).getAllByRole('group', {
+        name: '2. Hva skal skje etterpå?',
+      });
+      const checked = (group: HTMLElement | undefined) =>
+        radios(group as HTMLElement)
+          .filter((r) => r.checked)
+          .map((r) => r.value);
+      expect(firstAgain).not.toBe(first);
+      expect(checked(firstAgain)).toEqual(['E-post']);
+      expect(checked(secondAgain)).toEqual(['__other']);
+      expect(
+        within(again).getAllByRole<HTMLInputElement>('textbox', { name: 'Skriv eget svar' })[0]
+          ?.value,
+      ).toBe('Ringe tilbake');
+      expect(radios(firstAgain as HTMLElement).every((r) => r.disabled)).toBe(true);
     },
   );
 
