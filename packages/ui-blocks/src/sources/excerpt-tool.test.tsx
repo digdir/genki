@@ -431,6 +431,45 @@ describe('the sources of the whole thread in Kilder (dev-kilder-hoyre-h1b)', () 
     expect(screen.getByText(/594,2 mill/)).toBeTruthy();
   });
 
+  it('opens the excerpt a figure cell’s mark asks for, not its document’s first, also after a step', () => {
+    const answered = {
+      question: 'Hva sier rapportene?',
+      sources: [r2021, r2022],
+      citations: [{ documentId: 'kudos::2022' }, { documentId: 'kudos::2021' }],
+    };
+    // The app keeps each request until the next, as the assembly does.
+    const cell = { documentId: 'kudos::2021', chunkId: 'kudos::2021-2' };
+    const Asked = ({ target }: { target: typeof cell }) => {
+      const [footnote, setFootnote] = useState<number | undefined>(1);
+      return (
+        <Sources
+          variant="tool"
+          title={false}
+          disclaimer={false}
+          sources={answered.sources}
+          citations={answered.citations}
+          answerStatus="complete"
+          thread={[answered]}
+          answerIndex={0}
+          answerCount={1}
+          onAnswerChange={() => {}}
+          footnote={footnote}
+          onFootnoteChange={setFootnote}
+          target={target}
+        />
+      );
+    };
+    const { rerender } = render(<Asked target={cell} />);
+    expect(screen.getByText('Utdrag 3 av 3')).toBeTruthy();
+    expect(screen.getByText(/internkontroll tar utgangspunkt/)).toBeTruthy();
+    // A step chooses the document's other excerpt; the cell's mark followed again wins over that choice.
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige utdrag' }));
+    expect(screen.getByText(/594,2 mill/)).toBeTruthy();
+    rerender(<Asked target={{ ...cell }} />);
+    expect(screen.getByText('Utdrag 3 av 3')).toBeTruthy();
+    expect(screen.getByText(/internkontroll tar utgangspunkt/)).toBeTruthy();
+  });
+
   it('shows a document the app asks for that the answer cites nowhere in the cards, not the list', () => {
     const asked = { question: 'Hva?', sources: [r2021, r2023], citations: cite('kudos::2021-1') };
     const one = [asked];

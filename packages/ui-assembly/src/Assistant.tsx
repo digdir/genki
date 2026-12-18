@@ -536,7 +536,8 @@ const AssistantLayout = ({
         a.setSelection({ ...a.selection, [event.field]: event.values });
       else if (event.name === 'open-page') window.location.assign(`/${event.page}`);
       else if (event.name === 'open-document' && turn) {
-        if (sourcesOn) a.showSources(turn.id, { index: event.index }, event.index);
+        // The source's index is no footnote: Kilder finds the source's first row by its index.
+        if (sourcesOn) a.showSources(turn.id, { index: event.index });
         else if (documentOn) a.openDocument(turn.id, { index: event.index }, 'answer');
       }
     },
