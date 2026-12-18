@@ -1,4 +1,4 @@
-import { Button, Skeleton, Tag, Textarea } from '@digdir/designsystemet-react';
+import { Button, Chip, Skeleton, Textarea } from '@digdir/designsystemet-react';
 import { ArrowUpIcon, SparklesIcon } from '@navikt/aksel-icons';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AssistantProposal } from '../../api/assistant';
@@ -13,6 +13,7 @@ import { useT } from '../../i18n';
 import { Questions } from '../services/assistant/cards';
 import { proposalKey, type TurnEntry } from '../services/assistant/useAssistant';
 import { instructionRows, proposalDiff, type ProposalRow } from './ask-diff';
+import { askSectionTexts, offTopic } from './ask-section';
 import { askDecisions, type AskDecision } from './ask-store';
 import { ProposalTrial, useProposalTrial } from './ask-trial';
 import { useServiceV3 } from './context';
@@ -71,6 +72,7 @@ const ProposalCard = ({
   note,
   failed,
   onUndone,
+  elsewhere,
 }: {
   title: string;
   rows: ProposalRow[];
@@ -83,6 +85,7 @@ const ProposalCard = ({
   note?: string | undefined;
   failed?: string | undefined;
   onUndone?: () => void;
+  elsewhere?: { label: string; ask: () => void } | undefined;
 }) => {
   const t = useT();
   const { definition, replace } = useServiceV3();
@@ -142,6 +145,11 @@ const ProposalCard = ({
               }}
             >
               {t('v3Ask.apply')}
+            </Button>
+          ) : null}
+          {elsewhere ? (
+            <Button variant="secondary" data-size="sm" onClick={elsewhere.ask}>
+              {elsewhere.label}
             </Button>
           ) : null}
           <Button variant="tertiary" data-size="sm" onClick={onDiscard}>
@@ -221,6 +229,7 @@ export const AskPane = () => {
         rail.askTopic ? `${t('v3Ask.topic', { topic: rail.askTopic })}\n\n${message}` : message,
         undefined,
         message,
+        rail.askSection,
       );
   };
 
@@ -232,8 +241,14 @@ export const AskPane = () => {
   const proposalCard = (entry: TurnEntry, proposal: AssistantProposal) => {
     const key = proposalKey(entry.id, proposal.id);
     const diff = proposalDiff(entry.draft, proposal, t, changeNames);
+    const section = entry.request.section;
+    const off = offTopic(section, entry.draft, proposal);
     const appliesHere =
-      !readOnly && proposal.validation.ok && (!!proposal.after || proposal.kind === 'interface');
+      !off &&
+      !readOnly &&
+      proposal.validation.ok &&
+      (!!proposal.after || proposal.kind === 'interface');
+    const elsewhere = off?.elsewhere;
     const title = diff?.labels.length
       ? t('v3Ask.proposalTitle', { what: diff.labels.join(', ') })
       : t('v3Ask.proposalTitle', { what: proposal.title });
@@ -244,7 +259,28 @@ export const AskPane = () => {
         rows={diff?.rows ?? []}
         decision={decisions[key]}
         canApply={appliesHere}
-        note={diff ? undefined : proposal.detail}
+        note={
+          off && section
+            ? t('v3Ask.outsideTopic', { topic: t(askSectionTexts[section].title) })
+            : diff
+              ? undefined
+              : proposal.detail
+        }
+        elsewhere={
+          off && !readOnly
+            ? elsewhere
+              ? {
+                  label: t('v3Setup.ask', { section: t(askSectionTexts[elsewhere].title) }),
+                  ask: () =>
+                    rail.askAbout(
+                      elsewhere,
+                      t(askSectionTexts[elsewhere].title),
+                      t(askSectionTexts[elsewhere].question),
+                    ),
+                }
+              : { label: t('v3Ask.askWithoutTopic'), ask: rail.clearAskTopic }
+            : undefined
+        }
         onApply={async () => {
           if (proposal.flows?.length) {
             setFlowFailed((f) => f.filter((k) => k !== key));
@@ -267,7 +303,7 @@ export const AskPane = () => {
         failed={flowFailed.includes(key) ? t('assistant.flowPublishFailed') : undefined}
         trial={{
           id: key,
-          question: readOnly ? undefined : tryQuestion,
+          question: readOnly || off ? undefined : tryQuestion,
           proposed: proposal.after ? asServiceDefinition(proposal.after) : undefined,
         }}
       />
@@ -362,9 +398,14 @@ export const AskPane = () => {
         >
           {rail.askTopic ? (
             <div className="v3-ask-topic">
-              <Tag data-size="sm" data-color="info">
+              <Chip.Removable
+                data-size="sm"
+                data-color="info"
+                aria-label={t('v3Ask.topicRemove', { topic: rail.askTopic })}
+                onClick={rail.clearAskTopic}
+              >
                 {t('v3Ask.topic', { topic: rail.askTopic })}
-              </Tag>
+              </Chip.Removable>
             </div>
           ) : null}
           <Textarea
