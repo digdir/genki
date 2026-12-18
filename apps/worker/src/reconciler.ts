@@ -10,6 +10,10 @@ import { queuedRunRules } from './knowledge-jobs.js';
 export const failureBudgetMessage = (failed: number) =>
   `${failed} documents failed, which reached the pipeline's failure budget; the run stopped and keeps the documents it replaced`;
 
+/** A run stopped because its website refused every request in a row (`HostBlocked`). */
+export const hostBlockedMessage =
+  'the website refused many requests in a row (HTTP 403 or 429), so the run stopped and keeps the documents it saved; run it again once the site lets genki in';
+
 export const listingFailedMessage =
   'listing the source failed after its retries; send the run back once the source answers';
 
@@ -93,6 +97,8 @@ const outcomeOf = (
       error: failureBudgetMessage(failedDocuments),
       report: { failedDocuments },
     };
+  if (run.cancelledBy === 'host-blocked')
+    return { status: 'cancelled', error: hostBlockedMessage, report: { failedDocuments } };
   if (run.cancelRequestedAt) return { status: 'cancelled' };
   return dead['knowledge.ingest']
     ? {

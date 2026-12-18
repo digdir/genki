@@ -14,6 +14,7 @@ import {
   doclingParts,
   failedStep,
   FileUnreachable,
+  HostBlocked,
   knowledgeListingOf,
   onePage,
   pipelineSpec,
@@ -1080,6 +1081,23 @@ describe('stored conversions', () => {
     await expect(
       handler(s.work.knowledge, 'knowledge.convert')(job('knowledge.convert', sent[0]?.data ?? {})),
     ).rejects.toThrow(/failed: TypeError ← ECONNRESET$/);
+    expect(await stored(await sha(pdf))).toEqual([]);
+  }, 60_000);
+
+  it('a convert job whose website blocks it ends without a retry and stops its run', async () => {
+    await clearConvertJobs();
+    const s = await scenario({
+      fetchError: () => new HostBlocked('www.example.no', 403, 10, 'challenge'),
+    });
+    const pdf = reportOf('blokkert');
+    await s.file('blokkert.pdf', pdf);
+    const { run, sent } = await ingest(s);
+
+    await handler(
+      s.work.knowledge,
+      'knowledge.convert',
+    )(job('knowledge.convert', sent[0]?.data ?? {}));
+    expect(await runRecords.find(run)).toMatchObject({ cancelledBy: 'host-blocked' });
     expect(await stored(await sha(pdf))).toEqual([]);
   }, 60_000);
 

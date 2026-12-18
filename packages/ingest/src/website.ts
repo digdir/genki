@@ -171,6 +171,10 @@ const validatedFetchTarget = async (url: string, policy: FetchPolicy, resolve: H
 export const validateFetchUrl = async (url: string, policy: FetchPolicy, resolve: HostResolver) =>
   (await validatedFetchTarget(url, policy, resolve)).parsed;
 
+/** A `cf-mitigated` value fit for a log line: a short word, or `other`. */
+const mitigationOf = (value: string | null) =>
+  value === null ? undefined : /^[A-Za-z0-9_-]{1,32}$/.test(value) ? value : 'other';
+
 export class HttpStatusError extends Error {
   override readonly name = 'HttpStatusError';
   constructor(
@@ -178,6 +182,8 @@ export class HttpStatusError extends Error {
     message: string,
     /** The response's `Retry-After`, for a caller that waits it out. */
     readonly retryAfter?: string,
+    /** A 403's `cf-mitigated` header, such as `challenge`: whether Cloudflare refused it. */
+    readonly mitigated?: string,
   ) {
     super(message);
   }
@@ -187,7 +193,7 @@ export class HttpStatusError extends Error {
 export interface WebPace {
   /** Waits this hop's turn at its host. */
   turn(url: string, web: GuardedFetchOptions): Promise<void>;
-  /** Holds the host after a 429 or 503 and returns the time held in all, or throws the refusal. */
+  /** Counts a 403, 429 or 503 and holds the host; returns the time held, or throws the refusal or a block. */
   refused(url: string, refusal: HttpStatusError, heldMs: number): number;
   served(url: string): void;
 }
@@ -311,16 +317,26 @@ export const guardedFetchStream = async (
       }
       if (!response.ok) {
         await response.body?.cancel();
+        const mitigated =
+          response.status === 403 ? mitigationOf(response.headers.get('cf-mitigated')) : undefined;
         const refusal = new HttpStatusError(
           response.status,
           `Website answered HTTP ${response.status} for ${current}`,
           response.headers.get('retry-after') ?? undefined,
+          mitigated,
         );
-        if (!options.pace || (refusal.status !== 429 && refusal.status !== 503)) throw refusal;
-        // The same hop again once its host's hold is over; it does not count as a redirect.
-        heldMs = options.pace.refused(current, refusal, heldMs);
-        redirects -= 1;
-        continue;
+        if (!options.pace) throw refusal;
+        if (refusal.status === 429 || refusal.status === 503) {
+          // The same hop again once its host's hold is over; it does not count as a redirect.
+          heldMs = options.pace.refused(current, refusal, heldMs);
+          redirects -= 1;
+          continue;
+        }
+        // A 403 is counted toward a block, which throws, but the page itself is not asked again.
+        if (refusal.status === 403) options.pace.refused(current, refusal, heldMs);
+        // Any other answer, such as a 404, is the host answering: a run of refusals ends.
+        else options.pace.served(current);
+        throw refusal;
       }
       options.pace?.served(current);
       const reader = response.body?.getReader();

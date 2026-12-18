@@ -121,6 +121,7 @@ const definerFunctions = [
   'start_replacement_job_ingestion_execution(text, text, text)',
   'report_job_ingestion_execution(text, jsonb, boolean)',
   'stop_job_ingestion_execution_at_budget(text, text)',
+  'stop_blocked_job_ingestion_execution(text, text)',
   'find_api_key_policy(text)',
   'store_usage_bucket(text, timestamptz, boolean, jsonb)',
   'usage_open_starts(text)',
@@ -1356,6 +1357,15 @@ const migrations: string[] = [
      as $$ begin
        perform require_platform_access();
        update ingestion_executions set cancel_requested_at = p_at, cancelled_by = 'failure-budget'
+        where id = p_id and runs_as_jobs and status = 'running' and cancel_requested_at is null;
+     end $$`,
+  // A run whose website blocked it is cancelled and keeps what it saved (`HostBlocked`).
+  `create or replace function stop_blocked_job_ingestion_execution(p_id text, p_at text)
+     returns void
+     language plpgsql volatile security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       update ingestion_executions set cancel_requested_at = p_at, cancelled_by = 'host-blocked'
         where id = p_id and runs_as_jobs and status = 'running' and cancel_requested_at is null;
      end $$`,
   `create or replace function start_queued_job_ingestion_execution(

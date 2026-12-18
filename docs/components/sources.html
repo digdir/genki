@@ -1328,6 +1328,16 @@
                 no User-Agent then. Every request through the website guard now names genki, and a
                 robots.txt group for <code>genki</code> sets its Crawl-delay (#1307).
               </li>
+              <li>
+                The User-Agent alone did not help: a fill on 18 December saved about 9,546 notes and
+                then got <code>403</code> on 6,792 requests in a row, retrying every note until a
+                tidy-up ended the run two hours later. Every request to www.regjeringen.no now waits
+                four seconds, a <code>403</code> counts as the host's refusal like a
+                <code>429</code>, and ten of them in a row from one host stop the run: it ends
+                cancelled, keeps the notes it saved, and the worker asks that host nothing for 30
+                minutes. The log names the host, the status and Cloudflare's
+                <code>cf-mitigated</code> header, never the page.
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
@@ -1354,11 +1364,6 @@
               <li>
                 A Stortinget excerpt opens its innstilling's page at the top, not at the cited
                 section. Should it open there too, as the EU acts wait to (#1322)?
-              </li>
-              <li>
-                A fill whose host refuses every page runs on until its failure budget ends it: the
-                EØS notes' fill on 11 December made 25,821 requests that all got <code>403</code>.
-                Should a fill stop early when a host refuses every page (#1307)?
               </li>
             </ul>
           </div>

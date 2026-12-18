@@ -12,6 +12,7 @@ import {
   doclingKey,
   failedStep,
   FileUnreachable,
+  hostBlockedOf,
   htmlParts,
   isPartsStrategy,
   indexRecord,
@@ -1035,6 +1036,9 @@ export const knowledgeWork = (
    * A `DoclingFailed` adds its detail, which is fixed text and Docling's categories (issue 951).
    */
   const convertError = (record: string, error: unknown) => {
+    // A blocked website stops the run (`admittedConversion`), so the block is passed on as it is.
+    const blocked = hostBlockedOf(error);
+    if (blocked) return blocked;
     const code = causeCodes(error);
     const detail = doclingDetailOf(error);
     // The code and detail go on the error too, so the failed-job log can name them (issue 532).
