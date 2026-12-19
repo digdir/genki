@@ -141,6 +141,7 @@ describe('Avansert', () => {
     expect(links).toEqual([
       'Teknikk',
       'Instruksjoner',
+      'Samtale',
       'Verktøy',
       'Varianter',
       'Minne',

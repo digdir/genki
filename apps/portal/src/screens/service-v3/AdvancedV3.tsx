@@ -29,6 +29,7 @@ import { ExamplesEditor, MemoryItem } from './advanced-items';
 const itemLabels: Record<V3MenuItem, PlainKey> = {
   how: 'v3Advanced.itemHow',
   instructions: 'v3Advanced.itemInstructions',
+  chat: 'v3Advanced.itemChat',
   tools: 'v3Advanced.itemTools',
   variants: 'v3Advanced.itemVariants',
   memory: 'v3Advanced.itemMemory',
@@ -42,6 +43,7 @@ const itemLabels: Record<V3MenuItem, PlainKey> = {
 
 const itemLeads: Partial<Record<V3MenuItem, PlainKey>> = {
   instructions: 'v3Advanced.leadInstructions',
+  chat: 'v3Advanced.leadChat',
   tools: 'v3Advanced.leadTools',
   variants: 'v3Advanced.leadVariants',
   memory: 'v3Advanced.leadMemory',

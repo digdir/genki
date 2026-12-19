@@ -43,8 +43,10 @@ export const blocksUi = {
     keptNotSearched:
       "Users' own documents and Documents in projects: Off. This technique does not search, so it cannot search documents the person has kept.",
     projectsNeedDocuments:
-      'The projects get «Own documents» when «Documents in projects» is on under Options for Chat.',
+      'The projects get «Own documents» when «Documents in projects» is on under Advanced, Conversation.',
     keptNoSearch: 'Not possible: this technique does not search.',
+    chatOptionsMoved: 'The options for Chat are under Advanced, Conversation.',
+    chatOff: 'Chat is turned off under Design. Turn it on there to choose what the conversation has.',
     optionsFor: 'Options for {block}',
     templatesIntro:
       'A structure is a ready-made placement of the design elements in the areas. Picking one replaces the layout you have now.',

@@ -132,6 +132,7 @@ import { LanguageInstructionTabs } from './LanguageInstructionTabs';
 import { isAssistantLayout, type AssistantLayout } from '@genai/ui-blocks/builder';
 import { type Left } from './FirstPublish';
 import { InterfaceTab } from './blocks/InterfaceTab';
+import { ChatOptions } from './blocks/ChatOptions';
 import type { KeptDocumentsChange } from './blocks/BlocksPanel';
 import type { PinActions } from './blocks/FromDesign';
 import { draftLayoutOf, shownLayoutOf, withPinsOf } from './blocks/layoutStore';
@@ -1658,6 +1659,7 @@ export const Builder = ({
         published={!isNew}
         readOnly={readOnly}
         inUse={showsInUse}
+        chatOptionsHref={`#${servicePath(routeId, 'advanced', '/chat')}`}
         previewAddress={(host) =>
           showsInUse && host
             ? t('v3Frame.previewInUse', { address: host })
@@ -1921,6 +1923,15 @@ export const Builder = ({
         {setup(setupSections, 'risk')}
         {setup(setupSections, 'guards')}
       </>
+    ) : item === 'chat' ? (
+      <ChatOptions
+        api={api}
+        definition={definition}
+        onLayout={writeLayout}
+        onConversationFiles={writeConversationFiles}
+        onKeptDocuments={writeKeptDocuments}
+        readOnly={readOnly}
+      />
     ) : item === 'config' ? (
       <YamlTab api={api} generated={yaml} onApply={(d) => replaceWith(asServiceDefinition(d))} />
     ) : (

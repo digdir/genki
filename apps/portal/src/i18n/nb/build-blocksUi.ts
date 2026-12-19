@@ -42,8 +42,10 @@ export const blocksUi = {
     keptNotSearched:
       'Brukernes egne dokumenter og Dokumenter i prosjekter: Av. Teknikken søker ikke, så den kan ikke søke i dokumenter personen har lagret.',
     projectsNeedDocuments:
-      'Prosjektene får «Egne dokumenter» når «Dokumenter i prosjekter» er på under Valg for Samtale.',
+      'Prosjektene får «Egne dokumenter» når «Dokumenter i prosjekter» er på under Avansert, Samtale.',
     keptNoSearch: 'Ikke mulig: teknikken søker ikke.',
+    chatOptionsMoved: 'Valgene for Samtale ligger under Avansert, Samtale.',
+    chatOff: 'Samtale er slått av under Utforming. Slå den på der for å velge hva samtalen skal ha.',
     optionsFor: 'Valg for {block}',
     templatesIntro:
       'En struktur er en ferdig plassering av designelementene i feltene. Velger du en, erstatter den oppsettet du har nå.',

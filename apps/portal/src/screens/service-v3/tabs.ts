@@ -37,6 +37,7 @@ export const v3TabLabels: Record<V3Tab, PlainKey> = {
 export const v3AdvancedItems = [
   'how',
   'instructions',
+  'chat',
   'tools',
   'variants',
   'memory',
