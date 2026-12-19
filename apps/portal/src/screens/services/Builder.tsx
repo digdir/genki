@@ -132,6 +132,7 @@ import { LanguageInstructionTabs } from './LanguageInstructionTabs';
 import { isAssistantLayout, type AssistantLayout } from '@genai/ui-blocks/builder';
 import { type Left } from './FirstPublish';
 import { InterfaceTab } from './blocks/InterfaceTab';
+import { BlockSettings } from './blocks/BlockSettings';
 import type { KeptDocumentsChange } from './blocks/BlocksPanel';
 import type { PinActions } from './blocks/FromDesign';
 import { draftLayoutOf, shownLayoutOf, withPinsOf } from './blocks/layoutStore';
@@ -150,7 +151,14 @@ import { ServiceV3Page, type ServiceV3Base } from '../service-v3/ServiceV3Page';
 import { TestEditionMenu } from '../service-v3/Frame';
 import { catalogName, v3Changes } from '../service-v3/design-changes';
 import { isGateProblem, refusedGateIds } from '../service-v3/publish-refusal';
-import { setupAnchor, v3Redirect, v3TabOf, type V3AdvancedItem } from '../service-v3/tabs';
+import {
+  isV3BlockItem,
+  setupAnchor,
+  v3Href,
+  v3Redirect,
+  v3TabOf,
+  type V3AdvancedItem,
+} from '../service-v3/tabs';
 import { residencyNeed, ResidencyFixProvider, type ResidencyFix } from '../service-v3/residency';
 import { ResidencyRequirement } from '../service-v3/residency-requirement';
 import '../service/service.css';
@@ -1658,6 +1666,7 @@ export const Builder = ({
         published={!isNew}
         readOnly={readOnly}
         inUse={showsInUse}
+        optionsHref={(block) => v3Href(routeId, 'advanced', edition, `/${block}`)}
         previewAddress={(host) =>
           showsInUse && host
             ? t('v3Frame.previewInUse', { address: host })
@@ -1921,6 +1930,16 @@ export const Builder = ({
         {setup(setupSections, 'risk')}
         {setup(setupSections, 'guards')}
       </>
+    ) : isV3BlockItem(item) ? (
+      <BlockSettings
+        id={item}
+        api={api}
+        definition={definition}
+        onLayout={writeLayout}
+        onConversationFiles={writeConversationFiles}
+        onKeptDocuments={writeKeptDocuments}
+        readOnly={readOnly}
+      />
     ) : item === 'config' ? (
       <YamlTab api={api} generated={yaml} onApply={(d) => replaceWith(asServiceDefinition(d))} />
     ) : (

@@ -218,7 +218,7 @@ export const blockCatalogue: readonly BlockSpec[] = [
     needs: ['service:steps'],
     covers: ['see-how-answered'],
     options: [
-      { id: 'level', kind: 'choice', choices: ['standard', 'detailed'], default: 'standard' },
+      { id: 'level', kind: 'choice', choices: ['standard', 'detailed'], default: 'detailed' },
     ],
     status: 'built',
   },
