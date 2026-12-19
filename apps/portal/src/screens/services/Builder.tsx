@@ -151,7 +151,7 @@ import { ServiceV3Page, type ServiceV3Base } from '../service-v3/ServiceV3Page';
 import { TestEditionMenu } from '../service-v3/Frame';
 import { catalogName, v3Changes } from '../service-v3/design-changes';
 import { isGateProblem, refusedGateIds } from '../service-v3/publish-refusal';
-import { setupAnchor, v3Redirect, v3TabOf, type V3AdvancedItem } from '../service-v3/tabs';
+import { setupAnchor, v3Href, v3Redirect, v3TabOf, type V3AdvancedItem } from '../service-v3/tabs';
 import { residencyNeed, ResidencyFixProvider, type ResidencyFix } from '../service-v3/residency';
 import { ResidencyRequirement } from '../service-v3/residency-requirement';
 import '../service/service.css';
@@ -1659,7 +1659,7 @@ export const Builder = ({
         published={!isNew}
         readOnly={readOnly}
         inUse={showsInUse}
-        chatOptionsHref={`#${servicePath(routeId, 'advanced', '/chat')}`}
+        chatOptionsHref={v3Href(routeId, 'advanced', edition, '/chat')}
         previewAddress={(host) =>
           showsInUse && host
             ? t('v3Frame.previewInUse', { address: host })
