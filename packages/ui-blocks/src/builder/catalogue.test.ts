@@ -215,7 +215,7 @@ describe('the block catalogue', () => {
       level: {
         type: 'string',
         enum: ['standard', 'detailed'],
-        default: 'standard',
+        default: 'detailed',
         'x-label': 'builder.approachLevel',
         'x-widget': 'radio',
       },

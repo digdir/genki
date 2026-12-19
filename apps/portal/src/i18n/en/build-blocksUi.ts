@@ -45,8 +45,8 @@ export const blocksUi = {
     projectsNeedDocuments:
       'The projects get «Own documents» when «Documents in projects» is on under Advanced, Conversation.',
     keptNoSearch: 'Not possible: this technique does not search.',
-    chatOptionsMoved: 'The options for Chat are under Advanced, Conversation.',
-    chatOff: 'Chat is turned off under Design. Turn it on there to choose what the conversation has.',
+    optionsMoved: 'The options for {block} are under Advanced, {block}.',
+    blockOff: '{block} is turned off under Design. Turn it on there to choose this.',
     optionsFor: 'Options for {block}',
     templatesIntro:
       'A structure is a ready-made placement of the design elements in the areas. Picking one replaces the layout you have now.',

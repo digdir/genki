@@ -8,8 +8,8 @@ export const v3Advanced = defineNamespace({
   instructionsRemote: 'The agent has its own instructions. The service has no texts per language.',
   leadInstructions:
     'Texts for each language the service answers in. Only needed when a language needs something other than the instructions on Setup.',
-  itemChat: 'Conversation',
-  leadChat: 'The options for the question field and the conversation. Conversation is turned on and off under Design.',
+  leadBlock:
+    'The options for {block}. The design element is placed and turned on and off under Design.',
   itemTools: 'Tools',
   itemVariants: 'Variants',
   itemMemory: 'Memory',

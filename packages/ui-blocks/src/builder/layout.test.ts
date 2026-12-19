@@ -182,15 +182,15 @@ describe('Approach in both its zones', () => {
 
   it('keeps one set of options for Approach in both its zones, alike in each', () => {
     const both = moveTo(
-      withSetting(turnOn(empty, 'approach'), 'approach', 'level', 'detailed'),
+      withSetting(turnOn(empty, 'approach'), 'approach', 'level', 'standard'),
       'approach',
       'both',
     );
     expect(both.layout.zones.main).toEqual([
-      { block: 'approach', settings: { level: 'detailed' } },
+      { block: 'approach', settings: { level: 'standard' } },
     ]);
     expect(both.layout.zones.secondary).toEqual(both.layout.zones.main);
-    const back = withSetting(both, 'approach', 'level', 'standard');
+    const back = withSetting(both, 'approach', 'level', 'detailed');
     expect(back.layout.zones.main).toEqual([{ block: 'approach' }]);
     expect(back.layout.zones.secondary).toEqual([{ block: 'approach' }]);
   });

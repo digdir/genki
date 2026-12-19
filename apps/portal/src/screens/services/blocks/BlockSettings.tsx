@@ -5,22 +5,29 @@ import {
   fromTemplate,
   zonesOf,
   type AssistantLayout,
+  type BlockId,
   type BuilderState,
 } from '@genai/ui-blocks/builder';
 import { useMemo } from 'react';
 import type { ApiClient } from '../../../api';
 import { useFlag } from '../../../flags';
 import { useT } from '../../../i18n';
-import { BlockOptionsFields, conversationFilesOf, type KeptDocumentsChange } from './BlocksPanel';
+import {
+  blockLabel,
+  BlockOptionsFields,
+  conversationFilesOf,
+  type KeptDocumentsChange,
+} from './BlocksPanel';
 import { draftChannels } from './channels';
 import { useDatasetFilters } from './datasetFilters';
 import { draftLayoutOf, draftStart, startTemplate, storedLayout } from './layoutStore';
 
 /**
- * Samtale's options on the service page's Avansert: the same switches «Valg for Samtale» held in
- * Utforming, written into the draft's layout and definition as there.
+ * A design element's options on the service page's Avansert, which «Valg for …» held under its
+ * switch in Utforming, written into the draft's layout (and for Samtale its definition) as there.
  */
-export const ChatOptions = ({
+export const BlockSettings = ({
+  id,
   api,
   definition,
   onLayout,
@@ -28,6 +35,7 @@ export const ChatOptions = ({
   onKeptDocuments,
   readOnly = false,
 }: {
+  id: BlockId;
   api: ApiClient | undefined;
   /** The draft as the playground runs it. */
   definition: Record<string, unknown>;
@@ -58,10 +66,10 @@ export const ChatOptions = ({
   const state: BuilderState = start
     ? { layout: start.layout, chosen: {}, ...(start.held ? { held: start.held } : {}) }
     : fromTemplate(startTemplate);
-  if (zonesOf(state.layout, 'chat').length === 0)
+  if (zonesOf(state.layout, id).length === 0)
     return (
       <Paragraph data-size="sm" className="meta">
-        {t('builderBlocks.chatOff')}
+        {t('builderBlocks.blockOff', { block: t(blockLabel(id)) })}
       </Paragraph>
     );
   return (
@@ -69,7 +77,7 @@ export const ChatOptions = ({
       <BlockOptionsFields
         // Drawn again when the draft changes elsewhere, such as in Utforming or a reload.
         key={JSON.stringify(state.layout)}
-        id="chat"
+        id={id}
         state={state}
         facts={facts}
         disabled={readOnly}

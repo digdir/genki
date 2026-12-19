@@ -44,8 +44,8 @@ export const blocksUi = {
     projectsNeedDocuments:
       'Prosjektene får «Egne dokumenter» når «Dokumenter i prosjekter» er på under Avansert, Samtale.',
     keptNoSearch: 'Ikke mulig: teknikken søker ikke.',
-    chatOptionsMoved: 'Valgene for Samtale ligger under Avansert, Samtale.',
-    chatOff: 'Samtale er slått av under Utforming. Slå den på der for å velge hva samtalen skal ha.',
+    optionsMoved: 'Valgene for {block} ligger under Avansert, {block}.',
+    blockOff: '{block} er slått av under Utforming. Slå det på der for å velge dette.',
     optionsFor: 'Valg for {block}',
     templatesIntro:
       'En struktur er en ferdig plassering av designelementene i feltene. Velger du en, erstatter den oppsettet du har nå.',

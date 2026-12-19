@@ -249,50 +249,50 @@ export const BlockOptionsFields = ({
   });
   return (
     <>
-        {offered.length ? (
-          <SchemaForm
-            schema={wordedSchema(id, t)}
-            value={value as Value}
-            only={offered.map((o) => o.id)}
-            summary={false}
-            disabled={disabled}
-            idPrefix={`blocks-${id}`}
-            onChange={(next) =>
-              onChange(
-                offered.reduce(
-                  (s, o) =>
-                    next[o.id] === undefined || next[o.id] === value[o.id]
-                      ? s
-                      : withSetting(s, id, o.id, next[o.id] as boolean | string),
-                  state,
-                ),
-              )
-            }
-          />
-        ) : null}
-        {files?.offered ? (
-          <Switch
-            label={filesLabel}
-            description={
-              files.searches === false
-                ? t('builderBlocks.filesWhole')
-                : t(`${optionKey('chat', 'attachments')}Help` as BuilderKey)
-            }
-            checked={files.on}
-            disabled={disabled}
-            onChange={() => files.onChange(!files.on)}
-          />
-        ) : files ? (
-          <Paragraph data-size="sm" className="meta">
-            {`${filesLabel}: ${t('builderBlocks.filesRemote')}`}
-          </Paragraph>
-        ) : null}
-        {files?.kept ? <KeptSwitches kept={files.kept} disabled={disabled} /> : null}
-        {notes.map((note) => (
-          <Paragraph key={note} data-size="sm" className="meta">
-            {note}
-          </Paragraph>
-        ))}
+      {offered.length ? (
+        <SchemaForm
+          schema={wordedSchema(id, t)}
+          value={value as Value}
+          only={offered.map((o) => o.id)}
+          summary={false}
+          disabled={disabled}
+          idPrefix={`blocks-${id}`}
+          onChange={(next) =>
+            onChange(
+              offered.reduce(
+                (s, o) =>
+                  next[o.id] === undefined || next[o.id] === value[o.id]
+                    ? s
+                    : withSetting(s, id, o.id, next[o.id] as boolean | string),
+                state,
+              ),
+            )
+          }
+        />
+      ) : null}
+      {files?.offered ? (
+        <Switch
+          label={filesLabel}
+          description={
+            files.searches === false
+              ? t('builderBlocks.filesWhole')
+              : t(`${optionKey('chat', 'attachments')}Help` as BuilderKey)
+          }
+          checked={files.on}
+          disabled={disabled}
+          onChange={() => files.onChange(!files.on)}
+        />
+      ) : files ? (
+        <Paragraph data-size="sm" className="meta">
+          {`${filesLabel}: ${t('builderBlocks.filesRemote')}`}
+        </Paragraph>
+      ) : null}
+      {files?.kept ? <KeptSwitches kept={files.kept} disabled={disabled} /> : null}
+      {notes.map((note) => (
+        <Paragraph key={note} data-size="sm" className="meta">
+          {note}
+        </Paragraph>
+      ))}
     </>
   );
 };
@@ -323,7 +323,7 @@ export const BlocksPanel = ({
   facts,
   onChange,
   conversationFiles,
-  chatOptionsHref,
+  optionsHref,
 }: {
   state: BuilderState;
   /** What the draft can back; without it every built block is offered. */
@@ -331,8 +331,8 @@ export const BlocksPanel = ({
   onChange: (next: BuilderState) => void;
   /** Chat's files switch, where the builder writes the draft's definition. */
   conversationFiles?: ConversationFiles | undefined;
-  /** Where Samtale's options live instead, on the service page's Avansert. */
-  chatOptionsHref?: string | undefined;
+  /** Where a block's options live instead of under its switch: the service page's Avansert. */
+  optionsHref?: ((id: BlockId) => string) | undefined;
 }) => {
   const t = useT();
   return (
@@ -394,9 +394,11 @@ export const BlocksPanel = ({
                     disabled={!offer.offered && !here && !held}
                     onChange={() => onChange(toggled())}
                   />
-                  {here && at[0] === zone && id === 'chat' && chatOptionsHref ? (
+                  {here && at[0] === zone && spec.options.length > 0 && optionsHref ? (
                     <Paragraph data-size="sm" className="meta">
-                      <Link href={chatOptionsHref}>{t('builderBlocks.chatOptionsMoved')}</Link>
+                      <Link href={optionsHref(id)}>
+                        {t('builderBlocks.optionsMoved', { block: name })}
+                      </Link>
                     </Paragraph>
                   ) : here && at[0] === zone && spec.options.length > 0 ? (
                     <BlockOptions

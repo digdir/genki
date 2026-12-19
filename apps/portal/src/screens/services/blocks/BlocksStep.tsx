@@ -190,13 +190,13 @@ export const BlocksStep = ({
   refs,
   readOnly = false,
   conversationFiles,
-  chatOptionsHref,
+  optionsHref,
 }: {
   state: BlocksState;
   /** Chat's files switch, where the builder writes the draft's definition (#1170). */
   conversationFiles?: ConversationFiles | undefined;
-  /** Where Samtale's options live instead of under its switch. */
-  chatOptionsHref?: string | undefined;
+  /** Where a block's options live instead of under its switch. */
+  optionsHref?: ((id: BlockId) => string) | undefined;
   narrow: boolean;
   readOnly?: boolean;
   refs?: ReactNode;
@@ -226,7 +226,7 @@ export const BlocksStep = ({
             facts={state.facts}
             onChange={state.change}
             conversationFiles={conversationFiles}
-            chatOptionsHref={chatOptionsHref}
+            optionsHref={optionsHref}
           />
           {refs}
         </>

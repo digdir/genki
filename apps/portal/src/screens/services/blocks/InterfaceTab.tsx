@@ -59,7 +59,7 @@ export const InterfaceTab = ({
   previewAddress,
   readOnly = false,
   inUse = false,
-  chatOptionsHref,
+  optionsHref,
 }: {
   api: ApiClient;
   tenant: string;
@@ -90,8 +90,8 @@ export const InterfaceTab = ({
   readOnly?: boolean;
   /** Shows the edition in use rather than the draft. */
   inUse?: boolean;
-  /** Where Samtale's options live instead of under its switch: Avansert, Samtale. */
-  chatOptionsHref?: string | undefined;
+  /** Where a block's options live instead of under its switch: Avansert. */
+  optionsHref?: ((id: BlockId) => string) | undefined;
 }) => {
   const t = useT();
   const studio = useFlag('blockStudio');
@@ -193,7 +193,7 @@ export const InterfaceTab = ({
       shown={shown}
       pinned={pinned}
       readOnly={readOnly}
-      chatOptionsHref={chatOptionsHref}
+      optionsHref={optionsHref}
       conversationFiles={
         onConversationFiles
           ? conversationFilesOf(definition, onConversationFiles, onKeptDocuments)
@@ -280,7 +280,7 @@ const InterfaceBuilder = ({
   readOnly,
   refs,
   conversationFiles,
-  chatOptionsHref,
+  optionsHref,
 }: {
   start: BlocksStart | undefined;
   facts: ServiceFacts | undefined;
@@ -300,7 +300,7 @@ const InterfaceBuilder = ({
   readOnly: boolean;
   refs?: ReactNode;
   conversationFiles?: ConversationFiles | undefined;
-  chatOptionsHref?: string | undefined;
+  optionsHref?: ((id: BlockId) => string) | undefined;
 }) => {
   const [first] = useState(start);
   const pins = useRef(pinned);
@@ -349,7 +349,7 @@ const InterfaceBuilder = ({
       refs={refs}
       readOnly={readOnly}
       conversationFiles={conversationFiles}
-      chatOptionsHref={chatOptionsHref}
+      optionsHref={optionsHref}
     />
   );
 };
