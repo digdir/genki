@@ -337,6 +337,7 @@ export const SourceSettings = ({
   const save = async () => {
     if (busy) return;
     setTried(true);
+    setFailure('');
     if (
       reasonProblem(reason, t) ||
       nameMissing ||
@@ -542,6 +543,7 @@ export const SourceSettings = ({
             tried={tried}
             onChange={(kudos, field) => {
               set({ kudos });
+              setFailure('');
               setKudosProblems((x) => withoutProblem(x, field));
             }}
           />

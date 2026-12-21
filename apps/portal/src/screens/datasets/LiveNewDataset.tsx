@@ -827,6 +827,7 @@ export const LiveNewDataset = ({
             tried={f.tried}
             onChange={(kudos, field) => {
               set({ kudos });
+              setFailure('');
               setKudosProblems((x) => withoutProblem(x, field));
             }}
           />

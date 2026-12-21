@@ -231,10 +231,11 @@ export const datasets = defineNamespace({
   paceHelp: '1 til 60. Tomt betyr ett i sekundet.',
   paceProblem: 'Skriv et tall fra 1 til 60.',
   kudosOnlyWidens:
-    'Et utvalg fra Kudos kan bare utvides her. Lag en ny dokumentsamling for et smalere utvalg.',
+    'Et utvalg fra Kudos kan bare utvides her. Lag en ny innlesing for et smalere utvalg.',
   kudosUnlimited: 'Ikke avgrenset: {fields}. Her leses alt, så det er ikke noe å utvide.',
   keptTypes: 'Typene som leses inn i dag, kan ikke tas bort. Velg flere, eller alle.',
   allTypes: 'Alle dokumenttyper',
+  documentsNoStart: 'Startdatoen er tom, så eldre dokumenter i listen leses også inn.',
   dateIncomplete: 'Skriv hele datoen, eller tøm feltet.',
   lineProblem: 'Linje {line}: {problem}',
   update: 'Oppdater',

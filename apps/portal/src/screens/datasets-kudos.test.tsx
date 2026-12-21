@@ -255,12 +255,35 @@ describe('the Kudos slice form', () => {
     expect(writes).toEqual([]);
   });
 
+  it('changing one date leaves the limits of the other alone, so a half-typed date is not wiped', async () => {
+    const { fetch } = recorded();
+    await openNew(fetch);
+    const until = screen.getByLabelText(/^Sluttdato/);
+    const before = until.getAttribute('min');
+    type(/^Startdato/, '2019-05-01');
+    expect(until.getAttribute('min')).toBe(before);
+  });
+
+  it('correcting a refused slice takes the refusal away', async () => {
+    await openSaved({ kind: 'kudos', types: ['Evaluering'], since: '2020-03-15' }, (url, method) =>
+      method === 'PUT' && url.includes('/pipelines/')
+        ? refusal([{ path: 'spec.source.since', message: narrowed }])
+        : undefined,
+    );
+    type(/^Startdato/, '2022-01-01');
+    save();
+    expect((await screen.findAllByText(/startdatoen flyttes/)).length).toBe(2);
+    type(/^Startdato/, '2019-01-01');
+    expect(screen.queryByText(/startdatoen flyttes/)).toBeNull();
+  });
+
   it('naming documents takes away the start date the form filled in, never one the owner set', async () => {
     const { fetch } = recorded();
     await openNew(fetch);
     expect(valueOf(/^Startdato/)).toBe('2020-01-01');
     type(/^Dokumenter/, u1);
     expect(valueOf(/^Startdato/)).toBe('');
+    expect(screen.getByText(/Startdatoen er tom/)).toBeTruthy();
     cleanup();
 
     const again = recorded();

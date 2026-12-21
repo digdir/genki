@@ -234,10 +234,11 @@ const datasets = {
   paceHelp: '1 to 60. Empty means one a second.',
   paceProblem: 'Enter a number from 1 to 60.',
   kudosOnlyWidens:
-    'A slice of Kudos can only be widened here. Make a new dataset for a narrower slice.',
+    'A slice of Kudos can only be widened here. Make a new ingestion for a narrower slice.',
   kudosUnlimited: 'Not limited: {fields}. Everything is read here, so there is nothing to widen.',
   keptTypes: 'The types ingested today cannot be removed. Choose more, or all.',
   allTypes: 'All document types',
+  documentsNoStart: 'The start date is empty, so older documents in the list are read too.',
   dateIncomplete: 'Enter the whole date, or clear the field.',
   lineProblem: 'Line {line}: {problem}',
   update: 'Update',

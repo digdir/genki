@@ -81,13 +81,13 @@ export const KudosSlice = ({
     offered(field) ? (
       <Textfield
         id={`${id}-${field}`}
-        className="year-field"
+        className="narrow-field"
         type="date"
         label={label(field)}
         description={help(field)}
         value={value[field]}
-        min={field === 'until' ? saved?.until || value.since || undefined : undefined}
-        max={field === 'since' ? saved?.since || value.until || undefined : undefined}
+        min={field === 'until' ? saved?.until || undefined : undefined}
+        max={field === 'since' ? saved?.since || undefined : undefined}
         error={
           problems[field] ??
           (tried && value.incomplete.includes(field) ? t('datasets.dateIncomplete') : undefined)
@@ -161,6 +161,9 @@ export const KudosSlice = ({
       {date('until')}
       {list('orgs')}
       {list('documents')}
+      {!saved && value.documents.trim() && !value.since ? (
+        <Paragraph data-size="sm">{t('datasets.documentsNoStart')}</Paragraph>
+      ) : null}
       {open.length > 0 ? (
         <Paragraph data-size="sm">
           {t('datasets.kudosUnlimited', { fields: open.map(label).join(', ') })}
