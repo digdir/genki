@@ -606,7 +606,7 @@ const SourcePreviewInput = z
   })
   .openapi('SourcePreviewInput', {
     description:
-      'A file source as a pipeline names it, with the mapping left out or given to try. Lookups, filter and constants are kept as given; the preview reads no lookup file.',
+      'A file source as a pipeline names it, with the mapping left out or given to try. Lookups, filter and constants are kept as given; the preview reads no lookup file. A website or upload source is tried on one HTML page, with the meta, labels and select to read from it.',
   });
 const SourcePreview = z
   .object({
@@ -619,7 +619,11 @@ const SourcePreview = z
     rows: z
       .array(z.record(z.string(), z.unknown()))
       .describe('The first rows, every column, with long text cut short'),
-    missing: z.array(z.string()).describe('The columns the mapping names that the file lacks'),
+    missing: z
+      .array(z.string())
+      .describe(
+        'The columns the mapping names that the file lacks, or the fields a website or upload source names that the page lacks',
+      ),
     documents: z
       .array(
         z.object({
@@ -645,6 +649,12 @@ const SourcePreview = z
       .optional()
       .describe(
         'A JSONL preview stopped at line 1000 before the end of the file, so missing may name a key a later line has; a run checks every line',
+      ),
+    pages: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'For a website or upload source: up to 20 pages the source reads, the first of them tried, or only the page the request named',
       ),
   })
   .openapi('SourcePreview');
@@ -1354,10 +1364,10 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
     createRoute({
       method: 'post',
       path: `${base.path}/datasets/{dataset}/source-preview`,
-      summary: `Read a file source's columns and first rows before saving it, through the same egress guard and byte caps as a run; an upload is read only from this dataset (${who(base, 'manage-datasets')})`,
+      summary: `Read a file source's columns and first rows, or the fields one page of a website or upload source gives, before saving it, through the same egress guard and byte caps as a run; an upload is read only from this dataset (${who(base, 'manage-datasets')})`,
       request: { params: params(), body: body(SourcePreviewInput) },
       responses: {
-        200: json(SourcePreview, 'Columns, first rows and documents'),
+        200: json(SourcePreview, 'Columns, first rows and documents, or one page with its fields'),
         ...guarded(base, 'manage-datasets'),
         409: either('This platform cannot read file sources'),
         422: either('Invalid source, or the source could not be read, and why'),

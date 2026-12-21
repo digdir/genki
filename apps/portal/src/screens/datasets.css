@@ -398,6 +398,17 @@
   overflow-wrap: anywhere;
 }
 
+.dataset-page .page-field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--ds-size-2) var(--ds-size-4);
+  align-items: start;
+}
+
+.dataset-page .page-field-row > button {
+  justify-self: start;
+}
+
 .new-dataset {
   max-width: 820px;
 }

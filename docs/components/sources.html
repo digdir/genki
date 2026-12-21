@@ -1383,6 +1383,12 @@
                 name before the pipeline is saved; in a file longer than 1000 lines it is only a
                 warning, since a run checks every line and a later line may have it (#1742).
               </li>
+              <li>
+                The fields a page gives (a meta tag, a printed label or a CSS selector) could only
+                be set in JSON. The portal now sets them and tries them on a real page first, since
+                a label is easily written almost right: regjeringen.no prints
+                <code>Celexnr.</code> with a full stop, and without it nothing is found (#1438).
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">

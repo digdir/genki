@@ -524,10 +524,13 @@ export const crawlSitemap = async (
     includeHtml?: boolean;
     /** The entries a dataset includes; the entry cap counts only these (issue 1307). */
     keep?: (entry: SitemapEntry) => boolean;
+    /** Stops at this many entries, as a preview does; a run reads the whole sitemap. */
+    enough?: number;
   } = {},
 ): Promise<SitemapEntry[]> => {
   const visited = new Set<string>();
   const out: SitemapEntry[] = [];
+  const done = () => options.enough !== undefined && out.length >= options.enough;
   const walk = async (current: string, depth: number): Promise<void> => {
     if (depth > policy.maxSitemapDepth)
       throw new WebsiteFetchFailed(
@@ -556,11 +559,14 @@ export const crawlSitemap = async (
     );
     const parsed = parseSitemapXml(xml, baseUrl);
     if (parsed.kind === 'index') {
-      for (const child of parsed.sitemaps)
+      for (const child of parsed.sitemaps) {
+        if (done()) return;
         await walk(new URL(child, current).toString(), depth + 1);
+      }
       return;
     }
     for (const entry of parsed.entries) {
+      if (done()) return;
       if (!entry.loc.endsWith('.md') && options.includeHtml !== true) continue;
       if (options.keep && !options.keep(entry)) continue;
       if (out.length >= policy.maxSitemapEntries)

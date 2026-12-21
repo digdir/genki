@@ -45,6 +45,16 @@ import {
   type KudosForm,
   type KudosProblems,
 } from './kudos-model';
+import { PageFields } from './PageFields';
+import {
+  blankPageFields,
+  pageFieldRefusal,
+  pageFieldWords,
+  unsendable,
+  withPageFields,
+  type PageFieldProblems,
+  type PageFieldsForm,
+} from './page-fields-model';
 import {
   fileFormatOf,
   ParquetColumns,
@@ -142,6 +152,8 @@ interface Form {
   sitemap: string;
   include: string;
   exclude: string;
+  /** The fields a website source reads from each HTML page (issue 1438). */
+  pageFields: PageFieldsForm;
   kudos: KudosForm;
   files: Picked[];
   schedule: Schedule;
@@ -170,6 +182,7 @@ const blank: Form = {
   sitemap: '',
   include: '',
   exclude: '',
+  pageFields: blankPageFields,
   kudos: blankKudos,
   files: [],
   schedule: 'daily',
@@ -305,16 +318,22 @@ const endpointFailure = (t: T, error: unknown) => {
   return failureText(t, error);
 };
 
+const websiteOf = (f: Form) =>
+  withPageFields<Extract<PipelineSource, { kind: 'website' }>>(
+    {
+      kind: 'website',
+      sitemap: f.sitemap.trim(),
+      include: toGlobs(f.include),
+      exclude: toGlobs(f.exclude),
+    },
+    f.pageFields,
+  );
+
 const sourceOf = (f: Form): PipelineSource =>
   formatOf(f.source)
     ? { ...locationOf(f.parquetPlace), mapping: withShownFields(undefined, f.shown) }
     : f.source === 'web'
-      ? {
-          kind: 'website',
-          sitemap: f.sitemap.trim(),
-          include: toGlobs(f.include),
-          exclude: toGlobs(f.exclude),
-        }
+      ? websiteOf(f)
       : f.source === 'upload'
         ? { kind: 'upload' }
         : kudosSourceOf(f.kudos);
@@ -350,6 +369,7 @@ export const LiveNewDataset = ({
   const [failure, setFailure] = useState('');
   const [readFailure, setReadFailure] = useState('');
   const [kudosProblems, setKudosProblems] = useState<KudosProblems>({});
+  const [fieldProblems, setFieldProblems] = useState<PageFieldProblems>({});
   const summaryRef = useRef<ComponentRef<typeof ErrorSummary>>(null);
   const done = useRef<{
     id?: string;
@@ -508,7 +528,11 @@ export const LiveNewDataset = ({
     } catch (error) {
       const refused = f.source === 'kudos' ? kudosRefusal(tRef.current, error, f.kudos) : {};
       setKudosProblems(refused);
-      setFailure(refusalWords(refused) || failureText(tRef.current, error));
+      const fields = f.source === 'web' ? pageFieldRefusal(error, f.pageFields) : {};
+      setFieldProblems(fields);
+      setFailure(
+        refusalWords(refused) || pageFieldWords(fields) || failureText(tRef.current, error),
+      );
       setBusy('');
     }
   };
@@ -585,6 +609,27 @@ export const LiveNewDataset = ({
     setBusy('');
   };
 
+  // The page is read for a dataset, as a file's columns are, so the dataset is made first.
+  const tryPageFields = async (page: string) => {
+    if (busy || !prerequisitesReady) return undefined;
+    const e = errorsFor(t, f, takenNames, limits);
+    if (e.name || e.reason || e.sitemap) {
+      set({ tried: true });
+      setTimeout(() => summaryRef.current?.focus(), 30);
+      return undefined;
+    }
+    try {
+      const id = await datasetFirst(f.reason.trim());
+      setBusy(tRef.current('datasets.pageTrying'));
+      return await api.datasets.previewSource(tenant, id, {
+        ...websiteOf(f),
+        ...(page ? { page } : {}),
+      });
+    } finally {
+      setBusy('');
+    }
+  };
+
   const showDocuments = async () => {
     const id = done.current.id;
     if (busy || !id || !f.preview) return;
@@ -608,6 +653,12 @@ export const LiveNewDataset = ({
     if (Object.keys(errorsFor(t, typed, takenNames, limits)).length) {
       set({ tried: true });
       setTimeout(() => summaryRef.current?.focus(), 30);
+      return;
+    }
+    const unsent = f.source === 'web' ? unsendable(t, f.pageFields) : {};
+    setFieldProblems(unsent);
+    if (Object.keys(unsent).length > 0) {
+      setFailure(pageFieldWords(unsent));
       return;
     }
     void start();
@@ -749,6 +800,18 @@ export const LiveNewDataset = ({
                 />
               </Field>
             </div>
+            <PageFields
+              id="felt-sidefelt"
+              value={f.pageFields}
+              problems={fieldProblems}
+              tryNote={t('datasets.pageTryCreates')}
+              onChange={(pageFields) => {
+                set({ pageFields });
+                setFailure('');
+              }}
+              onProblems={setFieldProblems}
+              onTry={tryPageFields}
+            />
           </div>
         ) : null}
         {f.source === 'endpoint' ? (
