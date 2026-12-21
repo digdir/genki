@@ -396,7 +396,7 @@ export const knowledgeErrors = defineNamespace({
   hostBlocked:
     'nettstedet avviste mange forespørsler på rad (HTTP 403 eller 429), så kjøringen stoppet og beholder dokumentene den skulle erstatte; kjør den igjen når nettstedet slipper genki inn',
   failureBudget:
-    '{failed} dokumenter feilet, og det er så mange som innlesingen tåler; kjøringen stoppet og beholder dokumentene den skulle erstatte',
+    'for mange dokumenter feilet ({failed}); kjøringen stoppet og beholder dokumentene den skulle erstatte',
   runNotAdmitted:
     'kjøringen ble ikke sluppet inn, så jobbene dens henter, konverterer og vektoriserer ingenting',
   admissionRanOut:
@@ -405,6 +405,32 @@ export const knowledgeErrors = defineNamespace({
     'kjøringen ventet mer enn {admissionHours} timer etter at den ble sluppet inn, og i et låst miljø feiler den da uten å starte; start den på nytt',
   cellarRefused:
     'CELLAR avviste spørringen {query} fra posisjon {offset}, HTTP {status}: {message}',
+  cellarRefusedBare: 'CELLAR avviste spørringen {query} fra posisjon {offset}, HTTP {status}',
+  fetchFailed: 'fikk ikke kontakt med serveren',
+  websiteStatus: 'Nettstedet svarte med HTTP {status} for {url}',
+  sitemapTooDeep: 'Nettstedskartet har for mange nivåer ved {url}',
+  sitemapTooMany: 'Nettstedskartet viser til mer enn {max} nettstedskart',
+  sitemapTooLarge: 'Nettstedskartet {url} er større enn grensen på {maxBytes} byte',
+  sitemapEntries: 'Nettstedskartet har mer enn {max} oppføringer',
+  hostRefused: '{host} avviste {refusals} forespørsler på rad (HTTP {status})',
+  importFailures: 'kjøringen stoppet fordi for mange dokumenter feilet: {failed}',
+  uploadsOff: 'opplasting er slått av i denne plattformen',
+  jsonlNetwork: 'JSONL-filen kunne ikke hentes (nettverksfeil)',
+  stortingetStatus: 'data.stortinget.no svarte med HTTP {status} for {path}',
+  stortingetNotJson: 'data.stortinget.no svarte på {path} med noe som ikke er JSON',
+  kudosPage:
+    'side {page} i Kudos-listen {profile} kunne ikke leses, heller ikke etter nye forsøk; kjøringen stoppet, og indeksen som er i bruk, beholdes',
+  kudosStatus: 'Kudos svarte med HTTP {status} for {url}',
+  passwordNotOwn:
+    'passordet til databasen må være en hemmelighet hos virksomheten som eier dokumentsamlingen',
+  passwordNotSet: 'passordet til databasen er ikke satt for {host}',
+  passwordNotInVault: 'passordet til databasen finnes ikke i hvelvet',
+  kudosProfile: 'KUDOS-profilen {name} er ikke satt opp i denne plattformen',
+  folderNotAllowed: 'mappen er ikke tillatt',
+  parquetOff: 'Parquet-kilder er slått av i denne plattformen',
+  exportNotAllowed: 'eksportfilen er ikke tillatt',
+  kudosConverter: 'KUDOS-kilder trenger en dokumentkonverterer',
+  sourceGone: '{what} finnes ikke lenger i kilden',
   nothingSearchable:
     'innlesingen skrev ingenting som er søkbart: alle dokumentene den leste ble hoppet over eller feilet',
 });
