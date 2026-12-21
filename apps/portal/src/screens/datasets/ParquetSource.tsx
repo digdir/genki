@@ -256,14 +256,21 @@ export const ParquetColumns = ({
   const set = (patch: Partial<ShownFields>) => onChange({ ...shown, ...patch });
   const missingText = (column: string | undefined) =>
     column ? words.missingColumn(column) : undefined;
+  // A key the first lines of a longer file lack may be on a later line: a warning, not an error.
+  const warns = preview.sampled === true;
+  const message = (text: string, warning: boolean) =>
+    warning ? (
+      <ValidationMessage data-color="warning">{text}</ValidationMessage>
+    ) : (
+      <ValidationMessage>{text}</ValidationMessage>
+    );
 
   const single = (name: Single, required: boolean) => {
     const id = `felt-parquet-${name}`;
     const missing = problems?.[name];
-    const error =
-      required && problems?.required.includes(name as 'id' | 'title')
-        ? words.required
-        : missingText(missing);
+    const isRequired = required && problems?.required.includes(name as 'id' | 'title');
+    const error = isRequired ? words.required : missingText(missing);
+    const warning = !isRequired && warns;
     const value = shown[name];
     return (
       <Field className="narrow-field" key={name}>
@@ -272,7 +279,7 @@ export const ParquetColumns = ({
         <Select
           id={id}
           value={value}
-          aria-invalid={error ? true : undefined}
+          aria-invalid={error && !warning ? true : undefined}
           onChange={(e) => set({ [name]: e.target.value })}
         >
           <Select.Option value="">
@@ -285,7 +292,7 @@ export const ParquetColumns = ({
             </Select.Option>
           ))}
         </Select>
-        {error ? <ValidationMessage>{error}</ValidationMessage> : null}
+        {error ? message(error, warning) : null}
       </Field>
     );
   };
@@ -309,6 +316,7 @@ export const ParquetColumns = ({
           : gone.length
             ? words.missingColumns(gone)
             : undefined;
+    const warning = warns && !(name === 'text' && problems?.required.includes('text')) && !tooMany;
     return (
       <Fieldset key={name} id={`felt-parquet-${name}`}>
         <Fieldset.Legend>{labelOf(name)}</Fieldset.Legend>
@@ -328,7 +336,7 @@ export const ParquetColumns = ({
             </Chip.Checkbox>
           ))}
         </div>
-        {error ? <ValidationMessage>{error}</ValidationMessage> : null}
+        {error ? message(error, warning) : null}
       </Fieldset>
     );
   };

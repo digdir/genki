@@ -285,14 +285,87 @@ describe('a JSONL source in the portal (issue 1742)', () => {
     );
     await renderLive(nettsider, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Les nøklene i filen' }));
-    expect(
-      await screen.findByText(
-        'De første 1000 linjene har ikke disse nøklene: sen. En innlesing sjekker hver linje.',
-      ),
-    ).toBeTruthy();
+    const warning = await screen.findByText(
+      'De første 1000 linjene har ikke disse nøklene: sen. En innlesing sjekker hver linje.',
+    );
+    expect(warning.getAttribute('data-color')).toBe('warning');
     saveSettingsWith('fase');
 
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+  });
+
+  it('refuses a save when the read before saving finds lines a run stops on', async () => {
+    const { calls, fetch } = recorded(undefined, (preview, body) =>
+      body.source.mapping
+        ? { ...preview, refused: [{ line: 9, reason: 'not valid JSON' }] }
+        : preview,
+    );
+    await startJsonl(fetch);
+    await readUrl();
+    mapTitleAndText();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
+    expect(
+      await screen.findByText(
+        'Filen har linjer en innlesing stopper på. Rett filen og les nøklene på nytt.',
+      ),
+    ).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/pipelines'))).toBe(false);
+  });
+
+  it('saves a new source whose key is past the first 1000 lines of a longer file', async () => {
+    const { calls, fetch } = recorded(undefined, (preview, body) =>
+      body.source.mapping
+        ? { ...preview, sampled: true, missing: ['sen'], documents: [] }
+        : { ...preview, sampled: true },
+    );
+    await startJsonl(fetch);
+    await readUrl();
+    mapTitleAndText();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/pipelines'))).toBe(true),
+    );
+  });
+
+  it('refuses a settings save while the file has lines a run stops on', async () => {
+    const { calls, fetch } = recorded(
+      { pipelines: jsonlPipeline({ fields: { id: 'id', title: 'navn', text: ['beskrivelse'] } }) },
+      (preview) => ({ ...preview, refused: [{ line: 4, reason: 'not valid JSON' }] }),
+    );
+    await renderLive(nettsider, fetch);
+    fireEvent.click(await screen.findByRole('button', { name: 'Les nøklene i filen' }));
+    await screen.findByText('6 nøkler i de første linjene i filen.');
+    saveSettingsWith('fase');
+
+    expect(
+      await screen.findByText(
+        /Filen har linjer en innlesing stopper på\. Rett filen og les nøklene på nytt\./,
+      ),
+    ).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
+  });
+
+  it('refuses a settings save when the read before saving finds lines a run stops on', async () => {
+    const { calls, fetch } = recorded(
+      { pipelines: jsonlPipeline({ fields: { id: 'id', title: 'navn', text: ['beskrivelse'] } }) },
+      (preview, body) =>
+        body.source.mapping?.fields.metadata?.length
+          ? { ...preview, refused: [{ line: 9, reason: 'not valid JSON' }] }
+          : preview,
+    );
+    await renderLive(nettsider, fetch);
+    fireEvent.click(await screen.findByRole('button', { name: 'Les nøklene i filen' }));
+    await screen.findByText('6 nøkler i de første linjene i filen.');
+    saveSettingsWith('fase');
+
+    expect(
+      await screen.findByText(
+        /Filen har linjer en innlesing stopper på\. Rett filen og les nøklene på nytt\./,
+      ),
+    ).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
   });
 
   it('a JSONL file is described by its keys and lines, not columns and rows', async () => {
