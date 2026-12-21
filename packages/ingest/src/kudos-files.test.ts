@@ -107,6 +107,33 @@ describe('Kudos file fetch', () => {
     delete unsigned.sha256;
     await expect(fetchKudosFile(unsigned, get)).rejects.toThrow(/unverified/);
   });
+
+  it('a Kudos file that cannot be had or does not match fails with a code, not as Error', async () => {
+    const landing = (meta: string, hop: Uint8Array = pdf) =>
+      server({
+        'https://kudos.dfo.no/files/abc': html(meta),
+        'https://kudos.dfo.no/pdf/abc.pdf': hop,
+      });
+    await expect(
+      fetchKudosFile(file(), landing('<meta name="citation_pdf_url">')),
+    ).rejects.toMatchObject({ name: 'KudosFileUnusable', code: 'citation_pdf_url_unreadable' });
+    await expect(
+      fetchKudosFile(
+        file(),
+        landing('<meta name="citation_pdf_url" content="/pdf/abc.pdf">', html('<title>x</title>')),
+      ),
+    ).rejects.toMatchObject({ name: 'KudosFileUnusable', code: 'not_a_pdf' });
+    const get = server({ 'https://kudos.dfo.no/files/abc': pdf });
+    await expect(fetchKudosFile(file({ sha256: 'f'.repeat(64) }), get)).rejects.toMatchObject({
+      code: 'sha256_mismatch',
+    });
+    await expect(fetchKudosFile(file({ size: 3 }), get)).rejects.toMatchObject({
+      code: 'size_mismatch',
+    });
+    await expect(fetchKudosFile(file({ sha256: null }), get)).rejects.toMatchObject({
+      code: 'no_sha256',
+    });
+  });
 });
 
 describe('Kudos source', () => {

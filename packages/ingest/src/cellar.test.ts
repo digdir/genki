@@ -891,6 +891,31 @@ describe('the cellar listing', () => {
     expect(sent.map((s) => s.url)).not.toContain(at);
   });
 
+  it('a text CELLAR refuses carries its status code and host, so it is not stored as just Error', async () => {
+    const { listed, access } = await listAll({
+      works: [beefDecision],
+      texts: { [beefDecision.celex]: { status: 403 } },
+    });
+    await expect(
+      cellarListing(spec(), { access, signal }).load(recordOf(listed, beefDecision.celex).record),
+    ).rejects.toMatchObject({
+      name: 'CellarHttpError',
+      code: 'http_403',
+      status: 403,
+      host: 'publications.europa.eu',
+    });
+  });
+
+  it('a text CELLAR redirects off its own host fails with a code', async () => {
+    const { listed, access } = await listAll({
+      works: [beefDecision],
+      texts: { [beefDecision.celex]: { status: 303, location: 'https://elsewhere.example/doc' } },
+    });
+    await expect(
+      cellarListing(spec(), { access, signal }).load(recordOf(listed, beefDecision.celex).record),
+    ).rejects.toMatchObject({ code: 'redirect_not_read' });
+  });
+
   it('a page that waits on its parts is fetched once', async () => {
     const at = 'https://publications.europa.eu/resource/cellar/0a1b.0001.03/DOC_1';
     const { listed, access, sent } = await listAll({

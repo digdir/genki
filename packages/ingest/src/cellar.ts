@@ -196,6 +196,19 @@ class CellarNotFound extends Error {
   override readonly name = 'CellarNotFound';
 }
 
+/** A text CELLAR would not serve, by a code, HTTP status and host; its message keeps the location. */
+export class CellarHttpError extends Error {
+  override readonly name = 'CellarHttpError';
+  readonly host = cellarHost;
+  constructor(
+    message: string,
+    readonly code: 'redirect_not_read' | `http_${number}`,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const osloToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Oslo' });
@@ -948,7 +961,12 @@ const fetchTexts = async (
       if (![301, 302, 303, 307, 308].includes(response.status)) return response;
       const location = response.headers.get('location') ?? '';
       const next = hops < 5 ? overHttps(new URL(location, at).href) : undefined;
-      if (!next) throw new Error(`CELLAR redirects ${celex} to ${location}, which is not read`);
+      if (!next)
+        throw new CellarHttpError(
+          `CELLAR redirects ${celex} to ${location}, which is not read`,
+          'redirect_not_read',
+          response.status,
+        );
       at = next;
     }
   };
@@ -956,7 +974,11 @@ const fetchTexts = async (
     if (response.status === 404 || response.status === 410)
       throw new CellarNotFound(`CELLAR has no English XHTML of ${celex}`);
     if (response.status !== 200)
-      throw new Error(`CELLAR answered HTTP ${response.status} for the XHTML of ${celex}`);
+      throw new CellarHttpError(
+        `CELLAR answered HTTP ${response.status} for the XHTML of ${celex}`,
+        `http_${response.status}`,
+        response.status,
+      );
     return response.body
       ? withoutInlineImages(response.body, cellarMaxTextBytes)
       : withoutInlineImages([new TextEncoder().encode(await response.text())], cellarMaxTextBytes);

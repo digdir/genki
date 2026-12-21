@@ -620,6 +620,64 @@ describe('the worker and the knowledge queues', () => {
     expect(await run(started.id)).toMatchObject({ status: 'running' });
   }, 90_000);
 
+  it('a failed knowledge job stores no file path or URL in its error', async () => {
+    const started = await start(pipeline());
+    await sendIndex(started.id, 'r-1');
+    await sendIndex(started.id, 'r-2');
+    const index = await work(knowledge(), knowledgeIndexQueue, async ({ job }) => {
+      if (job.data.run !== started.id) return;
+      if (job.data.record.endsWith('r-1'))
+        throw Object.assign(
+          new Error("ENOENT: no such file or directory, open '/data/konv-2/report.md'"),
+          { code: 'ENOENT', path: '/data/konv-2/report.md' },
+        );
+      throw new Error('Kudos answered HTTP 503 for https://kudos.dfo.no/api/v1/dokument/2f6c');
+    });
+    await expect
+      .poll(async () => (await knowledgeStates(started.id, 'knowledge.index.dead')).length, {
+        timeout: 30_000,
+      })
+      .toBe(2);
+    await index();
+    const client = await knowledgeOwner().connect();
+    let dead: Awaited<ReturnType<JobQueue['deadLetters']>>;
+    try {
+      await client.query('begin');
+      await client.query(`select set_config('app.platform_access', 'issue 552 test', true)`);
+      dead = await knowledge().deadLetters(knowledgeIndexQueue, {
+        tenant: ORG,
+        limit: 100,
+        transaction: client,
+      });
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
+    const stored = Object.fromEntries(
+      dead
+        .filter((d) => (d.data as { run?: string }).run === started.id)
+        .map((d) => [(d.data as { record: string }).record, d.error ?? '']),
+    );
+    expect(stored[`${started.id}-r-1`]).toMatch(new RegExp(`record ${started.id}-r-1.*ENOENT`));
+    expect(stored[`${started.id}-r-2`]).toMatch(new RegExp(`record ${started.id}-r-2`));
+    for (const error of Object.values(stored)) {
+      expect(error).not.toContain('/data/konv-2');
+      expect(error).not.toContain('/api/v1/dokument');
+      expect(error).not.toContain('https://');
+    }
+    // pg-boss keeps the whole error: neither its stack nor a cause may carry the message.
+    const { rows } = await knowledgeDb().query<{ output: string }>(
+      `select coalesce(source_output, output)::text as output from pgboss.job
+        where name = 'knowledge.index.dead' and data ->> 'run' = $1`,
+      [started.id],
+    );
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.output).not.toContain('/data/konv-2');
+      expect(row.output).not.toContain('/api/v1/dokument');
+    }
+  }, 90_000);
+
   it('the reconciler drops the jobs of a finished run', async () => {
     const started = await start(pipeline());
     await sendIndex(started.id);
