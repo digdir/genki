@@ -17,7 +17,7 @@ const nb = {
   },
   'fields.metadata': {
     label: 'Felter å filtrere på',
-    help: 'Kolonner som lagres på dokumentet, så et søk kan filtreres på dem.',
+    help: 'Kolonner som lagres på dokumentet. Slå dem på under Filtre for å filtrere søk på dem.',
   },
   column: { label: 'Kolonne' },
   as: { label: 'Lagres som' },
@@ -68,7 +68,7 @@ const en: Record<keyof typeof nb, LabelText> = {
   },
   'fields.metadata': {
     label: 'Fields to filter on',
-    help: 'Columns stored on the document, so a search can be filtered on them.',
+    help: 'Columns stored on the document. Turn them on under Filters to filter searches on them.',
   },
   column: { label: 'Column' },
   as: { label: 'Stored as' },

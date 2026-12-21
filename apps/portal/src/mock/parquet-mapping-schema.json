@@ -127,8 +127,8 @@
             "en": "Fields to filter on"
           },
           "x-help": {
-            "nb": "Kolonner som lagres på dokumentet, så et søk kan filtreres på dem.",
-            "en": "Columns stored on the document, so a search can be filtered on them."
+            "nb": "Kolonner som lagres på dokumentet. Slå dem på under Filtre for å filtrere søk på dem.",
+            "en": "Columns stored on the document. Turn them on under Filters to filter searches on them."
           },
           "x-widget": "list"
         },
