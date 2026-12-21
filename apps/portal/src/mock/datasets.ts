@@ -809,8 +809,14 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     if (area === 'source-preview' && method === 'POST')
       return json(
         mockSourcePreview(
-          request.body<{ source: { kind?: string; url?: string; mapping?: ParquetMapping } }>()
-            .source,
+          request.body<{
+            source: {
+              kind?: string;
+              url?: string;
+              upload?: { name: string };
+              mapping?: ParquetMapping;
+            };
+          }>().source,
         ),
       );
 

@@ -84,6 +84,21 @@ export const datasets = defineNamespace({
   jsonlNotJson: 'ikke gyldig JSON',
   jsonlNotObject: 'ikke et JSON-objekt',
   jsonlNotUtf8: 'ikke gyldig UTF-8',
+  jsonlRefusedSave: 'Filen har linjer en innlesing stopper på. Rett filen og les nøklene på nytt.',
+  jsonlMissingKeySampled:
+    'De første 1000 linjene har ingen nøkkel {column}. En innlesing sjekker hver linje.',
+  jsonlMissingKeysSampled:
+    'De første 1000 linjene har ikke disse nøklene: {columns}. En innlesing sjekker hver linje.',
+  jsonlIdHelp: 'En nøkkel med en verdi som er ulik på hver linje.',
+  jsonlTextHelp: 'Nøklene som blir dokumentets tekst, i den rekkefølgen de står.',
+  jsonlUrlHelp: 'En nøkkel med en https-adresse til linjen.',
+  jsonlYearHelp: 'En dato- eller årsnøkkel; de fire første sifrene lagres som år.',
+  jsonlMetadataHelp:
+    'Nøkler som lagres på dokumentet. Slå dem på under Filtre for å filtrere søk på dem.',
+  jsonlKept: 'Vilkår og faste verdier vises ikke her, og beholdes som de er lagret.',
+  jsonlShowDocuments: 'Vis de første linjene som dokumenter',
+  jsonlDocuments: 'De første linjene som dokumenter',
+  jsonlNoDocuments: 'Ingen av de første linjene blir dokumenter med disse valgene.',
   sourceCellar: 'EU-rettsakter fra CELLAR',
   sourceStortinget: 'Stortingets innstillinger og skriftlige spørsmål',
   sourceNone: 'Ingen kilde ennå',

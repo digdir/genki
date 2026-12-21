@@ -43,6 +43,8 @@ import {
   columnProblems,
   hasProblems,
   missingOf,
+  refusesMissing,
+  savingProblems,
   placeOf,
   shownFields,
   withShownFields,
@@ -348,12 +350,19 @@ export const SourceSettings = ({
       return;
     const mappingChanged = JSON.stringify(form.parquet) !== JSON.stringify(saved.parquet);
     if (parquet && preview && mappingChanged) {
-      const problems = columnProblems(
-        form.parquet,
-        preview.columns.map((c) => c.name),
-        limits,
+      const problems = savingProblems(
+        columnProblems(
+          form.parquet,
+          preview.columns.map((c) => c.name),
+          limits,
+        ),
+        preview,
       );
       const missing = missingOf(problems);
+      if (preview.refused?.length) {
+        setFailure(t('datasets.jsonlRefusedSave'));
+        return;
+      }
       if (hasProblems(problems)) {
         setFailure(
           missing.length
@@ -376,7 +385,11 @@ export const SourceSettings = ({
           mapping: withShownFields(parquet.mapping, form.parquet),
         });
         setPreview(checked);
-        if (checked.missing.length) {
+        if (checked.refused?.length) {
+          setFailure(tRef.current('datasets.jsonlRefusedSave'));
+          return;
+        }
+        if (checked.missing.length && refusesMissing(checked)) {
           setFailure(words.missingColumns(checked.missing));
           return;
         }

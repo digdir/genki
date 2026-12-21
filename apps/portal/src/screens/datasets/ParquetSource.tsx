@@ -37,8 +37,19 @@ const wayLabels: Record<ParquetWay, PlainKey> = {
   upload: 'datasets.parquetWayUpload',
 };
 
-/** The words that name a Parquet file's columns, or a JSONL file's keys. */
-export const tableWords = (t: T, format: TableFormat) =>
+type FieldHelp = Partial<Record<string, string>>;
+const noHelp: FieldHelp = {};
+// ParquetMapping@v1's help names columns and rows; a JSONL file has keys and lines.
+const jsonlHelp = (t: T): FieldHelp => ({
+  id: t('datasets.jsonlIdHelp'),
+  text: t('datasets.jsonlTextHelp'),
+  url: t('datasets.jsonlUrlHelp'),
+  year: t('datasets.jsonlYearHelp'),
+  metadata: t('datasets.jsonlMetadataHelp'),
+});
+
+/** The words that name a Parquet file's columns, or a JSONL file's keys; sampled: only its first lines were read. */
+export const tableWords = (t: T, format: TableFormat, sampled = false) =>
   format === 'jsonl'
     ? {
         urlProblem: t('datasets.jsonlUrlProblem'),
@@ -51,9 +62,17 @@ export const tableWords = (t: T, format: TableFormat) =>
         choose: t('datasets.jsonlChoose'),
         required: t('datasets.jsonlRequired'),
         tooMany: (max: number) => t('datasets.jsonlTooMany', { max }),
-        missingColumn: (column: string) => t('datasets.jsonlMissingKey', { column }),
+        missingColumn: (column: string) =>
+          t(sampled ? 'datasets.jsonlMissingKeySampled' : 'datasets.jsonlMissingKey', { column }),
         missingColumns: (columns: string[]) =>
-          t('datasets.jsonlMissingKeys', { columns: columns.join(', ') }),
+          t(sampled ? 'datasets.jsonlMissingKeysSampled' : 'datasets.jsonlMissingKeys', {
+            columns: columns.join(', '),
+          }),
+        showDocuments: t('datasets.jsonlShowDocuments'),
+        documents: t('datasets.jsonlDocuments'),
+        noDocuments: t('datasets.jsonlNoDocuments'),
+        kept: t('datasets.jsonlKept'),
+        help: jsonlHelp(t),
       }
     : {
         urlProblem: t('datasets.parquetUrlProblem'),
@@ -69,6 +88,12 @@ export const tableWords = (t: T, format: TableFormat) =>
         missingColumn: (column: string) => t('datasets.parquetMissingColumn', { column }),
         missingColumns: (columns: string[]) =>
           t('datasets.parquetMissingColumns', { columns: columns.join(', ') }),
+        showDocuments: t('datasets.parquetShowDocuments'),
+        documents: t('datasets.parquetDocuments'),
+        noDocuments: t('datasets.parquetNoDocuments'),
+        kept: t('datasets.parquetKept'),
+        // The schema's own help names columns, which a Parquet file has.
+        help: noHelp,
       };
 
 /** The file kind a file name says, by its extension. */
@@ -214,7 +239,7 @@ export const ParquetColumns = ({
   asked?: boolean;
 }) => {
   const t = useT();
-  const words = tableWords(t, format);
+  const words = tableWords(t, format, preview.sampled === true);
   const fmt = useFormat();
   const { locale } = useLocale();
   const loaded = useSchema(api.getJson, 'ParquetMapping');
@@ -225,7 +250,8 @@ export const ParquetColumns = ({
   const schema = loaded.data;
   const labelOf = (name: string) =>
     resolveText(fieldSchema(schema, name)['x-label'], locale) ?? name;
-  const helpOf = (name: string) => resolveText(fieldSchema(schema, name)['x-help'], locale);
+  const helpOf = (name: string) =>
+    words.help[name] ?? resolveText(fieldSchema(schema, name)['x-help'], locale);
   const columns = preview.columns;
   const set = (patch: Partial<ShownFields>) => onChange({ ...shown, ...patch });
   const missingText = (column: string | undefined) =>
@@ -355,7 +381,7 @@ export const ParquetColumns = ({
       {single('year', false)}
       {many('metadata')}
       <Paragraph data-size="sm" className="meta">
-        {t('datasets.parquetKept')}
+        {words.kept}
       </Paragraph>
       <div>
         <Button
@@ -364,16 +390,16 @@ export const ParquetColumns = ({
           onClick={onShowDocuments}
           aria-disabled={busy || undefined}
         >
-          {t('datasets.parquetShowDocuments')}
+          {words.showDocuments}
         </Button>
       </div>
       {asked && preview.documents.length === 0 && preview.missing.length === 0 ? (
-        <Paragraph data-size="sm">{t('datasets.parquetNoDocuments')}</Paragraph>
+        <Paragraph data-size="sm">{words.noDocuments}</Paragraph>
       ) : null}
       {preview.documents.length > 0 ? (
         <section aria-labelledby="parquet-dokumenter-h" className="stack-sm">
           <Heading level={3} data-size="2xs" id="parquet-dokumenter-h">
-            {t('datasets.parquetDocuments')}
+            {words.documents}
           </Heading>
           <div className="stack-sm">
             {preview.documents.map((d) => (

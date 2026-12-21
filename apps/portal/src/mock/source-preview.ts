@@ -30,7 +30,7 @@ const mapped = (m: ParquetMapping) => [
   ...(m.fields.metadata ?? []).map(columnOf),
 ];
 
-// A JSONL file like ki-tiltak.jsonl, with a fourth line a run stops on.
+// A JSONL file like ki-tiltak.jsonl; one named with "feil" has a fourth line a run stops on.
 const lines = [
   {
     id: 't1',
@@ -62,8 +62,12 @@ const keys = Object.keys(lines[0] ?? {}).map((name) => ({
   type: name === 'virksomhet' ? 'array' : 'string',
 }));
 
-/** The mock's answer to a JSONL preview: the same keys for any file, with one refused line. */
-const mockJsonlPreview = (body: { url?: string; mapping?: ParquetMapping }): SourcePreview => {
+/** The mock's answer to a JSONL preview: the same keys for any file. */
+const mockJsonlPreview = (body: {
+  url?: string;
+  upload?: { name: string };
+  mapping?: ParquetMapping;
+}): SourcePreview => {
   const known = new Set(keys.map((c) => c.name));
   const mapping = body.mapping;
   const missing = mapping ? [...new Set(mapped(mapping))].filter((c) => !known.has(c)) : [];
@@ -73,7 +77,10 @@ const mockJsonlPreview = (body: { url?: string; mapping?: ParquetMapping }): Sou
     columns: keys,
     rows: lines,
     missing,
-    refused: [{ line: 4, reason: 'not valid JSON' }],
+    refused: /feil/.test(body.url ?? body.upload?.name ?? '')
+      ? [{ line: 4, reason: 'not valid JSON' }]
+      : [],
+    sampled: false,
     documents:
       mapping && missing.length === 0
         ? lines.map((row) => ({
@@ -97,6 +104,7 @@ const mockJsonlPreview = (body: { url?: string; mapping?: ParquetMapping }): Sou
 export const mockSourcePreview = (body: {
   kind?: string;
   url?: string;
+  upload?: { name: string };
   mapping?: ParquetMapping;
 }): SourcePreview => {
   if (body.kind === 'jsonl') return mockJsonlPreview(body);

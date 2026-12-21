@@ -1,4 +1,9 @@
-import type { ParquetMapping, ParquetMetadataField, TableLocation } from '../../api/datasets';
+import type {
+  ParquetMapping,
+  ParquetMetadataField,
+  SourcePreview,
+  TableLocation,
+} from '../../api/datasets';
 
 /** How a Parquet table is reached: a Hugging Face file or shard pattern, an https URL or an upload. */
 export type ParquetWay = 'huggingface' | 'url' | 'upload';
@@ -230,3 +235,15 @@ export const missingOf = (problems: ColumnProblems) => [
 
 export const hasProblems = (p: ColumnProblems) =>
   p.required.length > 0 || p.tooManyText || p.tooManyMetadata || missingOf(p).length > 0;
+
+/** A preview of a JSONL file's first lines only cannot say a key is absent: a run checks every line. */
+export const refusesMissing = (preview: SourcePreview | undefined) => preview?.sampled !== true;
+
+/** The problems that stop a save: a key a sampled preview lacks is left to the run. */
+export const savingProblems = (
+  p: ColumnProblems,
+  preview: SourcePreview | undefined,
+): ColumnProblems =>
+  refusesMissing(preview)
+    ? p
+    : { required: p.required, tooManyText: p.tooManyText, tooManyMetadata: p.tooManyMetadata };

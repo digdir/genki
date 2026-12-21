@@ -52,6 +52,8 @@ import {
   missingOf,
   placeForFormat,
   placeProblem,
+  refusesMissing,
+  savingProblems,
   shownFields,
   withShownFields,
   type ColumnLimits,
@@ -243,11 +245,15 @@ const errorsFor = (
   if (table && placeProblem(f.parquetPlace)) e.parquetPlace = placeText(t, f.parquetPlace);
   if (table && f.submitted && !placeProblem(f.parquetPlace)) {
     if (!f.preview) e.parquetColumns = words.readFirst;
+    else if (f.preview.refused?.length) e.parquetColumns = t('datasets.jsonlRefusedSave');
     else {
-      const problems = columnProblems(
-        f.shown,
-        f.preview.columns.map((c) => c.name),
-        limits,
+      const problems = savingProblems(
+        columnProblems(
+          f.shown,
+          f.preview.columns.map((c) => c.name),
+          limits,
+        ),
+        f.preview,
       );
       const missing = missingOf(problems);
       if (missing.length) e.parquetColumns = words.missingColumns(missing);
@@ -439,7 +445,13 @@ export const LiveNewDataset = ({
           setBusy('');
           return;
         }
-        if (checked.missing.length) {
+        if (checked.refused?.length) {
+          set({ preview: checked });
+          setFailure(tRef.current('datasets.jsonlRefusedSave'));
+          setBusy('');
+          return;
+        }
+        if (checked.missing.length && refusesMissing(checked)) {
           set({ preview: checked });
           setFailure(
             tableWords(tRef.current, f.parquetPlace.format).missingColumns(checked.missing),
@@ -649,6 +661,8 @@ export const LiveNewDataset = ({
                 type="radio"
                 name="kilde"
                 checked={f.source === id}
+                // A read that ends after a switch would fill in the other kind's file and fields.
+                disabled={Boolean(busy)}
                 onChange={() => {
                   const format = formatOf(id);
                   if (format && format !== f.parquetPlace.format) {
@@ -657,15 +671,19 @@ export const LiveNewDataset = ({
                   }
                   set((x) => {
                     const next = {
-                      ...x,
                       source: id,
                       schedule: id === 'upload' ? ('none' as const) : ('daily' as const),
                     };
                     if (!format || format === x.parquetPlace.format) return next;
-                    // Another file kind: the file read or picked for the last one is not this one.
-                    const rest = { ...next, preview: undefined, asked: false };
-                    delete rest.parquetFile;
-                    return { ...rest, parquetPlace: placeForFormat(x.parquetPlace, format) };
+                    // Another file kind: the file, keys and fields of the last one are not this one's.
+                    return {
+                      ...next,
+                      preview: undefined,
+                      asked: false,
+                      parquetFile: undefined,
+                      shown: shownFields(undefined),
+                      parquetPlace: placeForFormat(x.parquetPlace, format),
+                    };
                   });
                 }}
               />
