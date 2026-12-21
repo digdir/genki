@@ -526,6 +526,37 @@ describe('ingestListing page by page (issue 569)', () => {
     expect(counts).toEqual({ new: 0, changed: 0, deleted: 0, unchanged: 3, pending: 2 });
   });
 
+  it('a run cancelled while it lists stops listing, even with nothing to write', async () => {
+    let asked = 0;
+    let read = 0;
+    const apply = vi.fn<DocumentRecords['apply']>(async () => undefined);
+    const records = {
+      owned: async () => ['a', 'b', 'c', 'd'].map((id) => owned(id)),
+      apply,
+    } as unknown as DocumentRecords;
+    await ingestListing({
+      records,
+      listing: {
+        deletes: 'listed',
+        complete: () => true,
+        documents: async function* () {
+          for (const id of ['a', 'b', 'c', 'd']) {
+            read++;
+            yield listed(id);
+          }
+        },
+      },
+      dataset: 'digdir/docs',
+      pipeline: 'docs',
+      generation: 'g-1',
+      pageSize: 1,
+      cancelled: async () => ++asked > 1,
+      send: async () => undefined,
+    });
+    expect(read).toBe(2);
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it('a run cancelled while it lists writes no further page', async () => {
     const calls: string[][] = [];
     let cancel = false;

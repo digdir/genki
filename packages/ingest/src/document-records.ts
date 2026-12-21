@@ -609,28 +609,29 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
   };
   const size = options.pageSize ?? ingestPageSize;
   let stopped = false;
+  // Asked at every page, so a cancelled run stops listing as well as writing.
+  const stop = async () => (stopped ||= (await options.cancelled?.()) ?? false);
   const write = async (plan: RunPlan) => {
-    if (plan.writes.length === 0 && plan.process.length === 0) return;
-    stopped ||= (await options.cancelled?.()) ?? false;
-    if (!stopped) await options.records.apply({ ...input, plan }, options.send);
+    if (plan.writes.length > 0 || plan.process.length > 0)
+      await options.records.apply({ ...input, plan }, options.send);
   };
   let page: ListedDocument[] = [];
   const flush = async () => {
     const listed = page;
     // Let go of the page before its write, so the next one is all the run holds.
     page = [];
-    await write(planner.page(listed, options.listing.newOnly?.() ?? false));
+    if (!(await stop())) await write(planner.page(listed, options.listing.newOnly?.() ?? false));
   };
   for await (const doc of options.listing.documents()) {
-    if (stopped) break;
     page.push(doc);
     if (page.length >= size) await flush();
+    if (stopped) break;
   }
   if (page.length > 0) await flush();
   // An empty listing still says whether it was new only, for its counts.
   if (options.listing.newOnly?.()) planner.page([], true);
   const plan = planner.finish(options.listing.complete());
-  if (stopped) return plan.counts;
+  if (await stop()) return plan.counts;
   await options.onPlan?.(plan);
   await write(plan);
   return plan.counts;

@@ -189,6 +189,8 @@ const scenario = async (
     listed?: { progress: string | undefined }[];
     /** While it holds, the listing comes back as an inexact CELLAR listing does: new records only. */
     inexact?: { now: boolean };
+    /** Called as the listing gives each document. */
+    onListed?: () => Promise<void>;
   } = {},
 ) => {
   datasets += 1;
@@ -279,6 +281,16 @@ const scenario = async (
         ...listing,
         ...(inexact
           ? { complete: () => !inexact.now && listing.complete(), newOnly: () => inexact.now }
+          : {}),
+        ...(extra.onListed
+          ? {
+              documents: async function* () {
+                for await (const doc of listing.documents()) {
+                  await extra.onListed?.();
+                  yield doc;
+                }
+              },
+            }
           : {}),
         load: async (record) => {
           if (failing.load) throw new Error('the file share went away');
@@ -898,6 +910,29 @@ describe('knowledge.ingest and knowledge.index', () => {
       knowledgeIngestQueue.name,
     )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
     expect(ownerPrepares).toEqual([]);
+  }, 60_000);
+
+  it('a run cancelled while its ingest job lists writes no records', async () => {
+    let run = '';
+    const cancelling = await scenario({}, undefined, {
+      onListed: async () => {
+        await platform.pool.query(
+          `update ingestion_executions set cancel_requested_at = $2, cancelled_by = 'test' where id = $1`,
+          [run, new Date().toISOString()],
+        );
+      },
+    });
+    await cancelling.file('a.md', '# A\n\nInnhold i a.');
+    run = await startRun(cancelling.dataset.id);
+    await handler(
+      cancelling.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    expect(cancelling.sent).toEqual([]);
+    const { rows } = await admin.query(`select 1 from src_documents where dataset = $1`, [
+      cancelling.dataset.id,
+    ]);
+    expect(rows).toEqual([]);
   }, 60_000);
 
   it('the first ingest job prepares a generation that does not exist yet', async () => {
