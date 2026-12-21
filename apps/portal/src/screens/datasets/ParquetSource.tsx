@@ -7,6 +7,7 @@ import {
   Fieldset,
   Heading,
   Label,
+  List,
   Paragraph,
   Radio,
   Select,
@@ -334,16 +335,16 @@ export const ParquetColumns = ({
             {t('datasets.jsonlRefusedTitle')}
           </Heading>
           <Paragraph data-size="sm">{t('datasets.jsonlRefusedHelp')}</Paragraph>
-          <ul>
+          <List.Unordered data-size="sm">
             {preview.refused.map((r) => (
-              <li key={r.line}>
+              <List.Item key={r.line}>
                 {t('datasets.jsonlRefusedLine', {
                   line: fmt.number(r.line),
                   reason: reasonOf(t, r.reason),
                 })}
-              </li>
+              </List.Item>
             ))}
-          </ul>
+          </List.Unordered>
         </Alert>
       ) : null}
       {single('id', true)}
