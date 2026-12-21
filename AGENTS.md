@@ -38,7 +38,7 @@ If you hand your changes to a maintainer who finishes and ships them, you can tu
 - **Atlas.** A new module or cross-package import updates `docs/architecture/modules/*.yaml`; verify checks that the atlas builds (`npm run atlas:build -- --check`). The built `system-atlas.html` is git-ignored: `npm run atlas:build` writes it to open locally.
 - **Docs say only what the code does.** Change the doc or ADR in the same pull request, with an honest status.
 - **Dependencies earn their place** ([ADR 0076](docs/adr/0076-dependencies-earn-their-place.md)). Before adding a package, use Node 24 and the browser, or write the sliver you need as a small tested function. Keep libraries for parsing untrusted input, crypto, protocols and our core frameworks; vendor SDKs only in `packages/providers-*`. A pull request that adds one says why.
-- **English in code,** bokmål and English for users, through the i18n catalogues. No em-dashes in copy or docs.
+- **English in code,** bokmål and English for users, through the i18n catalogues. No em-dashes in copy or docs (`npm run comments:check` fails on one a change adds to `docs/` or an i18n catalogue).
 
 ## Before you push
 
@@ -47,4 +47,10 @@ If you hand your changes to a maintainer who finishes and ships them, you can tu
 3. If the change touches `.tsx` or `.css` in `apps/*/src` or `packages/ui-*`, run `/design-system-check` (or `.claude/skills/design-system-check/SKILL.md`) and fix what it flags: Designsystemet's components and tokens, not hand-rolled HTML or fixed values. A deviation that is on purpose gets a `ds-ok: <reason>` comment. An agent that is about to push such a change runs it, or asks first.
 4. Fill in the pull request template with Risk and Undo; tick only what is true. One change per pull request.
 
-When the same mistake comes back, add the rule here or in REVIEW.md, with a test if a test can hold it.
+## Shift left
+
+A fast deterministic check (a lint rule, a script or a unit test) beats a prose rule or an AI review: it fails before the push, the same way every time.
+
+- **Same pull request:** when you trip over a mechanical mistake (two lists that must stay in sync, an API that is easy to misuse, a test that leaks state into another) and a check of about 10 to 20 lines that runs in under a second catches it without touching unrelated files, add that check with your change.
+- **Follow-up issue:** when the new check would mean fixing many files already on main or reshaping shared CI, file an issue for it instead, so the feature pull request stays small.
+- When the same mistake comes back and no check can hold it, add the rule here or in REVIEW.md.
