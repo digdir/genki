@@ -1323,6 +1323,9 @@ describe('the document view styles', () => {
     const cited = css.match(/\.uib-document-view-cited \{([^}]*)\}/)?.[1] ?? '';
     expect(cited).toContain('text-decoration-line: underline;');
     expect(cited).toMatch(
+      /text-decoration-color: var\(\s*--genai-document-view-cited-underline-color,\s*var\(--ds-color-accent-border-strong\)\s*\)/,
+    );
+    expect(cited).toMatch(
       /text-decoration-thickness: var\(\s?--genai-document-view-cited-underline-width,\s?var\(--ds-border-width-focus\)\s?\)/,
     );
   });
