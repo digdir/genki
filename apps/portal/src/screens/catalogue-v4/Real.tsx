@@ -84,14 +84,16 @@ export const DocsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
                 const files = [...(e.target.files ?? [])];
                 e.target.value = '';
                 if (files.length)
-                  void act(() =>
-                    env.api.datasets.upload(
+                  void act(async () => {
+                    await env.api.datasets.upload(
                       env.tenant,
                       item.id,
                       files,
                       t('cat4.uploadReason', { count: files.length }),
-                    ),
-                  );
+                    );
+                    // Read again through the cache, which passes the new list to open settings.
+                    void env.api.datasets.uploads(env.tenant, item.id).catch(() => undefined);
+                  });
               }}
             />
             <Button

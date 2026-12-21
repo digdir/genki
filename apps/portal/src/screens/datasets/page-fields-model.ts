@@ -95,8 +95,12 @@ export const unsendable = (t: T, form: PageFieldsForm): PageFieldProblems => {
 
 const fieldPath = /^(?:spec\.)?source\.(meta|labels|select)(?:\.([\s\S]*))?$/;
 
-/** The API's refusal of the page fields, in its own words, on the rows it is about. */
-export const pageFieldRefusal = (error: unknown, form: PageFieldsForm): PageFieldProblems => {
+/** The API's refusal of the page fields, in its own words, on the rows it is about; it counts meta tags as sent. */
+export const pageFieldRefusal = (
+  error: unknown,
+  form: PageFieldsForm,
+  sentMeta: PageFieldRow[] = sentRows(form, 'meta'),
+): PageFieldProblems => {
   const problems: PageFieldProblems = {};
   const add = (key: string, text: string) => {
     problems[key] = problems[key] ? `${problems[key]} ${text}` : text;
@@ -106,12 +110,8 @@ export const pageFieldRefusal = (error: unknown, form: PageFieldsForm): PageFiel
     if (!list) continue;
     const kind = list as PageFieldKind;
     const rows = sentRows(form, kind);
-    const hit =
-      place === undefined
-        ? undefined
-        : kind === 'meta'
-          ? rows[Number(place)]
-          : rows.find(({ name }) => name === place);
+    const named = kind === 'meta' ? sentMeta[Number(place)]?.name : place;
+    const hit = place === undefined ? undefined : rows.findLast(({ name }) => name === named);
     // The API starts a refusal of the name itself with the name; any other is about the value.
     const part = kind === 'meta' || message.startsWith(`${place}: `) ? 'name' : 'from';
     add(hit ? rowProblemKey(kind, hit.row, part) : kind, message);

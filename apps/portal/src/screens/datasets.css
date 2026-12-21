@@ -398,17 +398,30 @@
   overflow-wrap: anywhere;
 }
 
+.page-fields {
+  container: page-fields / inline-size;
+}
+
 .page-field-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: var(--ds-size-3) var(--ds-size-4);
   align-items: start;
 }
 
 .page-field-row > button {
   justify-self: start;
-  /* Below the label, beside the input, also when a refusal makes the row taller. */
-  margin-top: var(--ds-size-8);
+}
+
+@container page-fields (min-width: 480px) {
+  .page-field-row {
+    grid-template-columns: 1fr 1fr auto;
+  }
+
+  .page-field-row > button {
+    grid-column: 3;
+    /* Below the label, beside the input, also when a refusal makes the row taller. */
+    margin-top: var(--ds-size-8);
+  }
 }
 
 .new-dataset {

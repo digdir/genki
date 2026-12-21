@@ -264,7 +264,6 @@ export const SourceSettings = ({
   pipeline,
   onlyPipeline = false,
   focusSwitch = false,
-  filesChanged = 0,
   onSaved,
   onDirty,
   active = true,
@@ -279,8 +278,6 @@ export const SourceSettings = ({
   onlyPipeline?: boolean;
   /** Put focus on the ingestion switch when the tab opens, for the link from a refused run. */
   focusSwitch?: boolean;
-  /** Counts the uploads from outside the settings; the files are listed again after each. */
-  filesChanged?: number;
   onSaved: (text: string) => void;
   onDirty: (dirty: boolean) => void;
   active?: boolean;
@@ -362,8 +359,7 @@ export const SourceSettings = ({
             .uploads(tenant, view.id, signal)
             .then((files) => files.map((f) => f.name).filter((n) => /\.x?html?$/i.test(n)))
         : Promise.resolve([]),
-    [api, tenant, view.id, source?.kind, shown, readsContent, filesChanged],
-    { keepPreviousFor: view.id },
+    [api, tenant, view.id, source?.kind, shown, readsContent],
   );
   // A field the saved pipeline names is offered before any document has it; a page gives text.
   const seen: Record<string, ValueType> = {
@@ -441,6 +437,7 @@ export const SourceSettings = ({
     setFailure('');
     const why = reason.trim();
     let pipelineSaved = false;
+    let sent: PipelineSource | undefined;
     try {
       if (parquet && mappingChanged) {
         // The API reads the file again, so a column or key it lacks is named before saving.
@@ -464,15 +461,16 @@ export const SourceSettings = ({
         const stored =
           (await api.datasets.pipelines(tenant, view.id)).find((p) => p.id === pipeline.id) ??
           pipeline;
+        // Kudos fields and a column mapping left alone go back as stored now.
+        sent = sourceFrom(
+          form,
+          saved,
+          stored.spec.source.kind === source.kind ? stored.spec.source : source,
+        );
         const spec = {
           ...stored.spec,
           name: form.name.trim(),
-          // Kudos fields and a column mapping left alone go back as stored now.
-          source: sourceFrom(
-            form,
-            saved,
-            stored.spec.source.kind === source.kind ? stored.spec.source : source,
-          ),
+          source: sent,
           ...(form.schedule !== saved.schedule ? { schedule: form.schedule } : {}),
           ...(pausable && form.enabled !== saved.enabled ? { enabled: form.enabled } : {}),
         };
@@ -512,7 +510,7 @@ export const SourceSettings = ({
     } catch (error) {
       const refused = source?.kind === 'kudos' ? kudosRefusal(tRef.current, error, form.kudos) : {};
       setKudosProblems(refused);
-      const fields = pageFieldRefusal(error, form.pageFields);
+      const fields = pageFieldRefusal(error, form.pageFields, pageFieldsOf(sent).meta);
       setFieldProblems(fields);
       const rest = besidesPageFields(error);
       setFailure(

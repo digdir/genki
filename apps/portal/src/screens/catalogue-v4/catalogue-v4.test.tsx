@@ -288,6 +288,18 @@ describe('changing collections and blocks in Katalog', () => {
       'section',
     ) as HTMLElement;
 
+  it('a file uploaded from Katalog while the settings are open can be tried there', async () => {
+    await openAs(veiledere, editor);
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre Innstillinger' }));
+    const fields = within(await screen.findByRole('region', { name: 'Felt fra sidene' }));
+    await waitFor(() => expect(fields.queryByRole('status')).toBeNull());
+    expect(fields.queryByRole('option', { name: 'notat.html' })).toBeNull();
+    fireEvent.change(document.querySelector('.c4-card2 input[type="file"]') as HTMLElement, {
+      target: { files: [new File(['<html>'], 'notat.html', { type: 'text/html' })] },
+    });
+    expect(await fields.findByRole('option', { name: 'notat.html' })).toBeTruthy();
+  });
+
   it("an editor can rename and describe the organisation's own collection from Katalog", async () => {
     const { calls } = await openAs(veiledere, editor);
     fireEvent.click(await screen.findByRole('button', { name: 'Endre Innstillinger' }));

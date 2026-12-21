@@ -106,7 +106,7 @@ export const PageFields = ({
   useEffect(clear, [source, shown]);
   useEffect(() => {
     setPages([]);
-    setPage('');
+    setPage((p) => (pages.includes(p) ? '' : p));
   }, [source]);
 
   const setRows = (kind: PageFieldKind, rows: PageFieldRow[]) => {
@@ -243,7 +243,7 @@ export const PageFields = ({
 
   const tried = result?.documents[0];
   return (
-    <section aria-labelledby={`${id}-h`} className={className ?? 'stack'}>
+    <section aria-labelledby={`${id}-h`} className={`page-fields ${className ?? 'stack'}`}>
       <Heading level={2} data-size="2xs" id={`${id}-h`} className="card-title">
         {t('datasets.pageFieldsHeading')}
       </Heading>
