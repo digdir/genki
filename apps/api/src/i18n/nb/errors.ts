@@ -338,6 +338,7 @@ export const knowledgeErrors = defineNamespace({
   jsonlNoKey: 'JSONL-filen har ingen nøkkel {keys}',
   jsonlFetchFailed: 'JSONL-filen kunne ikke hentes ({code})',
   jsonlTooLarge: 'JSONL-filen er større enn {limit} byte',
+  jsonlScratch: 'den midlertidige JSONL-filen kunne ikke lages ({code})',
   jsonlWriteStalled: 'skrivingen til den midlertidige JSONL-filen stoppet opp',
   jsonlFileEnd: 'uventet slutt på den midlertidige JSONL-filen',
   engineInUse: 'Søkemotoren brukes av datasett',

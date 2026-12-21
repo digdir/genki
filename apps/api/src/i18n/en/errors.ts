@@ -337,6 +337,7 @@ export const knowledgeErrors = {
   jsonlNoKey: 'the JSONL file has no key {keys}',
   jsonlFetchFailed: 'the JSONL file could not be fetched ({code})',
   jsonlTooLarge: 'the JSONL file is larger than {limit} bytes',
+  jsonlScratch: 'the JSONL scratch file could not be made ({code})',
   jsonlWriteStalled: 'JSONL scratch file write made no progress',
   jsonlFileEnd: 'unexpected end of JSONL scratch file',
   engineInUse: 'The search engine is used by datasets',

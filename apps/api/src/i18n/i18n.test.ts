@@ -109,6 +109,9 @@ describe('API languages', () => {
     expect(translateMessage('the JSONL file could not be fetched (http_404)', 'nb')).toBe(
       'JSONL-filen kunne ikke hentes (http_404)',
     );
+    expect(translateMessage('the JSONL scratch file could not be made (ENOTDIR)', 'nb')).toBe(
+      'den midlertidige JSONL-filen kunne ikke lages (ENOTDIR)',
+    );
     expect(translateMessage('a JSONL source takes no lookups', 'nb')).toBe(
       'en JSONL-kilde tar ingen oppslag',
     );

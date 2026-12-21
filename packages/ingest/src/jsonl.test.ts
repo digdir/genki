@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InMemoryBlobStore } from '@genai/port-blob';
@@ -14,6 +14,7 @@ import {
   jsonlSample,
 } from './jsonl.js';
 import { missingColumns } from './parquet.js';
+import { SourceRefused } from './source-refused.js';
 import {
   knowledgeListingOf,
   knowledgeSourceRefusal,
@@ -48,6 +49,33 @@ const collect = async <T>(rows: AsyncIterable<T>) => {
 };
 
 const all = async (listing: Listing) => collect<ListedDocument>(listing.documents());
+
+/** How many documents a listing gave before it failed, and its error. */
+const givenBefore = async (listing: Listing) => {
+  let count = 0;
+  const documents = listing.documents()[Symbol.asyncIterator]();
+  try {
+    while (!(await documents.next()).done) count += 1;
+  } catch (error) {
+    return { count, error: error as Error };
+  }
+  return { count, error: undefined };
+};
+
+/** A body of many lines, made only as it is read, so a test never holds it whole. */
+const streamed = (lines: (i: number) => string, count: number) => {
+  let i = 0;
+  return () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          if (i >= count) return controller.close();
+          controller.enqueue(new TextEncoder().encode(lines(i)));
+          i += 1;
+        },
+      }),
+    );
+};
 
 const line = (row: Record<string, unknown>) => `${JSON.stringify(row)}\n`;
 
@@ -343,16 +371,19 @@ describe('a JSONL listing on the knowledge database', () => {
   it('fails a listing whose records hold more than the listing limit', async () => {
     const body = 'x'.repeat(parquetRecordMaxBytes - 500);
     const count = Math.ceil(parquetListingMaxBytes / parquetRecordMaxBytes) + 1;
-    const rows = Array.from({ length: count }, (_, i) =>
-      line({ id: `r${i}`, navn: `Rad ${i}`, beskrivelse: body, opprettet: '2025-01-01' }),
+    const net = web(
+      streamed(
+        (i) => line({ id: `r${i}`, navn: `Rad ${i}`, beskrivelse: body, opprettet: '2025-01-01' }),
+        count,
+      ),
     );
     const listing = await knowledgeListingOf(
       spec({
         kind: 'jsonl',
-        upload: { name: 'stor.jsonl' },
+        url: 'https://ki.norge.no/data/stor.jsonl',
         mapping: { fields: { id: 'id', title: 'navn', text: ['beskrivelse'] } },
       }),
-      { uploads: await uploaded('stor.jsonl', rows.join('')) },
+      { web: net.web, jsonl: { workingDirectory: await scratch() } },
       scope,
       signal,
     );
@@ -361,6 +392,67 @@ describe('a JSONL listing on the knowledge database', () => {
       `the JSONL listing holds more than ${parquetListingMaxBytes} bytes of records`,
     );
     expect(listing.complete()).toBe(false);
+  });
+
+  it('gives no document before a mapped key in no line fails the run, so none is written', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => line({ ...tiltak[0], id: `t${i}` })).join('');
+    const listing = await uploadListing(many, {
+      mapping: { ...mapping, fields: { ...mapping.fields, metadata: ['fase', 'sektor'] } },
+    });
+
+    const { count, error } = await givenBefore(listing);
+    expect(error?.message).toBe('the JSONL file has no key sektor');
+    expect(count).toBe(0);
+  });
+
+  it('gives no document before a bad line late in the file fails the run, so none is written', async () => {
+    const many = Array.from({ length: 59 }, (_, i) => line({ ...tiltak[0], id: `t${i}` })).join('');
+    const listing = await uploadListing(`${many}{"id":\n`);
+
+    const { count, error } = await givenBefore(listing);
+    expect(error?.message).toBe('JSONL line 60 is not valid JSON');
+    expect(count).toBe(0);
+  });
+
+  it('fails a run on a bad line, a missing key or a missing upload as a refusal a retry cannot fix', async () => {
+    const bad = await givenBefore(await uploadListing(`${file}{"id":\n`));
+    const missing = await givenBefore(
+      await uploadListing(file, {
+        mapping: { ...mapping, fields: { ...mapping.fields, metadata: ['sektor'] } },
+      }),
+    );
+    const gone = await givenBefore(
+      await knowledgeListingOf(
+        spec({ kind: 'jsonl', upload: { name: 'borte.jsonl' }, mapping }),
+        { uploads: new InMemoryBlobStore() },
+        scope,
+        signal,
+      ),
+    );
+
+    for (const { error } of [bad, missing, gone]) expect(error).toBeInstanceOf(SourceRefused);
+  });
+
+  it('gives no value for a mapped key named like an Object method that a line lacks', async () => {
+    const body = line({ ...tiltak[0], constructor: 'Ja' }) + line({ ...tiltak[1] });
+    const docs = await all(
+      await uploadListing(body, {
+        mapping: {
+          ...mapping,
+          fields: { ...mapping.fields, metadata: ['constructor'] },
+          filter: [{ column: 'constructor', op: 'not_null' }],
+        },
+      }),
+    );
+
+    expect(docs.map((d) => d.record.sourceId)).toEqual(['t1']);
+    const unfiltered = await all(
+      await uploadListing(body, {
+        mapping: { ...mapping, fields: { ...mapping.fields, metadata: ['constructor'] } },
+      }),
+    );
+    const fields = unfiltered[1]?.record.fields as Record<string, unknown>;
+    expect(Object.hasOwn(fields, 'constructor')).toBe(false);
   });
 });
 
@@ -440,6 +532,39 @@ describe('a JSONL file read from an https URL', () => {
     expect(await readdir(root)).toEqual([]);
   });
 
+  it('removes its scratch file when the run is aborted', async () => {
+    const root = await scratch();
+    const run = new AbortController();
+    const listing = await knowledgeListingOf(
+      urlSpec(),
+      { web: web(file).web, jsonl: { workingDirectory: root } },
+      scope,
+      run.signal,
+    );
+    const documents = listing.documents()[Symbol.asyncIterator]();
+    await documents.next();
+    run.abort();
+
+    await expect(documents.next()).rejects.toThrow();
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it('names no scratch path when its scratch file cannot be made', async () => {
+    const root = await scratch();
+    const notADirectory = join(root, 'fil');
+    await writeFile(notADirectory, 'x');
+    const listing = await knowledgeListingOf(
+      urlSpec(),
+      { web: web(file).web, jsonl: { workingDirectory: notADirectory } },
+      scope,
+      signal,
+    );
+
+    const { error } = await givenBefore(listing);
+    expect(error?.message).toMatch(/^the JSONL scratch file could not be made \([A-Z]+\)$/);
+    expect(error?.message).not.toContain(root);
+  });
+
   it('refuses a host that resolves to a private address before any request, naming no URL', async () => {
     const net = web(file, async () => ['10.0.0.5']);
     const listing = await knowledgeListingOf(urlSpec(), { web: net.web }, scope, signal);
@@ -517,6 +642,17 @@ describe('inspecting a JSONL file before the mapping is saved', () => {
     ]);
   });
 
+  it('gives every key of the lines it reads, also one only a later line has', async () => {
+    const body = `${Array.from({ length: 5 }, (_, i) => line({ id: `t${i}` })).join('')}${line({ id: 't5', url: 'https://ki.norge.no' })}`;
+    const sample = await jsonlSample(
+      { upload: { name: 'a.jsonl' }, maxBytes: 1024 * 1024 },
+      { uploads: { ...scope, prefix, blobs: await uploaded('a.jsonl', body) } },
+    );
+
+    expect(sample.rows).toHaveLength(5);
+    expect(sample.keys).toEqual(['id', 'url']);
+  });
+
   it('reads the URL through the egress guard', async () => {
     const net = web(file, async () => ['127.0.0.1']);
 
@@ -529,7 +665,7 @@ describe('inspecting a JSONL file before the mapping is saved', () => {
     expect(net.fetched).toEqual([]);
   });
 
-  it('stops reading once it has its rows, so a large file is not read to the end', async () => {
+  it('stops reading after its first 1000 lines, so a large file is not read to the end', async () => {
     let pulls = 0;
     const net = web(
       () =>
@@ -550,10 +686,11 @@ describe('inspecting a JSONL file before the mapping is saved', () => {
     );
 
     expect(sample.rows).toHaveLength(3);
-    expect(pulls).toBeLessThan(100);
+    // Each pull gives two lines.
+    expect(pulls).toBeLessThanOrEqual(501);
   });
 
-  it('lets the API refuse a mapping that names a key the sample does not have', async () => {
+  it('gives the keys a mapping can be checked against, naming a key the file lacks', async () => {
     const sample = await jsonlSample(
       { upload: { name: 'a.jsonl' }, maxBytes: 1024 * 1024 },
       { uploads: { ...scope, prefix, blobs: await uploaded('a.jsonl', file) } },

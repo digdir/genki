@@ -12,6 +12,7 @@ import {
   type ParquetIngestSource,
   type ParquetMapping,
 } from './parquet.js';
+import { SourceRefused } from './source-refused.js';
 import {
   defaultFetchPolicy,
   guardedFetchStream,
@@ -67,7 +68,7 @@ export interface JsonlReadOptions {
 }
 
 /** A line refused by its number; the message never quotes the line. */
-export class JsonlLineError extends Error {
+export class JsonlLineError extends SourceRefused {
   override readonly name = 'JsonlLineError';
   constructor(
     readonly line: number,
@@ -133,7 +134,8 @@ class LineReader {
     }
     if (typeof value !== 'object' || value === null || Array.isArray(value))
       return { line, reason: 'not a JSON object' };
-    return { line, row: value as Record<string, unknown> };
+    // No prototype, so a key a line lacks, such as `constructor`, reads as no value.
+    return { line, row: Object.assign(Object.create(null) as Record<string, unknown>, value) };
   }
 }
 
@@ -176,65 +178,89 @@ const policyOf = (access: JsonlAccess = {}) => ({
 const fetchFailure = (error: unknown, signal?: AbortSignal) => {
   if (signal?.aborted) return error;
   if (error instanceof ResponseTooLarge)
-    return new Error(`the JSONL file is larger than ${error.limit ?? 0} bytes`);
-  if (error instanceof HttpStatusError || error instanceof WebsiteFetchFailed)
+    return new SourceRefused(`the JSONL file is larger than ${error.limit ?? 0} bytes`);
+  // A 5xx or 429 may pass, so it is retried; a refusal of the guard or a 4xx gives the same again.
+  if (error instanceof HttpStatusError && (error.status >= 500 || error.status === 429))
     return new Error(`the JSONL file could not be fetched (${error.code})`);
+  if (error instanceof HttpStatusError || error instanceof WebsiteFetchFailed)
+    return new SourceRefused(`the JSONL file could not be fetched (${error.code})`);
   return new Error('the JSONL file could not be fetched (network)');
 };
 
 /** An uploaded file of the pipeline's own dataset, capped as a download. */
 const uploadBytes = async (name: string, limit: number, uploads: JsonlReadOptions['uploads']) => {
   if (!jsonlUploadName.safeParse(name).success)
-    throw new Error(`the uploaded JSONL file ${name} is not in the dataset`);
+    throw new SourceRefused(`the uploaded JSONL file ${name} is not in the dataset`);
   if (!uploads?.blobs) throw new Error('uploads are turned off on this platform');
   const found = await uploads.blobs.get({
     tenant: uploads.tenant,
     path: `${uploads.prefix}${name}`,
   });
-  if (!found) throw new Error(`the uploaded JSONL file ${name} is not in the dataset`);
+  if (!found) throw new SourceRefused(`the uploaded JSONL file ${name} is not in the dataset`);
   if (found.body.byteLength > limit)
-    throw new Error(`the uploaded JSONL file ${name} is larger than ${limit} bytes`);
+    throw new SourceRefused(`the uploaded JSONL file ${name} is larger than ${limit} bytes`);
   return found;
 };
 
+/** Reads a file again from its start, as often as a source needs. */
+type Reread = () => AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
+
+// A file system error names the scratch path; a stored run error names only its code.
+const scratchFailure = (error: unknown) =>
+  new Error(
+    `the JSONL scratch file could not be made (${(error as { code?: unknown }).code ?? 'unknown'})`,
+  );
+
+const scratchFile = async (root: string) => {
+  try {
+    await mkdir(root, { recursive: true });
+    const directory = await mkdtemp(join(root, 'genki-jsonl-'));
+    try {
+      return { directory, handle: await open(join(directory, 'file.jsonl'), 'wx+', 0o600) };
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true });
+      throw error;
+    }
+  } catch (error) {
+    throw scratchFailure(error);
+  }
+};
+
 /** A download spooled to a private scratch file, removed when the read ends, fails or stops. */
-async function* downloaded(
+async function* spooled(
   url: string,
   limit: number,
   options: JsonlReadOptions,
-): AsyncGenerator<Uint8Array> {
+): AsyncGenerator<Reread> {
   const signal = options.web?.signal;
-  const root = options.access?.workingDirectory ?? tmpdir();
-  await mkdir(root, { recursive: true });
-  const directory = await mkdtemp(join(root, 'genki-jsonl-'));
+  const { directory, handle } = await scratchFile(options.access?.workingDirectory ?? tmpdir());
   try {
-    const handle = await open(join(directory, 'file.jsonl'), 'wx+', 0o600);
+    let size = 0;
     try {
-      let size = 0;
-      try {
-        await guardedFetchStream(
-          url,
-          policyOf(options.access),
-          limit,
-          async (chunk) => {
-            let offset = 0;
-            while (offset < chunk.byteLength) {
-              const { bytesWritten } = await handle.write(
-                chunk,
-                offset,
-                chunk.byteLength - offset,
-                size,
-              );
-              if (bytesWritten === 0) throw new Error('JSONL scratch file write made no progress');
-              offset += bytesWritten;
-              size += bytesWritten;
-            }
-          },
-          options.web,
-        );
-      } catch (error) {
-        throw fetchFailure(error, signal);
-      }
+      await guardedFetchStream(
+        url,
+        policyOf(options.access),
+        limit,
+        async (chunk) => {
+          let offset = 0;
+          while (offset < chunk.byteLength) {
+            const { bytesWritten } = await handle.write(
+              chunk,
+              offset,
+              chunk.byteLength - offset,
+              size,
+            );
+            if (bytesWritten === 0) throw new Error('JSONL scratch file write made no progress');
+            offset += bytesWritten;
+            size += bytesWritten;
+          }
+        },
+        options.web,
+      );
+    } catch (error) {
+      throw fetchFailure(error, signal);
+    }
+    yield async function* () {
       for (let at = 0; at < size;) {
         signal?.throwIfAborted();
         const buffer = new Uint8Array(Math.min(readSize, size - at));
@@ -243,16 +269,15 @@ async function* downloaded(
         at += bytesRead;
         yield buffer.subarray(0, bytesRead);
       }
-    } finally {
-      await handle.close();
-    }
+    };
   } finally {
+    await handle.close();
     await rm(directory, { recursive: true, force: true });
   }
 }
 
 export interface JsonlSample {
-  /** Every key of the sampled rows, in the order first seen. */
+  /** Every key of the lines read, up to the first 1000, in the order first seen. */
   keys: string[];
   rows: Record<string, unknown>[];
   /** The lines skipped on the way, by number and why. */
@@ -275,10 +300,11 @@ export const jsonlSample = async (
     for (const parsed of lines) {
       if ('reason' in parsed) sample.refused.push({ line: parsed.line, reason: parsed.reason });
       else {
-        sample.rows.push(parsed.row);
+        if (sample.rows.length < count) sample.rows.push(parsed.row);
         for (const key of Object.keys(parsed.row)) keys.add(key);
       }
-      if (sample.rows.length >= count || parsed.line >= sampleLines) throw new Enough();
+      // A key only a later line has is still a key a mapping may name.
+      if (parsed.line >= sampleLines) throw new Enough();
     }
   };
   const limit = limitOf(location, options.access);
@@ -316,7 +342,7 @@ export const jsonlSourceOf = (
   const { mapping } = location;
   const limit = limitOf(location, options.access);
   const read: { name: string; size: number; sha256: string; uploadedAt: string }[] = [];
-  const bytes = async function* (): AsyncGenerator<Uint8Array> {
+  const files = async function* (): AsyncGenerator<Reread> {
     if (location.upload) {
       const found = await uploadBytes(location.upload.name, limit, options.uploads);
       read.push({
@@ -325,25 +351,31 @@ export const jsonlSourceOf = (
         sha256: found.info.sha256,
         uploadedAt: found.info.createdAt,
       });
-      yield* slices(found.body);
-    } else if (location.url) yield* downloaded(location.url, limit, options);
+      yield () => slices(found.body);
+    } else if (location.url) yield* spooled(location.url, limit, options);
     else throw new Error('a JSONL source needs exactly one of url and upload');
   };
+  const lines = async function* (reread: Reread) {
+    let remaining = mapping.maxRows;
+    for await (const row of jsonlRows(reread())) {
+      options.web?.signal?.throwIfAborted();
+      yield row;
+      remaining -= 1;
+      if (remaining === 0) return;
+    }
+  };
+  // The file is read twice: first every line and key is checked, so a bad file writes nothing.
   const rows = async function* () {
     const wanted = parquetColumns(mapping);
-    const seen = new Set<string>();
-    let remaining = mapping.maxRows;
-    if (remaining > 0)
-      for await (const row of jsonlRows(bytes())) {
-        options.web?.signal?.throwIfAborted();
+    for await (const reread of files()) {
+      const seen = new Set<string>();
+      for await (const row of lines(reread))
         for (const key of wanted) if (Object.hasOwn(row, key)) seen.add(key);
-        remaining -= 1;
-        yield row;
-        if (remaining === 0) break;
-      }
-    // A key no line has is a mapping mistake, not an empty value: the run fails and deletes nothing.
-    const missing = missingColumns(mapping, [...seen]);
-    if (missing.length > 0) throw new Error(`the JSONL file has no key ${missing.join(', ')}`);
+      const missing = missingColumns(mapping, [...seen]);
+      if (missing.length > 0)
+        throw new SourceRefused(`the JSONL file has no key ${missing.join(', ')}`);
+      yield* lines(reread);
+    }
   };
   const origin = location.upload
     ? parquetUploadOrigin(
