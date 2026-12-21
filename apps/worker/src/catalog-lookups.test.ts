@@ -6,10 +6,10 @@ const signal = new AbortController().signal;
 const kudos: DatasetConfig = { id: 'digdir/kudos', filters: {}, options: {}, generation: 'g-1' };
 const spec = { dataset: 'digdir/kudos', to: 'knowledge', generation: 'g-2' };
 
-/** A catalog holding only digdir/kudos, whose opens fail with `failure` when it is given. */
+/** A catalog holding digdir/kudos, once digdir/kudos-old, whose opens fail with `failure` when given. */
 const writers = (failure?: Error) => () => ({
   supports: (id: string) => id === kudos.id,
-  datasetIds: () => [kudos.id],
+  has: (idOrAlias: string) => [kudos.id, 'digdir/kudos-old'].includes(idOrAlias),
   open: () => {
     if (failure) throw failure;
     return { dataset: kudos } as never;
@@ -36,6 +36,14 @@ describe('catalogLookups', () => {
     const lookups = catalogLookups(writers());
     expect(lookups.switched({ ...spec, dataset: 'digdir/gone' }, signal)).toBeUndefined();
     expect(lookups.dataset('digdir/gone', signal)).toBeUndefined();
+  });
+
+  it('a switch that names its dataset by an alias from before a rename is not gone', () => {
+    const named = catalogLookups(writers()).switched(
+      { ...spec, dataset: 'digdir/kudos-old' },
+      signal,
+    );
+    expect(named?.generation).toBe('g-2');
   });
 
   it("a switch's dataset is filling the switch's generation", () => {

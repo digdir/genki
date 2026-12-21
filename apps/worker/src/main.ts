@@ -174,6 +174,7 @@ import {
 } from './heavy-work.js';
 import { dropWork } from './knowledge-drop.js';
 import { handingBack, queueOnceOpen } from './ingest-hand-back.js';
+import { givingWayWhileStarting } from './starting-give-way.js';
 import { listingProgressFor } from './listing-progress.js';
 import { knownDatasets } from './knowledge-orphans.js';
 import { fieldsWork } from './knowledge-fields.js';
@@ -604,7 +605,6 @@ const knowledgeHandlers =
         deletedFromCatalog: async (dataset) =>
           (await db.configEntries.history('dataset', executionScope(dataset), dataset)).at(-1)
             ?.deleted === true,
-        starting: () => !late.runtime,
         dataset: (id, signal) => catalog.dataset(id, signal),
         switchDataset: async (run, signal) => {
           const spec = await switchOfRun(run);
@@ -787,6 +787,10 @@ const keptWork =
     : [];
 // The hand-back sends on the platform queue as soon as it opens, before late.jobs is set (issue 1416).
 const platformQueue = queueOnceOpen();
+const knowledgeQueue = queueOnceOpen();
+// A job that reads the catalog before the runtime is set gives way, using no retry (issue 583).
+const startingGivesWay = (queue: typeof platformQueue) => (entry: QueueWork) =>
+  givingWayWhileStarting(entry, { starting: () => !late.runtime, queue: queue.queue, log });
 const workerJobs = db
   ? await openWorkerJobs({
       platform: { owner: db.pool, worker: db.runtimePool },
@@ -810,20 +814,23 @@ const workerJobs = db
                 handBacks: db.listingPages,
                 log,
               }) as QueueWork)
-            : entry,
+            : startingGivesWay(platformQueue)(entry),
         ),
         ...(knowledgeServer?.pools.owner
           ? [
-              dropWork({
-                datasets: knowledgeServerDatasets,
-                server: knowledgeHeavyWork(knowledgeServer.pools.owner),
-                catalog: async (scope, id) =>
-                  (await db.configEntries.history('dataset', scope, id)).at(-1),
-                drops: db.datasetDrops,
-                listingPages: db.listingPages,
-                bound: () => knowledgeBinding.knowledgeBound(),
-                log,
-              }),
+              // Gives way while starting: an empty list would let it drop an active generation.
+              startingGivesWay(platformQueue)(
+                dropWork({
+                  datasets: knowledgeServerDatasets,
+                  server: knowledgeHeavyWork(knowledgeServer.pools.owner),
+                  catalog: async (scope, id) =>
+                    (await db.configEntries.history('dataset', scope, id)).at(-1),
+                  drops: db.datasetDrops,
+                  listingPages: db.listingPages,
+                  bound: () => knowledgeBinding.knowledgeBound(),
+                  log,
+                }) as QueueWork,
+              ),
             ]
           : []),
         ...(knowledgeWriter
@@ -839,7 +846,7 @@ const workerJobs = db
       ...(knowledgeHandlers
         ? {
             knowledgeWork: [
-              ...knowledgeHandlers.knowledge,
+              ...knowledgeHandlers.knowledge.map(startingGivesWay(knowledgeQueue)),
               ...(heavyDeps ? [checkWork(heavyDeps)] : []),
             ],
           }
@@ -853,13 +860,15 @@ const workerJobs = db
           }
         : {}),
       platformOpened: platformQueue.open,
+      knowledgeOpened: knowledgeQueue.open,
       onError: jobError,
       log,
     })
   : undefined;
 if (workerJobs) late.jobs = workerJobs;
 // knowledge.build and knowledge.fill are worked only inside the night window (ADR 0042, "Jobs").
-const fillWork = knowledgeHandlers?.heavy[0];
+const heavyFill = knowledgeHandlers?.heavy[0];
+const fillWork = heavyFill && startingGivesWay(knowledgeQueue)(heavyFill);
 const nightWindow =
   heavyDeps && workerJobs?.knowledge && fillWork
     ? heavyWindow(heavyDeps, { build: buildWork(heavyDeps), fill: fillWork })

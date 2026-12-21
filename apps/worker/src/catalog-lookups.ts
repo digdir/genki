@@ -1,6 +1,6 @@
 import type { DatasetConfig, IndexWriterRouter } from '@genai/port-knowledge';
 
-type Writers = Pick<IndexWriterRouter, 'supports' | 'open' | 'openAt' | 'datasetIds'>;
+type Writers = Pick<IndexWriterRouter, 'supports' | 'open' | 'openAt' | 'has'>;
 
 /** The parts of an engine switch's spec that name the dataset at its endpoint (ADR 0025). */
 export interface SwitchedSpec {
@@ -22,7 +22,7 @@ export const catalogLookups = (writers: () => Writers) => ({
   /** The dataset at a switch's endpoint, filling the switch's generation, or nothing when it is gone. */
   switched(spec: SwitchedSpec, signal: AbortSignal): DatasetConfig | undefined {
     const catalog = writers();
-    if (!catalog.datasetIds().includes(spec.dataset)) return undefined;
+    if (!catalog.has(spec.dataset)) return undefined;
     const { dataset } = catalog.openAt(
       spec.dataset,
       spec.to,

@@ -78,6 +78,8 @@ export interface WorkerJobServers<Pool> {
   onError?: (error: unknown) => void;
   /** Given the platform queue once it is open, before any of its queues is worked. */
   platformOpened?: (queue: JobQueue) => void;
+  /** Given the knowledge server's queue once it is open, before any of its queues is worked. */
+  knowledgeOpened?: (queue: JobQueue) => void;
   /** Where each failed attempt of a knowledge job is logged. */
   log: (msg: string, fields: Record<string, unknown>) => void;
 }
@@ -378,6 +380,7 @@ export const openWorkerJobs = async <Pool>(
       { worker: knowledgeWriterRole, readers: [knowledgeReaderRole], works: true, ...onError },
     ),
   );
+  servers.knowledgeOpened?.(knowledge);
   await workQueues(knowledge, servers.knowledgeWork ?? []);
   const knowledgeJobs = servers.runJobs(servers.knowledge.writer, knowledge, queues);
   runJobs.push(servers.knowledgeRunJobs ? servers.knowledgeRunJobs(knowledgeJobs) : knowledgeJobs);
