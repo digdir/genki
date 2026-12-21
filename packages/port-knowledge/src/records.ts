@@ -110,7 +110,7 @@ export interface RunPlan {
   process: string[];
   counts: RunCounts;
   /** Index jobs the whole run has sent with this plan, its `process` included (issue 592). */
-  sent?: number;
+  sent: number;
 }
 
 /** The transaction a run's record changes commit in, so their index jobs commit with them. */

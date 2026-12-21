@@ -1154,7 +1154,9 @@ export const createEngineSwitchesModule =
       | 'stored'
       | 'skipped'
       | 'failedDocuments'
-      | 'sent';
+      | 'sent'
+      | 'checked'
+      | 'removed';
     // A held change is written into a new generation, which lacks it, so it counts as listed (issue 1656).
     const listedCounts: Count[] = ['new', 'changed', 'held', 'unchanged', 'deleted'];
     const countOfReports = (runs: Execution[], keys: Count[]) =>
@@ -1427,7 +1429,14 @@ export const createEngineSwitchesModule =
         }
         if (spec.state !== 'running') continue;
         const { total, already } = totalOf(runs);
-        const documents = countOfReports(runs, ['stored', 'skipped', 'failedDocuments']);
+        // A re-check or a removal is a job the run sent, done once it ends (issue 592).
+        const documents = countOfReports(runs, [
+          'stored',
+          'skipped',
+          'failedDocuments',
+          'checked',
+          'removed',
+        ]);
         const percent = total > 0 ? Math.min(99, Math.floor((documents / total) * 100)) : 0;
         if (
           percent === spec.progress.percent &&

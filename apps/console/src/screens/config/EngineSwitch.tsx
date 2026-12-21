@@ -286,11 +286,11 @@ const Loaded = ({
         {current.state === 'running'
           ? ` · ${
               // A run started again over a partly filled generation says what it found there (issue 592).
-              current.progress.already && current.progress.total
+              current.progress.already
                 ? t('engineSwitch.progressAlready', {
                     percent: current.progress.percent,
                     documents: current.progress.documents,
-                    total: current.progress.total,
+                    total: current.progress.total ?? 0,
                     already: current.progress.already,
                   })
                 : t('engineSwitch.progress', {

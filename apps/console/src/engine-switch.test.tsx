@@ -453,6 +453,22 @@ describe('engine switch of a platform dataset in the console', () => {
     ).toBeTruthy();
   });
 
+  it('the console shows the documents already in the generation when the run sends no job', async () => {
+    const running = switchView('running', {
+      progress: { percent: 0, documents: 0, already: 46_000 },
+    });
+    const { api } = platform({
+      [`GET ${base}/engine`]: () => [200, engineOn('kudos-elastic', { activeSwitch: running })],
+      'GET /operator/catalog/entries?kind=knowledge-endpoint': () => [200, endpoints],
+      [`GET ${base}/engine-switches/s1`]: () => [200, running],
+    });
+    render(<EngineSwitchSection api={api} base={base} pollMs={60_000} />);
+
+    expect(
+      await screen.findByText(/0 % \(0 av 0 dokumenter, 46\s000 var allerede med\)/),
+    ).toBeTruthy();
+  });
+
   it("the console shows when a running switch's admission runs out, and warns in its last 4 hours", async () => {
     const running = switchView('running', { admissionRunsOutAt: '2026-11-15T07:56:00Z' });
     const routes = {

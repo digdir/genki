@@ -80,6 +80,9 @@ export interface IngestionReport {
   held?: number;
   /** Documents the run sends index jobs for; left out by a run from before issue 592. */
   sent?: number;
+  /** Crawled pages an index job re-checked, and deleted documents it removed: done (issue 592). */
+  checked?: number;
+  removed?: number;
   /** Whether the listing passed every check exactly, or only within its source's cap (issue 1656). */
   listing?: 'exact' | 'inexact';
   /** Set when the build that attaches the run's standalone generation went as a `knowledge.build` job. */

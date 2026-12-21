@@ -923,6 +923,33 @@ describe('switching a dataset into the knowledge database', () => {
     });
   });
 
+  it("an engine switch's progress counts re-checked and removed documents as done", async () => {
+    const booted = await boot();
+    await folderDataset(booted, 'sjekket');
+    const opened = await started(booted, 'sjekket');
+    const run = runOf(booted.worker, opened.id);
+    const found = (await booted.worker.executions.get(run?.id ?? '')) as Execution;
+    await booted.worker.executions.save({
+      ...found,
+      report: {
+        stored: 100,
+        skipped: 0,
+        failed: [],
+        unchanged: 900,
+        deleted: 100,
+        sent: 1_000,
+        checked: 800,
+        removed: 100,
+      } as IngestionReport,
+    });
+    await booted.module.follow();
+    expect((await view(booted, 'sjekket', opened.sid)).progress).toMatchObject({
+      percent: 99,
+      documents: 1_000,
+      total: 1_000,
+    });
+  });
+
   it("an admitted login in lockdown starts a switch's runs", async () => {
     const booted = await boot({ lockdown: true, as: 'entra' });
     await folderDataset(booted, 'laast');

@@ -218,7 +218,7 @@ export const planRun = (
     writes: [...page.writes, ...end.writes],
     process: [...page.process, ...end.process],
     counts: end.counts,
-    sent: end.sent ?? 0,
+    sent: end.sent,
   };
 };
 
