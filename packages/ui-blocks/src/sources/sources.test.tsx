@@ -1114,6 +1114,19 @@ describe('the words a footnote rests on', () => {
     expect(document.querySelector('mark.uib-sources-cited')?.closest('td')).not.toBeNull();
   });
 
+  it('marks a cited figure in a table cell', async () => {
+    render(
+      <Sources
+        sources={[findings]}
+        citations={cite('kudos:842734b0-12')}
+        target={{ chunkId: 'kudos:842734b0-12', quote: quote('1 204') }}
+      />,
+    );
+    await frame();
+
+    expect(marks()).toBe('1\u00a0204');
+  });
+
   it('«Kilder» shows the excerpt unmarked when the marker has no quote', async () => {
     render(
       <Sources

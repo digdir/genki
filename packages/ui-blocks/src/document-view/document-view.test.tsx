@@ -130,6 +130,19 @@ describe('the document view', () => {
   });
 });
 
+describe('a table in a document excerpt', () => {
+  it('sits in a box named «Tabell fra {title}» that scrolls sideways', () => {
+    const table: SourceDocument = {
+      ...report,
+      excerpts: [{ chunkId: 'kudos::2021-9', text: '| Lønn | 640 120 | 671 004 |', position: 9 }],
+    };
+    draw({ sources: [table] });
+    const box = screen.getByRole('group', { name: `Tabell fra ${report.title}` });
+    expect(box.classList.contains('uib-markdown-table-scroll')).toBe(true);
+    expect(within(box).getByRole('table')).toBeTruthy();
+  });
+});
+
 describe('the excerpt the reader came for', () => {
   it('is marked, scrolled to the top and focused, and Escape goes back', async () => {
     const scrolled: Element[] = [];

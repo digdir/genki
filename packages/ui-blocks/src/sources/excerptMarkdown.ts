@@ -310,7 +310,7 @@ const headingOf = (line: string) => {
   let end = words.length;
   while (end > 0 && words[end - 1] === '#') end -= 1;
   const before = words.slice(0, end);
-  const text = end < words.length && /\s$/.test(before) ? before.trimEnd() : words;
+  const text = end < words.length && (end === 0 || /\s$/.test(before)) ? before.trimEnd() : words;
   return ONE_LINE.test(text) ? text : undefined;
 };
 
@@ -344,6 +344,10 @@ const row = (cells: string[], width: number) =>
 // One table's rows as a whole Markdown table; rows cut from their header get an empty one.
 const tableOf = (lines: string[]) => {
   const rows = lines.map(cellsOf);
+  const widest = Math.max(...rows.map((cells) => cells.length));
+  // A row the chunk started mid-row is that row's last cells.
+  const cut = lines[0] && !lines[0].startsWith('|') ? rows[0] : undefined;
+  if (cut) rows[0] = [...Array<string>(widest - cut.length).fill(''), ...cut];
   const headed = rows.length > 1 && !isDelimiter(rows[0] ?? []) && isDelimiter(rows[1] ?? []);
   const rule = headed ? (rows[1] ?? []) : rows[0] && isDelimiter(rows[0]) ? rows[0] : [];
   const head = headed ? (rows[0] ?? []).map((cell) => inline(cell, true)) : [];
@@ -374,6 +378,9 @@ const tableOf = (lines: string[]) => {
 const BULLET_ITEM = /^[-*+]\s+(.*)$/;
 // A numbered item; a number in parentheses is mostly a footnote in Kudos, and four digits a year.
 const NUMBERED_ITEM = /^(\d{1,3})\.\s+(.*)$/;
+// «17. mai» and «1. jan. 2025» are dates, not items.
+const MONTH =
+  /^(?:jan(?:uar)?|feb(?:ruar)?|mars?|apr(?:il)?|mai|juni?|juli?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)(?![\p{L}])/iu;
 
 export const excerptMarkdown = (markdown: string): string => {
   const lines = removeUntilStable(
@@ -397,11 +404,14 @@ export const excerptMarkdown = (markdown: string): string => {
     const line = raw.trim();
     if (PAGE_MARKER.test(line) || THEMATIC_BREAK.test(line)) continue;
     if (isRunningHead(line) && alone(i)) continue;
-    // A row the chunk cut off still counts when the row above it is whole.
+    // A row the chunk cut, «| 2024 | 10» or «045 | 12 |», counts next to a whole row.
     const isRow = (at: number) => {
       const row = lines[at]?.trim() ?? '';
+      const nextTo = (by: number) => TABLE_ROW.test(lines[at + by]?.trim() ?? '');
       return (
-        TABLE_ROW.test(row) || (row.startsWith('|') && TABLE_ROW.test(lines[at - 1]?.trim() ?? ''))
+        TABLE_ROW.test(row) ||
+        (row.startsWith('|') && nextTo(-1)) ||
+        (row.endsWith('|') && row.indexOf('|') < row.length - 1 && (nextTo(-1) || nextTo(1)))
       );
     };
     if (isRow(i)) {
@@ -417,17 +427,19 @@ export const excerptMarkdown = (markdown: string): string => {
     const block = line.replace(/^>\s?/, '');
     const heading = headingOf(block);
     if (heading !== undefined) {
-      const text = inline(heading, false);
+      // A `#` ending the text, «C#», is escaped, or Markdown reads it as a closing run.
+      const text = inline(heading, false).replace(/#$/, escaped('#'));
       if (text) out.push(`${/^#+/.exec(block)?.[0] ?? '#'} ${text}`);
       listed = false;
       continue;
     }
     const bullet = BULLET_ITEM.exec(block);
-    const numbered = bullet ? null : NUMBERED_ITEM.exec(block);
+    const item = bullet ? null : NUMBERED_ITEM.exec(block);
+    const numbered = item && !MONTH.test(item[2] ?? '') ? item : null;
     if (bullet || numbered) {
       const text = inline((bullet ? bullet[1] : numbered?.[2]) ?? '', false);
-      out.push(`${bullet ? '-' : `${numbered?.[1]}.`} ${text}`);
-      listed = true;
+      if (text) out.push(`${bullet ? '-' : `${numbered?.[1]}.`} ${text}`);
+      listed = Boolean(text) || listed;
       continue;
     }
     const text = inline(block, false);

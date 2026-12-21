@@ -41,3 +41,16 @@ describe('a table in an excerpt', () => {
     expect(markdown.slice(at, markdown.indexOf('}', at))).toContain('display: none;');
   });
 });
+
+describe('a closed excerpt', () => {
+  const sources = readFileSync(`${import.meta.dirname}/sources.css`, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+
+  it('is no taller than its preview lines, even when it starts with a table a line count cannot cut', () => {
+    const at = sources.indexOf('.uib-sources-preview {');
+    expect(sources.slice(at, sources.indexOf('}', at))).toContain(
+      'max-block-size: var(--genai-sources-preview-block-size, 2lh);',
+    );
+  });
+});

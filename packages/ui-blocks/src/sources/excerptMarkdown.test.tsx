@@ -77,6 +77,13 @@ describe('excerptMarkdown, headings as Marker gives them', () => {
     expect(container.querySelector('span[id], h1, h2, h3, h4, h5, h6')).toBeNull();
   });
 
+  it('keeps a # that ends a heading’s last word, and draws no heading that holds only #', () => {
+    const container = drawn('## Bruk av C#\n## ###\nTekst');
+    expect(
+      [...container.querySelectorAll('.uib-markdown-heading')].map((h) => h.textContent),
+    ).toEqual(['Bruk av C#']);
+  });
+
   it('cleans every heading, not only the first', () => {
     expect(
       shown(
@@ -370,7 +377,9 @@ describe('excerptMarkdown, HTML is text or nothing', () => {
     expect(excerptMarkdown('Før <scr<script>ipt> etter.')).toBe('Før etter.');
     expect(excerptMarkdown('Før <!<!<!-- -->-- -->-- skjult --> etter.')).toBe('Før etter.');
     expect(excerptMarkdown('Før <scr<b>ipt>alert(1)</scr</b>ipt> etter.')).toBe('Før etter.');
-    expect(shown('| Sum <scr<script>ipt> | 5 |')).toBe('Sum · 5');
+    expect(excerptMarkdown('| Sum <scr<script>ipt> | 5 |')).toBe(
+      '|  |  |\n| --- | ---: |\n| Sum | 5 |',
+    );
     expect(excerptMarkdown('## <sp<b>an id="page-4-0"></span>1 Leders beretning')).toBe(
       '## 1 Leders beretning',
     );
@@ -499,6 +508,24 @@ describe('excerptMarkdown, tables cut by the chunker', () => {
     );
   });
 
+  it('draws the end of a row the chunk started in the middle of as the last cells of the table', () => {
+    const container = drawn('045 | 12 |\n| Lønn | 1 | 2 |');
+    expect(rowsOf(screen.getByRole('table')).slice(1)).toEqual([
+      ['', '045', '12'],
+      ['Lønn', '1', '2'],
+    ]);
+    expect(textOf(container)).not.toContain('|');
+  });
+
+  it('draws a row that lost its first pipe as a row of the table above it', () => {
+    const container = drawn('| 3 | 4 |\n5 | 6 |');
+    expect(rowsOf(screen.getByRole('table')).slice(1)).toEqual([
+      ['3', '4'],
+      ['5', '6'],
+    ]);
+    expect(textOf(container)).not.toContain('|');
+  });
+
   it('keeps a row that starts with a number or a dash as a cell, not a list item', () => {
     expect(shown('| 1. Lønn | 5 |\n| - | 3 |\n| # | 2 |')).toBe('1. Lønn · 5\n- · 3\n# · 2');
     expect(screen.queryByRole('list')).toBeNull();
@@ -511,6 +538,21 @@ describe('excerptMarkdown, tables cut by the chunker', () => {
 });
 
 describe('excerptMarkdown, lists', () => {
+  it('keeps a line that starts with a date as text, not a numbered list', () => {
+    for (const text of ['17. mai er nasjonaldag.', '1. januar 2025 trådte loven i kraft.']) {
+      expect(shown(text)).toBe(text);
+    }
+    expect(shown('Fra loven:\n1. jan. 2025 trådte loven i kraft.')).toBe(
+      'Fra loven:\n1. jan. 2025 trådte loven i kraft.',
+    );
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('leaves out an item that holds nothing once its tags are gone', () => {
+    drawn('- <img src="x">\n- Andre punkt');
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Andre punkt']);
+  });
+
   it('draws numbered items as a numbered list that starts where the chunk starts it', () => {
     const container = drawn('3. Tredje punkt\n4. Fjerde punkt');
     const list = container.querySelector('ol');
@@ -664,7 +706,7 @@ describe('excerptMarkdown, the Markdown it hands on', () => {
 
   it('writes every kind of line break in prose as one <br>, and in a cell as a space', () => {
     expect(excerptMarkdown('a<br/>b<BR >c<br>d')).toBe('a<br>b<br>c<br>d');
-    expect(excerptMarkdown('| a<br/>b | c |')).toContain('| a b | c |');
+    expect(excerptMarkdown('| a<br/>b | c |')).toBe('|  |  |\n| --- | --- |\n| a b | c |');
   });
 
   it('reads a superscript’s own tags away before it raises it, and keeps one it cannot raise', () => {

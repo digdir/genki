@@ -15,20 +15,24 @@ const nth = (text: string, part: string, n: number) => {
   return at;
 };
 
+// A figure's no-break spaces as spaces, one for one, so a quote typed with spaces finds it.
+const spaced = (text: string) => text.replace(/[\u00a0\u202f]/g, ' ');
+
 /** Where a footnote's quote is in the excerpt as drawn (`raw` is its text); the prefix picks the copy. */
 export const citedRange = (
   raw: string,
-  flat: string,
+  drawnText: string,
   quote: TextQuote,
 ): { start: number; end: number } | undefined => {
   const exact = quote.exact.trim();
   if (!exact) return undefined;
-  const drawn = visibleText(excerptMarkdown(exact), false).text.trim();
+  const flat = spaced(drawnText);
+  const drawn = spaced(visibleText(excerptMarkdown(exact), false).text.trim());
   if (!drawn) return undefined;
   // Where the quote is in the excerpt's own text, and so how many drawn copies come before it.
   const placed = raw.indexOf(quote.prefix + exact);
   const at = placed < 0 ? raw.indexOf(exact) : placed + quote.prefix.length;
-  const before = at > 0 ? visibleText(excerptMarkdown(raw.slice(0, at)), false).text : '';
+  const before = at > 0 ? spaced(visibleText(excerptMarkdown(raw.slice(0, at)), false).text) : '';
   const start = nth(flat, drawn, at > 0 ? count(before, drawn, before.length) : 0);
   const found = start >= 0 ? start : flat.indexOf(drawn);
   return found < 0 ? undefined : { start: found, end: found + drawn.length };
