@@ -230,7 +230,7 @@ describe('a Parquet source read from an uploaded file', () => {
     });
 
     await expect(state.backend.run(uploadJob(), signal())).rejects.toThrow(
-      'the uploaded Parquet file innspill.parquet is not in the dataset',
+      'the uploaded Parquet file is not in the dataset',
     );
     expect(await state.documents()).toEqual([]);
     expect(await readdir(state.root)).toEqual([]);
@@ -245,7 +245,7 @@ describe('a Parquet source read from an uploaded file', () => {
     stored.pipeline.spec.source.upload.name = '../../annet/uploads/innspill.parquet';
 
     await expect(state.backend.run(stored, signal())).rejects.toThrow(
-      'the uploaded Parquet file ../../annet/uploads/innspill.parquet is not in the dataset',
+      'the uploaded Parquet file is not in the dataset',
     );
     expect(await state.documents()).toEqual([]);
   });
@@ -258,7 +258,7 @@ describe('a Parquet source read from an uploaded file', () => {
 
     await expect(
       state.backend.run(uploadJob('innspill.parquet', 'run-2'), signal()),
-    ).rejects.toThrow('the uploaded Parquet file innspill.parquet is not in the dataset');
+    ).rejects.toThrow('the uploaded Parquet file is not in the dataset');
     expect(rowIds(await state.documents())).toEqual(['a', 'b']);
     expect(await readdir(state.root)).toEqual([]);
   });
@@ -326,7 +326,7 @@ describe('a Parquet source read from an uploaded file', () => {
     await state.upload('innspill.parquet', 'shard-a');
 
     await expect(state.backend.run(uploadJob(), signal())).rejects.toThrow(
-      'the uploaded Parquet file innspill.parquet is larger than 100 bytes',
+      'the uploaded Parquet file is larger than 100 bytes',
     );
     expect(await readdir(state.root)).toEqual([]);
   });
