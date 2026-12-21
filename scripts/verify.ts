@@ -2,8 +2,10 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
@@ -15,6 +17,17 @@ import { fileURLToPath } from 'node:url';
 import { parseNameStatus, scopeOf, type Change, type Scope } from './ci-scope.ts';
 import { npmCommand, pinnedNode, repoRoot } from './setup.ts';
 import { firstVariable, ownTests } from './verify-first.ts';
+import {
+  contentHash,
+  type HashOf,
+  loadedDirVariable,
+  type LoadRecord,
+  readRuns,
+  recordPath,
+  recordRun,
+  skipVariable,
+  testsToSkip,
+} from './verify-loaded.ts';
 
 export interface Step {
   name: string;
@@ -470,6 +483,35 @@ export const diskTestsToRun = (tests: DiskTest[], changed: string[], all: boolea
         changed.some((path) => reads.some((dir) => path === dir || path.startsWith(`${dir}/`))),
     )
     .map(({ path }) => path);
+
+// No record with --all, or when a change can alter what every test loads, such as a config or the lockfile.
+export const testsLeftOut = (
+  record: LoadRecord | undefined,
+  plan: { changedPaths: string[]; fileReadingTests: string[]; all: boolean },
+  hashOf: HashOf,
+): string[] =>
+  plan.all || runsEveryDiskTest(plan.changedPaths)
+    ? []
+    : testsToSkip(record, { changed: plan.changedPaths, keep: plan.fileReadingTests }, hashOf);
+
+const readRecord = (path: string): LoadRecord | undefined => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as LoadRecord;
+  } catch {
+    return undefined;
+  }
+};
+
+const writeRecord = (path: string, record: LoadRecord) => {
+  mkdirSync(join(path, '..'), { recursive: true });
+  writeFileSync(`${path}.tmp`, JSON.stringify(record));
+  renameSync(`${path}.tmp`, path);
+};
+
+const memo = (hashOf: HashOf): HashOf => {
+  const known = new Map<string, string>();
+  return (path) => known.get(path) ?? known.set(path, hashOf(path)).get(path) ?? '';
+};
 
 const withRerun = (rerun: string, step: Step): Step => ({ ...step, rerun });
 
@@ -1104,7 +1146,25 @@ const main = async () => {
     process.env[firstVariable] = ownTests(changedFiles)
       .filter((path) => existsSync(join(root, path)))
       .join('\n');
+    const record = recordPath(root);
+    const hashOf = memo(contentHash(root));
+    const before = readRecord(record);
+    const leftOut = testsLeftOut(before, { ...plan, changedPaths, all: Boolean(all) }, hashOf);
+    const runDir = mkdtempSync(join(tmpdir(), 'genki-verify-loaded-'));
+    writeFileSync(join(runDir, 'skip.txt'), leftOut.join('\n'));
+    process.env[skipVariable] = join(runDir, 'skip.txt');
+    process.env[loadedDirVariable] = runDir;
+    if (leftOut.length)
+      console.log(
+        `\n${leftOut.length} test file(s) left out: when they last passed, they loaded none of the changed files (CI runs them; delete node_modules/.cache/genki-verify to run them).`,
+      );
     const settled = runTests(report, step, (s, env) => spawnStep(root, s, env));
+    // A run that bailed may have stopped a file part way, so only a passed run renews the record.
+    if ('fail' in settled) {
+      const failed = (readReport(report)?.files ?? []).map(({ file }) => file);
+      writeRecord(record, recordRun(before, [], new Set(failed), hashOf));
+    } else writeRecord(record, recordRun(before, readRuns(runDir, root), new Set(), hashOf));
+    rmSync(runDir, { recursive: true, force: true });
     if ('fail' in settled) {
       console.error(`\ntests: ${settled.fail}`);
       failWith(failureSummary({ step, seconds: elapsed(), report: readReport(report) }));

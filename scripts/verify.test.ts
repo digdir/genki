@@ -37,6 +37,7 @@ import {
   staticBudget,
   testLoad,
   testReporter,
+  testsLeftOut,
   testWorkers,
   typeAwareLint,
   verifySteps,
@@ -51,6 +52,7 @@ import {
   type Step,
   type TestReport,
 } from './verify.ts';
+import { recordRun } from './verify-loaded.ts';
 import { repoRoot } from './setup.ts';
 
 const dirs: string[] = [];
@@ -1026,6 +1028,51 @@ describe('the tests that read files from disk', () => {
     const found = diskTests(repoRoot);
     const kernel = diskTestsToRun(found, ['packages/kernel/src/index.ts'], false);
     expect(kernel.length).toBeLessThan(found.length / 2);
+  });
+});
+
+describe('the tests left out by the files they loaded', () => {
+  const hashOf = (path: string) => `${path}@1`;
+  const record = recordRun(
+    undefined,
+    [
+      { test: 'apps/portal/src/card.test.tsx', loads: ['apps/portal/src/Card.tsx'] },
+      { test: 'apps/portal/src/other.test.tsx', loads: ['apps/portal/src/Other.tsx'] },
+    ],
+    new Set(),
+    hashOf,
+  );
+  const leftOut = (
+    changedPaths: string[],
+    options: { all?: boolean; fileReadingTests?: string[] } = {},
+  ) =>
+    testsLeftOut(
+      record,
+      { changedPaths, fileReadingTests: options.fileReadingTests ?? [], all: options.all ?? false },
+      hashOf,
+    );
+
+  it('leaves out the tests that loaded none of the changed files when they last passed', () => {
+    expect(leftOut(['apps/portal/src/Card.tsx'])).toEqual(['apps/portal/src/other.test.tsx']);
+  });
+
+  it('leaves out nothing with --all, or after a package.json, lockfile, vitest config or workflow change', () => {
+    expect(leftOut(['apps/portal/src/Card.tsx'], { all: true })).toEqual([]);
+    for (const path of [
+      'apps/portal/package.json',
+      'package-lock.json',
+      'vitest.config.ts',
+      '.github/workflows/ci.yml',
+    ])
+      expect(leftOut(['apps/portal/src/Card.tsx', path])).toEqual([]);
+  });
+
+  it('never leaves out a test that reads files from disk and was picked for the change', () => {
+    expect(
+      leftOut(['apps/portal/src/Card.tsx'], {
+        fileReadingTests: ['apps/portal/src/other.test.tsx'],
+      }),
+    ).toEqual([]);
   });
 });
 
