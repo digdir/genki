@@ -38,7 +38,7 @@ If you hand your changes to a maintainer who finishes and ships them, you can tu
 - **Atlas.** A new module or cross-package import updates `docs/architecture/modules/*.yaml`; verify checks that the atlas builds (`npm run atlas:build -- --check`). The built `system-atlas.html` is git-ignored: `npm run atlas:build` writes it to open locally.
 - **Docs say only what the code does.** Change the doc or ADR in the same pull request, with an honest status.
 - **Dependencies earn their place** ([ADR 0076](docs/adr/0076-dependencies-earn-their-place.md)). Before adding a package, use Node 24 and the browser, or write the sliver you need as a small tested function. Keep libraries for parsing untrusted input, crypto, protocols and our core frameworks; vendor SDKs only in `packages/providers-*`. A pull request that adds one says why.
-- **English in code,** bokmål and English for users, through the i18n catalogues. No em-dashes in copy or docs (`npm run comments:check` fails on one a change adds).
+- **English in code,** bokmål and English for users, through the i18n catalogues. No em-dashes in copy or docs (`npm run comments:check` fails on one a change adds to `docs/` or an i18n catalogue).
 
 ## Before you push
 
