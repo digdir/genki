@@ -229,6 +229,8 @@ export interface SourcePreview {
   }[];
   /** A JSONL file's lines a run would refuse, by number and why (issue 1742). */
   refused?: { line: number; reason: string }[];
+  /** A JSONL preview stopped before the file's end, so a key in `missing` may be on a later line. */
+  sampled?: boolean;
 }
 
 export interface PipelineInput {

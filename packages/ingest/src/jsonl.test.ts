@@ -710,8 +710,36 @@ describe('inspecting a JSONL file before the mapping is saved', () => {
     );
 
     expect(sample.rows).toHaveLength(3);
-    // Each pull gives two lines.
-    expect(pulls).toBeLessThanOrEqual(501);
+    // Each pull gives two lines; line 1001 shows that the file goes on.
+    expect(pulls).toBeLessThanOrEqual(502);
+    expect(sample.sampled).toBe(true);
+  });
+
+  it('says a file of exactly 1000 lines was read whole, and one line more was not', async () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => line({ id: `t${i}` })).join('');
+    const read = async (body: string) =>
+      jsonlSample(
+        { upload: { name: 'a.jsonl' }, maxBytes: 1024 * 1024 },
+        { uploads: { ...scope, prefix, blobs: await uploaded('a.jsonl', body) } },
+      );
+
+    expect((await read(rows(1000))).sampled).toBe(false);
+    const longer = await read(`${rows(1000)}${line({ id: 'late', sen: 'ja' })}`);
+    expect(longer.sampled).toBe(true);
+    expect(longer.keys).toEqual(['id']);
+  });
+
+  it('refuses a download that fails on the network as a read that failed, naming no URL', async () => {
+    const net = web(() => {
+      throw new TypeError('fetch failed: getaddrinfo ENOTFOUND ki.norge.no');
+    });
+
+    const error = await jsonlSample(
+      { url: 'https://ki.norge.no/data/ki-tiltak.jsonl', maxBytes: 1024 },
+      { web: net.web },
+    ).catch((e: unknown) => e as Error);
+    expect(error).toBeInstanceOf(SourceRefused);
+    expect((error as Error).message).toBe('the JSONL file could not be fetched (network)');
   });
 
   it('gives the keys a mapping can be checked against, naming a key the file lacks', async () => {

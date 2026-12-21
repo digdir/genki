@@ -79,6 +79,7 @@ describe('JSONL preview', () => {
     expect(preview?.rows[1]).toMatchObject({ id: 't2', antall: null });
     expect(preview?.missing).toEqual([]);
     expect(preview?.refused).toEqual([]);
+    expect(preview?.sampled).toBe(false);
     expect(preview?.documents.map((d) => [d.sourceId, d.title, d.fields])).toEqual([
       ['t1', 'Chatbot for byggesøknader', { fase: 'I drift', virksomhet: ['Oslo kommune'] }],
       ['t2', 'Sortering av post', { fase: 'Pilot', virksomhet: ['Skatteetaten'] }],

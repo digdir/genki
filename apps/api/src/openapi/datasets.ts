@@ -640,6 +640,12 @@ const SourcePreview = z
       .describe(
         "A JSONL file's lines a run would refuse, among the first 1000, by number and why; never the line itself",
       ),
+    sampled: z
+      .boolean()
+      .optional()
+      .describe(
+        'A JSONL preview stopped at line 1000 before the end of the file, so missing may name a key a later line has; a run checks every line',
+      ),
   })
   .openapi('SourcePreview');
 

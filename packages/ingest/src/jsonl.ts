@@ -286,6 +286,8 @@ export interface JsonlSample {
   rows: Record<string, unknown>[];
   /** The lines skipped on the way, by number and why. */
   refused: { line: number; reason: string }[];
+  /** The file goes on past the lines read, so a key only later lines have is not in keys. */
+  sampled: boolean;
 }
 
 const sampleLines = 1000;
@@ -297,12 +299,14 @@ export const jsonlSample = async (
   options: JsonlReadOptions,
   count = 5,
 ): Promise<JsonlSample> => {
-  const sample: JsonlSample = { keys: [], types: {}, rows: [], refused: [] };
+  const sample: JsonlSample = { keys: [], types: {}, rows: [], refused: [], sampled: false };
   const keys = new Set<string>();
   const types = new Map<string, string>();
   const reader = new LineReader(jsonlLineMaxBytes);
   const take = (lines: Iterable<Parsed>) => {
     for (const parsed of lines) {
+      // A run checks every line, so a preview that stops here cannot say a key is absent.
+      if (parsed.line > sampleLines) throw new Enough();
       if ('reason' in parsed) sample.refused.push({ line: parsed.line, reason: parsed.reason });
       else {
         if (sample.rows.length < count) sample.rows.push(parsed.row);
@@ -312,8 +316,6 @@ export const jsonlSample = async (
             types.set(key, jsonType(value));
         }
       }
-      // A key only a later line has is still a key a mapping may name.
-      if (parsed.line >= sampleLines) throw new Enough();
     }
   };
   const limit = limitOf(location, options.access);
@@ -346,6 +348,7 @@ export const jsonlSample = async (
     take(reader.end());
   } catch (error) {
     if (!(error instanceof Enough)) throw error;
+    sample.sampled = true;
   }
   sample.keys = [...keys];
   sample.types = Object.fromEntries(types);
@@ -382,6 +385,7 @@ export const jsonlPreviewOf = async (
         ? await previewDocuments(location.mapping, sample.rows, origin)
         : [],
     refused: sample.refused.slice(0, 20),
+    sampled: sample.sampled,
   };
 };
 

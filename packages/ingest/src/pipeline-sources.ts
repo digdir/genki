@@ -584,6 +584,8 @@ export interface SourcePreview {
   documents: PreviewDocument[];
   /** A JSONL file's lines a run would refuse, among those read, by number and why. */
   refused?: { line: number; reason: string }[];
+  /** A JSONL preview stopped before the file's end, so `missing` may name a key later lines have. */
+  sampled?: boolean;
 }
 
 export const previewRowsDefault = 5;
