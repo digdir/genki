@@ -398,14 +398,14 @@
   overflow-wrap: anywhere;
 }
 
-.dataset-page .page-field-row {
+.page-field-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: var(--ds-size-3) var(--ds-size-4);
   align-items: start;
 }
 
-.dataset-page .page-field-row > button {
+.page-field-row > button {
   justify-self: start;
   /* Below the label, beside the input, also when a refusal makes the row taller. */
   margin-top: var(--ds-size-8);
@@ -803,7 +803,7 @@
 .dataset-page .docs-selection {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--ds-size-3) var(--ds-size-4);
+  gap: var(--ds-size-2) var(--ds-size-4);
   align-items: center;
   padding: var(--ds-size-2) var(--ds-size-4);
   background: var(--ds-color-accent-surface-tinted);

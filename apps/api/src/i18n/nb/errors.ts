@@ -377,6 +377,8 @@ export const knowledgeErrors = defineNamespace({
   pageNoneListed: 'nettstedskartet har ingen side kilden leser',
   pageUploadMissing: 'den opplastede siden finnes ikke i datasettet',
   pageUnreachable: 'nettstedet kunne ikke nås',
+  pageAddressInvalid: 'nettstedet oppgir en adresse som ikke er en fullstendig nettadresse',
+  pageNoAnswer: 'nettstedet svarte ikke innen 30 sekunder',
   pageTooSlow: 'nettstedet svarte ikke innen 30 sekunder; oppgi en side å prøve på',
   engineInUse: 'Søkemotoren brukes av datasett',
   datasetUses: '{tenant}/{dataset} bruker {id}',

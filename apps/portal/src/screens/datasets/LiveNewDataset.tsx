@@ -47,6 +47,7 @@ import {
 } from './kudos-model';
 import { PageFields } from './PageFields';
 import {
+  besidesPageFields,
   blankPageFields,
   pageFieldRefusal,
   pageFieldWords,
@@ -530,8 +531,12 @@ export const LiveNewDataset = ({
       setKudosProblems(refused);
       const fields = f.source === 'web' ? pageFieldRefusal(error, f.pageFields) : {};
       setFieldProblems(fields);
+      const rest = besidesPageFields(error);
       setFailure(
-        refusalWords(refused) || pageFieldWords(fields) || failureText(tRef.current, error),
+        refusalWords(refused) ||
+          [pageFieldWords(fields), rest === undefined ? '' : failureText(tRef.current, rest)]
+            .filter(Boolean)
+            .join(' '),
       );
       setBusy('');
     }
@@ -802,6 +807,7 @@ export const LiveNewDataset = ({
             </div>
             <PageFields
               id="felt-sidefelt"
+              source={JSON.stringify([f.sitemap, f.include, f.exclude])}
               value={f.pageFields}
               problems={fieldProblems}
               tryNote={t('datasets.pageTryCreates')}

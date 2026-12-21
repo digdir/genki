@@ -376,6 +376,8 @@ export const knowledgeErrors = {
   pageNoneListed: 'the sitemap lists no page the source reads',
   pageUploadMissing: 'the uploaded page is not in the dataset',
   pageUnreachable: 'the site could not be reached',
+  pageAddressInvalid: 'the site gives an address that is not a full web address',
+  pageNoAnswer: 'the site did not answer within 30 seconds',
   pageTooSlow: 'the site did not answer within 30 seconds; name a page to try',
   engineInUse: 'The search engine is used by datasets',
   datasetUses: '{tenant}/{dataset} uses {id}',

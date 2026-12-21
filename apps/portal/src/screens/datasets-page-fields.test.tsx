@@ -25,6 +25,7 @@ afterEach(cleanup);
 const recorded = (
   datasets: FeatureMockOptions['datasets'] = {},
   override?: (url: string, method: string) => Response | undefined,
+  hold?: (url: string) => Promise<void> | undefined,
 ) => {
   const writes: { url: string; method: string; body: unknown; reason: string | null }[] = [];
   const base = mockFetch(undefined, undefined, undefined, undefined, { features: { datasets } });
@@ -39,13 +40,14 @@ const recorded = (
         reason: new Headers(init?.headers).get('change-reason'),
         body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
       });
+    await hold?.(url);
     return answer ?? base(input, init);
   };
   return { writes, fetch };
 };
 
-const refusal = (errors: { path: string; message: string }[]) =>
-  Response.json({ title: 'Ugyldig forespørsel', status: 400, errors }, { status: 400 });
+const refusal = (errors: { path: string; message: string }[], status = 400) =>
+  Response.json({ title: 'Ugyldig forespørsel', status, errors }, { status });
 
 const renderLive = async (path: string, fetch: typeof globalThis.fetch) => {
   const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations: exampleOrganisations });
@@ -61,6 +63,8 @@ const reservedName = 'url: er et felt kilden eller søket setter selv';
 const openSaved = async (
   source: PipelineSource,
   override?: (url: string, method: string) => Response | undefined,
+  hold?: (url: string) => Promise<void> | undefined,
+  uploads = [{ name: 'notat.html', size: 10, type: 'html' }],
 ) => {
   const own = exampleLiveDatasets.find((d) => d.id === 'nettsider');
   if (!own) throw new Error('the example datasets changed');
@@ -83,9 +87,10 @@ const openSaved = async (
           { id: 'side', version: 1, spec: { name: 'EØS-notater', source, schedule: 'none' } },
         ],
       },
-      uploads: { [fullId]: [{ name: 'notat.html', size: 10, type: 'html' }] },
+      uploads: { [fullId]: uploads },
     },
     override,
+    hold,
   );
   await renderLive(`#/datasets/${encodeURIComponent(fullId)}/source`, fetch);
   await screen.findByRole('heading', { name: 'Felt fra sidene' });
@@ -307,6 +312,190 @@ describe('fields from the pages (issue 1438)', () => {
     expect(writes.find((w) => w.url.endsWith('/pipelines'))?.body).toMatchObject({
       source: { kind: 'website', labels: { celex: 'Celexnr.' } },
     });
+    expect(writes.filter((w) => w.url.includes('/catalog/dataset/'))).toHaveLength(1);
+  });
+
+  it('a value and a page list read from another sitemap or set of paths are not kept', async () => {
+    const writes = await openSaved(website());
+    addLabel('celex', 'Celexnr.');
+    for (const label of [/^Utelat disse stiene/, 'Adresse til nettstedskartet']) {
+      tryFields();
+      await screen.findByText('32024R1689');
+      fireEvent.change(screen.getByLabelText('Sider fra nettstedskartet'), {
+        target: { value: `${site}/eos/dataforordningen/` },
+      });
+      tryFields();
+      await screen.findByText('32024R1689');
+      fireEvent.change(screen.getByLabelText(label), { target: { value: `${site}/nytt.xml` } });
+      expect(screen.queryByText('32024R1689')).toBeNull();
+      expect(screen.queryByLabelText('Sider fra nettstedskartet')).toBeNull();
+      expect((screen.getByLabelText(/^Adresse til siden/) as HTMLInputElement).value).toBe('');
+    }
+    expect(writes).toHaveLength(4);
+  });
+
+  it('discarding the changes takes the value read with them away', async () => {
+    await openSaved(website());
+    addLabel('celex', 'Celexnr.');
+    tryFields();
+    await screen.findByText('32024R1689');
+    fireEvent.click(screen.getByRole('button', { name: 'Forkast' }));
+    expect(screen.queryByText(/^Lest fra/)).toBeNull();
+  });
+
+  it('an answer about fields changed since is not shown', async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const writes = await openSaved(website(), undefined, (url) =>
+      url.endsWith('/source-preview') ? held : undefined,
+    );
+    addLabel('celex', 'Celexnr.');
+    tryFields();
+    await screen.findByText('Leser siden ...');
+    fireEvent.change(screen.getByLabelText(/^Utelat disse stiene/), { target: { value: '/a' } });
+    answer();
+    await screen.findByRole('button', { name: 'Prøv feltene' });
+    expect(writes).toHaveLength(1);
+    expect(screen.queryByText('32024R1689')).toBeNull();
+  });
+
+  it('a refusal of something else is shown beside the ones on the rows', async () => {
+    const both = [
+      { path: 'source.sitemap', message: 'Ugyldig adresse' },
+      { path: 'source.labels.url', message: reservedName },
+    ];
+    await openSaved(website(), (url, method) =>
+      url.endsWith('/source-preview')
+        ? refusal(both, 422)
+        : method === 'PUT' && url.includes('/pipelines/')
+          ? refusal(both.map((e) => ({ ...e, path: `spec.${e.path}` })))
+          : undefined,
+    );
+    addLabel('url', 'Lenke');
+    tryFields();
+    expect(await screen.findByText('Ugyldig adresse')).toBeTruthy();
+    expect(screen.getByText(reservedName)).toBeTruthy();
+    save();
+    expect(
+      await screen.findByText(/Dette ble ikke godtatt: Adresse til nettstedskartet/),
+    ).toBeTruthy();
+  });
+
+  it('a refused try puts focus on the first refused field, so it is announced', async () => {
+    await openSaved(website(), (url) =>
+      url.endsWith('/source-preview')
+        ? refusal([{ path: 'source.select.stage', message: outsideSelector }])
+        : undefined,
+    );
+    addSelector('stage', 'li > a');
+    const field = list('CSS-velgere').getByLabelText('CSS-velger');
+    tryFields();
+    await waitFor(() => expect(document.activeElement).toBe(field));
+  });
+
+  it('a field without a name is refused before it is sent', async () => {
+    const writes = await openSaved(website());
+    addSelector('', 'td');
+    tryFields();
+    expect((await screen.findAllByText('Gi feltet et navn.')).length).toBeGreaterThan(0);
+    save();
+    expect(writes).toEqual([]);
+  });
+
+  it('a refusal of a whole list is shown under the list', async () => {
+    const tooMany = 'oppgi 1 til 32 felt';
+    await openSaved(website(), (url) =>
+      url.endsWith('/source-preview')
+        ? refusal([{ path: 'source.labels', message: tooMany }])
+        : undefined,
+    );
+    addLabel('celex', 'Celexnr.');
+    tryFields();
+    expect(await list('Ledetekster på siden').findByText(tooMany)).toBeTruthy();
+  });
+
+  it.each(['Last opp filer', 'Velg filer å laste opp'])(
+    'a file uploaded with %s while the settings are open can be tried',
+    async (picker) => {
+      await openSaved({ kind: 'upload' }, undefined, undefined, []);
+      expect(await screen.findByText('Last opp en HTML-fil for å prøve feltene.')).toBeTruthy();
+      fireEvent.change(await screen.findByLabelText(picker, { selector: 'input' }), {
+        target: { files: [new File(['<html>'], 'notat.html', { type: 'text/html' })] },
+      });
+      expect(await screen.findByLabelText('Opplastet fil')).toBeTruthy();
+    },
+  );
+
+  it('files that could not be listed are said to be so, and can be asked for again', async () => {
+    let down = true;
+    await openSaved({ kind: 'upload' }, (url, method) =>
+      down && method === 'GET' && url.endsWith('/uploads')
+        ? Response.json({ title: 'Feil', status: 500 }, { status: 500 })
+        : undefined,
+    );
+    const fields = within(screen.getByRole('region', { name: 'Felt fra sidene' }));
+    const again = await fields.findByRole('button', { name: 'Prøv igjen' });
+    expect(screen.queryByText('Last opp en HTML-fil for å prøve feltene.')).toBeNull();
+    down = false;
+    fireEvent.click(again);
+    expect(await screen.findByLabelText('Opplastet fil')).toBeTruthy();
+  });
+
+  it('a field another save added to the same list is kept', async () => {
+    const theirs = website({ labels: { celex: 'Celex', ministry: 'Departement' } });
+    const pipeline = {
+      id: 'side',
+      version: 2,
+      spec: { name: 'EØS-notater', source: theirs, schedule: 'none' },
+    };
+    let changed = false;
+    const writes = await openSaved(
+      website({ labels: { celex: 'Celexnr.', gone: 'Borte' } }),
+      (url, method) =>
+        changed && method === 'GET' && url.endsWith('/pipelines')
+          ? Response.json({ data: [pipeline] })
+          : undefined,
+    );
+    addLabel('stage', 'Stadium');
+    changed = true;
+    save();
+    await waitFor(() => expect(saved(writes)).toBeTruthy());
+    expect((saved(writes)?.body as { source: { labels: unknown } }).source.labels).toEqual({
+      celex: 'Celex',
+      stage: 'Stadium',
+      ministry: 'Departement',
+    });
+  });
+
+  it('a field refused when a new source is made shows on its row, and the next try uses the same dataset', async () => {
+    let refuse = true;
+    const { writes, fetch } = recorded({}, (url, method) =>
+      refuse && method === 'POST' && url.endsWith('/pipelines')
+        ? refusal([{ path: 'spec.source.select.stage', message: outsideSelector }])
+        : undefined,
+    );
+    await renderLive('#/datasets/new', fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Ny dokumentsamling' });
+    addSelector('stage', 'li:nth-child(2)');
+    for (const [label, value] of [
+      ['Navn', 'Notatene'],
+      ['Adresse til nettstedskartet', `${site}/sitemap.xml`],
+      ['Begrunnelse', 'Notatene skal kunne filtreres'],
+    ] as const)
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const create = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
+    const sent = () => writes.filter((w) => w.url.endsWith('/pipelines'));
+    // The lists the form needs first may still be on their way.
+    await screen.findByRole('button', { name: 'Lag dokumentsamlingen og les inn' });
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    const field = list('CSS-velgere').getByLabelText('CSS-velger');
+    await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'));
+    refuse = false;
+    fireEvent.change(field, { target: { value: 'li.selected' } });
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(2));
     expect(writes.filter((w) => w.url.includes('/catalog/dataset/'))).toHaveLength(1);
   });
 });

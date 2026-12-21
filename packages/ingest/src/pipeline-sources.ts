@@ -1112,7 +1112,7 @@ const unreachable = (error: unknown) =>
   error instanceof Error &&
   (hostBlockedOf(error) !== undefined ||
     error.name === 'TimeoutError' ||
-    (error instanceof TypeError && error.message === 'fetch failed') ||
+    (error instanceof TypeError && ['fetch failed', 'terminated'].includes(error.message)) ||
     ('syscall' in error && error.syscall === 'getaddrinfo'));
 
 const previewWebsitePage = async (
@@ -1190,9 +1190,16 @@ const previewPage = async (
     );
   } catch (error) {
     if (late.aborted && !signal?.aborted)
-      throw new SourceRefused('the site did not answer within 30 seconds; name a page to try');
+      throw new SourceRefused(
+        spec.page
+          ? 'the site did not answer within 30 seconds'
+          : 'the site did not answer within 30 seconds; name a page to try',
+      );
     if (!signal?.aborted && unreachable(error))
       throw new SourceRefused('the site could not be reached');
+    // The spec's own addresses are checked, so this one is from the sitemap or a redirect.
+    if (error instanceof TypeError && 'code' in error && error.code === 'ERR_INVALID_URL')
+      throw new SourceRefused('the site gives an address that is not a full web address');
     throw error;
   }
 };

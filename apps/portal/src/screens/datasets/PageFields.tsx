@@ -11,11 +11,14 @@ import {
   Textfield,
   ValidationMessage,
 } from '@digdir/designsystemet-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SourcePreview } from '../../api/datasets';
+import type { AsyncState } from '../../hooks';
 import { useT, type PlainKey } from '../../i18n';
+import { ErrorState, Loading } from '../../states';
 import { readFailureText } from './live-model';
 import {
+  besidesPageFields,
   fieldNamesOf,
   pageFieldKinds,
   pageFieldRefusal,
@@ -56,10 +59,12 @@ const words: Record<
 /** The fields a website or upload source reads from each HTML page, and a page to try them on (issue 1438). */
 export const PageFields = ({
   id,
+  source,
   value,
   problems,
   saved = false,
   uploads,
+  onRetryUploads,
   tryNote,
   className,
   onChange,
@@ -68,12 +73,15 @@ export const PageFields = ({
 }: {
   /** Prefix of the fields' ids. */
   id: string;
+  /** Where the pages come from, as typed: what was read elsewhere is not shown for it. */
+  source: string;
   value: PageFieldsForm;
   problems: PageFieldProblems;
   /** The source has pages already read, so a change says when it reaches them. */
   saved?: boolean;
   /** An upload source's HTML files; left out, the page is a web address. */
-  uploads?: string[];
+  uploads?: AsyncState<string[]>;
+  onRetryUploads?: () => void;
   tryNote?: string;
   className?: string;
   onChange: (value: PageFieldsForm) => void;
@@ -94,9 +102,14 @@ export const PageFields = ({
     setResult(undefined);
     setFailure('');
   };
+  const shown = JSON.stringify(value);
+  useEffect(clear, [source, shown]);
+  useEffect(() => {
+    setPages([]);
+    setPage('');
+  }, [source]);
 
   const setRows = (kind: PageFieldKind, rows: PageFieldRow[]) => {
-    clear();
     onProblems({});
     onChange({ ...value, [kind]: rows });
   };
@@ -104,13 +117,26 @@ export const PageFields = ({
   const rowId = (kind: PageFieldKind, row: number, part: keyof PageFieldRow) =>
     `${id}-${rowProblemKey(kind, row, part).replaceAll('.', '-')}`;
 
-  const chosen = uploads ? page || (uploads[0] ?? '') : page.trim();
+  const focusRefused = (refused: PageFieldProblems) => {
+    for (const kind of pageFieldKinds) {
+      for (const [i] of value[kind].entries())
+        for (const part of ['name', 'from'] as const)
+          if (refused[rowProblemKey(kind, i, part)]) return focus(rowId(kind, i, part));
+      if (refused[kind]) return focus(`${id}-${kind}-add`);
+    }
+  };
+
+  const files = uploads?.status === 'ready' ? uploads.data : [];
+  const chosen = !uploads ? page.trim() : files.includes(page) ? page : (files[0] ?? '');
   const tryPage = async () => {
     if (reading) return;
     clear();
     const own = unsendable(t, value);
     onProblems(own);
-    if (Object.keys(own).length > 0) return;
+    if (Object.keys(own).length > 0) {
+      focusRefused(own);
+      return;
+    }
     if (fieldNamesOf(value).length === 0) {
       setFailure(t('datasets.pageTryNoFields'));
       return;
@@ -126,7 +152,9 @@ export const PageFields = ({
       if (started !== change.current) return;
       const refused = pageFieldRefusal(error, value);
       onProblems(refused);
-      if (Object.keys(refused).length === 0) setFailure(readFailureText(t, error));
+      focusRefused(refused);
+      const rest = besidesPageFields(error);
+      if (rest !== undefined) setFailure(readFailureText(t, rest));
     } finally {
       setReading(false);
     }
@@ -148,6 +176,7 @@ export const PageFields = ({
           return (
             <div
               key={i}
+              // ds-ok: a legend on every row would repeat the list's; the name is for screen readers
               role="group"
               aria-label={t('datasets.pageFieldRow', { n: i + 1 })}
               className="page-field-row"
@@ -196,6 +225,7 @@ export const PageFields = ({
             type="button"
             variant="secondary"
             data-size="sm"
+            aria-describedby={problems[kind] ? `${id}-${kind}-problem` : undefined}
             onClick={() => {
               setRows(kind, [...value[kind], { name: '', from: '' }]);
               focus(rowId(kind, value[kind].length, 'name'));
@@ -204,7 +234,9 @@ export const PageFields = ({
             {t(text.add)}
           </Button>
         </div>
-        {problems[kind] ? <ValidationMessage>{problems[kind]}</ValidationMessage> : null}
+        {problems[kind] ? (
+          <ValidationMessage id={`${id}-${kind}-problem`}>{problems[kind]}</ValidationMessage>
+        ) : null}
       </Fieldset>
     );
   };
@@ -218,12 +250,31 @@ export const PageFields = ({
       <Paragraph data-size="sm">{t('datasets.pageFieldsHelp')}</Paragraph>
       {saved ? <Paragraph data-size="sm">{t('datasets.pageFieldsReach')}</Paragraph> : null}
       {pageFieldKinds.map(list)}
-      <div role="group" aria-labelledby={`${id}-try-h`} className="stack-sm">
+      <div
+        // ds-ok: a part of the section under its own heading, not one question with a legend
+        role="group"
+        aria-labelledby={`${id}-try-h`}
+        className="stack-sm"
+      >
         <Heading level={3} data-size="2xs" id={`${id}-try-h`} className="card-title">
           {t('datasets.pageTryHeading')}
         </Heading>
         {uploads ? (
-          uploads.length === 0 ? (
+          uploads.status === 'loading' ? (
+            <Loading
+              label={t('datasets.loadingFiles')}
+              shape="list"
+              rows={1}
+              headingLevel={4}
+              {...(onRetryUploads ? { onRetry: onRetryUploads } : {})}
+            />
+          ) : uploads.status === 'error' ? (
+            <ErrorState
+              error={uploads.error}
+              headingLevel={4}
+              {...(onRetryUploads ? { onRetry: onRetryUploads } : {})}
+            />
+          ) : files.length === 0 ? (
             <Paragraph data-size="sm">{t('datasets.pageTryNoUploads')}</Paragraph>
           ) : (
             <Field className="narrow-field">
@@ -236,7 +287,7 @@ export const PageFields = ({
                   setPage(e.target.value);
                 }}
               >
-                {uploads.map((name) => (
+                {files.map((name) => (
                   <Select.Option key={name} value={name}>
                     {name}
                   </Select.Option>
@@ -279,7 +330,7 @@ export const PageFields = ({
           </Field>
         ) : null}
         {tryNote ? <Paragraph data-size="sm">{tryNote}</Paragraph> : null}
-        {uploads?.length === 0 ? null : (
+        {uploads && files.length === 0 ? null : (
           <div>
             <Button
               type="button"

@@ -1,5 +1,5 @@
 import { InMemoryBlobStore } from '@genai/port-blob';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { hostPacer } from './host-pacer.js';
 import {
   pipelineSpec,
@@ -116,6 +116,92 @@ describe('trying page fields on a page before saving', () => {
     );
     expect(refused).toBeInstanceOf(SourceRefused);
     expect((refused as Error).message).toBe('the site could not be reached');
+  });
+
+  it('a site that breaks off, or gives an address that cannot be read, is refused with a reason', async () => {
+    const answering = (answer: (url: string) => Response) => {
+      const net = site([]);
+      const fetch = (async (input: string | URL | Request) =>
+        answer(String(input))) as typeof globalThis.fetch;
+      return { ...net.options, web: { ...net.options.web, fetch } };
+    };
+    const brokenOff = () =>
+      new Response(
+        new ReadableStream({
+          start: (body) => {
+            body.enqueue(new TextEncoder().encode('<html>'));
+            body.error(new TypeError('terminated'));
+          },
+        }),
+      );
+    const reasonOf = async (answer: (url: string) => Response, more = {}) => {
+      const refused = await refusalOf(previewSource(website(more), answering(answer), scope));
+      expect(refused).toBeInstanceOf(SourceRefused);
+      return (refused as Error).message;
+    };
+    const unreadable = 'the site gives an address that is not a full web address';
+    expect(await reasonOf(brokenOff, { page: noteUrl })).toBe('the site could not be reached');
+    expect(
+      await reasonOf(() => new Response('<urlset><url><loc>/eos/a/</loc></url></urlset>')),
+    ).toBe(unreadable);
+    expect(
+      await reasonOf(
+        () => new Response('<sitemapindex><sitemap><loc>https://</loc></sitemap></sitemapindex>'),
+      ),
+    ).toBe(unreadable);
+    expect(
+      await reasonOf(() => new Response(null, { status: 302, headers: { location: 'https://' } }), {
+        page: noteUrl,
+      }),
+    ).toBe(unreadable);
+  });
+
+  it('a try stops after 30 seconds, and asks for a page only when none was named', async () => {
+    const spy = vi.spyOn(AbortSignal, 'timeout');
+    const reasonOf = async (more = {}) => {
+      const late = new AbortController();
+      spy.mockImplementation((ms) => (ms === 30_000 ? late.signal : new AbortController().signal));
+      const net = site([]);
+      const fetch = ((_: unknown, init?: RequestInit) =>
+        new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+          late.abort(new DOMException('late', 'TimeoutError'));
+        })) as typeof globalThis.fetch;
+      const options = { ...net.options, web: { ...net.options.web, fetch } };
+      return ((await refusalOf(previewSource(website(more), options, scope))) as Error).message;
+    };
+    try {
+      expect(await reasonOf()).toBe(
+        'the site did not answer within 30 seconds; name a page to try',
+      );
+      expect(await reasonOf({ page: noteUrl })).toBe('the site did not answer within 30 seconds');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a sitemap index is read no further than the pages a try lists', async () => {
+    const fetched: string[] = [];
+    const net = site([]);
+    const urls = Array.from(
+      { length: 20 },
+      (_, i) => `<url><loc>https://www.example.no/eos/note-${i}/</loc></url>`,
+    ).join('');
+    const child = (n: number) => `https://www.example.no/sitemap-${n}.xml`;
+    const fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      fetched.push(url);
+      if (url === sitemapUrl)
+        return new Response(
+          `<sitemapindex>${[1, 2].map((n) => `<sitemap><loc>${child(n)}</loc></sitemap>`).join('')}</sitemapindex>`,
+        );
+      if (url === child(1)) return new Response(`<urlset>${urls}</urlset>`);
+      return new Response(note, { headers: { 'content-type': 'text/html' } });
+    }) as typeof globalThis.fetch;
+    const options = { ...net.options, web: { ...net.options.web, fetch } };
+    const preview = await previewSource(website(), options, scope);
+    expect(preview?.pages).toHaveLength(20);
+    expect(fetched).toEqual([sitemapUrl, child(1), 'https://www.example.no/eos/note-0/']);
   });
 
   it('an uploaded page is read only from its own dataset', async () => {

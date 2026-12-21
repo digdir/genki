@@ -49,6 +49,7 @@ import {
 } from './kudos-model';
 import { PageFields } from './PageFields';
 import {
+  besidesPageFields,
   fieldNamesOf,
   pageFieldRefusal,
   pageFieldsOf,
@@ -263,6 +264,7 @@ export const SourceSettings = ({
   pipeline,
   onlyPipeline = false,
   focusSwitch = false,
+  filesChanged = 0,
   onSaved,
   onDirty,
   active = true,
@@ -277,6 +279,8 @@ export const SourceSettings = ({
   onlyPipeline?: boolean;
   /** Put focus on the ingestion switch when the tab opens, for the link from a refused run. */
   focusSwitch?: boolean;
+  /** Counts the uploads from outside the settings; the files are listed again after each. */
+  filesChanged?: number;
   onSaved: (text: string) => void;
   onDirty: (dirty: boolean) => void;
   active?: boolean;
@@ -351,14 +355,15 @@ export const SourceSettings = ({
             .then((page) => page.documents),
     [api, tenant, view.id, ownEndpoint, shown, readsContent],
   );
-  const [htmlUploads] = useAsync(
+  const [htmlUploads, retryHtmlUploads] = useAsync(
     (signal) =>
       source?.kind === 'upload' && shown && readsContent
         ? api.datasets
             .uploads(tenant, view.id, signal)
             .then((files) => files.map((f) => f.name).filter((n) => /\.x?html?$/i.test(n)))
         : Promise.resolve([]),
-    [api, tenant, view.id, source?.kind, shown, readsContent],
+    [api, tenant, view.id, source?.kind, shown, readsContent, filesChanged],
+    { keepPreviousFor: view.id },
   );
   // A field the saved pipeline names is offered before any document has it; a page gives text.
   const seen: Record<string, ValueType> = {
@@ -509,8 +514,12 @@ export const SourceSettings = ({
       setKudosProblems(refused);
       const fields = pageFieldRefusal(error, form.pageFields);
       setFieldProblems(fields);
+      const rest = besidesPageFields(error);
       setFailure(
-        refusalWords(refused) || pageFieldWords(fields) || failureText(tRef.current, error),
+        refusalWords(refused) ||
+          [pageFieldWords(fields), rest === undefined ? '' : failureText(tRef.current, rest)]
+            .filter(Boolean)
+            .join(' '),
       );
       if (pipelineSaved) {
         setSaved((s) => ({ ...s, ...pipelinePart(form) }));
@@ -679,11 +688,12 @@ export const SourceSettings = ({
         <PageFields
           id="sidefelt"
           className="source-card"
+          source={JSON.stringify([form.sitemap, form.include, form.exclude])}
           saved
           value={form.pageFields}
           problems={fieldProblems}
           {...(source.kind === 'upload'
-            ? { uploads: htmlUploads.status === 'ready' ? htmlUploads.data : [] }
+            ? { uploads: htmlUploads, onRetryUploads: retryHtmlUploads }
             : {})}
           onChange={(pageFields) => {
             set({ pageFields });

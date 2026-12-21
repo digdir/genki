@@ -394,6 +394,7 @@ const Loaded = ({
     )?.id;
 
   const awaitingPipeline = useRef<Parameters<typeof ingestChanged> | undefined>(undefined);
+  const [filesChanged, setFilesChanged] = useState(0);
   const ingestChanged = async (
     done: string,
     push: PushedBy,
@@ -480,6 +481,7 @@ const Loaded = ({
           tRef.current('datasets.uploadReason', { name: view.name }),
         );
         if (result.uploaded.length === 0) throw new Error(tRef.current('datasets.noneUploaded'));
+        setFilesChanged((n) => n + 1);
         // A dataset on the knowledge database writes the files in a push run of their own.
         return result.run === undefined ? {} : { pushed: result.run };
       });
@@ -868,6 +870,7 @@ const Loaded = ({
               pipeline={pipeline}
               onlyPipeline={pipelines.status === 'ready' && pipelines.data.length === 1}
               focusSwitch={toSwitch}
+              filesChanged={filesChanged}
               onDirty={onDirty}
               active={tab === 'source'}
               onSaved={(text) => {
