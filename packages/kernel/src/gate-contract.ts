@@ -30,6 +30,8 @@ export interface GateLaneSetup {
   /** The service's risk assessment lets no media out unmasked. */
   unconsentedMedia?: boolean;
   mediaMaxBytes?: number;
+  /** The cap on media in the answer, apart from the cap on the request. */
+  answerMaxBytes?: number;
   /** The environment allows no media type in an answer. */
   keepsNoMedia?: boolean;
   /** The endpoint's egress guard refuses every request. */
@@ -48,7 +50,7 @@ export interface GateLaneRun {
     text: string,
     extra?: { media?: boolean; attach?: boolean; smuggle?: Smuggled },
   ): Promise<string | undefined>;
-  stream?(text: string): Promise<string>;
+  stream?: GateLaneRun['call'];
   upstream: string[];
   /** The endpoints whose egress guard saw a request. */
   egress: string[];
@@ -83,8 +85,12 @@ export interface GateLane extends GateOperation {
   };
   /** Carries no real data, so maturity in a test environment, the processor record and media consent let it through. */
   synthetic: boolean;
-  /** A live session is admitted before its first message, so a refused message is audited as failed. */
+  /** A live session is admitted first, so a message refused later is audited as failed. */
   live?: boolean;
+  /** Every check calls through `stream`; made by `streamed`. */
+  streamed?: boolean;
+  /** The HTTP requests one call sends, 1 when left out. */
+  requests?: number;
   answersWithText: boolean;
   refusalOf(error: unknown): GateRefusal | undefined;
   open(setup: GateLaneSetup): GateLaneRun;
@@ -125,7 +131,8 @@ const refusalOf = async (
     refusal = lane.refusalOf(error);
   }
   const record = run.audit.at(-1);
-  const midSession = lane.live && record?.outcome === 'failed';
+  const midSession =
+    lane.live && record?.outcome === 'failed' && (refusal === 'media' || refusal === 'shape');
   if (
     refused &&
     record &&
@@ -169,8 +176,22 @@ const expectAllowed = async (
 
 const everyLane = async (subject: GateContractSubject, run: (lane: GateLane) => Promise<void>) => {
   if (subject.lanes.length === 0) fail('the subject has no lanes');
-  for (const lane of subject.lanes) await run(lane);
+  for (const lane of subject.lanes)
+    await run(lane).catch((error: unknown) => {
+      if (lane.streamed && error instanceof Error) error.message += ' (streamed)';
+      throw error;
+    });
 };
+
+/** The same lane with every call sent as a stream, so a stream is held to each check a call is. */
+export const streamed = (lane: GateLane): GateLane => ({
+  ...lane,
+  streamed: true,
+  open: (setup) => {
+    const run = lane.open(setup);
+    return { ...run, call: run.stream ?? fail(`${lane.port}/${lane.operation}: no stream`) };
+  },
+});
 
 /** The ports, and the operations as `port/kind`, that no lane covers. */
 export const missingLanes = (
@@ -327,15 +348,28 @@ export const gateContract: GateContractSuite = {
         }),
     },
     {
+      name: 'refuses an answer whose media is over the cap',
+      run: (s) =>
+        everyLane(s, async (lane) => {
+          if (!lane.has.mediaOutput) return;
+          const outcome = await refusalOf(lane, { answerMaxBytes: 0 });
+          if (outcome.refusal !== 'media')
+            fail(`${lane.port}/${lane.operation}: the answer was not refused as media`);
+          if (outcome.upstream === 0)
+            fail(`${lane.port}/${lane.operation}: the request was refused, not the answer`);
+        }),
+    },
+    {
       name: "sends every request through the endpoint's egress guard",
       run: (s) =>
         everyLane(s, async (lane) => {
           if (!lane.has.egress) return;
           const run = lane.open({});
           await run.call('hei');
-          if (run.egress.length === 0 || run.egress.some((e) => e !== lane.endpoint))
+          const expected = lane.requests ?? 1;
+          if (run.egress.length !== expected || run.egress.some((e) => e !== lane.endpoint))
             fail(
-              `${lane.port}/${lane.operation}: the egress guard saw ${JSON.stringify(run.egress)}`,
+              `${lane.port}/${lane.operation}: the egress guard saw ${JSON.stringify(run.egress)}, expected ${expected}`,
             );
           const refused = lane.open({ egressRefused: true });
           const passed = await refused.call('hei').then(

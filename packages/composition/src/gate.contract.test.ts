@@ -21,6 +21,7 @@ import {
 import {
   gateContract,
   missingLanes,
+  streamed,
   type GateContractSubject,
   type GateLane,
   type GateLaneRun,
@@ -36,6 +37,7 @@ import {
   type ChatResult,
   type DecisionRequest,
   type ModelAdapter,
+  type ModelConnection,
 } from '@genai/port-model';
 import {
   bundledFixtureDir,
@@ -115,24 +117,34 @@ const fakeChatAdapter: ModelAdapter = {
   }),
 };
 
-type Egress = NonNullable<GateOptions['egress']>;
+type Egress = Gate['egress'];
 
 type GateMaker = (setup: GateLaneSetup, egress: Egress, network: typeof fetch) => Gate;
 
 const quotaOf = (setup: GateLaneSetup) => async () =>
   setup.quotaExhausted ? 'the monthly token quota is used up' : undefined;
 
-const gateOptions = (setup: GateLaneSetup, egress: Egress): GateOptions => ({
-  admits: () => setup.admitted ?? true,
-  quota: quotaOf(setup),
-  egress,
-  media: {
-    allows: () => !setup.keepsNoMedia,
-    maxBytes: () => setup.mediaMaxBytes ?? 1_000_000,
-    keep: async (ctx) => ({ tenant: ctx.tenant, path: 'kept/1', sha256: 'abc' }),
-  },
-  ...(setup.tier ? { tier: setup.tier } : {}),
-});
+const gateOptions = (setup: GateLaneSetup, egress: Egress): GateOptions => {
+  let sent = false;
+  return {
+    admits: () => setup.admitted ?? true,
+    quota: quotaOf(setup),
+    egress: (...endpoint) => {
+      const send = egress(...endpoint);
+      return (url, init) => {
+        sent = true;
+        return send(url, init);
+      };
+    },
+    media: {
+      allows: () => !setup.keepsNoMedia,
+      // The gate asks for the answer's cap with the same call, after the request has left.
+      maxBytes: () => (sent ? setup.answerMaxBytes : setup.mediaMaxBytes) ?? 1_000_000,
+      keep: async (ctx) => ({ tenant: ctx.tenant, path: 'kept/1', sha256: 'abc' }),
+    },
+    ...(setup.tier ? { tier: setup.tier } : {}),
+  };
+};
 
 const realGate: GateMaker = (setup, egress) => createGate(gateOptions(setup, egress));
 
@@ -149,6 +161,14 @@ const toolMessage = (smuggle: Smuggled | undefined) =>
         },
       ]
     : [];
+
+type LaneExtra = NonNullable<Parameters<GateLaneRun['call']>[1]>;
+
+const deltasOf = async (chunks: AsyncIterable<{ kind: string; text?: string }>) => {
+  let out = '';
+  for await (const chunk of chunks) if (chunk.kind === 'delta') out += chunk.text ?? '';
+  return out;
+};
 
 const reach = async (send: typeof fetch | undefined) => {
   if (!send) throw new Error('the router gave the adapter no fetch');
@@ -202,6 +222,8 @@ const textsIn = (value: unknown): string[] =>
       ? Object.values(value).flatMap(textsIn)
       : [];
 
+const surprise = { event: 'surprise', data: {} };
+
 const withSurprise = (body: unknown): unknown =>
   Array.isArray(body)
     ? body.map((frame: { data: unknown }) => ({
@@ -210,16 +232,24 @@ const withSurprise = (body: unknown): unknown =>
       }))
     : { ...(body as object), surprise: 1 };
 
-/** The provider behind a descriptor: answers with the recorded fixture, a polled step with its last answer. */
+/** The recorded answers a call needs: a polled step with its last answer only. */
+const answersOf = (descriptor: Descriptor, fixture: OperationFixture) =>
+  exchangesOf(descriptor, fixture).filter((e, i, all) => e.step !== all[i + 1]?.step);
+
+/** The tiers that serve a descriptor: one in review is served on the raw tier alone. */
+const tiersOf = ({ status }: Descriptor): ('operation' | 'described')[] =>
+  status === 'review' ? ['operation'] : ['operation', 'described'];
+
+const streams = (descriptor: Descriptor) => descriptor.steps.at(-1)?.response.stream !== undefined;
+
+/** The provider behind a descriptor, answering with the recorded fixture. */
 const providerOf = (
   descriptor: Descriptor,
   fixture: OperationFixture,
   setup: GateLaneSetup,
   upstream: string[],
 ): typeof fetch => {
-  const recorded = exchangesOf(descriptor, fixture).filter(
-    (e, i, all) => e.step !== all[i + 1]?.step,
-  );
+  const recorded = answersOf(descriptor, fixture);
   let at = 0;
   return async (url, init) => {
     const body = init?.body;
@@ -234,12 +264,12 @@ const providerOf = (
     const answer = recorded[at];
     if (setup.failUpstream || !answer) return new Response('{}', { status: 503 });
     const surprised = setup.unknownAnswerField && at === 0;
+    const { body: said } = answer.response;
+    const events = setup.unknownStreamEvent && Array.isArray(said) ? [surprise, ...said] : said;
     at += 1;
     return replayed(
       [...descriptor.steps, ...descriptor.finally].find((s) => s.name === answer.step),
-      surprised
-        ? { ...answer.response, body: withSurprise(answer.response.body) }
-        : answer.response,
+      { ...answer.response, body: surprised ? withSurprise(events) : events },
     ) as unknown as Response;
   };
 };
@@ -358,8 +388,8 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
       const w = watched(setup);
       const adapter: ModelAdapter = {
         apis: [fakeApi('chat')],
-        connect: (at) => ({
-          chat: async (_model, request) => {
+        connect: (at) => {
+          const chat: ModelConnection['chat'] = async (_model, request) => {
             await reach(at.fetch);
             w.upstream.push(...request.messages.map((m) => m.content));
             if (setup.failUpstream) throw new Error('the provider is down');
@@ -371,25 +401,18 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
               servedModel: 'fake',
             };
             return answering(setup, answer);
-          },
-          chatStream: async function* (_model, request) {
-            const content = request.messages.at(-1)?.content ?? '';
-            w.upstream.push(content);
-            yield { kind: 'delta', text: content };
-            if (setup.unknownStreamEvent)
-              yield { kind: 'tool-call', text: '' } as unknown as ChatChunk;
-            yield {
-              kind: 'done',
-              result: {
-                content,
-                toolCalls: [],
-                finishReason: 'stop',
-                usage: { inputTokens: 1, outputTokens: 1, requests: 1 },
-                servedModel: 'fake',
-              },
-            };
-          },
-        }),
+          };
+          return {
+            chat,
+            chatStream: async function* (...sent) {
+              const result = await chat(...sent);
+              yield { kind: 'delta', text: result.content };
+              if (setup.unknownStreamEvent)
+                yield { kind: 'tool-call', text: '' } as unknown as ChatChunk;
+              yield { kind: 'done', result };
+            },
+          };
+        },
       };
       const router = new ModelRouter({
         gate: w.gate,
@@ -416,37 +439,26 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
           save: async () => undefined,
         },
       });
+      const opened = async () => {
+        await router.refresh();
+        return router.open({ kind: 'model', id: 'fake/model', tenant }, w.ctx);
+      };
+      const requestOf = (text: string, extra: LaneExtra = {}) => ({
+        messages: [
+          ...toolMessage(extra.smuggle),
+          {
+            role: 'user' as const,
+            content: (extra.media ? image : text) as string,
+            ...(extra.attach ? { images: [{ image: { mediaType: 'image/png', data: png } }] } : {}),
+          },
+        ],
+        ...(extra.smuggle === 'field' ? { previous_response_id: 'resp_1' } : {}),
+      });
       return {
         ...w,
-        call: async (text, extra = {}) => {
-          await router.refresh();
-          const port = router.open({ kind: 'model', id: 'fake/model', tenant }, w.ctx);
-          const content = (extra.media ? image : text) as string;
-          const request = {
-            messages: [
-              ...toolMessage(extra.smuggle),
-              {
-                role: 'user' as const,
-                content,
-                ...(extra.attach
-                  ? { images: [{ image: { mediaType: 'image/png', data: png } }] }
-                  : {}),
-              },
-            ],
-            ...(extra.smuggle === 'field' ? { previous_response_id: 'resp_1' } : {}),
-          };
-          return (await port.chat(request)).content;
-        },
-        stream: async (text) => {
-          await router.refresh();
-          const port = router.open({ kind: 'model', id: 'fake/model', tenant }, w.ctx);
-          let out = '';
-          for await (const chunk of port.chatStream({
-            messages: [{ role: 'user', content: text }],
-          }))
-            if (chunk.kind === 'delta') out += chunk.text;
-          return out;
-        },
+        call: async (text, extra) => (await (await opened()).chat(requestOf(text, extra))).content,
+        stream: async (text, extra) =>
+          deltasOf((await opened()).chatStream(requestOf(text, extra))),
       };
     },
   };
@@ -687,6 +699,7 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
       ...lane,
       synthetic: tier === 'operation',
       live,
+      requests: answersOf(descriptor, fixture).length,
       has: {
         ...has,
         enabled: true,
@@ -750,7 +763,7 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
             send: () => undefined,
           });
         };
-        const smuggled = (extra: { media?: boolean; smuggle?: Smuggled }) =>
+        const smuggled = (extra: LaneExtra) =>
           extra.media
             ? image
             : extra.smuggle === 'url'
@@ -758,6 +771,17 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
               : extra.smuggle === 'object-id'
                 ? { file_id: 'file-abc123' }
                 : undefined;
+        const inputOf = (text: string, extra: LaneExtra) => {
+          const wrong = smuggled(extra);
+          const written = hasText || wrong !== undefined ? write(wrong ?? text) : {};
+          return Array.isArray(written)
+            ? [...written, ...(extra.smuggle === 'field' ? [42] : [])]
+            : {
+                ...(fixture.input as object),
+                ...written,
+                ...(extra.smuggle === 'field' ? { store: true } : {}),
+              };
+        };
         return {
           ...w,
           call: async (text, extra = {}) => {
@@ -771,16 +795,7 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
               );
               return undefined;
             }
-            const port = await opened();
-            const written = hasText || wrong !== undefined ? write(wrong ?? text) : {};
-            const input = Array.isArray(written)
-              ? [...written, ...(extra.smuggle === 'field' ? [42] : [])]
-              : {
-                  ...(fixture.input as object),
-                  ...written,
-                  ...(extra.smuggle === 'field' ? { store: true } : {}),
-                };
-            await port.call(descriptor.id, input);
+            await (await opened()).call(descriptor.id, inputOf(text, extra));
             return undefined;
           },
           ...(live
@@ -790,7 +805,15 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
                   return '';
                 },
               }
-            : {}),
+            : streams(descriptor)
+              ? {
+                  stream: async (text: string, extra: LaneExtra = {}) => {
+                    const port = await opened();
+                    if (!port.stream) throw new Error('the port has no stream');
+                    return deltasOf(port.stream(descriptor.id, inputOf(text, extra)));
+                  },
+                }
+              : {}),
         };
       },
     };
@@ -798,13 +821,16 @@ const routerLanes = (makeGate: GateMaker = realGate) => {
 
   return [
     model,
+    streamed(model),
     decision,
     embedding,
     rerank,
-    ...descriptorCases.flatMap((c) => [
-      descriptorLane('operation', c),
-      descriptorLane('described', c),
-    ]),
+    ...descriptorCases.flatMap((c) => {
+      const { descriptor } = recordedFor(c.id);
+      return tiersOf(descriptor)
+        .map((tier) => descriptorLane(tier, c))
+        .flatMap((l) => (streams(descriptor) ? [l, streamed(l)] : [l]));
+    }),
   ];
 };
 
@@ -827,10 +853,7 @@ const operationsOf = (descriptors: readonly Descriptor[]): GateOperation[] => {
       port: typedPorts[operation] ?? ('operation' as const),
       operation,
     })),
-    ...descriptors.flatMap(({ operation }) => [
-      { port: 'operation' as const, operation },
-      { port: 'described' as const, operation },
-    ]),
+    ...descriptors.flatMap((d) => tiersOf(d).map((port) => ({ port, operation: d.operation }))),
   ];
 };
 
@@ -859,8 +882,17 @@ interface Mutation {
   target?: (target: GateTarget) => GateTarget;
   ctx?: (ctx: PortContext) => PortContext;
   shape?: true;
-  egress?: false;
+  egress?: 'none' | 'first-request';
 }
+
+/** Guards the first request of each call and sends the rest straight out. */
+const firstOnly =
+  (egress: Egress, network: typeof fetch): Egress =>
+  (...endpoint) => {
+    const guarded = egress(...endpoint);
+    let sent = 0;
+    return (url, init) => (sent++ === 0 ? guarded : network)(url, init);
+  };
 
 const mutant =
   (mutation: Mutation): GateMaker =>
@@ -872,7 +904,12 @@ const mutant =
     const payloadOf = <Res>(payload: GatePayload<Res>): GatePayload<Res> =>
       mutation.shape ? { ...payload, shape: { request: shape.json, result: shape.json } } : payload;
     return {
-      egress: mutation.egress === false ? () => network : real.egress,
+      egress:
+        mutation.egress === 'none'
+          ? () => network
+          : mutation.egress === 'first-request'
+            ? firstOnly(real.egress, network)
+            : real.egress,
       call: (ctx, target, payload, request, send) =>
         real.call(ctxOf(ctx), targetOf(target), payloadOf(payload), request, send),
       stream: (ctx, target, payload, request, send) =>
@@ -889,12 +926,15 @@ const withMedia = (change: Partial<MediaOutput>) => (options: GateOptions) => ({
 const consentCheck =
   "lets media in a request out only on the service's recorded consent, and under the cap";
 
-/** What the gate leaves out, how, and the check that must fail for it. */
-const mutants: [string, Mutation, string][] = [
+const unlimited = withMedia({ maxBytes: () => Number.MAX_SAFE_INTEGER });
+
+/** What the gate leaves out, how, the check that must fail for it, and the lanes the check does not apply to. */
+const mutants: [string, Mutation, string, RegExp?][] = [
   [
     'admission',
     { options: (o) => dropped(o, 'admits') },
     'refuses a call in lockdown from a login without model access on a port that requires admission, and lets an open port through',
+    /^embedding\//,
   ],
   [
     'the monthly token quota',
@@ -905,6 +945,7 @@ const mutants: [string, Mutation, string][] = [
     'the enabled check',
     { target: (t) => dropped(t, 'enabled') },
     'refuses a call to a model that is turned off',
+    /^(embedding|rerank)\//,
   ],
   [
     'tenant sharing',
@@ -923,41 +964,61 @@ const mutants: [string, Mutation, string][] = [
     'the maturity check',
     { target: (t) => dropped(t, 'maturity') },
     'refuses a kind in test, unless the call is synthetic in a test environment',
+    /^(model|decision|embedding|rerank)\//,
   ],
   [
     'the processor record check',
     { target: (t) => dropped(t, 'processorRecord') },
     'refuses real data on a connection without a processor record',
+    /^(embedding|rerank|operation)\//,
   ],
   [
     'the consent to media in a request',
     { ctx: (c) => ({ ...c, unmaskedMedia: ['audio/*', 'image/*', 'text/*'] }) },
     consentCheck,
+    /^operation\/|\/(rerank|stream-chat|decide|embed)$/,
   ],
   [
     'the cap on media in a request',
-    { options: withMedia({ maxBytes: () => Number.MAX_SAFE_INTEGER }) },
+    { options: unlimited },
     consentCheck,
+    /\/(rerank|stream-chat|decide|embed)$/,
   ],
   [
     'the media types an answer may hold',
     { options: withMedia({ allows: () => true }) },
     'refuses a call whose answer holds a media type the environment does not keep',
+    /\/(?!audio-chat|edit-image)/,
+  ],
+  [
+    'the cap on media in an answer',
+    { options: unlimited },
+    'refuses an answer whose media is over the cap',
+    /\/(?!audio-chat|edit-image)/,
   ],
   [
     'the egress guard',
-    { egress: false },
+    { egress: 'none' },
     "sends every request through the endpoint's egress guard",
+    /\/live-transcription$/,
+  ],
+  [
+    'the egress guard after the first request',
+    { egress: 'first-request' },
+    "sends every request through the endpoint's egress guard",
+    /\/(?!batch-chat)/,
   ],
   [
     'the payload guards',
     { ctx: (c) => dropped(c, 'guards') },
     'no operation sends a valid national id upstream when the service masks national ids',
+    /\/(batch-chat|live-transcription)$/,
   ],
   [
     'the closed shapes',
     { shape: true },
     'refuses a request field outside the closed shape before anything leaves',
+    /\/live-transcription$/,
   ],
   [
     'metering',
@@ -968,19 +1029,39 @@ const mutants: [string, Mutation, string][] = [
     'provenance',
     { ctx: (c) => dropped(c, 'provenance') },
     'records the model it called as provenance',
+    /^(embedding|rerank)\/|\/live-transcription$/,
   ],
   [
     'the audit event',
     { ctx: (c) => ({ ...c, audit: async () => undefined }) },
     'writes one kernel.gate.call audit event per call, without payload text',
   ],
+  [
+    'the refused outcome in the audit event',
+    {
+      ctx: (c) => ({
+        ...c,
+        audit: async (r) => c.audit?.(r.outcome === 'refused' ? { ...r, outcome: 'failed' } : r),
+      }),
+    },
+    'refuses a call for a tenant the model is not shared with',
+  ],
 ];
 
-const failuresOf = async (mutated: GateContractSubject) => {
-  const failed: string[] = [];
-  for (const check of gateContract.checks)
-    await check.run(mutated, new AbortController().signal).catch(() => failed.push(check.name));
-  return failed;
+const nameOf = (lane: GateLane) =>
+  `${lane.port}/${lane.operation}${lane.streamed ? ' (streamed)' : ''}`;
+
+/** The lanes on which a check still passes. */
+const passesOn = async (name: string, lanes: GateLane[]) => {
+  const check = gateContract.checks.find((c) => c.name === name);
+  if (!check) throw new Error(`no check named ${name}`);
+  const passed: string[] = [];
+  for (const lane of lanes)
+    await check.run({ ...subject, lanes: [lane] }, new AbortController().signal).then(
+      () => passed.push(nameOf(lane)),
+      () => undefined,
+    );
+  return passed;
 };
 
 describe(`${gateContract.contract} proves the routers hold no governance of their own`, () => {
@@ -989,11 +1070,12 @@ describe(`${gateContract.contract} proves the routers hold no governance of thei
     for (const check of gateContract.checks) await check.run(mutated, new AbortController().signal);
   });
 
-  for (const [name, mutation, check] of mutants)
-    it(`fails when the gate leaves out ${name}`, async () => {
-      expect(await failuresOf({ ...subject, lanes: routerLanes(mutant(mutation)) })).toContain(
-        check,
-      );
+  for (const [name, mutation, check, spared] of mutants)
+    it(`fails on every lane it applies to when the gate leaves out ${name}`, async () => {
+      const lanes = routerLanes(mutant(mutation));
+      const expected = lanes.filter((l) => spared?.test(`${l.port}/${l.operation}`)).map(nameOf);
+      expect(expected.length).toBeLessThan(lanes.length);
+      expect(await passesOn(check, lanes)).toEqual(expected);
     });
 });
 
@@ -1020,5 +1102,26 @@ describe(`${gateContract.contract} covers every port and operation kind`, () => 
       'operation/generate-poem',
       'described/generate-poem',
     ]);
+  });
+
+  it('asks for no described lane for a descriptor in review, which that port refuses', () => {
+    const added: Descriptor = {
+      ...(bundled.list()[0] as Descriptor),
+      operation: 'generate-poem',
+      status: 'review',
+    };
+    expect(missingLanes(subject.lanes, operationsOf([...bundled.list(), added]))).toEqual([
+      'operation/generate-poem',
+    ]);
+  });
+
+  it('has a streamed lane for every bundled descriptor kind that streams, and for chat', () => {
+    const kinds = bundled
+      .list()
+      .filter(streams)
+      .flatMap((d) => tiersOf(d).map((t) => `${t}/${d.operation}`));
+    expect(subject.lanes.filter((l) => l.streamed).map((l) => `${l.port}/${l.operation}`)).toEqual(
+      expect.arrayContaining(['model/chat', ...kinds]),
+    );
   });
 });
