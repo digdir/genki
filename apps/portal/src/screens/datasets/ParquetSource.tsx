@@ -1,5 +1,6 @@
 import {
   Button,
+  Card,
   Chip,
   Field,
   Fieldset,
@@ -270,9 +271,9 @@ export const ParquetColumns = ({
           <Heading level={3} data-size="2xs" id="parquet-dokumenter-h">
             {t('datasets.parquetDocuments')}
           </Heading>
-          <ul className="stack-sm parquet-documents">
+          <div className="stack-sm">
             {preview.documents.map((d) => (
-              <li key={d.sourceId} className="stack-xs">
+              <Card key={d.sourceId} data-color="neutral" className="stack-xs">
                 <strong>{d.title}</strong>
                 {d.skip === 'no_text' ? (
                   <Tag data-size="sm" data-color="warning">
@@ -292,9 +293,9 @@ export const ParquetColumns = ({
                     ))}
                   </dl>
                 ) : null}
-              </li>
+              </Card>
             ))}
-          </ul>
+          </div>
         </section>
       ) : null}
     </section>
