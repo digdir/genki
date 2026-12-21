@@ -121,7 +121,7 @@ export const testsToSkip = (
   });
 };
 
-const globSpecial = /[[\](){}*?!+@]/g;
+const globSpecial = /[\\[\](){}*?!+@]/g;
 
 /** The test files in the list at `path`, as globs that match only their own path. */
 export const skippedTests = (path: string | undefined): string[] =>

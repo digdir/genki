@@ -149,8 +149,9 @@ describe('picking tests by the files they loaded', () => {
     expect(skippedTests(undefined)).toEqual([]);
     withTemp((dir) => {
       const list = join(dir, 'skip.txt');
-      writeFileSync(list, 'a.test.ts\nb[1].test.ts\n');
-      expect(skippedTests(list)).toEqual(['a.test.ts', 'b\\[1\\].test.ts']);
+      const paths = ['a.test.ts', 'b[1].test.ts', 'c\\d.test.ts'];
+      writeFileSync(list, `${paths.join('\n')}\n`);
+      expect(skippedTests(list)).toEqual(['a.test.ts', 'b\\[1\\].test.ts', 'c\\\\d.test.ts']);
     });
   });
 });
