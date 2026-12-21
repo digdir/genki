@@ -100,6 +100,8 @@ export interface RunCounts {
   unchanged: number;
   /** Changed records a run that may write new records only kept as they are (issue 1656). */
   held?: number;
+  /** Seen records their generation lacks, sent to index again, as an earlier delivery's pages. */
+  pending?: number;
 }
 
 export interface RunPlan {

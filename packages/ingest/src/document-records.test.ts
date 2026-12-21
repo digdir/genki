@@ -12,6 +12,7 @@ import {
   type DocumentRecords,
   type ListedDocument,
   type OwnedRecord,
+  type RunCounts,
 } from './document-records.js';
 
 const listed = (id: string, sha256 = `sha-${id}`): ListedDocument => ({
@@ -243,7 +244,7 @@ describe('planRun', () => {
       { complete: true, deletes: 'listed' },
     );
     expect(plan.process).toEqual(['behind', 'absent']);
-    expect(plan.counts).toEqual({ new: 0, changed: 0, deleted: 0, unchanged: 3 });
+    expect(plan.counts).toEqual({ new: 0, changed: 0, deleted: 0, unchanged: 3, pending: 2 });
   });
 
   it('counts new, changed and unchanged documents', () => {
@@ -345,7 +346,8 @@ describe('ingestListing page by page (issue 569)', () => {
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void;
 
-  it('a listing of many documents holds only one page of full records at a time', async () => {
+  /** Lists `total` documents of about 7 KB in pages, counting the full records alive at once. */
+  const listMany = async (seen: boolean) => {
     const total = 10_000;
     const pageSize = 50;
     const alive: WeakRef<object>[] = [];
@@ -359,22 +361,30 @@ describe('ingestListing page by page (issue 569)', () => {
     };
     const written = new Set<string>();
     const sent: string[] = [];
-    let mostPerApply = 0;
     // A plain function, not a mock: a mock keeps every call's plan, and with it every record.
     const apply: DocumentRecords['apply'] = async ({ plan }, send) => {
-      let full = 0;
       for (const write of plan.writes)
-        if (write.kind === 'new' || write.kind === 'changed') {
-          full++;
-          written.add(write.listed.id);
-        }
-      mostPerApply = Math.max(mostPerApply, full);
+        if (write.kind === 'new' || write.kind === 'changed') written.add(write.listed.id);
+      // The page being written is alive here, and nothing before it may be.
+      await count();
       for (const id of plan.process) {
         sent.push(id);
         await send(id, { query: async () => ({ rows: [] }) });
       }
     };
-    const records = { owned: async () => [], apply } as unknown as DocumentRecords;
+    const ids = Array.from({ length: total }, (_, i) => `kudos:${i}`);
+    // Seen records match what the source lists, and their generation lacks their change.
+    const records = {
+      owned: async () =>
+        seen
+          ? ids.map((id, i) => ({
+              ...owned(id, { change: 1, applied: 0 }),
+              metadataHash: metadataHash({ id }),
+              files: [{ name: `${i}.pdf`, sha256: `sha-${i}` }],
+            }))
+          : [],
+      apply,
+    } as unknown as DocumentRecords;
     const counts = await ingestListing({
       records,
       listing: {
@@ -402,11 +412,23 @@ describe('ingestListing page by page (issue 569)', () => {
       send: async () => undefined,
     });
     await count();
+    return { total, pageSize, mostAlive, counts, written, sent };
+  };
+
+  it('a listing of many documents holds only one page of full records at a time', async () => {
+    const { total, pageSize, mostAlive, counts, written, sent } = await listMany(false);
     expect(mostAlive).toBeLessThanOrEqual(pageSize);
-    expect(mostPerApply).toBeLessThanOrEqual(pageSize);
     expect(counts.new).toBe(total);
     expect(written.size).toBe(total);
     expect(sent).toHaveLength(total);
+    expect(new Set(sent).size).toBe(total);
+  });
+
+  it('a listing of many seen documents keeps none of their full records', async () => {
+    const { total, pageSize, mostAlive, counts, written, sent } = await listMany(true);
+    expect(mostAlive).toBeLessThanOrEqual(pageSize);
+    expect(counts.unchanged).toBe(total);
+    expect(written.size).toBe(0);
     expect(new Set(sent).size).toBe(total);
   });
 
@@ -427,6 +449,7 @@ describe('ingestListing page by page (issue 569)', () => {
       ],
       apply,
     } as unknown as DocumentRecords;
+    const reported: RunCounts[] = [];
     await ingestListing({
       records,
       listing: {
@@ -442,8 +465,10 @@ describe('ingestListing page by page (issue 569)', () => {
       pipeline: 'docs',
       generation: 'g-1',
       pageSize: 2,
+      onPlan: async (plan) => reported.push(plan.counts),
       send: async () => undefined,
     });
+    expect(reported).toEqual([{ new: 1, changed: 1, deleted: 1, unchanged: 1 }]);
     expect(calls).toEqual([
       { writes: ['changed:changed'], process: ['changed'] },
       { writes: ['new:new'], process: ['new'] },
@@ -475,6 +500,61 @@ describe('ingestListing page by page (issue 569)', () => {
       send: async () => undefined,
     });
     expect(calls).toEqual([['new:new']]);
+  });
+  it('a retry after written pages still counts their documents to index', async () => {
+    // The first delivery wrote both records and stopped before it reported its counts.
+    const records = {
+      owned: async () => [owned('a', { applied: 0 }), owned('b', { applied: 0 }), owned('c')],
+      apply: async () => undefined,
+    } as unknown as DocumentRecords;
+    const counts = await ingestListing({
+      records,
+      listing: {
+        deletes: 'listed',
+        complete: () => true,
+        documents: async function* () {
+          yield listed('a');
+          yield listed('b');
+          yield listed('c');
+        },
+      },
+      dataset: 'digdir/docs',
+      pipeline: 'docs',
+      generation: 'g-1',
+      send: async () => undefined,
+    });
+    expect(counts).toEqual({ new: 0, changed: 0, deleted: 0, unchanged: 3, pending: 2 });
+  });
+
+  it('a run cancelled while it lists writes no further page', async () => {
+    const calls: string[][] = [];
+    let cancel = false;
+    const apply: DocumentRecords['apply'] = async ({ plan }) => {
+      calls.push(plan.writes.map((w) => `${w.kind}:${'listed' in w ? w.listed.id : w.id}`));
+      cancel = true;
+    };
+    const records = {
+      owned: async () => [owned('gone', { missing: 1 })],
+      apply,
+    } as unknown as DocumentRecords;
+    await ingestListing({
+      records,
+      listing: {
+        deletes: 'listed',
+        complete: () => true,
+        documents: async function* () {
+          yield listed('a');
+          yield listed('b');
+        },
+      },
+      dataset: 'digdir/docs',
+      pipeline: 'docs',
+      generation: 'g-1',
+      pageSize: 1,
+      cancelled: async () => cancel,
+      send: async () => undefined,
+    });
+    expect(calls).toEqual([['new:a']]);
   });
 });
 

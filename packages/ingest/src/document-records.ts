@@ -116,17 +116,15 @@ const recheck = (record: OwnedRecord, options: { deletes: DeleteRule; now?: Date
 /** Listings in a row a document may miss before it is deleted. */
 const missesBeforeDelete: Record<DeleteRule, number> = { listed: 2, crawled: 3, explicit: 1 };
 
-export interface RunPlanner {
+interface RunPlanner {
   /** One page's new and changed records, with their index jobs. */
   page(listed: ListedDocument[], newOnly?: boolean): RunPlan;
   /** After the last page: seen, missing and deleted records, by id. */
   finish(complete: boolean): RunPlan;
-  /** The counts of every page planned so far, and of `finish` once it ran. */
-  counts(): RunCounts;
 }
 
 /** Compares a listing with its pipeline's records, a page at a time (ADR 0042). */
-export const runPlanner = (
+const runPlanner = (
   owned: OwnedRecord[],
   options: { deletes: DeleteRule; now?: Date },
 ): RunPlanner => {
@@ -135,8 +133,13 @@ export const runPlanner = (
   const listedIds = new Set<string>();
   const seen: Extract<RecordWrite, { kind: 'seen' }>[] = [];
   const seenProcess: string[] = [];
+  // A seen record its generation lacks, such as one an earlier delivery wrote, is still to index.
+  const lacking = (record: OwnedRecord) => {
+    if (record.applied === record.change) return false;
+    counts.pending = (counts.pending ?? 0) + 1;
+    return true;
+  };
   return {
-    counts: () => ({ ...counts }),
     page: (listed, newOnly = false) => {
       if (newOnly) counts.held ??= 0;
       const writes: RecordWrite[] = [];
@@ -158,7 +161,7 @@ export const runPlanner = (
           if (newOnly) {
             // Kept as stored until a listing the source vouches for: this one may lack the change's parts.
             seen.push({ kind: 'seen', id: doc.id });
-            if (record.applied !== record.change) seenProcess.push(doc.id);
+            if (lacking(record)) seenProcess.push(doc.id);
             counts.held = (counts.held ?? 0) + 1;
             continue;
           }
@@ -173,8 +176,7 @@ export const runPlanner = (
             id: doc.id,
             ...(doc.earlierIds && doc.earlierIds.length > 0 ? { earlierIds: doc.earlierIds } : {}),
           });
-          if (record.applied !== record.change || recheck(record, options))
-            seenProcess.push(doc.id);
+          if (lacking(record) || recheck(record, options)) seenProcess.push(doc.id);
           counts.unchanged++;
         }
       }
@@ -577,7 +579,7 @@ const partsChunksOf = (
 };
 
 /** Documents a run compares and writes in one transaction: memory grows with it, not with the listing. */
-export const ingestPageSize = 50;
+const ingestPageSize = 50;
 
 export interface IngestListingOptions {
   records: DocumentRecords;
@@ -589,6 +591,8 @@ export interface IngestListingOptions {
   pageSize?: number;
   /** Called with the last write, and the whole run's counts, before it is written. */
   onPlan?: (plan: RunPlan) => Promise<unknown>;
+  /** Asked before each write: a cancelled run writes no further page and nothing at the end. */
+  cancelled?: () => Promise<boolean>;
   send: (record: string, transaction: RecordTransaction) => Promise<unknown>;
 }
 
@@ -604,9 +608,11 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
     generation: options.generation,
   };
   const size = options.pageSize ?? ingestPageSize;
+  let stopped = false;
   const write = async (plan: RunPlan) => {
-    if (plan.writes.length > 0 || plan.process.length > 0)
-      await options.records.apply({ ...input, plan }, options.send);
+    if (plan.writes.length === 0 && plan.process.length === 0) return;
+    stopped ||= (await options.cancelled?.()) ?? false;
+    if (!stopped) await options.records.apply({ ...input, plan }, options.send);
   };
   let page: ListedDocument[] = [];
   const flush = async () => {
@@ -616,6 +622,7 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
     await write(planner.page(listed, options.listing.newOnly?.() ?? false));
   };
   for await (const doc of options.listing.documents()) {
+    if (stopped) break;
     page.push(doc);
     if (page.length >= size) await flush();
   }
@@ -623,6 +630,7 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
   // An empty listing still says whether it was new only, for its counts.
   if (options.listing.newOnly?.()) planner.page([], true);
   const plan = planner.finish(options.listing.complete());
+  if (stopped) return plan.counts;
   await options.onPlan?.(plan);
   await write(plan);
   return plan.counts;
