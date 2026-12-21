@@ -100,6 +100,8 @@ export interface RunCounts {
   unchanged: number;
   /** Changed records a run that may write new records only kept as they are (issue 1656). */
   held?: number;
+  /** Seen records their generation lacks, sent to index again, as an earlier delivery's pages. */
+  pending?: number;
 }
 
 export interface RunPlan {
@@ -172,10 +174,7 @@ export interface FieldRefresh {
 export interface DocumentRecords {
   /** The records a pipeline owns in a dataset, with the change each holds in the generation. */
   owned(dataset: string, pipeline: string, generation: string): Promise<OwnedRecord[]>;
-  /**
-   * Writes a run's record changes in one transaction, each content change with the next number in
-   * the dataset's change sequence, and sends an index job for each record to process in it.
-   */
+  /** Writes one plan's changes and their index jobs in one transaction (ADR 0042). */
   apply(
     input: { dataset: string; pipeline: string; generation: string; plan: RunPlan },
     send: (record: string, transaction: RecordTransaction) => Promise<unknown>,

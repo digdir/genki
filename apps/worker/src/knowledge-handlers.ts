@@ -767,6 +767,7 @@ export const knowledgeWork = (
             },
             'set',
           ),
+        cancelled,
         send: sendRecord(run, job.data.tenant, generation, chunking, kept),
       });
     },

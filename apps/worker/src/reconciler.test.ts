@@ -265,6 +265,17 @@ describe('the knowledge reconciler', () => {
     ]);
   });
 
+  it('a retried run whose documents an earlier delivery wrote is not a success when nothing became searchable', async () => {
+    const retried = {
+      ...run,
+      generation: 'g-20261130-5b6c7d',
+      report: { new: 0, changed: 0, unchanged: 3, pending: 3, stored: 0, skipped: 0, failed: [] },
+    };
+    expect((await endOf(retried, 0, { 'knowledge.index': 3 })).outcomes).toEqual([
+      { status: 'failed', error: nothingSearchableMessage },
+    ]);
+  });
+
   it('a run with no document to index succeeds on a generation without chunks', async () => {
     const nothing = {
       ...run,
