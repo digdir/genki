@@ -6,7 +6,7 @@ export const overview = defineNamespace({
   lead: '{name} · {month}',
   christmasGreeting: 'God jul',
   newService: 'Ny tjeneste',
-  attention: 'Trenger deg nå',
+  attention: 'Det som trenger din oppmerksomhet',
   nothing: 'Ingenting trenger deg nå. Sist sjekket kl. {time}.',
   checking: 'Sjekker hva som trenger deg',
   badgeFailed: 'Feilet',

@@ -275,7 +275,9 @@ describe('a dataset with an open run on Oversikt', () => {
     );
     const { fetch } = recorded({ ...queued, datasets });
     await renderLive('#/overview', fetch);
-    const attention = await screen.findByRole('region', { name: 'Trenger deg nå' });
+    const attention = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
 
     await waitFor(() => expect(screen.queryByLabelText('Sjekker hva som trenger deg')).toBeNull());
     expect(within(attention).queryByText('Delvis')).toBeNull();

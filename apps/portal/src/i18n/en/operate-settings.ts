@@ -46,7 +46,7 @@ const settings = {
   commonQuotaMonthly: 'Monthly quota',
   commonQuotaLine: '{quota} million tokens. {used} million used in {month}.',
   commonQuotaLater:
-    'An alert when the quota is nearly used up is coming later. Until then it shows under Needs you now on Overview.',
+    'An alert when the quota is nearly used up is coming later. Until then it shows under What needs your attention on Overview.',
   commonData: 'Data and storage',
   commonRetention: 'How long questions and answers are kept',
   commonRetentionHelp:

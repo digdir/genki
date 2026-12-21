@@ -142,7 +142,9 @@ describe('a smooth portal', () => {
     await renderAt('#/overview', held.fetch);
     await settle();
 
-    const attention = await screen.findByRole('region', { name: 'Trenger deg nå' });
+    const attention = await screen.findByRole('region', {
+      name: 'Det som trenger din oppmerksomhet',
+    });
     expect(within(attention).getByLabelText('Sjekker hva som trenger deg')).toBeTruthy();
     await held.release();
     await waitFor(() =>
@@ -289,7 +291,7 @@ describe('a smooth portal', () => {
 
       await go('#/overview');
 
-      const attention = screen.getByRole('region', { name: 'Trenger deg nå' });
+      const attention = screen.getByRole('region', { name: 'Det som trenger din oppmerksomhet' });
       expect(within(attention).queryByLabelText('Sjekker hva som trenger deg')).toBeNull();
       expect(api.gets(/\/tasks\?status=failed/)).toBe(1);
     } finally {

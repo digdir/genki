@@ -61,8 +61,8 @@ const tryOut = (layout: AssistantLayout, text = 'Ja, en garasje over 50 m² tren
   };
 };
 
-// «Spørsmål til …» in the current look, «Still et spørsmål» or «Spør videre» in the next.
-const questionField = /^(Spørsmål til Byggesaksveileder|Still et spørsmål|Spør videre)$/;
+// «Still et spørsmål» before the first question, «Spør videre» after it.
+const questionField = /^(Still et spørsmål|Spør videre)$/;
 
 const ask = async (question: string) => {
   const field = await screen.findByRole('textbox', { name: questionField });
@@ -86,7 +86,7 @@ describe('the try view', () => {
   it('shows the answer’s sources in the right panel, from the run', async () => {
     tryOut(defaultLayout);
     await ask('Trenger jeg søknad for en garasje?');
-    const panel = await screen.findByRole('complementary', { name: 'Kilder og dokumentvisning' });
+    const panel = await screen.findByRole('complementary', { name: 'Verktøypanelet' });
     await waitFor(() =>
       expect(within(panel).getAllByText('Plan- og bygningsloven').length).toBeGreaterThan(0),
     );
@@ -104,13 +104,10 @@ describe('the try view', () => {
       ),
     );
     await ask('Trenger jeg søknad for en garasje?');
-    const footnote = await screen.findByLabelText('Utdrag 1: Plan- og bygningsloven');
+    const footnote = await screen.findByLabelText('Fotnote 1: Plan- og bygningsloven');
     expect(footnote.textContent).toBe('[1]');
-    const panel = screen.getByRole('complementary', { name: 'Kilder og dokumentvisning' });
-    const excerpt = within(panel)
-      .getByText('Andre utdrag')
-      .closest('.uib-sources-excerpt') as HTMLElement;
-    expect(within(excerpt).getByText('Utdrag 1')).toBeTruthy();
+    const panel = screen.getByRole('complementary', { name: 'Verktøypanelet' });
+    expect(within(panel).getAllByText('Plan- og bygningsloven').length).toBeGreaterThan(0);
   });
 
   it('draws no right panel and no sources when the layout leaves them out', async () => {
@@ -126,7 +123,7 @@ describe('the try view', () => {
     await ask('Trenger jeg søknad for en garasje?');
     await screen.findByText(answer);
     await restart();
-    await screen.findByRole('textbox', { name: /Spørsmål til Byggesaksveileder/ });
+    await screen.findByRole('textbox', { name: questionField });
     expect(screen.queryByText(answer)).toBeNull();
   });
 

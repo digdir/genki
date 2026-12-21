@@ -67,9 +67,10 @@ const liveFrame = () => document.querySelector('.studio-figure[data-live="true"]
 const key = (k: string, extra: KeyboardEventInit = {}) =>
   fireEvent.keyDown(window, { key: k, ...extra });
 
-const sourcesTitle = async () => {
-  await waitFor(() => expect(liveFrame()?.querySelector('.uib-sources-title')).toBeTruthy());
-  return liveFrame()?.querySelector('.uib-sources-title') as HTMLElement;
+// Kilder's top, the search over the documents: the next look draws no heading of Kilder's own.
+const sourcesHead = async () => {
+  await waitFor(() => expect(liveFrame()?.querySelector('.uib-sources-head')).toBeTruthy());
+  return liveFrame()?.querySelector('.uib-sources-head') as HTMLElement;
 };
 
 describe('task 1 and 10: an element in a service’s app, in dark mode', () => {
@@ -121,18 +122,14 @@ describe('the element being edited in the sample app', () => {
 });
 
 describe('task 2: change a built-in element’s look and text, and make an edition', () => {
-  it('edits the heading in place, picks tighter spacing and makes v2 with the changes in the reason', async () => {
+  it('picks airier spacing for Kilder’s top and makes v2 with the change in the reason', async () => {
     const { fetch, sent } = recording();
     await open('999888777/kilder-testetaten', fetch);
-    const title = await sourcesTitle();
-    fireEvent.click(title);
-    const bar = screen.getByRole('toolbar', { name: 'Overskrift' });
+    fireEvent.click(await sourcesHead());
+    const bar = screen.getByRole('toolbar', { name: 'Toppen' });
     fireEvent.click(within(bar).getByRole('button', { name: 'Luftig' }));
-    fireEvent.doubleClick(title);
-    const inline = document.getElementById('studio-inline') as HTMLInputElement;
-    fireEvent.change(inline, { target: { value: 'Kildene bak svaret' } });
-    fireEvent.keyDown(inline, { key: 'Enter' });
-    expect(screen.getByText('2 endringer i utkastet')).toBeTruthy();
+    expect(screen.getByText('1 endring i utkastet')).toBeTruthy();
+    fireEvent.click(screen.getByText('Mer'));
     fireEvent.click(screen.getByRole('button', { name: 'Lag utgave v2' }));
     await waitFor(() => expect(sent.some((s) => s.path.endsWith('/definitions'))).toBe(true));
     const saved = sent.find((s) => s.path.endsWith('/definitions'));
@@ -141,12 +138,11 @@ describe('task 2: change a built-in element’s look and text, and make an editi
         spec: {
           tier: 'built-in',
           builtIn: 'sources',
-          look: { '--genai-sources-title-gap': 'size.4' },
-          texts: { nb: { 'sources.title': 'Kildene bak svaret' } },
+          look: { '--genai-sources-head-gap': 'size.4' },
         },
       },
     });
-    expect(saved?.reason).toBe('Utgave v2 fra Utforming: Luft, Tekst');
+    expect(saved?.reason).toBe('Utgave v2 fra Utforming: Luft');
     expect(await screen.findByRole('button', { name: 'Bruk i tjeneste' })).toBeTruthy();
   });
 
@@ -164,7 +160,7 @@ describe('task 2: change a built-in element’s look and text, and make an editi
 
   it('undoes and redoes a change from the stage with the keyboard', async () => {
     await open('999888777/kilder-testetaten');
-    fireEvent.click(await sourcesTitle());
+    fireEvent.click(await sourcesHead());
     fireEvent.click(screen.getByRole('button', { name: 'Luftig' }));
     expect(screen.getByRole('button', { name: 'Lag utgave v2' })).toBeTruthy();
     key('z', { metaKey: true });
@@ -557,7 +553,7 @@ describe('task 9: compare editions and bring one part back', () => {
 describe('needs code', () => {
   it('opens a prefilled GitHub issue with the request and the changes', async () => {
     await open('999888777/kilder-testetaten');
-    fireEvent.click(await sourcesTitle());
+    fireEvent.click(await sourcesHead());
     fireEvent.click(screen.getByRole('button', { name: 'Luftig' }));
     fireEvent.click(screen.getByText('Mer'));
     fireEvent.click(within(panel()).getByRole('button', { name: 'Trenger kode' }));
@@ -565,7 +561,7 @@ describe('needs code', () => {
     const url = new URL(link.getAttribute('href') ?? '');
     expect(url.origin + url.pathname).toBe('https://github.com/digdir/genki/issues/new');
     expect(url.searchParams.get('title')).toBe('Kilder trenger kode');
-    expect(url.searchParams.get('body')).toMatch(/\+\s+--genai-sources-title-gap: size\.4/);
+    expect(url.searchParams.get('body')).toMatch(/\+\s+--genai-sources-head-gap: size\.4/);
   });
 });
 
