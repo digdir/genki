@@ -2,7 +2,13 @@ import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
-import { HttpStatusError, WebsiteFetchFailed, type SourcePreview } from '@genai/ingest';
+import {
+  HttpStatusError,
+  ResponseTooLarge,
+  SourceRefused,
+  WebsiteFetchFailed,
+  type SourcePreview,
+} from '@genai/ingest';
 import { envSecrets } from '@genai/kernel';
 import { createAdmin } from './admin.js';
 import { createPlatform } from './composition.js';
@@ -195,5 +201,33 @@ describe("a source's columns before saving (issue 1441)", () => {
     const response = await call(url, { source: huggingface });
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain('10.1.2.3');
+  });
+
+  it.each([
+    [
+      new WebsiteFetchFailed(
+        'Website fetch resolved to a private or reserved address: intranet.example.test',
+        'private_address',
+      ),
+      'Verten peker til en privat eller reservert adresse: intranet.example.test',
+    ],
+    [
+      new ResponseTooLarge('Website response exceeds size limit of 1024 bytes'),
+      'Svaret er større enn grensen på 1024 byte',
+    ],
+    [
+      new SourceRefused(
+        'Parquet pages compressed with LZ4 are not supported; use ZSTD, Snappy, gzip or Brotli',
+      ),
+      'Parquet-sider komprimert med LZ4 støttes ikke',
+    ],
+  ])('gives the reason a file could not be read in bokmål: %s', async (error, bokmal) => {
+    const preview = vi.fn<NonNullable<IngestionBackend['preview']>>(async () => {
+      throw error;
+    });
+    const { call, url } = await boot(preview);
+    const response = await call(url, { source: huggingface }, 'kari', 'nb');
+    expect(response.status).toBe(422);
+    expect(JSON.stringify(await response.json())).toContain(bokmal);
   });
 });
