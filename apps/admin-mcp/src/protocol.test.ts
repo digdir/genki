@@ -128,6 +128,19 @@ describe('the MCP protocol', () => {
     });
   });
 
+  it('says local/echo runs for free only in a local setup, and to pick a deployed model from list_models', async () => {
+    const session = await open();
+    await session.legacy();
+
+    const playground = (await session.listTools()).find((t) => t.name === 'run_playground');
+    const model = (playground?.inputSchema.properties as Record<string, { description?: string }>)
+      .model?.description;
+
+    expect(model).toContain('local/echo');
+    expect(model).toMatch(/local setup only/);
+    expect(model).toContain('list_models');
+  });
+
   it('answers a tool call with text only, so nothing from genki bypasses the untrusted-data tags, and bad arguments as a tool error', async () => {
     const session = await open();
     await session.legacy();
