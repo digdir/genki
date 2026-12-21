@@ -1,6 +1,6 @@
 import { extname } from 'node:path';
 import type { Principal } from '@genai/contracts';
-import { isParquetUpload, uploadDocumentId, uploadPrefix } from '@genai/ingest';
+import { isTableUpload, uploadDocumentId, uploadPrefix } from '@genai/ingest';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { enterTenant, refusedAnyRight } from './access.js';
@@ -23,6 +23,8 @@ export const uploadTypes: Record<string, string> = {
   '.xhtml': 'application/xhtml+xml',
   // A table for a parquet pipeline on the same dataset to read; an upload pipeline leaves it out.
   '.parquet': 'application/vnd.apache.parquet',
+  // Rows for a jsonl pipeline on the same dataset to read; an upload pipeline leaves it out too.
+  '.jsonl': 'application/jsonl',
 };
 
 export const maxUploadBytes = 50 * 1024 * 1024;
@@ -135,8 +137,8 @@ export const createDatasetUploadsModule =
             const prefix = uploadPrefix(g.item.id, g.tenant);
             return {
               push: async (names: string[]): Promise<PushStarted> => {
-                // A Parquet file is a table for a parquet pipeline, which the upload pipeline leaves out.
-                const documents = names.filter((name) => !isParquetUpload(name));
+                // A Parquet or JSONL file is a table for its pipeline, which the upload pipeline leaves out.
+                const documents = names.filter((name) => !isTableUpload(name));
                 return push && documents.length > 0
                   ? push(documents.map((name) => uploadDocumentId(g.tenant, `${prefix}${name}`)))
                   : {};

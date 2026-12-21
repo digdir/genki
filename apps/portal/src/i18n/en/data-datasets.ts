@@ -20,6 +20,7 @@ const datasets = {
   sourceFolder: 'Folder on the server',
   sourceDatabase: 'Database',
   sourceParquet: 'Parquet',
+  sourceJsonl: 'JSON Lines',
   sourceCellar: 'EU acts from CELLAR',
   sourceStortinget: "Stortinget's innstillinger and written questions",
   sourceNone: 'No source yet',

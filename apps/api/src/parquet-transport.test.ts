@@ -10,7 +10,7 @@ import { blockedAddress, type HostResolver } from '@genai/ingest';
 import { parquetReader } from '@genai/providers-parquet';
 import { testTlsCertificate } from '../../../scripts/test-tls.js';
 import { pipelineSpec } from './ingestion.js';
-import { parquetSourceOf } from '@genai/ingest';
+import { jsonlSourceOf, parquetSourceOf } from '@genai/ingest';
 
 const publicAddress = '93.184.216.34';
 const fixture = (path: string) =>
@@ -51,7 +51,7 @@ const networkFixture = async () => {
   const requests: string[] = [];
   const server = https.createServer({ key, cert }, (req, res) => {
     requests.push(req.url ?? '');
-    res.end(shard);
+    res.end(req.url?.endsWith('.jsonl') ? '{"id":"a","title":"A","body":"Tekst."}\n' : shard);
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -129,6 +129,31 @@ describe('Parquet downloads through the pinned transport', () => {
     expect(state.resolve).toHaveBeenCalledTimes(1);
     expect(state.selected).toEqual([publicAddress]);
     expect(state.selected.filter(blockedAddress)).toEqual([]);
+    expect(await readdir(state.root)).toEqual([]);
+  });
+
+  it('pins a JSONL URL when DNS answers public then private before connection', async () => {
+    const state = await networkFixture();
+    const spec = pipelineSpec.parse({
+      name: 'pinned jsonl',
+      source: {
+        kind: 'jsonl',
+        url: state.url('rows.jsonl'),
+        mapping: { fields: { id: 'id', title: 'title', text: ['body'] } },
+      },
+    });
+    if (spec.source.kind !== 'jsonl') throw new Error('expected a JSONL source');
+    const source = jsonlSourceOf(spec.source, {
+      access: { workingDirectory: state.root },
+      web: { resolve: state.resolve },
+    });
+
+    const documents = await collect(source.documents());
+
+    expect(documents).toHaveLength(1);
+    expect(state.requests).toEqual(['/rows.jsonl']);
+    expect(state.resolve).toHaveBeenCalledTimes(1);
+    expect(state.selected).toEqual([publicAddress]);
     expect(await readdir(state.root)).toEqual([]);
   });
 

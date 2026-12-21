@@ -662,6 +662,10 @@ const knowledgeHandlers =
               ...(listingProgress ? { listingProgress } : {}),
               uploads: uploadBlobs,
               parquet: parquetSourcesOf(parquetAccess, uploadBlobs),
+              // A JSONL download waits in the same scratch directory as a Parquet one.
+              ...(parquetAccess.workingDirectory
+                ? { jsonl: { workingDirectory: parquetAccess.workingDirectory } }
+                : {}),
               converter: converter ?? createLocalConverter(),
               kudos: { downloads: kudosFileDownloads },
               // stortinget@1's copy; its sync waits in hostRequests too (issue 1322).
