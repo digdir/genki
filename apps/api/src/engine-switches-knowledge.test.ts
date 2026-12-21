@@ -894,6 +894,22 @@ describe('switching a dataset into the knowledge database', () => {
     expect(ready.progress).toMatchObject({ percent: 100, documents: 3, total: 3 });
   });
 
+  it('a finished fill counts its re-checked and removed documents as done, as its running progress does', async () => {
+    const booted = await boot();
+    await folderDataset(booted, 'ferdig');
+    const opened = await started(booted, 'ferdig');
+    await booted.worker.end(runOf(booted.worker, opened.id), 'succeeded', {
+      unchanged: 900,
+      deleted: 100,
+      sent: 1_000,
+      stored: 100,
+      checked: 800,
+      removed: 100,
+    } as Partial<IngestionReport>);
+    const ready = await followed(booted, 'ferdig', opened.sid);
+    expect(ready.progress).toMatchObject({ percent: 100, documents: 1_000, total: 1_000 });
+  });
+
   it("an engine switch's progress counts only documents its run sends jobs for", async () => {
     const booted = await boot();
     await folderDataset(booted, 'igjen');

@@ -1176,6 +1176,13 @@ export const createEngineSwitchesModule =
       }
       return { total, already };
     };
+    // A re-check or a removal is a job the run sent, done once it ends (issue 592).
+    const doneKeys: Count[] = ['stored', 'skipped', 'failedDocuments', 'checked', 'removed'];
+    // A redelivered listing can miss a job that ended as it started, so done may pass sent.
+    const doneOf = (runs: Execution[], total: number) => {
+      const done = countOfReports(runs, doneKeys);
+      return total > 0 ? Math.min(done, total) : done;
+    };
 
     /**
      * A copy's documents from its runs' reports: stored ones are copied, the index jobs' skips have
@@ -1388,7 +1395,6 @@ export const createEngineSwitchesModule =
             continue;
           }
           const failedDocuments = countOfReports(runs, ['failedDocuments']);
-          const written = countOfReports(runs, ['stored', 'skipped', 'failedDocuments']);
           const copied =
             spec.method === 'copy'
               ? copyCountsOf(
@@ -1401,6 +1407,7 @@ export const createEngineSwitchesModule =
                 )
               : undefined;
           const { total, already } = totalOf(runs);
+          const written = doneOf(runs, total);
           const comparing = await update(
             scope,
             entry.id,
@@ -1429,16 +1436,7 @@ export const createEngineSwitchesModule =
         }
         if (spec.state !== 'running') continue;
         const { total, already } = totalOf(runs);
-        // A re-check or a removal is a job the run sent, done once it ends (issue 592).
-        const done = countOfReports(runs, [
-          'stored',
-          'skipped',
-          'failedDocuments',
-          'checked',
-          'removed',
-        ]);
-        // A redelivered listing can miss a job that ended as it started, so done may pass sent.
-        const documents = total > 0 ? Math.min(done, total) : done;
+        const documents = doneOf(runs, total);
         const percent = total > 0 ? Math.min(99, Math.floor((documents / total) * 100)) : 0;
         if (
           percent === spec.progress.percent &&
@@ -1477,7 +1475,7 @@ export const createEngineSwitchesModule =
       if (ids.length === 0 || runs.length < ids.length) return;
       if (!runs.every((r) => r.status === 'succeeded')) return;
       const failedDocuments = countOfReports(runs, ['failedDocuments']);
-      const documents = countOfReports(runs, ['stored', 'skipped', 'failedDocuments']);
+      const documents = doneOf(runs, totalOf(runs).total);
       const copied =
         spec.method === 'copy'
           ? copyCountsOf(
