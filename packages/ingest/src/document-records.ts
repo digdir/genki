@@ -56,7 +56,7 @@ export interface Listing<Loaded = SourceDocument> {
   documents(): AsyncIterable<ListedDocument>;
   /** After `documents()` is read: every page came back without error and any total matched. */
   complete(): boolean;
-  /** After `documents()` is read: the run writes new records only and keeps changed ones (issue 1656). */
+  /** Once `documents()` gave its first document: write new records only (issue 1656). */
   newOnly?(): boolean;
   /** A source document to convert and chunk, or for a copy, one with its chunks as they are (#366). */
   load(record: Record<string, unknown>): Promise<Loaded>;
@@ -116,77 +116,104 @@ const recheck = (record: OwnedRecord, options: { deletes: DeleteRule; now?: Date
 /** Listings in a row a document may miss before it is deleted. */
 const missesBeforeDelete: Record<DeleteRule, number> = { listed: 2, crawled: 3, explicit: 1 };
 
-/**
- * Compares a listing with the records its pipeline owns (ADR 0042, "Ingestion runs"). A new id, a
- * changed file hash or metadata hash, or a record its generation does not hold at its current
- * change is processed; any other listed record is only seen. An incomplete listing deletes nothing.
- */
+export interface RunPlanner {
+  /** One page's new and changed records, with their index jobs. */
+  page(listed: ListedDocument[], newOnly?: boolean): RunPlan;
+  /** After the last page: seen, missing and deleted records, by id. */
+  finish(complete: boolean): RunPlan;
+  /** The counts of every page planned so far, and of `finish` once it ran. */
+  counts(): RunCounts;
+}
+
+/** Compares a listing with its pipeline's records, a page at a time (ADR 0042). */
+export const runPlanner = (
+  owned: OwnedRecord[],
+  options: { deletes: DeleteRule; now?: Date },
+): RunPlanner => {
+  const byId = new Map(owned.map((r) => [r.id, r]));
+  const counts: RunCounts = { new: 0, changed: 0, deleted: 0, unchanged: 0 };
+  const listedIds = new Set<string>();
+  const seen: Extract<RecordWrite, { kind: 'seen' }>[] = [];
+  const seenProcess: string[] = [];
+  return {
+    counts: () => ({ ...counts }),
+    page: (listed, newOnly = false) => {
+      if (newOnly) counts.held ??= 0;
+      const writes: RecordWrite[] = [];
+      const process: string[] = [];
+      for (const doc of listed) {
+        if (listedIds.has(doc.id)) continue;
+        listedIds.add(doc.id);
+        const hash = metadataHash(doc.metadata);
+        const record = byId.get(doc.id);
+        if (!record || record.state === 'deleted') {
+          writes.push({ kind: 'new', listed: doc, metadataHash: hash, read: record?.change ?? 0 });
+          process.push(doc.id);
+          counts.new++;
+        } else if (
+          record.copied ||
+          record.metadataHash !== hash ||
+          !sameFiles(record.files, doc.files)
+        ) {
+          if (newOnly) {
+            // Kept as stored until a listing the source vouches for: this one may lack the change's parts.
+            seen.push({ kind: 'seen', id: doc.id });
+            if (record.applied !== record.change) seenProcess.push(doc.id);
+            counts.held = (counts.held ?? 0) + 1;
+            continue;
+          }
+          // A copied record is taken over as changed, so the pipeline writes it again as its own (#366).
+          writes.push({ kind: 'changed', listed: doc, metadataHash: hash, read: record.change });
+          process.push(doc.id);
+          counts.changed++;
+        } else {
+          // Earlier ids are not part of the hash: a new map reaches the record without reprocessing it.
+          seen.push({
+            kind: 'seen',
+            id: doc.id,
+            ...(doc.earlierIds && doc.earlierIds.length > 0 ? { earlierIds: doc.earlierIds } : {}),
+          });
+          if (record.applied !== record.change || recheck(record, options))
+            seenProcess.push(doc.id);
+          counts.unchanged++;
+        }
+      }
+      return { writes, process, counts: { ...counts } };
+    },
+    finish: (complete) => {
+      const writes: RecordWrite[] = [...seen];
+      const process = [...seenProcess];
+      // An empty listing deletes nothing, unless its source is explicit (ADR 0042).
+      const empty = listedIds.size === 0 && options.deletes !== 'explicit';
+      if (complete && !empty)
+        for (const record of owned) {
+          // A copied record the pipeline does not list stays as copied: only its owner deletes it.
+          if (listedIds.has(record.id) || record.state === 'deleted' || record.copied) continue;
+          if (record.missing + 1 >= missesBeforeDelete[options.deletes]) {
+            writes.push({ kind: 'delete', id: record.id, read: record.change });
+            process.push(record.id);
+            counts.deleted++;
+          } else writes.push({ kind: 'missing', id: record.id });
+        }
+      return { writes, process, counts: { ...counts } };
+    },
+  };
+};
+
+/** The whole listing planned at once, as one push's or a test's listing is. */
 export const planRun = (
   listed: ListedDocument[],
   owned: OwnedRecord[],
   options: { complete: boolean; deletes: DeleteRule; newOnly?: boolean; now?: Date },
 ): RunPlan => {
-  const byId = new Map(owned.map((r) => [r.id, r]));
-  const writes: RecordWrite[] = [];
-  const process: string[] = [];
-  const counts: RunCounts = {
-    new: 0,
-    changed: 0,
-    deleted: 0,
-    unchanged: 0,
-    ...(options.newOnly ? { held: 0 } : {}),
+  const planner = runPlanner(owned, options);
+  const page = planner.page(listed, options.newOnly);
+  const end = planner.finish(options.complete);
+  return {
+    writes: [...page.writes, ...end.writes],
+    process: [...page.process, ...end.process],
+    counts: end.counts,
   };
-  const listedIds = new Set<string>();
-  for (const doc of listed) {
-    if (listedIds.has(doc.id)) continue;
-    listedIds.add(doc.id);
-    const hash = metadataHash(doc.metadata);
-    const record = byId.get(doc.id);
-    if (!record || record.state === 'deleted') {
-      writes.push({ kind: 'new', listed: doc, metadataHash: hash, read: record?.change ?? 0 });
-      process.push(doc.id);
-      counts.new++;
-    } else if (
-      record.copied ||
-      record.metadataHash !== hash ||
-      !sameFiles(record.files, doc.files)
-    ) {
-      if (options.newOnly) {
-        // Kept as stored until a listing the source vouches for: this one may lack the change's parts.
-        writes.push({ kind: 'seen', id: doc.id });
-        if (record.applied !== record.change) process.push(doc.id);
-        counts.held = (counts.held ?? 0) + 1;
-        continue;
-      }
-      // A copied record is taken over as changed, so the pipeline writes it again as its own (#366).
-      writes.push({ kind: 'changed', listed: doc, metadataHash: hash, read: record.change });
-      process.push(doc.id);
-      counts.changed++;
-    } else {
-      // Earlier ids are not part of the hash: a new map reaches the record without reprocessing it.
-      writes.push({
-        kind: 'seen',
-        id: doc.id,
-        ...(doc.earlierIds && doc.earlierIds.length > 0 ? { earlierIds: doc.earlierIds } : {}),
-      });
-      if (record.applied !== record.change || recheck(record, options)) process.push(doc.id);
-      counts.unchanged++;
-    }
-  }
-  // An empty listing of a listed or crawled source deletes nothing: an unmounted folder looks the
-  // same. An explicit source lists what it holds, so its last file is deleted like any other.
-  const empty = listedIds.size === 0 && options.deletes !== 'explicit';
-  if (!options.complete || empty) return { writes, process, counts };
-  for (const record of owned) {
-    // A copied record the pipeline does not list stays as copied: only its owner deletes it.
-    if (listedIds.has(record.id) || record.state === 'deleted' || record.copied) continue;
-    if (record.missing + 1 >= missesBeforeDelete[options.deletes]) {
-      writes.push({ kind: 'delete', id: record.id, read: record.change });
-      process.push(record.id);
-      counts.deleted++;
-    } else writes.push({ kind: 'missing', id: record.id });
-  }
-  return { writes, process, counts };
 };
 
 export interface IndexRecordOptions {
@@ -549,44 +576,55 @@ const partsChunksOf = (
   };
 };
 
+/** Documents a run compares and writes in one transaction: memory grows with it, not with the listing. */
+export const ingestPageSize = 50;
+
 export interface IngestListingOptions {
   records: DocumentRecords;
   listing: Pick<Listing, 'deletes' | 'documents' | 'complete' | 'newOnly'>;
   dataset: string;
   pipeline: string;
   generation: string;
-  /** Called with the run's plan before it is written, so its counts are reported. */
+  /** Documents per written page; `ingestPageSize` when left out. */
+  pageSize?: number;
+  /** Called with the last write, and the whole run's counts, before it is written. */
   onPlan?: (plan: RunPlan) => Promise<unknown>;
   send: (record: string, transaction: RecordTransaction) => Promise<unknown>;
 }
 
-/**
- * `knowledge.ingest`: lists the source, compares it with the pipeline's records and writes the
- * changes with their index jobs in one transaction (ADR 0042). Running it twice leaves the same
- * result: the second listing finds the records written and sends only what the generation lacks,
- * under the index queue's key per generation and record.
- */
+/** `knowledge.ingest`: writes the listing's changes page by page (ADR 0042, issue 569). */
 export const ingestListing = async (options: IngestListingOptions): Promise<RunCounts> => {
   // The records are read before the listing: a push that writes one after this read changes it, so
   // the run's write of that record is left out, rather than undoing the push (issue 250).
   const owned = await options.records.owned(options.dataset, options.pipeline, options.generation);
-  const listed: ListedDocument[] = [];
-  for await (const doc of options.listing.documents()) listed.push(doc);
-  const plan = planRun(listed, owned, {
-    complete: options.listing.complete(),
-    deletes: options.listing.deletes,
-    newOnly: options.listing.newOnly?.() ?? false,
-  });
+  const planner = runPlanner(owned, { deletes: options.listing.deletes });
+  const input = {
+    dataset: options.dataset,
+    pipeline: options.pipeline,
+    generation: options.generation,
+  };
+  const size = options.pageSize ?? ingestPageSize;
+  const write = async (plan: RunPlan) => {
+    if (plan.writes.length > 0 || plan.process.length > 0)
+      await options.records.apply({ ...input, plan }, options.send);
+  };
+  let page: ListedDocument[] = [];
+  const flush = async () => {
+    const listed = page;
+    // Let go of the page before its write, so the next one is all the run holds.
+    page = [];
+    await write(planner.page(listed, options.listing.newOnly?.() ?? false));
+  };
+  for await (const doc of options.listing.documents()) {
+    page.push(doc);
+    if (page.length >= size) await flush();
+  }
+  if (page.length > 0) await flush();
+  // An empty listing still says whether it was new only, for its counts.
+  if (options.listing.newOnly?.()) planner.page([], true);
+  const plan = planner.finish(options.listing.complete());
   await options.onPlan?.(plan);
-  await options.records.apply(
-    {
-      dataset: options.dataset,
-      pipeline: options.pipeline,
-      generation: options.generation,
-      plan,
-    },
-    options.send,
-  );
+  await write(plan);
   return plan.counts;
 };
 

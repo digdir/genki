@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import type { EmbeddingPort } from '@genai/port-embedding';
 import { describe, expect, it, vi } from 'vitest';
 import { heading, para, unitsOf, type Spec } from './parts.test-utils.js';
@@ -335,6 +337,144 @@ describe('ingestListing', () => {
     const plan = apply.mock.calls[0]?.[0].plan;
     expect(plan?.process).toEqual([]);
     expect(plan?.writes).toEqual([{ kind: 'seen', id: 'a' }]);
+  });
+});
+
+describe('ingestListing page by page (issue 569)', () => {
+  // A collector the test can call, so it counts only records something still holds.
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+
+  it('a listing of many documents holds only one page of full records at a time', async () => {
+    const total = 10_000;
+    const pageSize = 50;
+    const alive: WeakRef<object>[] = [];
+    let mostAlive = 0;
+    const count = async () => {
+      // A WeakRef keeps its target until the microtask queue drains, so a macrotask comes first.
+      await new Promise((resolve) => setImmediate(resolve));
+      gc();
+      const held = alive.filter((ref) => ref.deref() !== undefined).length;
+      mostAlive = Math.max(mostAlive, held);
+    };
+    const written = new Set<string>();
+    const sent: string[] = [];
+    let mostPerApply = 0;
+    // A plain function, not a mock: a mock keeps every call's plan, and with it every record.
+    const apply: DocumentRecords['apply'] = async ({ plan }, send) => {
+      let full = 0;
+      for (const write of plan.writes)
+        if (write.kind === 'new' || write.kind === 'changed') {
+          full++;
+          written.add(write.listed.id);
+        }
+      mostPerApply = Math.max(mostPerApply, full);
+      for (const id of plan.process) {
+        sent.push(id);
+        await send(id, { query: async () => ({ rows: [] }) });
+      }
+    };
+    const records = { owned: async () => [], apply } as unknown as DocumentRecords;
+    const counts = await ingestListing({
+      records,
+      listing: {
+        deletes: 'listed',
+        complete: () => true,
+        documents: async function* () {
+          for (let i = 0; i < total; i++) {
+            if (i % pageSize === 0) await count();
+            const id = `kudos:${i}`;
+            // About 7 KB, as a KUDOS record with its files.
+            const record = { id, text: `${i}:`.padEnd(7_000, 'x') };
+            alive.push(new WeakRef(record));
+            yield {
+              id,
+              record,
+              metadata: { id },
+              files: [{ name: `${i}.pdf`, sha256: `sha-${i}` }],
+            };
+          }
+        },
+      },
+      dataset: 'digdir/kudos',
+      pipeline: 'kudos',
+      generation: 'g-1',
+      send: async () => undefined,
+    });
+    await count();
+    expect(mostAlive).toBeLessThanOrEqual(pageSize);
+    expect(mostPerApply).toBeLessThanOrEqual(pageSize);
+    expect(counts.new).toBe(total);
+    expect(written.size).toBe(total);
+    expect(sent).toHaveLength(total);
+    expect(new Set(sent).size).toBe(total);
+  });
+
+  it('new and changed records are sent with their page, seen, missing and deleted ones after the last page', async () => {
+    const calls: { writes: string[]; process: string[] }[] = [];
+    const apply: DocumentRecords['apply'] = async ({ plan }) => {
+      calls.push({
+        writes: plan.writes.map((w) => `${w.kind}:${'listed' in w ? w.listed.id : w.id}`),
+        process: [...plan.process],
+      });
+    };
+    const records = {
+      owned: async () => [
+        owned('same'),
+        owned('changed'),
+        owned('gone', { missing: 1 }),
+        owned('away'),
+      ],
+      apply,
+    } as unknown as DocumentRecords;
+    await ingestListing({
+      records,
+      listing: {
+        deletes: 'listed',
+        complete: () => true,
+        documents: async function* () {
+          yield listed('same');
+          yield listed('changed', 'sha-newer');
+          yield listed('new');
+        },
+      },
+      dataset: 'digdir/docs',
+      pipeline: 'docs',
+      generation: 'g-1',
+      pageSize: 2,
+      send: async () => undefined,
+    });
+    expect(calls).toEqual([
+      { writes: ['changed:changed'], process: ['changed'] },
+      { writes: ['new:new'], process: ['new'] },
+      { writes: ['seen:same', 'delete:gone', 'missing:away'], process: ['gone'] },
+    ]);
+  });
+
+  it('an incomplete listing still writes its pages, and deletes and misses nothing at the end', async () => {
+    const calls: string[][] = [];
+    const apply: DocumentRecords['apply'] = async ({ plan }) => {
+      calls.push(plan.writes.map((w) => `${w.kind}:${'listed' in w ? w.listed.id : w.id}`));
+    };
+    const records = {
+      owned: async () => [owned('gone', { missing: 1 })],
+      apply,
+    } as unknown as DocumentRecords;
+    await ingestListing({
+      records,
+      listing: {
+        deletes: 'listed',
+        complete: () => false,
+        documents: async function* () {
+          yield listed('new');
+        },
+      },
+      dataset: 'digdir/docs',
+      pipeline: 'docs',
+      generation: 'g-1',
+      send: async () => undefined,
+    });
+    expect(calls).toEqual([['new:new']]);
   });
 });
 
