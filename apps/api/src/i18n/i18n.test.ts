@@ -96,6 +96,27 @@ describe('API languages', () => {
     );
   });
 
+  it("shows a JSONL run's line and fetch errors in bokmål on bokmål screens", () => {
+    expect(translateMessage('JSONL line 12 is not valid JSON', 'nb')).toBe(
+      'JSONL-linje 12 er ikke gyldig JSON',
+    );
+    expect(translateMessage('JSONL line 3 is not a JSON object', 'nb')).toBe(
+      'JSONL-linje 3 er ikke et JSON-objekt',
+    );
+    expect(translateMessage('the JSONL file has no key sektor', 'nb')).toBe(
+      'JSONL-filen har ingen nøkkel sektor',
+    );
+    expect(translateMessage('the JSONL file could not be fetched (http_404)', 'nb')).toBe(
+      'JSONL-filen kunne ikke hentes (http_404)',
+    );
+    expect(translateMessage('the JSONL scratch file could not be made (ENOTDIR)', 'nb')).toBe(
+      'den midlertidige JSONL-filen kunne ikke lages (ENOTDIR)',
+    );
+    expect(translateMessage('a JSONL source takes no lookups', 'nb')).toBe(
+      'en JSONL-kilde tar ingen oppslag',
+    );
+  });
+
   it('shows every refusal of a demo scene or page in bokmål on bokmål screens', () => {
     for (const scene of [
       {},

@@ -295,6 +295,25 @@ describe('uploading files to a dataset', () => {
     expect(got.headers.get('content-type')).toBe('application/vnd.apache.parquet');
   });
 
+  it('stores a JSONL file for a jsonl pipeline, with the JSON Lines media type', async () => {
+    const { app, upload, blobs } = await boot();
+
+    const sent = await upload('kari', [new File(['{"id":"a"}\n'], 'ki-tiltak.jsonl')]);
+
+    expect(sent.status).toBe(201);
+    expect(await json(sent)).toEqual({
+      uploaded: [{ name: 'ki-tiltak.jsonl', size: 11, type: 'application/jsonl' }],
+      skipped: [],
+    });
+    expect((await blobs.list(digdir)).map((b) => b.path)).toEqual([
+      'datasets/opplastet/uploads/ki-tiltak.jsonl',
+    ]);
+    const got = await app.request(`${base}/uploads/ki-tiltak.jsonl`, {
+      headers: { authorization: 'Bearer kari' },
+    });
+    expect(got.headers.get('content-type')).toBe('application/jsonl');
+  });
+
   it('an .xhtml upload is read as HTML: stored as application/xhtml+xml', async () => {
     const { upload, blobs } = await boot();
 
@@ -599,6 +618,20 @@ describe('uploads into a dataset on the knowledge database', () => {
     const removed = await call(`${base}/uploads/innspill.parquet`, 'kari', { method: 'DELETE' });
     expect(removed.status).toBe(204);
     expect(knowledge.pushes).toHaveLength(1);
+  });
+
+  it('a JSONL file uploaded is left out of the push, since the upload pipeline leaves it out', async () => {
+    const knowledge = knowledgeRuns();
+    const { call, upload } = await boot(knowledge);
+    await call(`${base}/pipelines`, 'kari', { body: uploadPipeline });
+    await call(`${base}/pipelines/filer/execute`, 'kari', { body: {} });
+
+    const both = await upload('kari', [
+      new File(['# A\n\nInnhold.'], 'a.md'),
+      new File(['{"id":"a"}\n'], 'ki-tiltak.jsonl'),
+    ]);
+    expect(both.status).toBe(201);
+    expect(knowledge.pushes).toEqual([{ run: expect.any(String), records: [record('a.md')] }]);
   });
 
   it('an upload into a dataset whose pipeline is not an upload pipeline only stores the file', async () => {

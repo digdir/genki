@@ -9,6 +9,7 @@ export type DatasetSourceKind =
   | 'folder'
   | 'database'
   | 'parquet'
+  | 'jsonl'
   | 'cellar'
   | 'stortinget'
   | 'endpoint'

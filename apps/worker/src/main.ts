@@ -645,6 +645,13 @@ const knowledgeHandlers =
               ...(listingProgress ? { listingProgress } : {}),
               uploads: uploadBlobs,
               parquet: parquetSourcesOf(parquetAccess, uploadBlobs),
+              // A JSONL download has the same scratch directory and byte ceiling as a Parquet one.
+              jsonl: {
+                ...(parquetAccess.workingDirectory
+                  ? { workingDirectory: parquetAccess.workingDirectory }
+                  : {}),
+                ...(parquetAccess.maxBytes ? { maxBytes: parquetAccess.maxBytes } : {}),
+              },
               converter: converter ?? createLocalConverter(),
               kudos: { downloads: kudosFileDownloads },
               // stortinget@1's copy; its sync waits in hostRequests too (issue 1322).

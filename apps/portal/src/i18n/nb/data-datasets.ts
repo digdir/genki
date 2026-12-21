@@ -19,6 +19,7 @@ export const datasets = defineNamespace({
   sourceFolder: 'Mappe på serveren',
   sourceDatabase: 'Database',
   sourceParquet: 'Parquet',
+  sourceJsonl: 'JSON Lines',
   sourceCellar: 'EU-rettsakter fra CELLAR',
   sourceStortinget: 'Stortingets innstillinger og skriftlige spørsmål',
   sourceNone: 'Ingen kilde ennå',
