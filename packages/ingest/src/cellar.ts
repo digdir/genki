@@ -196,7 +196,7 @@ class CellarNotFound extends Error {
   override readonly name = 'CellarNotFound';
 }
 
-/** A text CELLAR would not serve, by a code and its HTTP status and host, never the URL (issue 552). */
+/** A text CELLAR would not serve, by a code, HTTP status and host; its message keeps the location. */
 export class CellarHttpError extends Error {
   override readonly name = 'CellarHttpError';
   readonly host = cellarHost;
@@ -252,8 +252,6 @@ const paced = async (
           response.status,
           `CELLAR answered ${last}`,
           response.headers.get('retry-after') ?? undefined,
-          undefined,
-          url,
         );
         // The hold keeps every job off CELLAR; the next attempt's turn waits it out.
         try {
