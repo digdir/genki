@@ -40,6 +40,12 @@ describe('findHits', () => {
     expect(matched(goals, 'MÅLOPPNÅELSE')).toEqual(['Måloppnåelse']);
   });
 
+  it('finds a figure typed with a space where the table holds its digits with a no-break space', () => {
+    expect(findHits([{ id: 'a', text: 'Lønn 612\u00a0345' }], '612 345')).toEqual([
+      { itemId: 'a', start: 5, end: 12 },
+    ]);
+  });
+
   it('folds a superscript to its plain twin, since a keyboard has no «²»', () => {
     // What `excerptMarkdown` raised: «m²» and a footnote mark the reader can see but not type.
     expect(findHits([{ id: 'a', text: 'arealet er 42 m²' }], 'm2')).toHaveLength(1);

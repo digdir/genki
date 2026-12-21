@@ -310,7 +310,7 @@ const headingOf = (line: string) => {
   let end = words.length;
   while (end > 0 && words[end - 1] === '#') end -= 1;
   const before = words.slice(0, end);
-  const text = end < words.length && /\s$/.test(before) ? before.trimEnd() : words;
+  const text = end < words.length && (end === 0 || /\s$/.test(before)) ? before.trimEnd() : words;
   return ONE_LINE.test(text) ? text : undefined;
 };
 
@@ -321,15 +321,66 @@ const literal = (line: string) =>
     .replace(/^([-*+#>])(?=\s|$)/, (_, mark: string) => escaped(mark));
 
 const cellsOf = (row: string) => row.replace(/^\|/, '').replace(/\|$/, '').split('|');
+const isDelimiter = (cells: string[]) => cells.every((cell) => DELIMITER_CELL.test(cell));
 
-// A table row as one line, cells joined by « · », and an empty cell before a filled one as «–».
-const tableRow = (row: string) => {
-  const cells = cellsOf(row);
-  if (cells.every((cell) => DELIMITER_CELL.test(cell))) return undefined;
-  const text = cells.map((cell) => inline(cell, true));
-  while (text.length > 0 && text.at(-1) === '') text.pop();
-  return text.length ? literal(text.map((cell) => cell || '–').join(' · ')) : undefined;
+// A delimiter cell in its short form, keeping the colons that align the column.
+const ruleOf = (cell = '') => {
+  const c = cell.trim();
+  return `${c.startsWith(':') ? ':' : ''}---${c.length > 1 && c.endsWith(':') ? ':' : ''}`;
 };
+
+// A figure in a cell, «612 345», «-12 004», «4,9 %» or «75 880¹⁾», bold or not.
+const FIGURE =
+  /^[-\u2212\u2013+]?\d[\d \u00a0.,]*(?:[ \u00a0]?%)?[\u2070\u00b9\u00b2\u00b3\u2074-\u207e]*$/u;
+const isFigure = (cell: string) => FIGURE.test(cell.replace(/\*\*|__/g, ''));
+const NO_FIGURE = /^[-\u2013\u2212]?$/;
+
+// A figure's spaces as no-break spaces, so its digit groups never part in a narrow column.
+const held = (cell: string) => (isFigure(cell) ? cell.replace(/ /g, '\u00a0') : cell);
+
+const row = (cells: string[], width: number) =>
+  `| ${Array.from({ length: width }, (_, j) => cells[j] ?? '').join(' | ')} |`;
+
+// One table's rows as a whole Markdown table; rows cut from their header get an empty one.
+const tableOf = (lines: string[]) => {
+  const rows = lines.map(cellsOf);
+  const widest = Math.max(...rows.map((cells) => cells.length));
+  // A row the chunk started mid-row is that row's last cells.
+  const cut = lines[0] && !lines[0].startsWith('|') ? rows[0] : undefined;
+  if (cut) rows[0] = [...Array<string>(widest - cut.length).fill(''), ...cut];
+  const headed = rows.length > 1 && !isDelimiter(rows[0] ?? []) && isDelimiter(rows[1] ?? []);
+  const rule = headed ? (rows[1] ?? []) : rows[0] && isDelimiter(rows[0]) ? rows[0] : [];
+  const head = headed ? (rows[0] ?? []).map((cell) => inline(cell, true)) : [];
+  const body = rows
+    .filter((cells) => !isDelimiter(cells))
+    .slice(headed ? 1 : 0)
+    .map((cells) => cells.map((cell) => held(inline(cell, true))))
+    .filter((cells) => cells.some(Boolean));
+  if (!head.some(Boolean) && body.length === 0) return [];
+  // A column empty in every row, a table of contents' page column among them, goes at the end.
+  let width = Math.max(head.length, ...body.map((cells) => cells.length));
+  while (width > 1 && [head, ...body].every((cells) => !cells[width - 1])) width -= 1;
+  return [
+    row(head, width),
+    row(
+      Array.from({ length: width }, (_, j) => {
+        const given = ruleOf(rule[j]);
+        // A column of figures reads best on the right; a table that aligns it says so itself.
+        const cells = body.map((cells) => cells[j] ?? '').filter((cell) => !NO_FIGURE.test(cell));
+        return given === '---' && cells.length > 0 && cells.every(isFigure) ? '---:' : given;
+      }),
+      width,
+    ),
+    ...body.map((cells) => row(cells, width)),
+  ];
+};
+
+const BULLET_ITEM = /^[-*+]\s+(.*)$/;
+// A numbered item; a number in parentheses is mostly a footnote in Kudos, and four digits a year.
+const NUMBERED_ITEM = /^(\d{1,3})\.\s+(.*)$/;
+// «17. mai» and «1. jan. 2025» are dates, not items.
+const MONTH =
+  /^(?:jan(?:uar)?|feb(?:ruar)?|mars?|apr(?:il)?|mai|juni?|juli?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)(?![\p{L}])/iu;
 
 export const excerptMarkdown = (markdown: string): string => {
   const lines = removeUntilStable(
@@ -342,6 +393,7 @@ export const excerptMarkdown = (markdown: string): string => {
   const alone = (i: number) => !lines[i - 1]?.trim() && !lines[i + 1]?.trim();
   const out: string[] = [];
   let fenced = false;
+  let listed = false;
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i] ?? '';
     if (FENCE.test(raw)) fenced = !fenced;
@@ -352,18 +404,52 @@ export const excerptMarkdown = (markdown: string): string => {
     const line = raw.trim();
     if (PAGE_MARKER.test(line) || THEMATIC_BREAK.test(line)) continue;
     if (isRunningHead(line) && alone(i)) continue;
-    // A row the chunk cut off still counts when the row above it is whole.
-    if (
-      TABLE_ROW.test(line) ||
-      (line.startsWith('|') && TABLE_ROW.test(lines[i - 1]?.trim() ?? ''))
-    ) {
-      const row = tableRow(line);
-      if (row) out.push(row);
+    // A row the chunk cut, «| 2024 | 10» or «045 | 12 |», counts next to a whole row.
+    const isRow = (at: number) => {
+      const row = lines[at]?.trim() ?? '';
+      const nextTo = (by: number) => TABLE_ROW.test(lines[at + by]?.trim() ?? '');
+      return (
+        TABLE_ROW.test(row) ||
+        (row.startsWith('|') && nextTo(-1)) ||
+        (row.endsWith('|') && (nextTo(1) || (row.indexOf('|') < row.length - 1 && nextTo(-1))))
+      );
+    };
+    if (isRow(i)) {
+      const rows: string[] = [];
+      for (; i < lines.length && isRow(i); i += 1) rows.push(lines[i]?.trim() ?? '');
+      i -= 1;
+      const table = tableOf(rows);
+      // Blank lines around it, so no line next to it is read as one of its rows.
+      if (table.length) out.push('', ...table, '');
+      listed = false;
       continue;
     }
-    // A list item is a line with a bullet and a heading a line of its own, as KA draws them.
-    const block = line.replace(/^>\s?/, '').replace(/^[-*+]\s+/, '• ');
-    const text = inline(headingOf(block) ?? block, false);
+    const block = line.replace(/^>\s?/, '');
+    const heading = headingOf(block);
+    if (heading !== undefined) {
+      // A `#` ending the text, «C#», is escaped, or Markdown reads it as a closing run.
+      const text = inline(heading, false).replace(/#$/, escaped('#'));
+      if (text) out.push(`${/^#+/.exec(block)?.[0] ?? '#'} ${text}`);
+      listed = false;
+      continue;
+    }
+    const bullet = BULLET_ITEM.exec(block);
+    const item = bullet ? null : NUMBERED_ITEM.exec(block);
+    const inList = listed || NUMBERED_ITEM.test(lines[i + 1]?.trim() ?? '');
+    const numbered = item && (inList || !MONTH.test(item[2] ?? '')) ? item : null;
+    if (bullet || numbered) {
+      const text = inline((bullet ? bullet[1] : numbered?.[2]) ?? '', false);
+      if (text) out.push(`${bullet ? '-' : `${numbered?.[1]}.`} ${text}`);
+      listed = Boolean(text) || listed;
+      continue;
+    }
+    const text = inline(block, false);
+    // A line indented under an item goes on with it, as Markdown reads it.
+    if (listed && text && /^\s/.test(raw)) {
+      out.push(`  ${literal(text)}`);
+      continue;
+    }
+    listed = false;
     if (text || !line) out.push(literal(text));
   }
   return restore(

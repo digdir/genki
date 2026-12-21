@@ -6,7 +6,7 @@ import { runsIn, type SearchHit } from './textSearch.js';
 export type Leaf = (text: string, key: string) => ReactNode;
 
 /** Called between two blocks, where a query cannot run across; only the collecting walk uses it. */
-export type Gap = () => void;
+export type Gap = (between?: string) => void;
 
 const plain: Leaf = (text) => text;
 
@@ -35,7 +35,8 @@ const headingOf = (line: string): { text: string; depth: number } | undefined =>
   const words = rest.trimStart();
   if (level < 1 || level > 6 || words === rest) return undefined;
   let end = words.trimEnd().length;
-  while (end > 0 && words[end - 1] === '#') end -= 1;
+  // An escaped `#` is the heading's own text.
+  while (end > 0 && words[end - 1] === '#' && words[end - 2] !== '\\') end -= 1;
   const text = words.slice(0, end).trimEnd();
   return oneLine.test(text) ? { text, depth: level } : undefined;
 };
@@ -461,13 +462,27 @@ export const renderBlocks = (
         </pre>
       );
     if (block.kind === 'table') {
+      // The search reads a cell apart from the next, and a row apart from the next, as drawn.
+      let rowsRead = 0;
+      const rowGap = (cells: readonly string[]) => {
+        if (!cells.some(Boolean)) return null;
+        if (rowsRead > 0) gap?.('\n');
+        rowsRead += 1;
+        return null;
+      };
+      const cellGap = (cells: readonly string[], j: number) => {
+        if (cells[j] && cells.slice(0, j).some(Boolean)) gap?.(' · ');
+        return null;
+      };
       const table = (
         <Table key={k} data-size="sm" className="uib-markdown-table">
           <Table.Head>
             <Table.Row>
+              {rowGap(block.head)}
               {block.head.map((cell, j) =>
                 cell ? (
                   <Table.HeaderCell key={j} scope="col" data-align={block.align[j]}>
+                    {cellGap(block.head, j)}
                     {inline(cell, cite, `${k}-h${j}`, links, leaf)}
                   </Table.HeaderCell>
                 ) : (
@@ -479,8 +494,10 @@ export const renderBlocks = (
           <Table.Body>
             {block.rows.map((row, r) => (
               <Table.Row key={r}>
+                {rowGap(row)}
                 {block.head.map((_, j) => (
                   <Table.Cell key={j} data-align={block.align[j]}>
+                    {cellGap(row, j)}
                     {inline(row[j] ?? '', cite, `${k}-${r}-${j}`, links, leaf)}
                   </Table.Cell>
                 ))}
@@ -510,9 +527,10 @@ export const renderBlocks = (
       );
     }
     if (block.kind === 'list') {
-      const items = block.items.map((item, j) => (
-        <li key={j}>{inline(item, cite, `${k}-${j}`, links, leaf)}</li>
-      ));
+      const items = block.items.map((item, j) => {
+        if (j > 0) gap?.('\n');
+        return <li key={j}>{inline(item, cite, `${k}-${j}`, links, leaf)}</li>;
+      });
       return block.ordered ? (
         <ol key={k} {...(block.start === 1 ? {} : { start: block.start })}>
           {items}
@@ -559,8 +577,8 @@ export const visibleText = (markdown: string, links = true): VisibleText => {
       text += value;
       return value;
     },
-    () => {
-      text += '\n';
+    (between = '\n') => {
+      text += between;
     },
   );
   return { text, offsets };

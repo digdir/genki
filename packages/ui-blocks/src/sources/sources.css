@@ -310,12 +310,17 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  /* A closed excerpt shows its first lines, as D1 draws it. A line count is not a token. */
+  /* A closed excerpt shows its first lines, as D1 draws it. A line count is not a token. The height
+     cuts what the clamp cannot, a table; its figures stay whole and its right side is cut. */
   .uib-sources-preview {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: var(--genai-sources-preview-lines, 2);
+    max-block-size: var(--genai-sources-preview-block-size, 2lh);
     overflow: hidden;
+  }
+  .uib-sources-preview .uib-markdown-table :is(th, td) {
+    overflow-wrap: normal;
   }
   .uib-sources-actions {
     display: flex;

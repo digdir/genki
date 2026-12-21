@@ -655,7 +655,7 @@
                 <tr>
                   <td><code>--genai-sources-preview-block-size</code></td>
                   <td><code>2lh</code></td>
-                  <td><code>tool</code>: a closed excerpt's height, two of its lines</td>
+                  <td>a closed excerpt's height, two of its lines, which also cuts a table</td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-preview-fade-block-size</code></td>
@@ -1264,8 +1264,7 @@
                 An answer from a data tool alone said «Svaret har ingen kilder», with its source
                 only as «Kilde» lines the model wrote (#700). The tool's result now gives its own
                 source, built from its data: «Oppslag» in «Kilder», cited like a document (#758).
-                The block's flattening of PDF tables to «a · b» is skipped for it, since its tables
-                are its own.
+                Its tables were drawn as tables from the start, in a box that scrolls sideways.
               </li>
               <li>
                 Kunnskapsassistenten held back answers from the Stortinget tool with «Jeg fant ikke
@@ -1291,8 +1290,29 @@
               </li>
               <li>
                 Kudos excerpts are Marker's Markdown from PDFs. The block drops page markers, rules
-                and running heads, and draws tables, links and tags as text; a scan checks what a
-                reader sees for leftovers.
+                and running heads, and draws links and tags as text; a scan checks what a reader
+                sees for leftovers.
+              </li>
+              <li>
+                Tables in those excerpts, such as a pay table of five columns of figures, were
+                flattened to lines of «a · b» and their headings and lists to plain lines (#1732).
+                They are now drawn as Markdown: a table in a box named «Tabell fra {title}» («Tabell
+                2 av 3 fra {title}» when the excerpt holds more than one) that scrolls sideways when
+                the excerpt is open, in the panel's card, in an excerpt shown whole and in
+                Dokumentvisning; a heading as a bold line, not a heading element, so a quote adds
+                nothing to the page's outline; «-», «*» and «+» items as a bulleted list and «1.»
+                items as a numbered list that starts at the chunk's number. A «1)» line stays text,
+                since Kudos writes footnotes that way, and so do a four-digit year and a date such
+                as «17. mai». A figure's digit groups are held together with no-break spaces, and a
+                column of figures is set right when the table gives no alignment; a quote and a
+                search typed with plain spaces still find the figure. Rows the chunk cut from their
+                header get a header of empty cells that is not drawn, rows of unequal length are
+                padded to the widest, a delimiter row in the middle goes, a row the chunk started or
+                ended mid-row («045 | 12 |») joins the table next to it, and a last column empty in
+                every row, such as a table of contents' page column, is left out. A closed excerpt
+                is cut at its two preview lines, a table too, and the row preview in the panel's
+                list reads a table's cells as «a · b» and sets its rows and list items apart, where
+                they ran together.
               </li>
               <li>
                 Compact rows and the info control with document and chunk ids come from the
@@ -1349,6 +1369,15 @@
                 footnote names the document, not that excerpt?
               </li>
               <li>Should less relevant sources be hidden by default?</li>
+              <li>
+                A closed excerpt that starts with a table shows the first two lines of the table,
+                its right side cut. Should a closed preview show the table at all, or only the words
+                around it (#1732)?
+              </li>
+              <li>
+                A chunk that keeps a table's header row but lost the delimiter row under it draws
+                that header as an ordinary row, since nothing tells the two apart (#1732).
+              </li>
               <li>
                 Every card now writes its page «(side 2)». The reference list, the document view and
                 «Kopier» (the copied answer's «Årsrapport, s. 2») still write «s. 2»: should they

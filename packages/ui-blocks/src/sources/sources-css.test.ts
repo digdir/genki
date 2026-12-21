@@ -29,3 +29,28 @@ describe('the bar over one excerpt («Alle utdrag», «1 av 35»)', () => {
     );
   });
 });
+
+describe('a table in an excerpt', () => {
+  const markdown = readFileSync(`${import.meta.dirname}/../markdown/markdown.css`, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+
+  it('hides the empty header row a table cut from its header is given', () => {
+    const at = markdown.indexOf('.uib-markdown-table thead:not(:has(th)) {');
+    expect(at).toBeGreaterThan(-1);
+    expect(markdown.slice(at, markdown.indexOf('}', at))).toContain('display: none;');
+  });
+});
+
+describe('a closed excerpt', () => {
+  const sources = readFileSync(`${import.meta.dirname}/sources.css`, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+
+  it('is no taller than its preview lines, even when it starts with a table a line count cannot cut', () => {
+    const at = sources.indexOf('.uib-sources-preview {');
+    expect(sources.slice(at, sources.indexOf('}', at))).toContain(
+      'max-block-size: var(--genai-sources-preview-block-size, 2lh);',
+    );
+  });
+});
