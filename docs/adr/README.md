@@ -22,6 +22,8 @@ The claim in a few words, a colon, the test file in backticks, then the exact ti
 - an accepted record added or changed in the pull request has no `## Verified by`,
 - the table under Records is not what the records give (`npm run adr:index` writes it; `npm run adr:index -- --check` only checks it).
 
+It also prints a note, and does not fail, for each record that names a file the change edits while the record itself is left alone. Update the record, or say in the pull request why it still holds. The note covers whole paths in backticks to code (not docs, YAML or JSON), and folders written with a slash at the end, when at least 30 lines of the file changed. Files most features edit are left out by a list in `scripts/adr-check.ts`. No note does not mean that no record is stale: a record that names no path is never noted.
+
 Accepted records from before the rule are listed in [verified-by-baseline.txt](verified-by-baseline.txt). The list may only shrink: a record that gets the section, or is changed, leaves it. The check reads titles that are string literals, template strings (a `${...}` matches any text) and `it.each` tables (`%s` and `$name` match any text). A title built only from a variable or a function call cannot be matched; name another test, or give that one a literal title.
 
 ## Records

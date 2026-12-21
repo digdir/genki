@@ -9,6 +9,9 @@ import {
   checkAdrs,
   checkRepo,
   hasTitle,
+  leftAlone,
+  leftAloneInRepo,
+  minLines,
   testTitles,
   verifiedBy,
   type Files,
@@ -265,6 +268,63 @@ describe('reading test titles', () => {
   });
 });
 
+describe('ADRs a change leaves alone', () => {
+  const file = 'packages/ingest/src/pipeline-sources.ts';
+  const report = (body: string, changed: Record<string, number>, status = 'accepted') =>
+    leftAlone({ '0001-a.md': adr('0001', status, body) }, new Map(Object.entries(changed)));
+
+  it('reports an ADR that names a changed file and is not itself changed', () => {
+    expect(report(`Sources are read in \`${file}\`.`, { [file]: minLines })).toEqual([
+      `docs/adr/0001-a.md names ${file}, changed here; update the ADR, or say in the PR why it still holds`,
+    ]);
+  });
+
+  it('stays silent when the ADR is changed too', () => {
+    expect(report(`\`${file}\``, { [file]: 500, 'docs/adr/0001-a.md': 1 })).toEqual([]);
+  });
+
+  it('stays silent on a common file in the ignore list', () => {
+    const common = 'apps/api/src/composition.ts';
+    expect(report(`\`${common}\``, { [common]: 500 })).toEqual([]);
+  });
+
+  it('stays silent on a change smaller than the minimum', () => {
+    expect(report(`\`${file}\``, { [file]: minLines - 1 })).toEqual([]);
+  });
+
+  it('reads the Status line, a line number after a path and the Verified by tests', () => {
+    const test = 'packages/ingest/src/a.test.ts';
+    expect(report('', { [file]: 50 }, `accepted (built in \`${file}:12\`)`)[0]).toContain(file);
+    expect(report(verified(`- Reads: \`${test}\` "reads"`), { [test]: 50 })[0]).toContain(test);
+  });
+
+  it('matches files under a folder written with a slash at the end, and no other part of a path', () => {
+    expect(report('`packages/ingest/`', { [file]: 50 })[0]).toContain(file);
+    expect(report('`packages/ingest`', { [file]: 50 })).toEqual([]);
+    expect(report('`pipeline-sources.ts`', { [file]: 50 })).toEqual([]);
+    expect(report('`scripts/`', { 'scripts/a.ts': 50 })).toEqual([]);
+  });
+
+  it('stays silent on docs and on records that no longer hold', () => {
+    expect(
+      report('`docs/runbook.md` `infra/README.md`', {
+        'docs/runbook.md': 50,
+        'infra/README.md': 50,
+      }),
+    ).toEqual([]);
+    expect(report(`\`${file}\``, { [file]: 50 }, 'superseded')).toEqual([]);
+    expect(report(`\`${file}\``, { [file]: 50 }, 'withdrawn')).toEqual([]);
+  });
+
+  it('names the first three files and counts the rest', () => {
+    const paths = ['a', 'b', 'c', 'd', 'e'].map((name) => `apps/x/${name}.ts`);
+    const body = paths.map((path) => `\`${path}\``).join(' ');
+    expect(report(body, Object.fromEntries(paths.map((path) => [path, 50])))[0]).toContain(
+      'names apps/x/a.ts, apps/x/b.ts, apps/x/c.ts and 2 more, changed here',
+    );
+  });
+});
+
 describe('the check on a repository', () => {
   let dir: string | undefined;
   afterEach(() => {
@@ -295,5 +355,27 @@ describe('the check on a repository', () => {
       'docs/adr/0001-a.md: accepted and changed here, so it needs ## Verified by',
       `${baselinePath}: the baseline may only shrink, and 0002-b.md was added`,
     ]);
+  });
+
+  it('reports a moved file under its old path, committed or not', () => {
+    dir = mkdtempSync(join(tmpdir(), 'genki-adr-'));
+    const root = dir;
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'test');
+    mkdirSync(join(root, 'docs/adr'), { recursive: true });
+    mkdirSync(join(root, 'apps/x'), { recursive: true });
+    writeFileSync(join(root, 'docs/adr/0001-a.md'), adr('0001', 'accepted', '`apps/x/old.ts`'));
+    writeFileSync(join(root, 'apps/x/old.ts'), 'line\n'.repeat(minLines));
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    const base = git('rev-parse', 'HEAD');
+    git('mv', 'apps/x/old.ts', 'apps/x/new.ts');
+    const expected = [expect.stringContaining('0001-a.md names apps/x/old.ts, changed here')];
+    expect(leftAloneInRepo(root, base)).toEqual(expected);
+    git('commit', '-q', '-m', 'move');
+    expect(leftAloneInRepo(root, base, 'HEAD')).toEqual(expected);
   });
 });

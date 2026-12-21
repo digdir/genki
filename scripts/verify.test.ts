@@ -286,6 +286,7 @@ describe('the steps verify runs', () => {
       'api changes',
       'component changes',
       'comments',
+      'adr',
       'lint',
       'lint type-aware',
       'typecheck',
@@ -304,9 +305,9 @@ describe('the steps verify runs', () => {
   });
 
   it('checks the format of only the files the change holds, since CI keeps the rest formatted', () => {
-    const format = verifySteps(
-      plan({ changedFiles: ['apps/portal/src/a.tsx', 'docs/x.md'], changedPaths: undefined }),
-    ).find((s) => s.name === 'format');
+    const format = verifySteps(plan({ changedFiles: ['apps/portal/src/a.tsx', 'docs/x.md'] })).find(
+      (s) => s.name === 'format',
+    );
     expect(format?.display).toBe(
       'npm exec -- prettier --check --cache --cache-strategy content --ignore-unknown apps/portal/src/a.tsx docs/x.md',
     );
@@ -330,7 +331,7 @@ describe('the steps verify runs', () => {
       'package-lock.json',
     ])
       expect(format({ changedFiles: ['apps/api/src/a.ts', path] }), path).toBe(whole);
-    expect(format({ changedFiles: [], changedPaths: ['apps/api/src/gone.ts'] })).toBe(whole);
+    expect(format({ changedFiles: [] })).toBe(whole);
     expect(format({ changedFiles: ['apps/api/src/a.ts'], all: true })).toBe(whole);
     const many = Array.from({ length: 101 }, (_, i) => `apps/api/src/f${i}.ts`);
     expect(format({ changedFiles: many })).toBe(whole);
@@ -431,33 +432,21 @@ describe('the steps verify runs', () => {
     expect(rerunsEverything.test('scripts/verify-sequencer.ts')).toBe(true);
   });
 
-  it('runs only format, the API and component change checks and the comment check for a docs-only change, as CI does', () => {
+  it('runs only format, the API and component change checks, the comment check and the ADR check for a docs-only change, as CI does', () => {
     expect(names(plan({ scope: scopeOf([{ status: 'M', path: 'README.md' }]) }))).toEqual([
       'format',
       'api changes',
       'component changes',
       'comments',
+      'adr',
     ]);
   });
 
-  it('checks the ADRs against the merge base when the change touches Markdown, a test file or the check, deleted ones included', () => {
-    const adr = (changedPaths: string[]) =>
-      verifySteps(plan({ changedFiles: [], changedPaths })).find((s) => s.name === 'adr')?.display;
-    expect(adr(['docs/adr/0091-deep-research-per-question.md'])).toBe(
-      'npm run adr:check -- abc123',
+  it('checks the ADRs against the merge base on a change to code alone, since an ADR can name any code', () => {
+    const adr = verifySteps(plan({ changedFiles: ['apps/api/src/a.ts'] })).find(
+      (s) => s.name === 'adr',
     );
-    expect(adr(['apps/api/src/gone.test.ts'])).toBe('npm run adr:check -- abc123');
-    expect(adr(['README.md'])).toBe('npm run adr:check -- abc123');
-    expect(adr(['scripts/adr-check.ts'])).toBe('npm run adr:check -- abc123');
-    expect(adr(['docs/adr/verified-by-baseline.txt'])).toBe('npm run adr:check -- abc123');
-    expect(adr(['apps/api/src/a.ts', 'scripts/comment-check.ts'])).toBeUndefined();
-  });
-
-  it('runs the ADR check when the index script changes', () => {
-    const adr = verifySteps(
-      plan({ changedFiles: [], changedPaths: ['scripts/adr-index.ts'] }),
-    ).find((s) => s.name === 'adr')?.display;
-    expect(adr).toBe('npm run adr:check -- abc123');
+    expect(adr?.display).toBe('npm run adr:check -- abc123');
   });
 
   it('runs only the static steps with --static', () => {
