@@ -30,33 +30,58 @@ const BREAK_IN_CELL =
 const SPARSE_ROW =
   '|                        | Immaterielle<br>eiendeler | Tomter, bygninger<br>og annen fast<br>eiendom | Sum       |\n|------------------------|---------------------------|-----------------------------------------------|-----------|\n| Varighet 1-5 år        |                           | 2 912 432                                     | 2 912 432 |';
 
+/** Made up, shaped like a Kudos pay table such as «Tabell 2-2 Lønnsoversikt»: wide, in numbers. */
+const PAY_TABLE =
+  '## 2.2 Lønn\n\n**Tabell 2-2 Lønnsoversikt**\n\n| Beløp i 1 000 kr | 2022 | 2023 | 2024 | Endring 2023–2024 |\n|---|--:|--:|--:|--:|\n| Lønn | 612 345 | 640 120 | 671 004 | 4,8 % |\n| Arbeidsgiveravgift | 86 330 | 90 257 | 94 611 | 4,8 % |\n| Pensjon<sup>1)</sup> | 70 112 | 72 003 | 75 880 | 5,4 % |\n| **Sum** | **768 787** | **802 380** | **841 495** | **4,9 %** |';
+
 const drawn = (markdown: string) => render(<Markdown text={excerptMarkdown(markdown)} />).container;
 
 const textOf = (node: Node): string =>
   node.nodeName === 'BR'
     ? '\n'
     : node.nodeType === Node.TEXT_NODE
-      ? (node.textContent ?? '')
+      ? // A figure's no-break spaces read as spaces.
+        (node.textContent ?? '').replace(/\u00a0/g, ' ')
       : [...node.childNodes].map(textOf).join('');
 
-// The text as a reader sees it: paragraphs apart, lines and bullets each on a line.
+// A table's rows as cells, the header row first.
+const rowsOf = (table: Element) =>
+  [...table.querySelectorAll('tr')].map((tr) => [...tr.children].map((cell) => textOf(cell)));
+
+// The text as a reader sees it: blocks apart, items and table rows («a · b») a line each.
 const shown = (markdown: string) =>
   [...(drawn(markdown).firstElementChild?.children ?? [])]
     .map((block) =>
-      block.tagName === 'UL'
-        ? [...block.children].map((li) => `• ${textOf(li)}`).join('\n')
-        : textOf(block),
+      block.tagName === 'UL' || block.tagName === 'OL'
+        ? [...block.children]
+            .map((li, n) => `${block.tagName === 'UL' ? '•' : `${n + 1}.`} ${textOf(li)}`)
+            .join('\n')
+        : block.tagName === 'TABLE'
+          ? rowsOf(block)
+              .filter((row) => row.some(Boolean))
+              .map((row) => row.join(' · '))
+              .join('\n')
+          : textOf(block),
     )
     .join('\n\n');
 
 describe('excerptMarkdown, headings as Marker gives them', () => {
   // Excerpts carry no heading path, so KA's heading rules are pinned on heading lines here.
-  it('drops the page anchor and keeps the heading as a line of its own', () => {
+  it('drops the page anchor and keeps each heading as a bold heading line, not a page heading', () => {
     const container = drawn(
       '# DFØs årsrapport 2024\n## <span id="page-4-0"></span>**1 Leders beretning**',
     );
-    expect(textOf(container)).toBe('DFØs årsrapport 2024\n1 Leders beretning');
-    expect(container.querySelector('span[id], h1, h2, .uib-markdown-heading')).toBeNull();
+    expect(
+      [...container.querySelectorAll('.uib-markdown-heading')].map((h) => h.textContent),
+    ).toEqual(['DFØs årsrapport 2024', '1 Leders beretning']);
+    expect(container.querySelector('span[id], h1, h2, h3, h4, h5, h6')).toBeNull();
+  });
+
+  it('keeps a # that ends a heading’s last word, and draws no heading that holds only #', () => {
+    const container = drawn('## Bruk av C#\n## ###\nTekst');
+    expect(
+      [...container.querySelectorAll('.uib-markdown-heading')].map((h) => h.textContent),
+    ).toEqual(['Bruk av C#']);
   });
 
   it('cleans every heading, not only the first', () => {
@@ -64,7 +89,7 @@ describe('excerptMarkdown, headings as Marker gives them', () => {
       shown(
         '# <span id="page-14-0"></span>**5.3 Årsrapport**\n### **4.2 Beredskaps- og kontinuitetsplanverk**\n## **5.1 Styringsdokumenter**',
       ),
-    ).toBe('5.3 Årsrapport\n4.2 Beredskaps- og kontinuitetsplanverk\n5.1 Styringsdokumenter');
+    ).toBe('5.3 Årsrapport\n\n4.2 Beredskaps- og kontinuitetsplanverk\n\n5.1 Styringsdokumenter');
   });
 
   it('cleans an anchor in a heading between others', () => {
@@ -73,13 +98,13 @@ describe('excerptMarkdown, headings as Marker gives them', () => {
         '### REGNSKAPSPRINSIPPER FOR BRUTTOBUDSJETTERTE VIRKSOMHETER\n# 6.2 Kontantregnskapet 2024\n## <span id="page-37-0"></span>NOTE 4 Andre driftskostnader',
       ),
     ).toBe(
-      'REGNSKAPSPRINSIPPER FOR BRUTTOBUDSJETTERTE VIRKSOMHETER\n6.2 Kontantregnskapet 2024\nNOTE 4 Andre driftskostnader',
+      'REGNSKAPSPRINSIPPER FOR BRUTTOBUDSJETTERTE VIRKSOMHETER\n\n6.2 Kontantregnskapet 2024\n\nNOTE 4 Andre driftskostnader',
     );
   });
 
   it('drops a heading that was nothing but an anchor', () => {
     expect(excerptMarkdown('# Årsrapport 2024\n## <span id="page-2-0"></span>')).toBe(
-      'Årsrapport 2024',
+      '# Årsrapport 2024',
     );
     expect(excerptMarkdown('<span id="page-2-0"></span>')).toBe('');
   });
@@ -158,7 +183,7 @@ describe('excerptMarkdown, the chunk as the reader sees it', () => {
     ).toBe('Årsrapport 2024 for Direktoratet for forvaltning og økonomistyring.');
   });
 
-  it('draws the italic as emphasis and the list items as bullet lines, with no star left', () => {
+  it('draws the italic as emphasis and the list items as a bulleted list, with no star left', () => {
     const text = shown(ITALIC_AND_LIST);
     expect(text).not.toContain('*');
     expect(
@@ -171,19 +196,43 @@ describe('excerptMarkdown, the chunk as the reader sees it', () => {
     expect(text).toContain(
       'rekkefølge:\n\n• I. Leders beretning\n• II. Introduksjon til virksomheten og hovedtall\n• III. Årets aktiviteter og resultater',
     );
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
   });
 
-  it('draws a table row as a line, without pipes, delimiter or spacer rows', () => {
+  it('draws a table as a table, without pipes, delimiter or spacer rows', () => {
     const text = shown(TABLE_AND_FOOTNOTES);
     expect(text).not.toContain('|');
     expect(text).not.toContain('---');
-    expect(screen.queryByRole('table')).toBeNull();
-    expect(text.split('\n').slice(0, 4)).toEqual([
-      '– · 31.12.2024',
-      'Husleie¹⁾ · 3 024 010',
-      'Vedlikehold egne bygg og anlegg · 0',
-      'Sum andre driftskostnader · 10 795 764',
+    expect(rowsOf(screen.getByRole('table'))).toEqual([
+      ['', '31.12.2024'],
+      ['Husleie¹⁾', '3 024 010'],
+      ['Vedlikehold egne bygg og anlegg', '0'],
+      ['Sum andre driftskostnader', '10 795 764'],
     ]);
+    expect(excerptMarkdown(TABLE_AND_FOOTNOTES).split('\n').slice(0, 3)).toEqual([
+      '|  | 31.12.2024 |',
+      '| --- | ---: |',
+      '| Husleie¹⁾ | 3\u00a0024\u00a0010 |',
+    ]);
+  });
+
+  it('keeps a wide table of figures whole: its header, its columns, their alignment and bold', () => {
+    const container = drawn(PAY_TABLE);
+    const table = screen.getByRole('table');
+    expect(rowsOf(table)).toEqual([
+      ['Beløp i 1 000 kr', '2022', '2023', '2024', 'Endring 2023–2024'],
+      ['Lønn', '612 345', '640 120', '671 004', '4,8 %'],
+      ['Arbeidsgiveravgift', '86 330', '90 257', '94 611', '4,8 %'],
+      ['Pensjon¹⁾', '70 112', '72 003', '75 880', '5,4 %'],
+      ['Sum', '768 787', '802 380', '841 495', '4,9 %'],
+    ]);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(5);
+    expect(screen.getByRole('cell', { name: '671\u00a0004' }).dataset.align).toBe('right');
+    expect(
+      screen.getByRole('cell', { name: '841\u00a0495' }).querySelector('strong'),
+    ).not.toBeNull();
+    expect(container.querySelector('.uib-markdown-heading')?.textContent).toBe('2.2 Lønn');
+    expect(textOf(container)).not.toContain('|');
   });
 
   it('turns a <br> inside a cell into a space', () => {
@@ -192,10 +241,29 @@ describe('excerptMarkdown, the chunk as the reader sees it', () => {
     );
   });
 
+  it('holds a figure in a cell on one line, so a narrow panel scrolls the table, not the figure', () => {
+    drawn('| Lønn | 612 345 | -12 004 | **4,9 %** | 75 880¹⁾ |\n| Tekst med ord | 1 | 2 | 3 | 4 |');
+    expect(
+      ['612\u00a0345', '-12\u00a0004', '4,9\u00a0%', '75\u00a0880¹⁾'].map(
+        (figure) => screen.getByRole('cell', { name: figure }).textContent,
+      ),
+    ).toEqual(['612\u00a0345', '-12\u00a0004', '4,9\u00a0%', '75\u00a0880¹⁾']);
+    expect(screen.getByRole('cell', { name: 'Tekst med ord' }).textContent).toBe('Tekst med ord');
+  });
+
+  it('aligns a column of figures right when the table says nothing about alignment', () => {
+    drawn('| Post | 2023 | Merknad |\n|---|---|:--|\n| Lønn | 640 120 | 12 av 30 |\n| Sum | | – |');
+    expect(screen.getByRole('cell', { name: '640\u00a0120' }).dataset.align).toBe('right');
+    expect(screen.getByRole('columnheader', { name: '2023' }).dataset.align).toBe('right');
+    expect(screen.getByRole('cell', { name: 'Lønn' }).dataset.align).toBeUndefined();
+    expect(screen.getByRole('cell', { name: '12 av 30' }).dataset.align).toBe('left');
+  });
+
   it('keeps an empty cell before a number, so the number keeps its column', () => {
-    expect(shown(SPARSE_ROW)).toBe(
-      '– · Immaterielle eiendeler · Tomter, bygninger og annen fast eiendom · Sum\nVarighet 1-5 år · – · 2 912 432 · 2 912 432',
-    );
+    expect(rowsOf(drawn(SPARSE_ROW).querySelector('table') as Element)).toEqual([
+      ['', 'Immaterielle eiendeler', 'Tomter, bygninger og annen fast eiendom', 'Sum'],
+      ['Varighet 1-5 år', '', '2 912 432', '2 912 432'],
+    ]);
   });
 });
 
@@ -218,7 +286,7 @@ describe('excerptMarkdown, footnote marks and exponents stay raised', () => {
     expect(excerptMarkdown('Areal på 1 200 m<sup>2</sup> og 10<sup>-3</sup> per år.')).toBe(
       'Areal på 1 200 m² og 10⁻³ per år.',
     );
-    expect(excerptMarkdown('## Husleie<sup>1)</sup>')).toBe('Husleie¹⁾');
+    expect(excerptMarkdown('## Husleie<sup>1)</sup>')).toBe('## Husleie¹⁾');
   });
 
   it('keeps a parenthesis in a cell that closes one opened before it', () => {
@@ -249,10 +317,10 @@ describe('excerptMarkdown, footnote marks and exponents stay raised', () => {
     ]) {
       expect(shown(text)).toBe(text);
     }
-    expect(excerptMarkdown('## Noter Husleie1)')).toBe('Noter Husleie1)');
+    expect(excerptMarkdown('## Noter Husleie1)')).toBe('## Noter Husleie1)');
   });
 
-  it('keeps a list number and a section number as they are', () => {
+  it('keeps a footnote-style list number and a section number as text, not a list', () => {
     const text = '1) Første punkt\nSe punkt 2) og tabell 4.1).';
     expect(shown(text)).toBe(text);
     expect(screen.queryByRole('list')).toBeNull();
@@ -301,7 +369,7 @@ describe('excerptMarkdown, HTML is text or nothing', () => {
     expect(excerptMarkdown('<svg/onload=alert(1)>svg')).toBe('svg');
     expect(excerptMarkdown('Før<img/src=x onerror=alert(1)> etter.')).toBe('Før etter.');
     expect(excerptMarkdown('## <span/id="page-4-0"></span>1 Leders beretning')).toBe(
-      '1 Leders beretning',
+      '## 1 Leders beretning',
     );
   });
 
@@ -309,9 +377,11 @@ describe('excerptMarkdown, HTML is text or nothing', () => {
     expect(excerptMarkdown('Før <scr<script>ipt> etter.')).toBe('Før etter.');
     expect(excerptMarkdown('Før <!<!<!-- -->-- -->-- skjult --> etter.')).toBe('Før etter.');
     expect(excerptMarkdown('Før <scr<b>ipt>alert(1)</scr</b>ipt> etter.')).toBe('Før etter.');
-    expect(excerptMarkdown('| Sum <scr<script>ipt> | 5 |')).toBe('Sum · 5');
+    expect(excerptMarkdown('| Sum <scr<script>ipt> | 5 |')).toBe(
+      '|  |  |\n| --- | ---: |\n| Sum | 5 |',
+    );
     expect(excerptMarkdown('## <sp<b>an id="page-4-0"></span>1 Leders beretning')).toBe(
-      '1 Leders beretning',
+      '## 1 Leders beretning',
     );
   });
 
@@ -348,7 +418,7 @@ describe('excerptMarkdown, what is not markup stays', () => {
     const privateUse = 'abc,  og .';
     expect(drawn(privateUse).textContent).toBe(privateUse);
     expect(drawn('Se \\*fotnote .').textContent).toBe('Se *fotnote .');
-    expect(excerptMarkdown(`## Note ${privateUse}`)).toBe(`Note ${privateUse}`);
+    expect(excerptMarkdown(`## Note ${privateUse}`)).toBe(`## Note ${privateUse}`);
   });
 
   it('drops a noncharacter, so every placeholder put back is one made here', () => {
@@ -380,26 +450,138 @@ describe('excerptMarkdown, what is not markup stays', () => {
 });
 
 describe('excerptMarkdown, tables cut by the chunker', () => {
-  it('writes rows without a header as lines, like any other rows', () => {
-    expect(shown('| Husleie | 3 024 010 |\n| Sum | 10 795 764 |')).toBe(
-      'Husleie · 3 024 010\nSum · 10 795 764',
+  it('draws rows the chunk cut from their header as a table with no header cells', () => {
+    const container = drawn(
+      'Tekst før.\n| Husleie | 3 024 010 |\n| Sum | 10 795 764 |\nTekst etter.',
+    );
+    const table = screen.getByRole('table');
+    expect(rowsOf(table).slice(1)).toEqual([
+      ['Husleie', '3 024 010'],
+      ['Sum', '10 795 764'],
+    ]);
+    expect(table.querySelector('th')).toBeNull();
+    expect(rowsOf(table)[0]).toEqual(['', '']);
+    expect(textOf(container)).not.toContain('|');
+    expect(container.querySelectorAll('p')).toHaveLength(2);
+  });
+
+  it('starts a table at its delimiter row when the chunk cut the header away', () => {
+    const container = drawn('|---|---:|\n| 2023 | 5 |\n| 2024 | 10 |');
+    expect(rowsOf(screen.getByRole('table')).slice(1)).toEqual([
+      ['2023', '5'],
+      ['2024', '10'],
+    ]);
+    expect(textOf(container)).not.toMatch(/\||---/);
+  });
+
+  it('keeps a last row the chunk cut off as a row of the table', () => {
+    expect(
+      rowsOf(
+        drawn('| År | Sum |\n|---|---:|\n| 2023 | 5 |\n| 2024 | 10 7').querySelector(
+          'table',
+        ) as Element,
+      ),
+    ).toEqual([
+      ['År', 'Sum'],
+      ['2023', '5'],
+      ['2024', '10 7'],
+    ]);
+  });
+
+  it('gives every row as many cells as the widest, so a short or long row breaks no column', () => {
+    expect(
+      rowsOf(
+        drawn('| A | B | C |\n|---|---|---|\n| 1 | 2 |\n| 1 | 2 | 3 | 4 |').querySelector(
+          'table',
+        ) as Element,
+      ),
+    ).toEqual([
+      ['A', 'B', 'C', ''],
+      ['1', '2', '', ''],
+      ['1', '2', '3', '4'],
+    ]);
+  });
+
+  it('drops a second delimiter row the chunk carried into the middle of a table', () => {
+    expect(shown('| A | B |\n|---|---|\n| 1 | 2 |\n|---|---|\n| 3 | 4 |')).toBe(
+      'A · B\n1 · 2\n3 · 4',
     );
   });
 
-  it('keeps a last row the chunk cut off', () => {
-    expect(shown('| År | Sum |\n|---|---:|\n| 2023 | 5 |\n| 2024 | 10 7')).toBe(
-      'År · Sum\n2023 · 5\n2024 · 10 7',
-    );
+  it('draws the end of a row the chunk started in the middle of as the last cells of the table', () => {
+    const container = drawn('045 | 12 |\n| Lønn | 1 | 2 |');
+    expect(rowsOf(screen.getByRole('table')).slice(1)).toEqual([
+      ['', '045', '12'],
+      ['Lønn', '1', '2'],
+    ]);
+    expect(textOf(container)).not.toContain('|');
+    expect(textOf(drawn('12 |\n| Lønn | 1 | 2 |'))).not.toContain('|');
   });
 
-  it('keeps a row that starts with a number or a dash as a line, not a list item', () => {
+  it('draws a row that lost its first pipe as a row of the table above it', () => {
+    const container = drawn('| 3 | 4 |\n5 | 6 |');
+    expect(rowsOf(screen.getByRole('table')).slice(1)).toEqual([
+      ['3', '4'],
+      ['5', '6'],
+    ]);
+    expect(textOf(container)).not.toContain('|');
+  });
+
+  it('keeps a row that starts with a number or a dash as a cell, not a list item', () => {
     expect(shown('| 1. Lønn | 5 |\n| - | 3 |\n| # | 2 |')).toBe('1. Lønn · 5\n- · 3\n# · 2');
     expect(screen.queryByRole('list')).toBeNull();
   });
 
-  it('keeps a heading that starts with a number as a line, not a list item', () => {
-    expect(shown('## 1. Innledning\nTekst')).toBe('1. Innledning\nTekst');
+  it('keeps a heading that starts with a number as a heading, not a list item', () => {
+    expect(shown('## 1. Innledning\nTekst')).toBe('1. Innledning\n\nTekst');
     expect(screen.queryByRole('list')).toBeNull();
+  });
+});
+
+describe('excerptMarkdown, lists', () => {
+  it('keeps a line that starts with a date as text, not a numbered list', () => {
+    for (const text of ['17. mai er nasjonaldag.', '1. januar 2025 trådte loven i kraft.']) {
+      expect(shown(text)).toBe(text);
+    }
+    expect(shown('Fra loven:\n1. jan. 2025 trådte loven i kraft.')).toBe(
+      'Fra loven:\n1. jan. 2025 trådte loven i kraft.',
+    );
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('keeps an item that starts with a month name in its numbered list', () => {
+    drawn('1. Mars-prosjektet\n2. Andre');
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Mars-prosjektet',
+      'Andre',
+    ]);
+  });
+
+  it('leaves out an item that holds nothing once its tags are gone', () => {
+    drawn('- <img src="x">\n- Andre punkt');
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Andre punkt']);
+  });
+
+  it('draws numbered items as a numbered list that starts where the chunk starts it', () => {
+    const container = drawn('3. Tredje punkt\n4. Fjerde punkt');
+    const list = container.querySelector('ol');
+    expect(list?.getAttribute('start')).toBe('3');
+    expect([...(list?.children ?? [])].map((li) => li.textContent)).toEqual([
+      'Tredje punkt',
+      'Fjerde punkt',
+    ]);
+  });
+
+  it('keeps a year that starts a line as text, not a list number', () => {
+    expect(excerptMarkdown('2024. Et år med vekst')).toBe('2024\\. Et år med vekst');
+  });
+
+  it('keeps an indented line under an item as part of the item', () => {
+    drawn('- Første punkt\n  som går over to linjer\n- Andre punkt');
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Første punkt som går over to linjer',
+      'Andre punkt',
+    ]);
   });
 });
 
@@ -443,7 +625,7 @@ describe('excerptMarkdown, what the corpus of 3 November found', () => {
         'og i flere tilfeller gitt pålegg.\n\n\n\n1. Leders beretning Årsrapport 2024 | 4\n\nOvertredelsesgebyr har konsekvenser.',
       ),
     ).toBe('og i flere tilfeller gitt pålegg.\n\nOvertredelsesgebyr har konsekvenser.');
-    expect(excerptMarkdown('| Sum | 9 586 051 |\n\nÅrsrapport 2022 | Lånekassen 46\n\n----')).toBe(
+    expect(shown('| Sum | 9 586 051 |\n\nÅrsrapport 2022 | Lånekassen 46\n\n----')).toBe(
       'Sum · 9 586 051',
     );
     expect(excerptMarkdown('Tekst.\n\n12 | Årsrapport 2023')).toBe('Tekst.');
@@ -492,7 +674,8 @@ describe('excerptMarkdown, what the corpus of 3 November found', () => {
       'Årsverk | 158 | 162',
     ]);
     // A table row keeps its pipes at both ends, and is still drawn as a row.
-    expect(excerptMarkdown('| Nkom | 42 |')).toBe('Nkom · 42');
+    expect(shown('| Nkom | 42 |')).toBe('Nkom · 42');
+    expect(screen.getByRole('table')).toBeTruthy();
   });
 
   it('keeps the same shape inside a paragraph, and a pipe with no page number', () => {
@@ -519,7 +702,7 @@ describe('excerptMarkdown, the Markdown it hands on', () => {
     expect(excerptMarkdown('Se \\*fotnote, a \\| b og \\<span\\>')).toBe(
       'Se \\*fotnote, a \\| b og \\<span\\>',
     );
-    expect(excerptMarkdown('| a \\| b | c |')).toBe('a \\| b · c');
+    expect(shown('| a \\| b | c |')).toBe('a | b · c');
   });
 
   it('writes an image as its alt text, and a link or an autolink as its words', () => {
@@ -532,7 +715,7 @@ describe('excerptMarkdown, the Markdown it hands on', () => {
 
   it('writes every kind of line break in prose as one <br>, and in a cell as a space', () => {
     expect(excerptMarkdown('a<br/>b<BR >c<br>d')).toBe('a<br>b<br>c<br>d');
-    expect(excerptMarkdown('| a<br/>b | c |')).toBe('a b · c');
+    expect(excerptMarkdown('| a<br/>b | c |')).toBe('|  |  |\n| --- | --- |\n| a b | c |');
   });
 
   it('reads a superscript’s own tags away before it raises it, and keeps one it cannot raise', () => {
@@ -544,12 +727,13 @@ describe('excerptMarkdown, the Markdown it hands on', () => {
   });
 
   it('drops a heading that was only an anchor, with no gap left where it stood', () => {
-    expect(excerptMarkdown('# A\n## <span id="page-2-0"></span>\nB')).toBe('A\nB');
+    expect(excerptMarkdown('# A\n## <span id="page-2-0"></span>\nB')).toBe('# A\nB');
   });
 
-  it('writes list items as bullet lines without their indentation, and a number as text', () => {
-    expect(excerptMarkdown('- a\n  fortsatt\n* b\n+ c')).toBe('• a\nfortsatt\n• b\n• c');
-    expect(excerptMarkdown('2. punkt og 3) punkt')).toBe('2\\. punkt og 3) punkt');
+  it('writes list items as Markdown items, and a number in parentheses as text', () => {
+    expect(excerptMarkdown('- a\n  fortsatt\n* b\n+ c')).toBe('- a\n  fortsatt\n- b\n- c');
+    expect(excerptMarkdown('2. punkt og 3) punkt')).toBe('2. punkt og 3) punkt');
+    expect(excerptMarkdown('3) punkt')).toBe('3\\) punkt');
   });
 
   it('reads Windows and old Mac line ends as line breaks', () => {
@@ -580,6 +764,7 @@ describe('excerptMarkdown, two whole chunks as Marker left them', () => {
       expect(text).not.toMatch(/\p{Ll}{2}\d{1,2}\)/u);
     }
     expect(shown(klagenemnd ?? '')).toContain('Husleie¹⁾ · 3 024 010');
+    expect(screen.getAllByRole('table').length).toBeGreaterThan(0);
     expect(shown(klagenemnd ?? '')).toContain('¹⁾ I tillegg til husleien');
   });
 });
@@ -646,7 +831,7 @@ describe('excerptMarkdown on adversarial input', () => {
   it('raises the footnote marks in a long table cell in linear time', () => {
     const text = `| ${'a1) '.repeat(N)}|`;
     expect(quickly(() => excerptMarkdown(text))).toBeLessThan(1000);
-    expect(excerptMarkdown('| a1) a1) a1) |')).toBe('a¹⁾ a¹⁾ a¹⁾');
+    expect(shown('| a1) a1) a1) |')).toBe('a¹⁾ a¹⁾ a¹⁾');
   });
 
   it('reads sup and sub in linear time when no closing tag comes', () => {
@@ -658,7 +843,7 @@ describe('excerptMarkdown on adversarial input', () => {
   it('reads a heading in linear time on a long run of spaces inside it', () => {
     const text = `# a${' '.repeat(N)}x`;
     expect(quickly(() => excerptMarkdown(text))).toBeLessThan(1000);
-    expect(excerptMarkdown(text)).toBe('a x');
+    expect(excerptMarkdown(text)).toBe('# a x');
   });
 });
 

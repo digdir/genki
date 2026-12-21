@@ -25,7 +25,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { Markdown, visibleText } from '../markdown/Markdown.js';
+import { Markdown, visibleText, type TableFacts } from '../markdown/Markdown.js';
 import {
   findHits,
   hitsFor,
@@ -1012,10 +1012,14 @@ const SourceItem = ({
                     <Markdown
                       text={text}
                       links={false}
-                      // An open tool's table scrolls sideways in a box named as its entry, rather than
-                      // break its amounts; a closed preview keeps no box in the tab order.
-                      {...(source.kind === 'lookup' && isOpen
-                        ? { tableName: () => t('sources.lookupTable', { title: given }) }
+                      // An open entry's table scrolls sideways in a named box; a closed one has none.
+                      {...(isOpen
+                        ? {
+                            tableName: ({ number, count }: TableFacts) =>
+                              count > 1
+                                ? t('sources.lookupTableOf', { number, count, title: given })
+                                : t('sources.lookupTable', { title: given }),
+                          }
                         : {})}
                       className={classes(
                         'uib-markdown uib-sources-quote',

@@ -177,6 +177,55 @@ describe('the excerpts in Kilder (dev-kilder-hoyre-h1b)', () => {
     expect(screen.getByText(/594,2 mill\. kroner/)).toBeTruthy();
   });
 
+  it('puts the table of an excerpt shown whole in a named box that scrolls sideways', () => {
+    const table: SourceDocument = {
+      ...r2021,
+      excerpts: [
+        {
+          chunkId: 'kudos::2021-1',
+          text: '| Lønn | 640 120 | 671 004 |\n| Sum | 802 380 | 841 495 |',
+        },
+      ],
+    };
+    render(<Host start={0} sources={[table]} citations={cite('kudos::2021-1')} />);
+    const box = screen.getByRole('group', { name: 'Tabell fra Årsrapport Nkom 2021' });
+    expect(box.classList.contains('uib-markdown-table-scroll')).toBe(true);
+    expect(within(box).getByRole('cell', { name: '841\u00a0495' })).toBeTruthy();
+  });
+
+  it('previews a table excerpt with its cells, rows and list items set apart', () => {
+    const table: SourceDocument = {
+      ...r2021,
+      excerpts: [
+        {
+          chunkId: 'kudos::2021-1',
+          text: '| Lønn | 640 120 | 671 004 |\n| Sum | 802 380 | 841 495 |',
+        },
+        { chunkId: 'kudos::2021-2', text: '- Første punkt\n- Andre punkt' },
+      ],
+    };
+    render(<Host sources={[table]} citations={cite('kudos::2021-1', 'kudos::2021-2')} />);
+    const [first, second] = rows().map((row) => row.querySelector('.uib-sources-ex-preview'));
+    expect(first?.textContent).toBe(
+      'Lønn · 640\u00a0120 · 671\u00a0004\nSum · 802\u00a0380 · 841\u00a0495',
+    );
+    expect(second?.textContent).toBe('Første punkt\nAndre punkt');
+  });
+
+  it('names each of two tables in one excerpt by its number', () => {
+    const tables: SourceDocument = {
+      ...r2021,
+      excerpts: [{ chunkId: 'kudos::2021-1', text: '| a | 1 |\n\nTekst.\n\n| b | 2 |' }],
+    };
+    render(<Host start={0} sources={[tables]} citations={cite('kudos::2021-1')} />);
+    expect(
+      screen.getByRole('group', { name: 'Tabell 1 av 2 fra Årsrapport Nkom 2021' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('group', { name: 'Tabell 2 av 2 fra Årsrapport Nkom 2021' }),
+    ).toBeTruthy();
+  });
+
   it('offers no «Meld fra om feil kilde» and no line of where the excerpt is used, in an excerpt shown whole', () => {
     render(<Host start={0} />);
     expect(screen.queryByText(/Meld fra/)).toBeNull();

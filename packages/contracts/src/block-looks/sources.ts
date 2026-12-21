@@ -294,6 +294,7 @@ export const sourcesLook = {
     'sources.lookupName': ['n'],
     'sources.lookupNameUnnumbered': [],
     'sources.lookupTable': ['title'],
+    'sources.lookupTableOf': ['number', 'count', 'title'],
     'sources.uncited': [],
     'sources.open': [],
     'sources.close': [],

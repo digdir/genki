@@ -202,6 +202,16 @@ describe('Markdown', () => {
     expect(visibleText(text, false).text.replace(/\n/g, '')).toBe(container.textContent);
   });
 
+  it('reads a table cell by cell and a list item by item, so the words of two never run together', () => {
+    expect(visibleText('| | 2023 |\n|---|---|\n| Lønn | 5 |\n| Sum | |', false).text).toBe(
+      '2023\nLønn · 5\nSum',
+    );
+    expect(visibleText('- a\n- b\n\n1. c\n2. d', false).text).toBe('a\nb\nc\nd');
+    expect(findHits([{ id: 'r', text: visibleText('| Lønn | 5 |', false).text }], 'lønn5')).toEqual(
+      [],
+    );
+  });
+
   it('counts its leaves in the order it draws them, so a mark lands where the hit is', () => {
     // Every kind of markup that puts a plain string in the document.
     const text = [
@@ -219,8 +229,8 @@ describe('Markdown', () => {
     const { text: flat, offsets } = visibleText(text, false);
     const { container } = render(<Markdown text={text} links={false} />);
 
-    // Same pieces in the same order; newlines go from both, as a fenced block holds real ones.
-    expect(flat.replace(/\n/g, '')).toBe((container.textContent ?? '').replace(/\n/g, ''));
+    // Same pieces in order; the newlines and the search's « · » between cells are not compared.
+    expect(flat.replace(/\n| · /g, '')).toBe((container.textContent ?? '').replace(/\n/g, ''));
     // Every offset points at a real place, and they only move forward.
     expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
     expect(offsets.at(-1)).toBeLessThan(flat.length);
@@ -367,6 +377,10 @@ describe('Markdown headings and list items', () => {
     expect(headingText('## Tittel # ## ')).toBe('Tittel #');
     expect(headingText('# a # b')).toBe('a # b');
     expect(headingText('# #')).toBe('');
+  });
+
+  it('keeps an escaped # at the end of a heading as text', () => {
+    expect(headingText('## Bruk av C\\#')).toBe('Bruk av C\\#');
   });
 
   it('reads a bullet as -, * or + and at least one space, and keeps what follows as it is', () => {

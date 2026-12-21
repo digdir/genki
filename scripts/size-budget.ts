@@ -10,7 +10,7 @@ const repo = join(import.meta.dirname, '..');
 export const budgets: Record<string, number> = {
   portal: 400_000,
   console: 200_000,
-  assistant: 288_000,
+  assistant: 290_000,
   docs: 300_000,
 };
 

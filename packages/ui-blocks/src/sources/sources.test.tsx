@@ -1110,7 +1110,21 @@ describe('the words a footnote rests on', () => {
     );
     await frame();
 
-    expect(marks()).toBe('Drift · 1 204');
+    expect(marks()).toBe('Drift1\u00a0204');
+    expect(document.querySelector('mark.uib-sources-cited')?.closest('td')).not.toBeNull();
+  });
+
+  it('marks a cited figure in a table cell', async () => {
+    render(
+      <Sources
+        sources={[findings]}
+        citations={cite('kudos:842734b0-12')}
+        target={{ chunkId: 'kudos:842734b0-12', quote: quote('1 204') }}
+      />,
+    );
+    await frame();
+
+    expect(marks()).toBe('1\u00a0204');
   });
 
   it('«Kilder» shows the excerpt unmarked when the marker has no quote', async () => {
@@ -1182,7 +1196,7 @@ describe('the words a footnote rests on', () => {
 
     const html = document.querySelector('.uib-sources-quote')?.innerHTML ?? '';
     expect(html.indexOf('uib-sources-cited')).toBeGreaterThan(html.indexOf('Annet.'));
-    expect(marks()).toBe('• Det gjelder lønn.');
+    expect(marks()).toBe('Det gjelder lønn.');
   });
 });
 
@@ -1240,6 +1254,39 @@ describe('a source from a tool with its own data (#758)', () => {
     });
     expect(box.classList.contains('uib-markdown-table-scroll')).toBe(true);
     expect(within(box).getByRole('table')).toBeTruthy();
+  });
+
+  it("puts an open document excerpt's table in a named box that scrolls sideways", () => {
+    const table: SourceDocument = {
+      ...nkom,
+      excerpts: [
+        {
+          chunkId: 'kudos::2021-1',
+          text: '| År | 2022 | 2023 |\n|---|--:|--:|\n| Lønn | 640 120 | 671 004 |',
+          heading: 'Lønn',
+        },
+      ],
+    };
+    render(<Sources sources={[table]} corpus="Kudos" citations={cite('kudos::2021-1')} />);
+    expect(within(rowOf(/^Utdrag 1/)).queryByRole('group')).toBeNull();
+    fireEvent.click(toggleOf(/^Utdrag 1/));
+
+    const box = within(rowOf(/^Utdrag 1/)).getByRole('group', {
+      name: `Tabell fra ${nkom.title}`,
+    });
+    expect(box.classList.contains('uib-markdown-table-scroll')).toBe(true);
+    expect(within(box).getByRole('cell', { name: '671\u00a0004' })).toBeTruthy();
+  });
+
+  it('names each of two tables in an open document excerpt by its number', () => {
+    const tables: SourceDocument = {
+      ...nkom,
+      excerpts: [{ chunkId: 'kudos::2021-1', text: '| a | 1 |\n\nTekst.\n\n| b | 2 |' }],
+    };
+    render(<Sources sources={[tables]} corpus="Kudos" citations={cite('kudos::2021-1')} />);
+    fireEvent.click(toggleOf(/^Utdrag 1/));
+    expect(screen.getByRole('group', { name: `Tabell 1 av 2 fra ${nkom.title}` })).toBeTruthy();
+    expect(screen.getByRole('group', { name: `Tabell 2 av 2 fra ${nkom.title}` })).toBeTruthy();
   });
 
   it("keeps a closed tool entry's table out of the tab order, in no named box", () => {

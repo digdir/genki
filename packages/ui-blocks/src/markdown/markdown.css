@@ -41,6 +41,11 @@
   .uib-markdown-table-scroll .uib-markdown-table :is(th, td) {
     overflow-wrap: normal;
   }
+  /* An excerpt's rows the chunk cut from their header get a header of empty cells, so Markdown
+     reads them as a table; that row says nothing and is not drawn. */
+  .uib-markdown-table thead:not(:has(th)) {
+    display: none;
+  }
   /* A footnote and the end of the word before it on one line, with the punctuation after it. */
   .uib-markdown-cite-run,
   .uib-markdown-cite-marks {
