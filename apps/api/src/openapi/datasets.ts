@@ -500,6 +500,23 @@ const Execution = z
           .int()
           .optional()
           .describe('Documents the listing found unchanged, which the run leaves as they are'),
+        sent: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            'A run on the knowledge database: documents it sent index jobs for, set once the listing ends',
+          ),
+        checked: z
+          .number()
+          .int()
+          .optional()
+          .describe('Crawled pages an index job re-checked and found unchanged'),
+        removed: z
+          .number()
+          .int()
+          .optional()
+          .describe('Deleted documents an index job removed from the generation'),
         chunks: z
           .number()
           .int()
@@ -695,6 +712,11 @@ const EngineSwitch = z
       percent: z.number(),
       documents: z.number().int(),
       total: z.number().int().optional(),
+      already: z
+        .number()
+        .int()
+        .optional()
+        .describe('Listed documents the generation already held, so its runs sent them no job'),
     }),
     attempt: z.number().int(),
     startedAt: z.string(),

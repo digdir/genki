@@ -23,6 +23,7 @@ export const engineSwitch = defineNamespace({
   stateRolledBack: 'Rullet tilbake',
   stateCancelled: 'Avbrutt',
   progress: '{percent} % ({documents} dokumenter)',
+  progressAlready: '{percent} % ({documents} av {total} dokumenter, {already} var allerede med)',
   generation: 'Generasjon {generation}',
   failedDocuments: {
     one: '{count} dokument kunne ikke leses inn',

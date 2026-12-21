@@ -153,6 +153,7 @@ const store = async (
         writes: listed.map((l) => ({ kind: 'new' as const, listed: l, metadataHash: `m-${l.id}` })),
         process: listed.map((l) => l.id),
         counts: { new: listed.length, changed: 0, deleted: 0, unchanged: 0 },
+        sent: listed.length,
       },
     },
     async () => undefined,

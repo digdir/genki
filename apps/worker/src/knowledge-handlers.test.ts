@@ -572,6 +572,40 @@ describe('knowledge.ingest and knowledge.index', () => {
     expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['A']);
   }, 60_000);
 
+  it('a run reports how many documents it sends jobs for', async () => {
+    const s = await scenario();
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    await s.file('b.md', '# B\n\nInnhold i b.');
+    const first = await runOnce(s);
+    expect(await reportOf(first.run)).toMatchObject({ new: 2, sent: 2 });
+    await s.file('c.md', '# C\n\nInnhold i c.');
+    const again = await runOnce(s);
+    expect(await reportOf(again.run)).toMatchObject({ new: 1, unchanged: 2, sent: 1 });
+  }, 60_000);
+
+  it('a redelivered ingest job counts the documents its first delivery indexed as sent', async () => {
+    const s = await scenario();
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    await s.file('b.md', '# B\n\nInnhold i b.');
+    const run = await startRun(s.dataset.id);
+    const ingest = handler(s.work.platform, knowledgeIngestQueue.name);
+    const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
+    await ingest(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    for (const data of s.sent) await index(job(knowledgeIndexQueue.name, data));
+    // The first delivery stopped before it reported its counts, as a deploy stops a long listing.
+    await platform.pool.query(
+      `update ingestion_executions
+          set report = report - 'new' - 'changed' - 'deleted' - 'unchanged' - 'held' - 'sent'
+        where id = $1`,
+      [run],
+    );
+    await s.file('c.md', '# C\n\nInnhold i c.');
+    const before = s.sent.length;
+    await ingest(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    for (const data of s.sent.slice(before)) await index(job(knowledgeIndexQueue.name, data));
+    expect(await reportOf(run)).toMatchObject({ new: 1, unchanged: 2, sent: 3, stored: 3 });
+  }, 60_000);
+
   it('records in the run report whether its listing was exact', async () => {
     const inexact = { now: false };
     const s = await scenario({}, undefined, { inexact });
@@ -696,6 +730,46 @@ describe('knowledge.ingest and knowledge.index', () => {
       s.dataset.id,
     ]);
     expect(rows).toHaveLength(1);
+  }, 60_000);
+  it('an index job reports a re-checked page and a removed document as done', async () => {
+    const pages: Record<string, string> = {
+      'https://www.example.no/sitemap.xml':
+        '<urlset><url><loc>https://www.example.no/side.md</loc><lastmod>2026-10-30</lastmod></url></urlset>',
+      'https://www.example.no/side.md': '# Side\n\nInnhold.',
+    };
+    const s = await scenario(
+      { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' },
+      {
+        hosts: unpaced(),
+        web: {
+          resolve: async () => ['93.184.216.34'],
+          fetch: (async (url: string | URL | Request) => {
+            const body = pages[String(url)];
+            return body === undefined ? new Response('', { status: 404 }) : new Response(body);
+          }) as typeof fetch,
+        },
+      },
+    );
+    await runOnce(s);
+    const record = s.sent[0] as Record<string, string>;
+    const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
+    // A 404 counts once per run, so each index job runs in a run of its own.
+    const indexIn = async () => {
+      const run = await startRun(s.dataset.id);
+      await index(job(knowledgeIndexQueue.name, { ...record, run }));
+      const report = await reportOf(run);
+      const ended = await runRecords.find(run);
+      if (ended)
+        await runRecords.end(ended, { status: 'succeeded' }, new Date().toISOString(), {
+          expiredError: 'expired',
+        });
+      return report;
+    };
+    expect(await indexIn()).toMatchObject({ checked: 1 });
+    delete pages['https://www.example.no/side.md'];
+    expect(await indexIn()).toMatchObject({ skipped: 1 });
+    expect(await indexIn()).toMatchObject({ removed: 1 });
+    expect(await docsIn(s.generation)).toEqual([]);
   }, 60_000);
   it('a failed index job keeps what its generation held and leaves the data version below its change', async () => {
     const s = await scenario();

@@ -233,6 +233,9 @@ const listingScope = (run: IngestionExecution, platformTenant: string): Knowledg
   owner: executionScope(run.dataset),
 });
 
+/** A run's report keys for documents its index jobs are done with, as its switch counts them. */
+const indexedKeys = ['stored', 'skipped', 'failedDocuments', 'checked', 'removed'] as const;
+
 /** What a copy records as its chunking: the chunks are its engine's, cut by no setting here. */
 const copiedChunking = { copied: true };
 
@@ -713,6 +716,8 @@ export const knowledgeWork = (
               ]),
             )
           : {};
+      // An earlier delivery's indexed documents are unchanged to this one, yet were sent (issue 592).
+      const indexed = indexedKeys.reduce((n, k) => n + (run.report?.[k] ?? 0), 0);
       await ingestListing({
         records: deps.records,
         listing,
@@ -726,6 +731,8 @@ export const knowledgeWork = (
             {
               ...plan.counts,
               held: plan.counts.held ?? 0,
+              // The documents the run sends jobs for, which its switch's progress counts (issue 592).
+              sent: plan.sent + indexed,
               listing: listing.complete() ? 'exact' : 'inexact',
               ...skips(),
             },
@@ -987,6 +994,9 @@ export const knowledgeWork = (
             deps.progress?.stored(run.id, chunks);
           }
           if (outcome === 'skipped') await deps.runs.report(run.id, { skipped: 1 }, 'add');
+          // Done too, so an engine switch's progress reaches the documents its run sent (issue 592).
+          if (outcome === 'checked') await deps.runs.report(run.id, { checked: 1 }, 'add');
+          if (outcome === 'deleted') await deps.runs.report(run.id, { removed: 1 }, 'add');
           if (outcome === 'waiting') jobProgress?.waiting();
         } finally {
           jobProgress?.ended();

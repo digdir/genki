@@ -55,6 +55,7 @@ const plan = (writes: RunPlan['writes'], process: string[] = []): RunPlan => ({
   writes,
   process,
   counts: { new: 0, changed: 0, deleted: 0, unchanged: 0 },
+  sent: process.length,
 });
 
 const newDocs = (...ids: string[]) =>
