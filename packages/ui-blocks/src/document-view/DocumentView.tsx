@@ -13,7 +13,8 @@ import {
 import { useT } from './i18n.js';
 import { PdfView } from './PdfView.js';
 import { ToolResultView } from './ToolResultView.js';
-import { Markdown } from '../markdown/Markdown.js';
+import { Markdown, visibleText, type MarkdownHighlight } from '../markdown/Markdown.js';
+import { citedRange } from '../sources/citedRange.js';
 import { excerptMarkdown, headingText } from '../sources/excerptMarkdown.js';
 import {
   orderedExcerpts,
@@ -41,6 +42,7 @@ import type {
   SourceExcerpt,
   SourceSelection,
   SourceTarget,
+  TextQuote,
 } from '../sources/types.js';
 
 /** Where «Tilbake til …» leads: the footnote the reader followed, or Sources. */
@@ -152,6 +154,19 @@ const gapBefore = (passages: readonly SourceExcerpt[], i: number) => {
   if (i === 0) return here > 0;
   const before = passages[i - 1]?.position;
   return before !== undefined && here - before > 1;
+};
+
+/** The words a footnote rests on, as a mark in the excerpt as drawn; none when they are not in it. */
+const citedWords = (
+  excerpt: SourceExcerpt,
+  text: string,
+  quote: TextQuote,
+): MarkdownHighlight | undefined => {
+  const drawn = visibleText(text, false);
+  const range = citedRange(excerpt.text, drawn.text, quote);
+  if (!range) return undefined;
+  const hit = { itemId: excerpt.chunkId, ...range, className: 'uib-document-view-cited' };
+  return { hits: [hit], offsets: drawn.offsets };
 };
 
 /** A cited excerpt that «Utdrag i svaret» jumps to: its number, and the document it is in. */
@@ -591,6 +606,11 @@ export const DocumentView = ({
                       : undefined;
                   const here = excerpt.chunkId === marked;
                   const titleOf = `${passageId}-${i}`;
+                  const selectedOf = `${titleOf}-selected`;
+                  const cited =
+                    here && shown?.quote && text && !toolResult
+                      ? citedWords(excerpt, text, shown.quote)
+                      : undefined;
                   return (
                     <li key={excerpt.chunkId}>
                       {gapBefore(passages, i) ? (
@@ -608,6 +628,7 @@ export const DocumentView = ({
                         className="uib-document-view-passage ds-focus"
                         role="group"
                         aria-labelledby={titleOf}
+                        aria-describedby={here ? selectedOf : undefined}
                         tabIndex={-1}
                         data-current={here || undefined}
                         data-uncited={uncited || undefined}
@@ -630,6 +651,15 @@ export const DocumentView = ({
                             }
                           }
                         />
+                        {here ? (
+                          <Paragraph
+                            id={selectedOf}
+                            data-size="xs"
+                            className="uib-document-view-selected"
+                          >
+                            {t(cited ? 'documentView.selectedCited' : 'documentView.selected')}
+                          </Paragraph>
+                        ) : null}
                         {uncited ? (
                           <Paragraph data-size="xs" className="uib-document-view-uncited">
                             {t('sources.uncited')}
@@ -666,6 +696,7 @@ export const DocumentView = ({
                                 : t('sources.lookupTable', { title: documentTitle })
                             }
                             className="uib-markdown uib-document-view-quote"
+                            highlight={cited}
                           />
                         ) : (
                           <Paragraph data-size="sm" className="uib-document-view-unavailable">

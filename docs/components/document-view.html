@@ -120,7 +120,14 @@
               </li>
               <li>
                 <strong>A target that names an excerpt</strong> marks it, scrolls to it and focuses
-                it. <strong>One that names only the document</strong> lands on its title and marks
+                it. The mark is a tinted surface, a band along the start edge, a ring and the words
+                «Valgt utdrag» under its title, which the excerpt is described by, so it is not told
+                by colour alone. When the target carries the footnote's <code>quote</code> and its
+                words are in the excerpt, they are marked inline too, a <code>&lt;mark&gt;</code>
+                with a stronger tint and an underline, and the note reads «Valgt utdrag. Ordene
+                svaret viser til, er markert.» When the words are not found, the excerpt mark is
+                all. A chip in «Utdrag i svaret» moves the excerpt mark only: a chip has no quote.
+                <strong>One that names only the document</strong> lands on its title and marks
                 nothing.
               </li>
               <li>
@@ -245,10 +252,11 @@
               <code>data-color</code>, <code>data-color-scheme</code> and <code>data-size</code>,
               and reads every token through its own variable, with the token as the fallback. Set
               one on any ancestor to change that detail only. Some are pinned on purpose, as in
-              Sources: the mark on the excerpt the reader is on, its chip and the chips' round
-              numbers to accent, as the answer's footnote marks, and the quiet notes to neutral.
-              «Utdrag i svaret» stays at the top while the document scrolls, on the body's own
-              surface, and an excerpt scrolled to stops under it, as tall as the row is drawn.
+              Sources: the mark on the excerpt the reader is on, its note, the cited words in it,
+              its chip and the chips' round numbers to accent, as the answer's footnote marks, and
+              the quiet notes to neutral. «Utdrag i svaret» stays at the top while the document
+              scrolls, on the body's own surface, and an excerpt scrolled to stops under it, as tall
+              as the row is drawn.
             </p>
             <table>
               <thead>
@@ -553,6 +561,63 @@
                   <td>the excerpt the reader is on (pinned to accent)</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-document-view-passage-current-border-color</code></td>
+                  <td><code>--ds-color-accent-border-strong</code></td>
+                  <td>its ring (pinned to accent)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-passage-current-border-width</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>the ring's width</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-selected-color</code></td>
+                  <td><code>--ds-color-accent-text-default</code></td>
+                  <td>«Valgt utdrag» (pinned to accent)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-selected-font-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>its weight</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-cited-background</code></td>
+                  <td><code>--ds-color-accent-surface-active</code></td>
+                  <td>the cited words' mark (pinned to accent)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-cited-color</code></td>
+                  <td><code>--ds-color-accent-text-default</code></td>
+                  <td>the cited words' text (pinned to accent)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-cited-underline-color</code></td>
+                  <td><code>--ds-color-accent-base-default</code></td>
+                  <td>their underline (pinned to accent)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-cited-underline-width</code></td>
+                  <td><code>--ds-border-width-focus</code></td>
+                  <td>the underline's thickness</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-cited-underline-offset</code></td>
+                  <td><code>0.2em</code></td>
+                  <td>the underline's distance from the text</td>
+                </tr>
+                <tr>
+                  <td>
+                    <code>--genai-document-view-cited-padding-block</code>,
+                    <code>--genai-document-view-cited-padding-inline</code>,
+                    <code>--genai-document-view-cited-border-radius</code>
+                  </td>
+                  <td>
+                    <code>0.0625rem</code>, <code>0.125rem</code>,
+                    <code>--ds-border-radius-sm</code>
+                  </td>
+                  <td>the mark's room and corners, as Sources' cited words</td>
+                </tr>
+                <tr>
                   <td><code>--genai-document-view-passage-current-marker-color</code></td>
                   <td><code>--ds-color-accent-base-default</code></td>
                   <td>its band along the start edge (pinned to accent)</td>
@@ -673,6 +738,12 @@
               <li>
                 A target that names only the document cites no excerpt, so none is marked: marking
                 the first would read as the answer citing it.
+              </li>
+              <li>
+                The tint and the band alone did not show the excerpt the reader came to in dark
+                mode, where the tinted surface sits close to an excerpt's own. A ring and the words
+                «Valgt utdrag» show it in either scheme, and the footnote's own words, marked inline
+                as in Sources, show which part of it the answer used (#1733).
               </li>
               <li>
                 Documents are never numbered (no «Kilde 2 av 4»): footnotes are numbered by excerpt.
