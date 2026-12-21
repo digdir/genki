@@ -269,7 +269,7 @@ export interface Imports {
   read: (path: string) => string | undefined;
 }
 
-const escaped = (name: string) => name.replace(/[$]/g, '\\$');
+const escaped = (name: string) => name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
 
 const importSpecifier = (source: string, name: string): string | undefined => {
   for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
