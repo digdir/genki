@@ -4,7 +4,7 @@ import { expect } from 'vitest';
 export type Watch = <D extends object>(deps: D) => D;
 
 export interface DeletedMidRun {
-  /** Runs the job on the watched deps. */
+  /** Runs the job on the watched deps, and again when it fails on purpose to be tried again. */
   run: () => Promise<unknown>;
   /** Deletes the target as its owner would, on the unwatched deps. */
   deleteTarget: () => Promise<unknown>;
@@ -15,8 +15,11 @@ export interface DeletedMidRun {
 /** A copy of a message, as a queue delivers it, with what cannot be cloned, its signal, shared. */
 const delivered = <M>(message: M): M => {
   if (message instanceof AbortSignal) return message;
-  if (message === null || typeof message !== 'object' || Array.isArray(message))
-    return structuredClone(message);
+  const plain =
+    message !== null &&
+    typeof message === 'object' &&
+    Object.getPrototypeOf(message) === Object.prototype;
+  if (!plain) return structuredClone(message);
   return Object.fromEntries(
     Object.entries(message).map(([key, value]) => [key, delivered(value)]),
   ) as M;

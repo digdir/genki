@@ -2,7 +2,7 @@
 
 Runs when a pull request changes auth, identity, tenancy, the model gate, personal data handling, migrations, `infra/`, `.github/` or the `Dockerfile`, or a reader of uploaded or fetched content or a job on a queue. What genki promises to protect is in [docs/security/README.md](../docs/security/README.md).
 
-Report only what a lower-trust caller could actually do: name the caller, what they send, the check that should stop them, and what they get. No finding without that chain, except under the two rules on readers and jobs below, which say what to name instead.
+Report only what a lower-trust caller could actually do: name the caller, what they send, the check that should stop them, and what they get. No finding without that chain, except under the two rules on readers and jobs below: the last paragraph before the Invariants says what to name for those.
 
 Check in particular:
 

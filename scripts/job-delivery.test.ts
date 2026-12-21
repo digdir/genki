@@ -50,6 +50,19 @@ describe('a job delivered twice', () => {
 
     await expect(deliverTwice(handler, message, () => rows)).rejects.toThrow('delivered twice');
   });
+
+  it('delivers a date in the message as a date', async () => {
+    const seen: Date[] = [];
+    const message = { at: new Date(0), signal: new AbortController().signal };
+
+    await deliverTwice(
+      async ({ at }: typeof message) => void seen.push(at),
+      message,
+      () => 0,
+    );
+
+    expect(seen).toEqual([new Date(0), new Date(0)]);
+  });
 });
 
 describe('a target deleted mid-run', () => {
@@ -170,6 +183,40 @@ describe('a target deleted mid-run', () => {
     );
 
     await expect(leaked).rejects.toThrow('after step 1 (next)');
+  });
+
+  it('sees each item of an iterator written by hand as a step', async () => {
+    const moments = await deleteAfterEachStep((watch) => {
+      const deps = watch({
+        pages: { [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true, value: 0 }) }) },
+      });
+      return {
+        run: async () => {
+          for await (const page of deps.pages) expect(page).toBe(0);
+        },
+        deleteTarget: async () => undefined,
+        check: () => undefined,
+      };
+    });
+
+    expect(moments).toEqual(['before the first step', 'after step 1 (next)']);
+  });
+
+  it('hands the job a built-in in its deps as it is, such as bytes', async () => {
+    const read: string[] = [];
+    await deleteAfterEachStep((watch) => {
+      const deps = watch({ bytes: new TextEncoder().encode('a'), get: async () => true });
+      return {
+        run: async () => {
+          await deps.get();
+          read.push(new TextDecoder().decode(deps.bytes));
+        },
+        deleteTarget: async () => undefined,
+        check: () => undefined,
+      };
+    });
+
+    expect(new Set(read)).toEqual(new Set(['a']));
   });
 
   it('counts a call that fails as a step, also when the job goes on', async () => {
