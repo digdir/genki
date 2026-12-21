@@ -804,6 +804,44 @@ describe('model discovery', () => {
     ]);
   });
 
+  it("lists models through the connection's egress guard, so a listing outside the allowed hosts is refused", async () => {
+    const reached: string[] = [];
+    const guarded: string[] = [];
+    const egress =
+      (endpoint: string): typeof fetch =>
+      async (input) => {
+        guarded.push(endpoint);
+        const url = new URL(String(input));
+        if (url.host !== 'allowed.example') throw new Error(`egress refused ${url.host}`);
+        reached.push(url.href);
+        return Response.json({ data: [] });
+      };
+    const source = {
+      kind: 'stub-listing',
+      list: async (endpoint: { baseURL: string; fetch?: typeof fetch }) => {
+        const send = endpoint.fetch ?? (() => Promise.reject(new Error('no egress fetch')));
+        const response = await send(`${endpoint.baseURL}/models`);
+        return ((await response.json()) as { data: [] }).data;
+      },
+    };
+    const router = new ModelRouter({
+      catalog: discoveringCatalog,
+      adapters: [recording('proto-a').adapter, recording('proto-b').adapter],
+      secrets: envSecrets({ KEY_A: 'k' }),
+      sources: [source],
+      gate: createGate({ tier: 'test', egress }),
+    });
+
+    const result = await router.refresh();
+
+    expect(guarded).toEqual(['one']);
+    expect(reached).toEqual([]);
+    expect(result.failed).toEqual([
+      { endpoint: 'one', error: 'egress refused a.example' },
+      { endpoint: 'two', error: 'egress refused a.example' },
+    ]);
+  });
+
   it('routes a discovered model to its endpoint with the deployment name', async () => {
     const { router, b } = setup();
     await router.refresh();
