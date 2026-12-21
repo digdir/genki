@@ -2,8 +2,10 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
@@ -15,6 +17,18 @@ import { fileURLToPath } from 'node:url';
 import { parseNameStatus, scopeOf, type Change, type Scope } from './ci-scope.ts';
 import { npmCommand, pinnedNode, repoRoot } from './setup.ts';
 import { firstVariable, ownTests } from './verify-first.ts';
+import {
+  contentHash,
+  type HashOf,
+  loadedDirVariable,
+  loadsOf,
+  type LoadRecord,
+  readRuns,
+  recordPath,
+  recordRun,
+  skipVariable,
+  testsToSkip,
+} from './verify-loaded.ts';
 
 export interface Step {
   name: string;
@@ -471,6 +485,52 @@ export const diskTestsToRun = (tests: DiskTest[], changed: string[], all: boolea
     )
     .map(({ path }) => path);
 
+// A new file can match a test's import.meta.glob though no file it loaded changed.
+export const testsLeftOut = (
+  record: LoadRecord | undefined,
+  plan: { changedPaths: string[]; addedPaths: string[]; fileReadingTests: string[]; all: boolean },
+  hashOf: HashOf,
+  globs: (path: string) => boolean,
+): string[] => {
+  if (!record || plan.all || runsEveryDiskTest(plan.changedPaths)) return [];
+  const globbing = plan.addedPaths.length
+    ? Object.keys(record.tests).filter((test) => loadsOf(record, test).some(globs))
+    : [];
+  return testsToSkip(
+    record,
+    { changed: plan.changedPaths, keep: [...plan.fileReadingTests, ...globbing] },
+    hashOf,
+  );
+};
+
+const globsFiles = (root: string) => (path: string) => {
+  try {
+    return readFileSync(join(root, path), 'utf8').includes('import.meta.glob');
+  } catch {
+    return false;
+  }
+};
+
+const readRecord = (path: string): LoadRecord | undefined => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as LoadRecord;
+  } catch {
+    return undefined;
+  }
+};
+
+const writeRecord = (path: string, record: LoadRecord) => {
+  mkdirSync(join(path, '..'), { recursive: true });
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(record));
+  renameSync(temporary, path);
+};
+
+const memo = (hashOf: HashOf): HashOf => {
+  const known = new Map<string, string>();
+  return (path) => known.get(path) ?? known.set(path, hashOf(path)).get(path) ?? '';
+};
+
 const withRerun = (rerun: string, step: Step): Step => ({ ...step, rerun });
 
 const npmStep = (name: string, args: string[]): Step => {
@@ -666,6 +726,8 @@ export const verifySteps = ({
 export interface TestReport {
   files: { file: string; errors: string[]; tests?: { name: string; error: string }[] }[];
   unhandled: string[];
+  /** Test files that skipped a test: what they load is only part of what they can load. */
+  skipped?: string[];
 }
 
 const timedOut = /^(Test|Hook) timed out in \d+ms/;
@@ -1104,7 +1166,36 @@ const main = async () => {
     process.env[firstVariable] = ownTests(changedFiles)
       .filter((path) => existsSync(join(root, path)))
       .join('\n');
+    const record = recordPath(root);
+    const hashOf = memo(contentHash(root));
+    const before = readRecord(record);
+    const addedPaths = changes
+      .filter(({ status }) => status === 'A' || status === 'R' || status === 'C')
+      .map(({ path }) => path);
+    const leftOut = testsLeftOut(
+      before,
+      { ...plan, changedPaths, addedPaths, all: Boolean(all) },
+      hashOf,
+      globsFiles(root),
+    );
+    const runDir = mkdtempSync(join(tmpdir(), 'genki-verify-loaded-'));
+    writeFileSync(join(runDir, 'skip.txt'), leftOut.join('\n'));
+    process.env[skipVariable] = join(runDir, 'skip.txt');
+    process.env[loadedDirVariable] = runDir;
+    if (leftOut.length)
+      console.log(
+        `\n${leftOut.length} test file(s) left out: when they last passed, they loaded none of the changed files (CI runs them; delete node_modules/.cache/genki-verify to run them).`,
+      );
     const settled = runTests(report, step, (s, env) => spawnStep(root, s, env));
+    // A run that bailed may have stopped a file part way, so only a passed run renews the record.
+    if ('fail' in settled) {
+      const failed = (readReport(report)?.files ?? []).map(({ file }) => file);
+      writeRecord(record, recordRun(before, [], new Set(failed), hashOf));
+    } else {
+      const partial = new Set(readReport(report)?.skipped ?? []);
+      writeRecord(record, recordRun(before, readRuns(runDir, root), partial, hashOf));
+    }
+    rmSync(runDir, { recursive: true, force: true });
     if ('fail' in settled) {
       console.error(`\ntests: ${settled.fail}`);
       failWith(failureSummary({ step, seconds: elapsed(), report: readReport(report) }));
