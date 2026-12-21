@@ -45,7 +45,6 @@ files:
   - packages/composition/src/block-settings.ts
   - packages/composition/src/catalog-registry.ts
   - packages/composition/src/prices.ts
-  - packages/composition/src/model-adapters.ts
   - packages/composition/src/model-relist.ts
   - packages/composition/src/discovery-retry.ts
   - packages/composition/src/config-store.ts
@@ -216,14 +215,14 @@ edges:
     kind: call
     target: call
     witness:
-      file: packages/composition/src/model-adapters.ts
+      file: packages/composition/src/runtime.ts
       imports: '@genai/providers-anthropic'
   - to: providers-openai
     label: Composes the OpenAI adapter and embeddings
     kind: call
     target: call
     witness:
-      file: packages/composition/src/model-adapters.ts
+      file: packages/composition/src/runtime.ts
       imports: '@genai/providers-openai'
   - to: providers-openapi-tools
     label: Composes the OpenAPI tool source

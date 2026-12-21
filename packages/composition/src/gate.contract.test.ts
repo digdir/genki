@@ -55,7 +55,7 @@ import {
   type OperationFixture,
 } from '@genai/operations/contract';
 import { RerankRouter, type RerankAdapter } from '@genai/port-rerank';
-import { builtInEmbeddingAdapters, builtInModelAdapters } from './model-adapters.js';
+import { builtInEmbeddingAdapters, builtInModelAdapters } from './runtime.js';
 
 const tenant = '999888777';
 const png =
@@ -976,7 +976,7 @@ const mutants: [string, Mutation, string, RegExp?][] = [
     'the consent to media in a request',
     { ctx: (c) => ({ ...c, unmaskedMedia: ['audio/*', 'image/*', 'text/*'] }) },
     consentCheck,
-    /^operation\/|\/(rerank|stream-chat|decide|embed)$/,
+    /^(operation\/.*|.*\/(rerank|stream-chat|decide|embed))$/,
   ],
   [
     'the cap on media in a request',
@@ -1029,7 +1029,7 @@ const mutants: [string, Mutation, string, RegExp?][] = [
     'provenance',
     { ctx: (c) => dropped(c, 'provenance') },
     'records the model it called as provenance',
-    /^(embedding|rerank)\/|\/live-transcription$/,
+    /^((embedding|rerank)\/.*|.*\/live-transcription)$/,
   ],
   [
     'the audit event',

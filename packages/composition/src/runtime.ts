@@ -81,7 +81,6 @@ import {
   SessionChannels,
   type DescriptorRegistry,
 } from '@genai/operations';
-import { builtInEmbeddingAdapters, builtInModelAdapters } from './model-adapters.js';
 import { liveDescriptors } from './operation-descriptors.js';
 import {
   migratedCatalog,
@@ -116,6 +115,7 @@ import {
   type ToolSource,
 } from '@genai/port-tools';
 import { A2aToolSource } from '@genai/providers-a2a-client';
+import { anthropicMessages } from '@genai/providers-anthropic';
 import {
   ConnectionToolSources,
   EgressGuard,
@@ -124,7 +124,12 @@ import {
   type ConnectionRegistry,
   type EgressOptions,
 } from '@genai/providers-mcp-client';
-import { azureDeployments, openAiModels } from '@genai/providers-openai';
+import {
+  azureDeployments,
+  openAiChat,
+  openAiEmbeddings,
+  openAiModels,
+} from '@genai/providers-openai';
 import { OpenApiToolSource } from '@genai/providers-openapi-tools';
 import { pgvectorEngine, privateSpaceReads, type KnowledgePools } from '@genai/providers-pgvector';
 import {
@@ -468,6 +473,10 @@ export const liveServiceReferences = async (
       .map((c) => c.capability.config),
   );
 };
+
+/** The adapters every runtime has; `gate@1` needs a lane for each kind they implement. */
+export const builtInModelAdapters = [openAiChat, anthropicMessages];
+export const builtInEmbeddingAdapters = [openAiEmbeddings];
 
 export const createRuntime = async (input: RuntimeInput) => {
   const { platformTenant, vault } = input;
