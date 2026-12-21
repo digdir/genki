@@ -59,6 +59,21 @@ export const kudosSourceOf = (form: KudosForm, stored?: KudosSource): KudosSourc
   };
 };
 
+/** What the owner changed, on top of the slice as stored now, which another save may have widened. */
+export const editedKudos = (
+  form: KudosForm,
+  saved: KudosForm,
+  stored: KudosSource,
+): KudosSource => {
+  const same = kudosFields.filter(
+    (field) => JSON.stringify(form[field]) === JSON.stringify(saved[field]),
+  );
+  if (same.length === kudosFields.length) return stored;
+  const now = kudosFormOf(stored);
+  const kept = Object.fromEntries(same.map((field) => [field, now[field]]));
+  return kudosSourceOf({ ...form, ...kept }, stored);
+};
+
 /** The form's own start date would leave older named documents out, so it goes while any are named. */
 export const withDocuments = (form: KudosForm, documents: string): KudosForm => ({
   ...form,

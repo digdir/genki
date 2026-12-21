@@ -474,4 +474,56 @@ describe('the Kudos slice form', () => {
     await openNew(fetch);
     expect(screen.getByRole('checkbox', { name: 'Områdegjennomgang' })).toBeTruthy();
   });
+
+  it('a change made elsewhere since the form opened is kept in every field the owner did not touch', async () => {
+    let changed = false;
+    const writes = await openSaved(
+      { kind: 'kudos', types: ['Evaluering'], since: '2020-03-15' },
+      (url, method) =>
+        changed && method === 'GET' && url.endsWith('/pipelines')
+          ? Response.json({
+              data: [
+                {
+                  id: 'kudos',
+                  version: 2,
+                  spec: {
+                    name: 'Evalueringer',
+                    source: { kind: 'kudos', types: ['Evaluering'], since: '2018-01-01' },
+                    schedule: 'daily',
+                  },
+                },
+              ],
+            })
+          : undefined,
+    );
+    changed = true;
+    fireEvent.click(screen.getByRole('checkbox', { name: 'NOU' }));
+    save();
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+    expect(writes.find((c) => c.url.includes('/pipelines/'))?.body).toMatchObject({
+      source: { types: ['Evaluering', 'NOU'], since: '2018-01-01' },
+      schedule: 'daily',
+    });
+  });
+
+  it('a date completed after Enter is no longer called half typed when the API then refuses the slice', async () => {
+    const { fetch } = recorded({}, (url, method) =>
+      method === 'POST' && url.endsWith('/pipelines')
+        ? refusal([{ path: 'spec.source.documents.0', message: invalidUuid }])
+        : undefined,
+    );
+    await openNew(fetch);
+    type(/^Dokumenter/, 'ikke-en-uuid');
+    halfType(/^Sluttdato/);
+    create();
+    expect((await screen.findAllByText('Skriv hele datoen, eller tøm feltet.')).length).toBe(2);
+    Object.defineProperty(screen.getByLabelText(/^Sluttdato/), 'validity', {
+      value: { badInput: false },
+      configurable: true,
+    });
+    type(/^Sluttdato/, '2023-12-31');
+    create();
+    expect((await screen.findAllByText(new RegExp(invalidUuid))).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Skriv hele datoen, eller tøm feltet.')).toBeNull();
+  });
 });

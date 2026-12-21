@@ -604,9 +604,9 @@ export const LiveNewDataset = ({
   const submit = () => {
     if (busy) return;
     const typed = { ...f, submitted: true, kudos: withHalfTyped(f.kudos, 'felt-kudos') };
-    if (!f.submitted) set({ submitted: true });
+    set({ submitted: true, kudos: typed.kudos });
     if (Object.keys(errorsFor(t, typed, takenNames, limits)).length) {
-      set({ tried: true, submitted: true, kudos: typed.kudos });
+      set({ tried: true });
       setTimeout(() => summaryRef.current?.focus(), 30);
       return;
     }

@@ -38,9 +38,9 @@ import { useT, type PlainKey } from '../../i18n';
 import { facetLabel } from './Content';
 import { KudosSlice, useKudosSchema } from './KudosSlice';
 import {
+  editedKudos,
   kudosFormOf,
   kudosRefusal,
-  kudosSourceOf,
   refusalWords,
   withHalfTyped,
   withoutProblem,
@@ -167,9 +167,7 @@ const sourceFrom = (
     : current.kind === 'website'
       ? websiteSourceFrom(form, current)
       : current.kind === 'kudos'
-        ? JSON.stringify(form.kudos) === JSON.stringify(saved.kudos)
-          ? current
-          : kudosSourceOf(form.kudos, current)
+        ? editedKudos(form.kudos, saved.kudos, current)
         : current;
 
 /** The settings the pipeline holds, saved before the dataset's own. */
@@ -427,13 +425,13 @@ export const SourceSettings = ({
         const spec = {
           ...stored.spec,
           name: form.name.trim(),
-          // Unedited parts go back as stored now, not as they were when the form opened.
+          // Kudos fields and a column mapping left alone go back as stored now.
           source: sourceFrom(
             form,
             saved,
             stored.spec.source.kind === source.kind ? stored.spec.source : source,
           ),
-          schedule: form.schedule,
+          ...(form.schedule !== saved.schedule ? { schedule: form.schedule } : {}),
           ...(pausable && form.enabled !== saved.enabled ? { enabled: form.enabled } : {}),
         };
         if (JSON.stringify(spec) !== JSON.stringify(stored.spec))
