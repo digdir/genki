@@ -18,6 +18,7 @@ export interface Finding {
   lines?: number;
   length?: number;
   changed?: boolean;
+  dash?: true;
 }
 
 export const lineLimit = 120;
@@ -38,6 +39,26 @@ const extensionOf = (path: string) => /\.([^./]+)$/.exec(path)?.[1] ?? '';
 const isBicep = (path: string) => ['bicep', 'bicepparam'].includes(extensionOf(path));
 
 export const checksFile = (path: string) => extensionOf(path) in scriptKinds || isBicep(path);
+
+const copyPath =
+  /^(docs\/|packages\/i18n\/|(apps|packages)\/[^/]+\/src\/i18n\/)|(-text|(^|\/)schema-labels)\.ts$/;
+
+export const checksCopy = (path: string) => copyPath.test(path) && !/\.test\.[^/]+$/.test(path);
+
+const emDash = '\u2014';
+
+export const dashFindings = (path: string, source: string, added: Set<number>): Finding[] =>
+  checksCopy(path)
+    ? source
+        .split('\n')
+        .flatMap((text, index) =>
+          added.has(index + 1) && text.includes(emDash)
+            ? [{ path, line: index + 1, dash: true as const }]
+            : [],
+        )
+    : [];
+
+const scanned = (path: string) => checksFile(path) || checksCopy(path);
 
 const lineStarts = (source: string) => {
   const starts = [0];
@@ -213,10 +234,12 @@ export const commentFindings = (path: string, source: string, added: Set<number>
   return findings;
 };
 
-export const findingMessage = ({ path, line, lines, length, changed }: Finding) =>
-  lines
-    ? `${path}:${line} ${changed ? 'changes' : 'adds'} a ${lines}-line comment; keep it to one short line (REVIEW.md)`
-    : `${path}:${line} adds a ${length}-character comment line; keep it to one short line of at most ${lineLimit} characters (REVIEW.md)`;
+export const findingMessage = ({ path, line, lines, length, changed, dash }: Finding) =>
+  dash
+    ? `${path}:${line} adds an em-dash (U+2014); use a colon, a comma or a full stop (REVIEW.md)`
+    : lines
+      ? `${path}:${line} ${changed ? 'changes' : 'adds'} a ${lines}-line comment; keep it to one short line (REVIEW.md)`
+      : `${path}:${line} adds a ${length}-character comment line; keep it to one short line of at most ${lineLimit} characters (REVIEW.md)`;
 
 export const addedLines = (diff: string): Map<string, Set<number>> => {
   const added = new Map<string, Set<number>>();
@@ -283,18 +306,18 @@ export const scanChange = (root: string, base: string, head?: string): Finding[]
   const added = addedLines(git(root, [...diffArgs, ...(head ? [head] : []), '--', ':/']));
   if (!head)
     for (const path of untracked(root)) {
-      if (!checksFile(path) || !regularFile(join(root, path))) continue;
+      if (!scanned(path) || !regularFile(join(root, path))) continue;
       const count = readFileSync(join(root, path), 'utf8').split('\n').length;
       added.set(path, new Set(Array.from({ length: count }, (_, i) => i + 1)));
     }
   return [...added]
-    .filter(([path]) => checksFile(path))
+    .filter(([path]) => scanned(path))
     .flatMap(([path, lines]) => {
       if (!head && !regularFile(join(root, path))) return [];
       const source = head
         ? git(root, ['show', `${head}:${path}`])
         : readFileSync(join(root, path), 'utf8');
-      return commentFindings(path, source, lines);
+      return [...commentFindings(path, source, lines), ...dashFindings(path, source, lines)];
     });
 };
 
@@ -305,7 +328,7 @@ const main = () => {
   const findings = scanChange(root, base, args[1]);
   for (const finding of findings) console.error(findingMessage(finding));
   if (findings.length) process.exit(1);
-  console.log('comments: every comment the change adds is one short line');
+  console.log('comments: every comment the change adds is one short line, with no em-dash in copy');
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

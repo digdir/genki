@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   addedLines,
   bicepComments,
+  checksCopy,
   commentFindings,
+  dashFindings,
   findingMessage,
   lineLimit,
   scanChange,
@@ -225,6 +227,49 @@ describe('comments a change adds', () => {
   });
 });
 
+const dash = '\u2014';
+
+describe('em-dashes a change adds to copy and docs', () => {
+  it('fails when a change adds an em-dash to a doc or an i18n catalogue', () => {
+    const source = lines('# Title', `Plain text ${dash} with a dash.`);
+    expect(dashFindings('docs/guide.md', source, all(source))).toEqual([
+      { path: 'docs/guide.md', line: 2, dash: true },
+    ]);
+    const catalogue = lines(`export const nb = { title: 'Kilder ${dash} alle' };`);
+    for (const path of [
+      'packages/i18n/src/nb.ts',
+      'apps/portal/src/i18n/nb.ts',
+      'packages/ui-blocks/src/i18n/en.ts',
+      'apps/portal/src/components/model-text.ts',
+      'packages/definitions/src/schema-labels.ts',
+    ])
+      expect(dashFindings(path, catalogue, all(catalogue))).toHaveLength(1);
+  });
+
+  it('passes the same copy written with a colon instead of an em-dash', () => {
+    const source = lines('# Title', 'Plain text: with a colon, and an en-dash \u2013 too.');
+    expect(dashFindings('docs/guide.md', source, all(source))).toEqual([]);
+  });
+
+  it('ignores em-dashes already on main', () => {
+    const source = lines(`Old ${dash} line`, 'New line');
+    expect(dashFindings('docs/guide.md', source, only(2))).toEqual([]);
+  });
+
+  it('ignores em-dashes in code, tests and files outside docs and the catalogues', () => {
+    const source = lines(`export const a = '${dash}';`);
+    for (const path of [
+      'apps/api/src/routes.ts',
+      'apps/portal/src/i18n/nb.test.ts',
+      'packages/eval/testsets/a.yaml',
+      'README.md',
+    ]) {
+      expect(checksCopy(path)).toBe(false);
+      expect(dashFindings(path, source, all(source))).toEqual([]);
+    }
+  });
+});
+
 describe('Bicep comments', () => {
   it('fails when a change adds a two-line Bicep comment', () => {
     const source = lines('// one', '// two', "param a string = 'x'");
@@ -301,6 +346,9 @@ describe('the error', () => {
     expect(findingMessage({ path: 'a.ts', line: 5, lines: 6, changed: true })).toBe(
       'a.ts:5 changes a 6-line comment; keep it to one short line (REVIEW.md)',
     );
+    expect(findingMessage({ path: 'docs/a.md', line: 7, dash: true })).toBe(
+      'docs/a.md:7 adds an em-dash (U+2014); use a colon, a comma or a full stop (REVIEW.md)',
+    );
     expect(findingMessage({ path: 'infra/main.bicep', line: 3, length: 160 })).toBe(
       `infra/main.bicep:3 adds a 160-character comment line; keep it to one short line of at most ${lineLimit} characters (REVIEW.md)`,
     );
@@ -344,8 +392,11 @@ describe('a change in a repository', () => {
       ),
     );
     writeFileSync(join(root, 'untracked.ts'), lines('// x', '// y', '// z'));
+    mkdirSync(join(root, 'docs'));
+    writeFileSync(join(root, 'docs', 'new.md'), lines('# New', `A ${dash} B`));
     expect(scanChange(root, base).map(findingMessage).sort()).toEqual([
       'committed.ts:1 adds a 2-line comment; keep it to one short line (REVIEW.md)',
+      'docs/new.md:2 adds an em-dash (U+2014); use a colon, a comma or a full stop (REVIEW.md)',
       'old.ts:4 adds a 3-line comment; keep it to one short line (REVIEW.md)',
       'untracked.ts:1 adds a 3-line comment; keep it to one short line (REVIEW.md)',
     ]);

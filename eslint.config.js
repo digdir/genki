@@ -102,6 +102,19 @@ const restrictedSyntax = builtinRules.get('no-restricted-syntax');
 const boundaries = {
   rules: Object.fromEntries(boundaryRules.map((rule) => [rule.name, restrictedSyntax])),
 };
+const checks = { rules: { 'replace-every-escape': restrictedSyntax } };
+
+const escapes = `[*?\\\\'"\`<>&]`;
+const replaceFirst = "CallExpression[callee.property.name='replace']";
+export const replaceEveryEscape = {
+  selector: [
+    `${replaceFirst}[arguments.0.value=/^${escapes}$/]`,
+    `${replaceFirst} > TemplateLiteral.arguments:first-child[expressions.length=0][quasis.0.value.cooked=/^${escapes}$/]`,
+    `${replaceFirst}[arguments.0.regex.pattern=/^\\\\?${escapes}$/][arguments.0.regex.flags!=/g/]`,
+  ].join(', '),
+  message:
+    'replace with one string or a regex without /g changes only the first match; use replaceAll or a /g regex (#1669)',
+};
 
 const boundaryBlocks = boundaryRules.flatMap((rule) =>
   rule.scope.flatMap((scope) => {
@@ -126,7 +139,8 @@ export default tseslint.config(
   { ignores: ['**/dist/**', '**/node_modules/**', 'coverage/**'] },
   js.configs.recommended,
   ...tseslint.configs.strict,
-  { plugins: { boundaries } },
+  { plugins: { boundaries, checks } },
+  { rules: { 'checks/replace-every-escape': ['error', replaceEveryEscape] } },
   {
     files: ['**/*.cjs'],
     languageOptions: {
