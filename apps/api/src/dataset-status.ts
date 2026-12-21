@@ -11,6 +11,7 @@ export type DatasetSource =
   | 'folder'
   | 'database'
   | 'parquet'
+  | 'jsonl'
   | 'episerver'
   | 'cellar'
   | 'stortinget'

@@ -1358,6 +1358,16 @@
                 are not tried. The log names the host, the status and Cloudflare's
                 <code>cf-mitigated</code> header, never the page (#1307).
               </li>
+              <li>
+                Open datasets are often published as JSON Lines, one object per line, as ki.norge.no
+                plans to with <code>ki-tiltak.jsonl</code>. A <code>jsonl</code> pipeline maps the
+                keys as a Parquet one maps columns, so each line is one source with its own link,
+                and a filter on an agency or topic matches each value of a list. One bad line fails
+                the whole file by its number and never quotes the line, and the file is checked
+                before any line is stored, so a bad file writes nothing. A failed download names
+                only why, not the URL: the example URL answered 404 on 21 December, and the run
+                fails with <code>could not be fetched (http_404)</code> (#1742).
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
@@ -1369,6 +1379,10 @@
                 footnote names the document, not that excerpt?
               </li>
               <li>Should less relevant sources be hidden by default?</li>
+              <li>
+                A JSONL key is mapped only when it is a plain name, as a Parquet column is: a key
+                with a space or æ, ø or å cannot be mapped yet. Should it be (#1742)?
+              </li>
               <li>
                 A closed excerpt that starts with a table shows the first two lines of the table,
                 its right side cut. Should a closed preview show the table at all, or only the words

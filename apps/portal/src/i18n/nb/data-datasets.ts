@@ -61,6 +61,7 @@ export const datasets = defineNamespace({
   parquetSkipNoText: 'Ingen tekst, hoppes over',
   parquetColumnsTitle: 'Kolonner',
   parquetColumnsLoading: 'Henter feltene',
+  sourceJsonl: 'JSON Lines',
   sourceCellar: 'EU-rettsakter fra CELLAR',
   sourceStortinget: 'Stortingets innstillinger og skriftlige spørsmål',
   sourceNone: 'Ingen kilde ennå',

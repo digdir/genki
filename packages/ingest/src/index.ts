@@ -29,6 +29,7 @@ export * from './phrases.js';
 export * from './parquet.js';
 export * from './parquet-files.js';
 export * from './parquet-labels.js';
+export * from './jsonl.js';
 export * from './pipeline.js';
 export * from './pipeline-sources.js';
 export * from './prompts.js';

@@ -273,8 +273,40 @@
       --genai-document-view-passage-current-background,
       var(--ds-color-accent-surface-tinted)
     );
-    box-shadow: inset var(--genai-document-view-passage-current-marker-width, var(--ds-size-1)) 0 0
-      0 var(--genai-document-view-passage-current-marker-color, var(--ds-color-accent-base-default));
+    /* ds-ok: an inset band and ring, not elevation; it shows where tints sit close, as in dark mode. */
+    box-shadow:
+      inset var(--genai-document-view-passage-current-marker-width, var(--ds-size-1)) 0 0 0
+        var(--genai-document-view-passage-current-marker-color, var(--ds-color-accent-base-default)),
+      inset 0 0 0
+        var(--genai-document-view-passage-current-border-width, var(--ds-border-width-default))
+        var(
+          --genai-document-view-passage-current-border-color,
+          var(--ds-color-accent-border-strong)
+        );
+  }
+  /* «Valgt utdrag»: the mark in words. */
+  .uib-document-view-selected {
+    font-weight: var(--genai-document-view-selected-font-weight, var(--ds-font-weight-medium));
+    color: var(--genai-document-view-selected-color, var(--ds-color-accent-text-default));
+  }
+  /* The words the footnote rests on: a stronger tint and an underline, so not colour alone. */
+  .uib-document-view-cited {
+    padding: var(--genai-document-view-cited-padding-block, 0.0625rem)
+      var(--genai-document-view-cited-padding-inline, 0.125rem);
+    background: var(--genai-document-view-cited-background, var(--ds-color-accent-surface-active));
+    color: var(--genai-document-view-cited-color, var(--ds-color-accent-text-default));
+    border-radius: var(--genai-document-view-cited-border-radius, var(--ds-border-radius-sm));
+    text-decoration-line: underline;
+    text-decoration-color: var(
+      --genai-document-view-cited-underline-color,
+      var(--ds-color-accent-border-strong)
+    );
+    text-decoration-thickness: var(
+      --genai-document-view-cited-underline-width,
+      var(--ds-border-width-focus)
+    );
+    text-underline-offset: var(--genai-document-view-cited-underline-offset, 0.2em);
+    box-decoration-break: clone;
   }
 
   /* The whole document in the browser's own viewer, as tall as the view has room for. */

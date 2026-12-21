@@ -595,6 +595,26 @@ describe('upload source', () => {
     expect(docs.map((d) => d.path)).toEqual(['veileder.md']);
   });
 
+  it('leaves an uploaded .jsonl out of the upload source: it is a table for a jsonl pipeline', async () => {
+    const blobs = new InMemoryBlobStore();
+    await blobs.put(
+      { tenant, path: `${prefix}veileder.md` },
+      encoder.encode('# Veileder\n\nSlik søker du.'),
+      'text/markdown',
+    );
+    await blobs.put(
+      { tenant, path: `${prefix}ki-tiltak.jsonl` },
+      encoder.encode('{"id":"t1"}\n'),
+      'application/jsonl',
+    );
+
+    const { docs, result } = await ingest(uploadSource({ blobs, tenant, prefix }));
+
+    expect(result.stored).toBe(1);
+    expect(result.skippedDocuments ?? []).toEqual([]);
+    expect(docs.map((d) => d.path)).toEqual(['veileder.md']);
+  });
+
   it('a re-upload updates the same document and a removed file is gone after the next run', async () => {
     const engine = memoryEngine({ vectors: false });
     const dataset = { id: 'veiledning', filters: {}, options: {} };

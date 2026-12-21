@@ -62,6 +62,7 @@ import { stopPostgres } from '@genai/providers-postgres/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { knowledgeWork } from './knowledge-handlers.js';
+import { givingWayWhileStarting } from './starting-give-way.js';
 import { runProgress, type RunProgress } from './run-progress.js';
 
 const ORG = '991825827';
@@ -191,6 +192,8 @@ const scenario = async (
     inexact?: { now: boolean };
     /** Called as the listing gives each document. */
     onListed?: () => Promise<void>;
+    /** While it holds, the worker is still starting: its catalog is not read yet (issue 583). */
+    starting?: { now: boolean };
   } = {},
 ) => {
   datasets += 1;
@@ -217,6 +220,11 @@ const scenario = async (
   const sentTo: { queue: string; data: Record<string, string>; startAfter?: Date }[] = [];
   const sentAgain: { queue: string; data: Record<string, string>; startAfter: Date }[] = [];
   const failing = { load: false };
+  // As main.ts's runtimeFor: the catalog cannot be read while the worker starts.
+  const stillStarting = () => {
+    if (extra.starting?.now)
+      throw new Error('the worker is still starting, so it cannot read the catalog yet');
+  };
   const records = knowledgeRecordsOf(writer());
   const work = knowledgeWork({
     records: {
@@ -252,11 +260,16 @@ const scenario = async (
     },
     runs: runRecords,
     pipeline: async () => spec,
-    dataset: (id) => (id === dataset.id ? dataset : undefined),
-    switchDataset: async (run) =>
-      run.dataset === dataset.id && run.engineSwitch === 'docs:1' && extra.switched
+    dataset: (id) => {
+      stillStarting();
+      return id === dataset.id ? dataset : undefined;
+    },
+    switchDataset: async (run) => {
+      stillStarting();
+      return run.dataset === dataset.id && run.engineSwitch === 'docs:1' && extra.switched
         ? { ...dataset, ...extra.switched }
-        : undefined,
+        : undefined;
+    },
     switchChunking: async (run) =>
       run.dataset === dataset.id && run.engineSwitch === 'docs:1'
         ? extra.switchChunking
@@ -1046,6 +1059,64 @@ describe('knowledge.ingest and knowledge.index', () => {
     });
     expect((await docsIn(target)).map((d) => d.title)).toEqual(['B']);
     expect(switched.sent.slice(before).every((d) => d.generation === target)).toBe(true);
+  }, 60_000);
+});
+
+describe('a worker still starting', () => {
+  it('a knowledge job taken while the worker is still starting is tried again, not dead-lettered', async () => {
+    const starting = { now: false };
+    const now = new Date('2026-11-15T06:57:32Z');
+    const s = await scenario({}, undefined, {
+      starting,
+      unprepared: true,
+      switched: { embedding: { model: 'fake/embed', dimensions: 3 }, options: {} },
+      heavy: { threshold: 100_000, window: '01:00-06:00', now },
+    });
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    const target = `g-20261115-s${String(datasets).padStart(5, '0')}`;
+    const run = await startRun(s.dataset.id, { generation: target, engineSwitch: 'docs:1' });
+    await handler(
+      s.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    const data = s.sent[0] as Record<string, string>;
+    const sentAgain: { queue: string; key?: string; startAfter: Date }[] = [];
+    const work = [...s.work.knowledge, ...s.work.heavy].map((entry) =>
+      givingWayWhileStarting(entry, {
+        starting: () => starting.now,
+        queue: {
+          sendAgain: async (queue, _job, options) =>
+            void sentAgain.push({
+              queue: queue.name,
+              ...(options.key === undefined ? {} : { key: options.key }),
+              startAfter: options.startAfter,
+            }),
+        },
+        now: () => now,
+      }),
+    );
+    starting.now = true;
+    // Unwrapped, the job reads the catalog and fails, using a retry, as on 15 November.
+    await expect(
+      handler(s.work.knowledge, knowledgeIndexQueue.name)(job(knowledgeIndexQueue.name, data)),
+    ).rejects.toThrow(/still starting/);
+    for (const queue of [knowledgeIndexQueue, knowledgeFillQueue])
+      await expect(
+        handler(work, queue.name)({ ...job(queue.name, data), key: `${target}#${data.record}` }),
+      ).resolves.toBeUndefined();
+    expect(sentAgain).toEqual(
+      [knowledgeIndexQueue, knowledgeFillQueue].map((queue) => ({
+        queue: queue.name,
+        key: `${target}#${data.record}`,
+        startAfter: new Date(now.getTime() + 30_000),
+      })),
+    );
+    expect(await docsIn(target)).toHaveLength(0);
+    expect(await reportOf(run)).toMatchObject({ failed: [] });
+
+    starting.now = false;
+    await handler(work, knowledgeIndexQueue.name)(job(knowledgeIndexQueue.name, data));
+    expect(await docsIn(target)).toHaveLength(1);
   }, 60_000);
 });
 

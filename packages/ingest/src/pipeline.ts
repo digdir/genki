@@ -60,7 +60,7 @@ export interface SourceDocument {
 }
 
 export interface IngestSource {
-  kind: 'kudos' | 'website' | 'folder' | 'upload' | 'database' | 'episerver' | 'parquet';
+  kind: 'kudos' | 'website' | 'folder' | 'upload' | 'database' | 'episerver' | 'parquet' | 'jsonl';
   phraseRows: 'legacy' | 'pipeline';
   documents(): AsyncIterable<SourceDocument>;
   skipped?: SkippedDocument[];

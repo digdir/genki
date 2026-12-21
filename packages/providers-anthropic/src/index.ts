@@ -1,5 +1,7 @@
 import {
   authenticatedFetch,
+  billedFailure,
+  byKind,
   errorFromStatus,
   ModelError,
   ProviderAbortError,
@@ -10,6 +12,8 @@ import {
   rejectedParameter,
   shape,
   sseJson,
+  unknownFields,
+  type KnownFields,
   type ProviderCall,
   type ChatChunk,
   type ChatMessage,
@@ -208,6 +212,81 @@ const cached = (u: {
   ...(u.cache_creation_input_tokens ? { cacheWriteTokens: u.cache_creation_input_tokens } : {}),
 });
 
+const usageOf = (u: Message['usage']): ChatResult['usage'] => ({
+  inputTokens: inputTokens(u),
+  outputTokens: u.output_tokens,
+  ...cached(u),
+  requests: 1,
+});
+
+/** The tokens an answer says were billed, read before anything else in it can fail. */
+const billedTokens = (u: Partial<Message['usage']> | undefined) =>
+  typeof u?.input_tokens === 'number' && typeof u.output_tokens === 'number'
+    ? usageOf(u as Message['usage'])
+    : undefined;
+
+/** The content blocks the adapter reads, with their documented fields; a block of another kind counts as one. */
+const blockFields: KnownFields = byKind('type', {
+  text: { text: true, citations: true },
+  thinking: { thinking: true, signature: true },
+  redacted_thinking: { data: true },
+  tool_use: { id: true, name: true, input: true, caller: true, toolset_name: true },
+});
+
+const usageFields = {
+  input_tokens: true,
+  output_tokens: true,
+  cache_creation_input_tokens: true,
+  cache_read_input_tokens: true,
+  output_tokens_details: true,
+  server_tool_use: true,
+} as const;
+
+/** A message's documented fields; the others are counted as dropped, as a descriptor counts them. */
+const messageFields: KnownFields = {
+  id: true,
+  type: true,
+  role: true,
+  model: true,
+  content: [blockFields],
+  stop_reason: true,
+  stop_sequence: true,
+  stop_details: true,
+  container: true,
+  diagnostics: true,
+  usage: {
+    ...usageFields,
+    cache_creation: true,
+    inference_geo: true,
+    service_tier: true,
+    speed: true,
+  },
+};
+
+/** Stream events of a known type, with their documented fields; `ping` and `error` are not counted. */
+const eventFields: Record<string, KnownFields> = {
+  message_start: { type: true, message: messageFields },
+  content_block_start: { type: true, index: true, content_block: blockFields },
+  content_block_delta: {
+    type: true,
+    index: true,
+    delta: byKind('type', {
+      text_delta: { text: true },
+      input_json_delta: { partial_json: true },
+      citations_delta: { citation: true },
+      thinking_delta: { thinking: true },
+      signature_delta: { signature: true },
+    }),
+  },
+  content_block_stop: { type: true, index: true },
+  message_delta: {
+    type: true,
+    delta: { stop_reason: true, stop_sequence: true, stop_details: true, container: true },
+    usage: usageFields,
+  },
+  message_stop: { type: true },
+};
+
 const hasThinking = (blocks: { type: string }[]) =>
   blocks.some((b) => b.type === 'thinking' || b.type === 'redacted_thinking');
 
@@ -315,25 +394,24 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
 
     return {
       chat: async (model, request, signal): Promise<ChatResult> => {
+        let billed: ChatResult['usage'] | undefined;
         try {
           const { response: message, dropped } = await create(model, request, (body) =>
             providerJson(call({ ...body, stream: false }, signal)).then((raw) => raw as Message),
           );
+          billed = billedTokens(message?.usage);
+          const left = unknownFields(message, messageFields);
           return {
             ...fromContent(message.content),
             finishReason: (message.stop_reason && finishReasons[message.stop_reason]) || 'other',
             ...stopDetailOf(message.stop_details),
-            usage: {
-              inputTokens: inputTokens(message.usage),
-              outputTokens: message.usage.output_tokens,
-              ...cached(message.usage),
-              requests: 1,
-            },
+            usage: usageOf(message.usage),
             servedModel: message.model,
             ...(dropped.length ? { droppedParameters: dropped } : {}),
+            ...(left ? { dropped: left } : {}),
           };
         } catch (error) {
-          throw toModelError(error, signal);
+          throw billedFailure(toModelError(error, signal), billed);
         }
       },
 
@@ -344,6 +422,8 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
         let stopDetail: ReturnType<typeof stopDetailOf> = {};
         const usage: ChatResult['usage'] = { inputTokens: 0, outputTokens: 0, requests: 1 };
         const dropped: TunableParameter[] = [];
+        let left = 0;
+        let billed = false;
         try {
           const opened = await create(model, request, (body) =>
             providerStream(call({ ...body, stream: true }, signal)),
@@ -351,11 +431,16 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
           dropped.push(...opened.dropped);
           for await (const raw of sseJson(opened.response, 'anthropic')) {
             const event = raw as MessageStreamEvent;
+            const fields = Object.hasOwn(eventFields, event.type)
+              ? eventFields[event.type]
+              : undefined;
+            if (fields) left += unknownFields(event, fields);
             if (event.type === 'message_start') {
               served = event.message.model || served;
               usage.inputTokens = inputTokens(event.message.usage);
               usage.outputTokens = event.message.usage.output_tokens;
               Object.assign(usage, cached(event.message.usage));
+              billed = true;
             } else if (event.type === 'content_block_start') {
               const b = event.content_block;
               if (b.type === 'text') blocks.set(event.index, { type: 'text', text: '' });
@@ -385,7 +470,7 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
             }
           }
         } catch (error) {
-          throw toModelError(error, signal);
+          throw billedFailure(toModelError(error, signal), billed ? usage : undefined);
         }
         const ordered = [...blocks.entries()].sort(([a], [b]) => a - b).map(([, b]) => b);
         const toolCalls: ToolCall[] = ordered.flatMap((b) =>
@@ -403,6 +488,7 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
             usage,
             servedModel: served,
             ...(dropped.length ? { droppedParameters: dropped } : {}),
+            ...(left ? { dropped: left } : {}),
             ...(hasThinking(ordered) ? { continuation: ordered.map(toBlock) } : {}),
           },
         };

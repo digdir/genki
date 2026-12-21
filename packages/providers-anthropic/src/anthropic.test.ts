@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { envSecrets } from '@genai/kernel';
+import { envSecrets, type GateRecord } from '@genai/kernel';
 import { ModelRouter, type ChatChunk, type ModelPort } from '@genai/port-model';
 import { fakeHttp, testContext, type FakeReply, type FakeServer } from '@genai/port-model/testing';
 import { azureDeployments, openAiChat } from '@genai/providers-openai';
@@ -921,4 +921,217 @@ describe.skipIf(!live)('live anthropic-messages on Azure AI Foundry', () => {
     expect(result.content.toLowerCase()).toContain('oslo');
     expect(result.usage.inputTokens).toBeGreaterThan(0);
   }, 60_000);
+});
+
+describe('what an Anthropic answer leaves out, and what it billed', () => {
+  const frame = (data: Record<string, unknown>) => ({ event: data.type as string, data });
+  const ask = { messages: [{ role: 'user' as const, content: 'hei' }] };
+  const audited = () => {
+    const { ctx, metered } = testContext();
+    const audit: GateRecord[] = [];
+    return { ctx: { ...ctx, audit: async (r: GateRecord) => void audit.push(r) }, metered, audit };
+  };
+  const drain = async (stream: AsyncIterable<ChatChunk>) => {
+    const chunks: ChatChunk[] = [];
+    for await (const c of stream) chunks.push(c);
+    return chunks;
+  };
+
+  it('a message counts the fields it leaves out, by the kind of each content block', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      json: {
+        ...message([{ type: 'text', text: 'Hei', extra: 1 }, { type: 'novel_block' }]),
+        surprise: true,
+      },
+    }));
+    const { ctx, audit } = audited();
+    await open(router(url), ctx).chat(ask);
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 3 }]);
+  });
+
+  it('a message with every documented field counts none', async () => {
+    const answer = message([
+      { type: 'text', text: 'Hei', citations: null },
+      { type: 'thinking', thinking: 'Tenker.', signature: 'sig' },
+      { type: 'redacted_thinking', data: 'x' },
+      {
+        type: 'tool_use',
+        id: 'toolu_1',
+        name: 'search',
+        input: {},
+        caller: { type: 'direct' },
+        toolset_name: null,
+      },
+    ]);
+    const { url } = await fake(() => ({
+      status: 200,
+      json: {
+        ...answer,
+        container: null,
+        diagnostics: null,
+        stop_details: null,
+        usage: {
+          ...answer.usage,
+          cache_creation: null,
+          inference_geo: null,
+          output_tokens_details: null,
+          server_tool_use: null,
+          service_tier: 'standard',
+          speed: null,
+        },
+      },
+    }));
+    const { ctx, audit } = audited();
+    await open(router(url), ctx).chat(ask);
+    expect(audit[0]).not.toHaveProperty('dropped');
+  });
+
+  it('a streamed message counts the fields its events leave out', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        frame({
+          type: 'message_start',
+          message: { ...message([], null as unknown as string), surprise: 1 },
+        }),
+        frame({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
+        frame({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: 'Hei', extra: 1 },
+        }),
+        frame({ type: 'content_block_stop', index: 0 }),
+        frame({
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn', stop_sequence: null, stop_details: null },
+          usage: { output_tokens: 3 },
+        }),
+        frame({ type: 'message_stop' }),
+      ],
+    }));
+    const { ctx, audit } = audited();
+    const chunks = await drain(open(router(url), ctx).chatStream(ask));
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 2 }]);
+    expect((chunks.at(-1) as { result: object }).result).not.toHaveProperty('dropped');
+  });
+
+  it('a block the adapter does not read, such as a server tool, counts as one dropped field', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      json: message([
+        { type: 'text', text: 'Hei' },
+        { type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: {} },
+        { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [] },
+      ]),
+    }));
+    const { ctx, audit } = audited();
+    await open(router(url), ctx).chat(ask);
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 2 }]);
+  });
+
+  it('a streamed message with every documented field of its events counts none', async () => {
+    const delta = (index: number, d: Record<string, unknown>) =>
+      frame({ type: 'content_block_delta', index, delta: d });
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        frame({
+          type: 'message_start',
+          message: { ...message([], null as unknown as string), stop_details: null },
+        }),
+        frame({
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'thinking', thinking: '', signature: '' },
+        }),
+        delta(0, { type: 'thinking_delta', thinking: 'Tenker.' }),
+        delta(0, { type: 'signature_delta', signature: 'sig' }),
+        frame({ type: 'content_block_stop', index: 0 }),
+        frame({
+          type: 'content_block_start',
+          index: 1,
+          content_block: { type: 'text', text: '', citations: null },
+        }),
+        delta(1, { type: 'text_delta', text: 'Hei' }),
+        delta(1, { type: 'citations_delta', citation: {} }),
+        frame({ type: 'content_block_stop', index: 1 }),
+        frame({
+          type: 'content_block_start',
+          index: 2,
+          content_block: {
+            type: 'tool_use',
+            id: 'toolu_1',
+            name: 'search',
+            input: {},
+            caller: null,
+          },
+        }),
+        delta(2, { type: 'input_json_delta', partial_json: '{}' }),
+        frame({ type: 'content_block_stop', index: 2 }),
+        frame({
+          type: 'content_block_start',
+          index: 3,
+          content_block: { type: 'redacted_thinking', data: 'x' },
+        }),
+        frame({ type: 'content_block_stop', index: 3 }),
+        frame({
+          type: 'message_delta',
+          delta: {
+            stop_reason: 'end_turn',
+            stop_sequence: null,
+            stop_details: null,
+            container: null,
+          },
+          usage: {
+            input_tokens: 20,
+            output_tokens: 3,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 5,
+            output_tokens_details: null,
+            server_tool_use: null,
+          },
+        }),
+        frame({ type: 'message_stop' }),
+      ],
+    }));
+    const { ctx, audit } = audited();
+    await drain(open(router(url), ctx).chatStream(ask));
+    expect(audit[0]).toMatchObject({ outcome: 'ok' });
+    expect(audit[0]).not.toHaveProperty('dropped');
+  });
+
+  it('a stream that breaks after the provider started billing still meters the tokens it reported', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        frame({
+          type: 'message_start',
+          message: {
+            ...message([], null as unknown as string),
+            usage: { input_tokens: 12, output_tokens: 1 },
+          },
+        }),
+        frame({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
+        frame({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }),
+      ],
+    }));
+    const { ctx, metered, audit } = audited();
+    await expect(drain(open(router(url), ctx).chatStream(ask))).rejects.toBeDefined();
+    expect(metered.map((m) => m.usage)).toEqual([
+      { inputTokens: 12, outputTokens: 1, requests: 1 },
+    ]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 12 } }]);
+  });
+
+  it('a message without content still meters the tokens the provider billed', async () => {
+    const answer: Partial<ReturnType<typeof message>> = message([]);
+    delete answer.content;
+    const { url } = await fake(() => ({ status: 200, json: answer }));
+    const { ctx, metered } = audited();
+    await expect(open(router(url), ctx).chat(ask)).rejects.toMatchObject({ code: 'unavailable' });
+    expect(metered.map((m) => m.usage)).toEqual([
+      { inputTokens: 25, outputTokens: 9, cachedInputTokens: 5, requests: 1 },
+    ]);
+  });
 });

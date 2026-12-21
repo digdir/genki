@@ -72,6 +72,128 @@ const passageOf = (text: RegExp) => {
   return found;
 };
 const marked = () => passages().filter((p) => p.dataset.current === 'true');
+const nameOf = (part: Element | null | undefined) => part?.getAttribute('aria-labelledby');
+const quoteOf = (exact: string) => ({ exact, prefix: '', suffix: '' });
+// Each marked word run, with the excerpt it is in.
+const citedWords = () =>
+  [...document.querySelectorAll('mark.uib-document-view-cited')].map(
+    (mark) => `${nameOf(mark.closest('.uib-document-view-passage'))}: ${mark.textContent}`,
+  );
+// Each «Valgt utdrag» note, with the excerpt it is in; the excerpt is described by it.
+const selectedNotes = () =>
+  [...document.querySelectorAll<HTMLElement>('.uib-document-view-selected')].map((note) => {
+    const part = note.closest<HTMLElement>('.uib-document-view-passage');
+    expect(part?.getAttribute('aria-describedby')).toBe(note.id);
+    return `${nameOf(part)}: ${note.textContent}`;
+  });
+
+describe('the cited excerpt', () => {
+  it('says in words, not by colour alone, which excerpt the reader came to', async () => {
+    draw({ target: { chunkId: 'kudos::2021-2' }, citations: cite('kudos::2021-2') });
+    await frame();
+    const part = passageOf(/594,2/);
+    expect(marked()).toEqual([part]);
+    expect(selectedNotes()).toEqual([`${nameOf(part)}: Valgt utdrag`]);
+  });
+
+  it('marks the words the footnote rests on inside the targeted excerpt, and says they are marked', async () => {
+    draw({
+      target: { chunkId: 'kudos::2021-3', quote: quoteOf('veilederne fra DFØ') },
+      citations: cite('kudos::2021-3'),
+    });
+    await frame();
+    const part = passageOf(/internkontroll/);
+    expect(citedWords()).toEqual([`${nameOf(part)}: veilederne fra DFØ`]);
+    expect(selectedNotes()).toEqual([
+      `${nameOf(part)}: Valgt utdrag. Ordene svaret viser til, er markert.`,
+    ]);
+  });
+
+  it('marks no words in excerpts the footnote does not target, though they hold them too', async () => {
+    const twice: SourceDocument = {
+      index: 1,
+      title: 'Tildelingsbrev',
+      documentId: 'kudos::brev',
+      excerpts: [
+        { chunkId: 'kudos::brev-1', text: 'Målet er bedre tjenester i 2021.', position: 1 },
+        { chunkId: 'kudos::brev-2', text: 'Rapporten for bedre tjenester kommer.', position: 2 },
+      ],
+    };
+    render(
+      <DocumentView
+        sources={[twice]}
+        target={{ chunkId: 'kudos::brev-2', quote: quoteOf('bedre tjenester') }}
+        citations={cite('kudos::brev-2', 'kudos::brev-1')}
+      />,
+    );
+    await frame();
+    const part = passageOf(/Rapporten/);
+    expect(citedWords()).toEqual([`${nameOf(part)}: bedre tjenester`]);
+    expect(passageOf(/Målet/).querySelector('mark')).toBeNull();
+    expect(passageOf(/Målet/).dataset.current).toBeUndefined();
+  });
+
+  it('marks the words its footnote rests on when the reader comes from Kilder, which names only the excerpt', async () => {
+    draw({
+      target: { chunkId: 'kudos::2021-3' },
+      citations: [{ chunkId: 'kudos::2021-3', quote: quoteOf('veilederne fra DFØ') }],
+    });
+    await frame();
+    expect(citedWords()).toEqual([`${nameOf(passageOf(/internkontroll/))}: veilederne fra DFØ`]);
+  });
+
+  it('keeps the excerpt mark, and marks no words, when the quote is not in the excerpt', async () => {
+    draw({
+      target: { chunkId: 'kudos::2021-3', quote: quoteOf('står ikke i utdraget') },
+      citations: cite('kudos::2021-3'),
+    });
+    await frame();
+    expect(marked()).toEqual([passageOf(/internkontroll/)]);
+    expect(citedWords()).toEqual([]);
+    expect(selectedNotes()).toEqual([`${nameOf(passageOf(/internkontroll/))}: Valgt utdrag`]);
+  });
+
+  it('moves both marks to the next footnote’s excerpt, and leaves none behind', async () => {
+    const citations = cite('kudos::2021-3', 'kudos::2021-2');
+    const { rerender } = render(
+      <DocumentView
+        sources={[report]}
+        target={{ chunkId: 'kudos::2021-3', quote: quoteOf('internkontroll') }}
+        citations={citations}
+      />,
+    );
+    await frame();
+    rerender(
+      <DocumentView
+        sources={[report]}
+        target={{ chunkId: 'kudos::2021-2', quote: quoteOf('594,2 mill. kroner') }}
+        citations={citations}
+      />,
+    );
+    await frame();
+    const part = passageOf(/594,2/);
+    expect(marked()).toEqual([part]);
+    expect(citedWords()).toEqual([`${nameOf(part)}: 594,2 mill. kroner`]);
+    expect(selectedNotes()).toEqual([
+      `${nameOf(part)}: Valgt utdrag. Ordene svaret viser til, er markert.`,
+    ]);
+  });
+
+  it('says it in English too', async () => {
+    render(
+      <InLocale locale="en">
+        <DocumentView
+          sources={[report]}
+          target={{ chunkId: 'kudos::2021-3', quote: quoteOf('veilederne fra DFØ') }}
+        />
+      </InLocale>,
+    );
+    await frame();
+    expect(document.querySelector('.uib-document-view-selected')?.textContent).toBe(
+      'Selected excerpt. The words the answer points to are marked.',
+    );
+  });
+});
 
 describe('the document view', () => {
   it('shows the document the target names, under «Dokumentvisning» one level up', () => {
@@ -287,6 +409,46 @@ describe('«Utdrag i svaret»: jumping straight to a cited excerpt', () => {
     const [first, second] = within(jumps() as HTMLElement).getAllByRole('button');
     expect(first?.textContent).toBe('1');
     expect(second?.textContent).toBe('2s. 12');
+  });
+
+  it('marks, in a chip’s excerpt, the words its own footnote rests on, not the followed footnote’s', async () => {
+    draw({
+      target: { chunkId: 'kudos::2021-3', quote: quoteOf('2021') },
+      citations: [
+        { chunkId: 'kudos::2021-3', quote: quoteOf('2021') },
+        { chunkId: 'kudos::2021-2', quote: quoteOf('594,2 mill. kroner') },
+      ],
+    });
+    await frame();
+    fireEvent.click(within(jumps() as HTMLElement).getByRole('button', { name: /^Utdrag 2/ }));
+    await frame();
+    const part = passageOf(/594,2/);
+    expect(marked()).toEqual([part]);
+    expect(citedWords()).toEqual([`${nameOf(part)}: 594,2 mill. kroner`]);
+  });
+
+  it('marks no words in a chip’s excerpt whose footnote has none, though it holds the followed footnote’s words', async () => {
+    draw({
+      target: { chunkId: 'kudos::2021-3', quote: quoteOf('2021') },
+      citations: cite('kudos::2021-3', 'kudos::2021-2'),
+    });
+    await frame();
+    fireEvent.click(within(jumps() as HTMLElement).getByRole('button', { name: /^Utdrag 2/ }));
+    await frame();
+    expect(marked()).toEqual([passageOf(/594,2/)]);
+    expect(citedWords()).toEqual([]);
+    expect(selectedNotes()).toEqual([`${nameOf(passageOf(/594,2/))}: Valgt utdrag`]);
+  });
+
+  it('keeps the followed footnote’s words marked when its own excerpt’s chip is pressed', async () => {
+    draw({
+      target: { chunkId: 'kudos::2021-3', quote: quoteOf('veilederne fra DFØ') },
+      citations: cite('kudos::2021-3', 'kudos::2021-2'),
+    });
+    await frame();
+    fireEvent.click(within(jumps() as HTMLElement).getByRole('button', { name: /^Utdrag 1/ }));
+    await frame();
+    expect(citedWords()).toEqual([`${nameOf(passageOf(/internkontroll/))}: veilederne fra DFØ`]);
   });
 
   it('opens a cited excerpt in another of the answer’s documents, and says which document', async () => {
@@ -1014,6 +1176,38 @@ describe('the whole document from the host', () => {
     ).toBe('/api/files/2021#page=12');
   });
 
+  it('asks the PDF viewer to find the cited words on that page, as one phrase, where the viewer can', () => {
+    const file = {
+      status: 'ready' as const,
+      file: { ...pdf, source: 'https://kudos.dfo.no/dokument/2021' },
+    };
+    const quote = { exact: '594,2 mill. kroner', prefix: '', suffix: '' };
+    const { unmount } = draw({
+      file,
+      target: { documentId: 'kudos::2021', chunkId: 'kudos::2021-2', quote },
+    });
+    expect(frameOf()?.getAttribute('src')).toBe(
+      '/api/files/2021#page=12&search=594%2C2%20mill.%20kroner&phrase=true',
+    );
+    unmount();
+    viewer(true);
+    smallScreen();
+    draw({ file, target: { documentId: 'kudos::2021', chunkId: 'kudos::2021-2', quote } });
+    expect(
+      screen.getByRole('link', { name: /^Åpne dokumentet \(PDF\)/ }).getAttribute('href'),
+    ).toBe('/api/files/2021#page=12&search=594%2C2%20mill.%20kroner&phrase=true');
+  });
+
+  it('asks the PDF viewer to find nothing when the quoted words are not in the excerpt', () => {
+    const file = {
+      status: 'ready' as const,
+      file: { ...pdf, source: 'https://kudos.dfo.no/dokument/2021' },
+    };
+    const quote = { exact: 'står ikke i utdraget', prefix: '', suffix: '' };
+    draw({ file, target: { documentId: 'kudos::2021', chunkId: 'kudos::2021-2', quote } });
+    expect(frameOf()?.getAttribute('src')).toBe('/api/files/2021#page=12');
+  });
+
   it('opens the PDF at the page when the excerpt names its file in another spelling than the host', () => {
     const named = 'https://KUDOS.dfo.no/dokument/2021/filer/Årsrapport 2021.pdf';
     const sources = [
@@ -1132,6 +1326,9 @@ describe('the document view styles', () => {
       ),
     ].map((match) => `${match[1]} ${match[2]}`);
     expect([...new Set(pinned)].sort()).toEqual([
+      '--genai-document-view-cited-background accent',
+      '--genai-document-view-cited-color accent',
+      '--genai-document-view-cited-underline-color accent',
       '--genai-document-view-jump-current-background accent',
       '--genai-document-view-jump-current-border-color accent',
       '--genai-document-view-jump-current-number-background accent',
@@ -1140,8 +1337,29 @@ describe('the document view styles', () => {
       '--genai-document-view-jump-number-color accent',
       '--genai-document-view-note-color neutral',
       '--genai-document-view-passage-current-background accent',
+      '--genai-document-view-passage-current-border-color accent',
       '--genai-document-view-passage-current-marker-color accent',
+      '--genai-document-view-selected-color accent',
     ]);
+  });
+
+  it('mark the excerpt the reader is on with a band and a ring, and the cited words with an underline, so not by colour alone', () => {
+    const current =
+      css.match(/\.uib-document-view-passage\[data-current='true'\] \{([^}]*)\}/)?.[1] ?? '';
+    expect(current).toMatch(
+      /box-shadow: inset var\(--genai-document-view-passage-current-marker-width/,
+    );
+    expect(current).toMatch(
+      /inset 0 0 0 var\(\s?--genai-document-view-passage-current-border-width/,
+    );
+    const cited = css.match(/\.uib-document-view-cited \{([^}]*)\}/)?.[1] ?? '';
+    expect(cited).toContain('text-decoration-line: underline;');
+    expect(cited).toMatch(
+      /text-decoration-color: var\(\s*--genai-document-view-cited-underline-color,\s*var\(--ds-color-accent-border-strong\)\s*\)/,
+    );
+    expect(cited).toMatch(
+      /text-decoration-thickness: var\(\s?--genai-document-view-cited-underline-width,\s?var\(--ds-border-width-focus\)\s?\)/,
+    );
   });
 
   it('keep «Utdrag i svaret» in reach while the document scrolls, and what is scrolled to clear of it', () => {

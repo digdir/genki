@@ -28,6 +28,9 @@ import {
   type ModelAdapter,
   type ToolCall,
   type TunableParameter,
+  billedFailure,
+  unknownFields,
+  type KnownFields,
 } from '@genai/port-model';
 import { z } from 'zod';
 import { decisionsBody, decisionsPath, decisionsResult } from './decisions.js';
@@ -53,6 +56,13 @@ const withoutTrailingSlashes = (url: string) => {
 };
 
 const cached = (tokens: number | undefined) => (tokens ? { cachedInputTokens: tokens } : {});
+
+const completionUsage = (usage: ChatCompletion['usage']): ChatResult['usage'] => ({
+  inputTokens: usage?.prompt_tokens ?? 0,
+  outputTokens: usage?.completion_tokens ?? 0,
+  ...cached(usage?.prompt_tokens_details?.cached_tokens),
+  requests: 1,
+});
 
 const chatCompletionsOptions = z.strictObject({
   tokenParam: z.enum(['max_tokens', 'max_completion_tokens']).default('max_completion_tokens'),
@@ -200,6 +210,75 @@ const toModelError = (error: unknown, signal: AbortSignal): ModelError => {
   return new ModelError('unavailable', error instanceof Error ? error.message : String(error));
 };
 
+const usageFields: KnownFields = {
+  prompt_tokens: true,
+  completion_tokens: true,
+  total_tokens: true,
+  prompt_tokens_details: true,
+  completion_tokens_details: true,
+};
+
+const toolCallFields: KnownFields = {
+  index: true,
+  id: true,
+  type: true,
+  function: { name: true, arguments: true },
+};
+
+const envelopeFields = {
+  id: true,
+  object: true,
+  created: true,
+  model: true,
+  system_fingerprint: true,
+  service_tier: true,
+  usage: usageFields,
+  // Azure OpenAI adds its content filter's results to the answer and to each choice.
+  prompt_filter_results: true,
+} as const;
+
+/** A chat completion's documented fields; the others are counted as dropped, as a descriptor counts them. */
+const completionFields: KnownFields = {
+  ...envelopeFields,
+  choices: [
+    {
+      index: true,
+      message: {
+        role: true,
+        content: true,
+        refusal: true,
+        tool_calls: [toolCallFields],
+        annotations: true,
+        audio: true,
+        function_call: true,
+      },
+      finish_reason: true,
+      logprobs: true,
+      content_filter_results: true,
+    },
+  ],
+};
+
+const chunkFields: KnownFields = {
+  ...envelopeFields,
+  obfuscation: true,
+  choices: [
+    {
+      index: true,
+      delta: {
+        role: true,
+        content: true,
+        refusal: true,
+        tool_calls: [toolCallFields],
+        function_call: true,
+      },
+      finish_reason: true,
+      logprobs: true,
+      content_filter_results: true,
+    },
+  ],
+};
+
 const openAiHeaders = { accept: 'application/json', 'content-type': 'application/json' };
 
 export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
@@ -283,6 +362,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             : 'default',
       }),
       chat: async (model, request, signal): Promise<ChatResult> => {
+        let billed: ChatResult['usage'] | undefined;
         try {
           const { response: result, dropped } = await create(
             model,
@@ -324,7 +404,9 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
               ...(dropped.length ? { droppedParameters: dropped } : {}),
             };
           const response = result.response;
+          if (response?.usage) billed = completionUsage(response.usage);
           const choice = response.choices[0];
+          const left = unknownFields(response, completionFields);
           return {
             content: choice?.message.content ?? '',
             toolCalls: (choice?.message.tool_calls ?? []).flatMap((c) =>
@@ -333,17 +415,13 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
                 : [],
             ),
             finishReason: finishReasons[choice?.finish_reason ?? ''] ?? 'other',
-            usage: {
-              inputTokens: response.usage?.prompt_tokens ?? 0,
-              outputTokens: response.usage?.completion_tokens ?? 0,
-              ...cached(response.usage?.prompt_tokens_details?.cached_tokens),
-              requests: 1,
-            },
+            usage: completionUsage(response.usage),
             servedModel: response.model,
             ...(dropped.length ? { droppedParameters: dropped } : {}),
+            ...(left ? { dropped: left } : {}),
           };
         } catch (error) {
-          throw toModelError(error, signal);
+          throw billedFailure(toModelError(error, signal), billed);
         }
       },
 
@@ -365,6 +443,8 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
         let usage: ChatResult['usage'] = { inputTokens: 0, outputTokens: 0, requests: 1 };
         const calls = new Map<number, ToolCall>();
         const dropped: TunableParameter[] = [];
+        let left = 0;
+        let billed = false;
         try {
           const opened = await create(model, request, async (api, omit, tokenParam) => {
             if (api === 'responses')
@@ -413,14 +493,11 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             return;
           }
           for await (const chunk of opened.response.stream) {
+            left += unknownFields(chunk, chunkFields);
             served = chunk.model || served;
             if (chunk.usage) {
-              usage = {
-                inputTokens: chunk.usage.prompt_tokens,
-                outputTokens: chunk.usage.completion_tokens,
-                ...cached(chunk.usage.prompt_tokens_details?.cached_tokens),
-                requests: 1,
-              };
+              usage = completionUsage(chunk.usage);
+              billed = true;
             }
             const choice = chunk.choices[0];
             if (!choice) continue;
@@ -440,7 +517,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             }
           }
         } catch (error) {
-          throw toModelError(error, signal);
+          throw billedFailure(toModelError(error, signal), billed ? usage : undefined);
         }
         yield {
           kind: 'done',
@@ -451,6 +528,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             usage,
             servedModel: served,
             ...(dropped.length ? { droppedParameters: dropped } : {}),
+            ...(left ? { dropped: left } : {}),
           },
         };
       },

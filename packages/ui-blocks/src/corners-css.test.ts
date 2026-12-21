@@ -66,6 +66,7 @@ const authorChosenRadius = '--genai-declarative-look-radius';
 const small = [
   '--genai-sources-mark-border-radius',
   '--genai-sources-cited-border-radius',
+  '--genai-document-view-cited-border-radius',
   '--genai-conversation-mark-border-radius',
   '--genai-figure-bar-border-radius',
 ].map((name) => `var(${name}, var(--ds-border-radius-sm))`);

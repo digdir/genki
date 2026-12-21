@@ -64,6 +64,7 @@ const datasets = {
   parquetSkipNoText: 'No text, skipped',
   parquetColumnsTitle: 'Columns',
   parquetColumnsLoading: 'Fetching the fields',
+  sourceJsonl: 'JSON Lines',
   sourceCellar: 'EU acts from CELLAR',
   sourceStortinget: "Stortinget's innstillinger and written questions",
   sourceNone: 'No source yet',

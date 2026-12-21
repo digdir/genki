@@ -162,6 +162,8 @@ export interface GatePayload<Res> {
   provenance?(result: Res): ResourceProvenance | undefined;
   /** Fields the adapter dropped from the provider's answer before it reached the port. */
   dropped?(result: Res): number | undefined;
+  /** Throws when the answer is unusable; runs after its usage is metered, since the provider billed it. */
+  check?(result: Res): void;
 }
 
 export type GateChunk<Res> = { kind: 'delta'; text: string } | { kind: 'done'; result: Res };
@@ -215,6 +217,21 @@ export interface GateSessionOptions {
   binaryIn?: string;
   binaryOut?: string;
 }
+
+const billedMark = Symbol.for('genki.gate.billed-usage');
+
+/** Marks an error an adapter raised after the provider billed, with the usage it read; the gate meters it. */
+export const billedFailure = <E extends Error>(error: E, usage: Usage | undefined): E =>
+  usage ? Object.assign(error, { [billedMark]: usage }) : error;
+
+/** The usage a failed call's error, or an error it wraps, says the provider billed. */
+export const billedUsageOf = (error: unknown): Usage | undefined => {
+  for (let at = error, depth = 0; at instanceof Error && depth < 5; at = at.cause, depth++) {
+    const usage = (at as Error & { [billedMark]?: Usage })[billedMark];
+    if (usage) return usage;
+  }
+  return undefined;
+};
 
 export const gatewayTenantHeader = 'genki-tenant';
 
@@ -554,7 +571,23 @@ export const createGate = (options: GateOptions = {}): Gate => {
     }
   };
 
+  // The provider billed an answer outside its shape too, so its usage is metered when it reads as counts.
+  const billed = <Res>(payload: GatePayload<Res>, result: unknown): Usage | undefined => {
+    let read: Usage | undefined;
+    try {
+      read = payload.usage?.(result as Res);
+    } catch {
+      return undefined;
+    }
+    const counts = Object.entries(read ?? {}).filter(
+      ([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0,
+    );
+    return counts.length ? (Object.fromEntries(counts) as Usage) : undefined;
+  };
+
   const received = async <Res>(
+    ctx: PortContext,
+    target: GateTarget,
     payload: GatePayload<Res>,
     result: unknown,
     record: ReturnType<typeof recorder>,
@@ -567,9 +600,32 @@ export const createGate = (options: GateOptions = {}): Gate => {
         outputs: walked.outputs,
       };
     } catch (error) {
-      await record('failed');
+      await failed(ctx, target, billed(payload, result), record);
       throw error;
     }
+  };
+
+  /** Records a failed call, metering what the provider billed for it first. */
+  const failed = async (
+    ctx: PortContext,
+    target: GateTarget,
+    usage: Usage | undefined,
+    record: ReturnType<typeof recorder>,
+  ) => {
+    try {
+      if (usage) {
+        await ctx.meter(usage, target.model);
+        await outside(ctx)?.meter(ctx, usage, target.model);
+      }
+    } finally {
+      await record('failed', usage ? { usage } : {});
+    }
+  };
+
+  /** What an adapter's error says the provider billed, read as the payload reads an answer's usage. */
+  const billedBefore = <Res>(payload: GatePayload<Res>, error: unknown) => {
+    const usage = billedUsageOf(error);
+    return usage ? billed(payload, { usage }) : undefined;
   };
 
   const oversized = (outputs: Walked['outputs']) => {
@@ -609,6 +665,12 @@ export const createGate = (options: GateOptions = {}): Gate => {
         await ctx.meter(usage, target.model, end);
         await outside(ctx)?.meter(ctx, usage, target.model, end);
       }
+      try {
+        payload.check?.(answer.result);
+      } catch (error) {
+        outcome = 'failed';
+        throw error;
+      }
       if (refused) {
         const message = `the answer was refused: ${refused}`;
         throw target.refuse?.('media', message) ?? new GateError('media', message);
@@ -645,10 +707,10 @@ export const createGate = (options: GateOptions = {}): Gate => {
       const raw = await scope
         .run(ctx.tenant, () => send(guard.body))
         .catch(async (error: unknown) => {
-          await record('failed');
+          await failed(ctx, target, billedBefore(payload, error), record);
           throw error;
         });
-      const answer = await received(payload, raw, record);
+      const answer = await received(ctx, target, payload, raw, record);
       await settle(ctx, target, payload, answer, record);
       return await guard.finish(answer.result);
     } catch (error) {
@@ -703,10 +765,10 @@ export const createGate = (options: GateOptions = {}): Gate => {
         }
         if (!ended) throw new Error('the stream ended without a result');
       } catch (error) {
-        await record('failed');
+        await failed(ctx, target, billedBefore(payload, error), record);
         throw error;
       }
-      const answer = await received(payload, ended.result, record);
+      const answer = await received(ctx, target, payload, ended.result, record);
       await settle(ctx, target, payload, { ...answer, dropped: answer.dropped + extra }, record);
       finished = await guard.finish(answer.result);
     } finally {

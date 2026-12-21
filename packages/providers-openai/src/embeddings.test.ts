@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SecretResolver } from '@genai/kernel';
+import type { GateRecord, SecretResolver } from '@genai/kernel';
 import { EmbeddingRouter } from '@genai/port-embedding';
 import { testContext } from '@genai/port-embedding/testing';
 import { fakeHttp, type FakeReply, type FakeServer } from '@genai/port-model/testing';
@@ -197,6 +197,16 @@ describe('the openai/embeddings@1 adapter', () => {
     expect(seen).toHaveLength(1);
   });
 
+  it('an answer without its vectors still meters the tokens the provider billed', async () => {
+    const { url } = await fake(() => ({ status: 200, json: { usage: { prompt_tokens: 4 } } }));
+    const { ctx, metered } = testContext();
+
+    await expect(router(url).open(ref, ctx).embed(['a'])).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(metered.map((m) => m.usage)).toEqual([{ inputTokens: 4, requests: 1 }]);
+  });
+
   it('fails when the endpoint returns vectors of another length than the catalog says', async () => {
     const { url } = await fake(() => ({
       status: 200,
@@ -206,5 +216,39 @@ describe('the openai/embeddings@1 adapter', () => {
     await expect(router(url).open(ref, testContext().ctx).embed(['a'])).rejects.toMatchObject({
       code: 'invalid_response',
     });
+  });
+
+  it('counts the fields of the answer it leaves out, as the openai/embeddings@1 descriptor does', async () => {
+    const { url } = await fake((body) => {
+      const answer = embeddings(body);
+      return {
+        status: 200,
+        json: {
+          ...answer,
+          data: answer.data.map((item, i) => (i === 0 ? { ...item, norm: 1 } : item)),
+          service_tier: 'default',
+        },
+      };
+    });
+    const audit: GateRecord[] = [];
+    const { ctx } = testContext();
+
+    await router(url)
+      .open(ref, { ...ctx, audit: async (record) => void audit.push(record) })
+      .embed(['skatt', 'barnehage']);
+
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 2 }]);
+  });
+
+  it('counts no fields left out of a documented answer', async () => {
+    const { url } = await fake((body) => ({ status: 200, json: embeddings(body) }));
+    const audit: GateRecord[] = [];
+    const { ctx } = testContext();
+
+    await router(url)
+      .open(ref, { ...ctx, audit: async (record) => void audit.push(record) })
+      .embed(['skatt']);
+
+    expect(audit[0]).not.toHaveProperty('dropped');
   });
 });
