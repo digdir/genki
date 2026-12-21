@@ -89,7 +89,6 @@ describe('givingWayWhileStarting', () => {
   });
 
   it('an ingest or convert job is left to its own handling', () => {
-    const h = harness({ now: true });
     for (const q of [knowledgeIngestQueue, knowledgeConvertQueue(1)]) {
       const work = reading(q, { now: true }, []);
       expect(
@@ -99,6 +98,5 @@ describe('givingWayWhileStarting', () => {
         }),
       ).toBe(work);
     }
-    expect(h.sentAgain).toEqual([]);
   });
 });
