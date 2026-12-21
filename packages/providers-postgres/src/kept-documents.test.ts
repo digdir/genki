@@ -455,11 +455,12 @@ describe("a project's documents in Postgres (#1188)", () => {
       // A project delete holds its row; the upload waits for it, and then finds it gone.
       await client.query('begin');
       await client.query('select 1 from user_projects where id = $1 for update', [s.project]);
-      const adding = s.add(s.project);
+      // Handled from the start: the add can reject before the commit's own reply is read.
+      const adding = expect(s.add(s.project)).rejects.toBeInstanceOf(KeptProjectGoneError);
       await new Promise((resolve) => setTimeout(resolve, 200));
       await client.query('delete from user_projects where id = $1', [s.project]);
       await client.query('commit');
-      await expect(adding).rejects.toBeInstanceOf(KeptProjectGoneError);
+      await adding;
     } finally {
       client.release();
     }
