@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -392,12 +392,35 @@ describe('the check on a repository', () => {
 
   it('counts a new file git does not track yet, as it does once committed', () => {
     const { root, git, write, base } = repoWith('`apps/x/`', { 'apps/x/a.ts': 'a\n' });
-    write('apps/x/new.ts', 'line\n'.repeat(minLines));
+    write('apps/x/new.ts', 'line\n\n'.repeat(minLines / 2));
     const expected = [expect.stringContaining('0001-a.md names apps/x/new.ts, changed here')];
     expect(leftAloneInRepo(root, base)).toEqual(expected);
     git('add', '.');
     git('commit', '-q', '-m', 'add');
     expect(leftAloneInRepo(root, base, 'HEAD')).toEqual(expected);
+  });
+
+  it('passes over untracked links, nested repositories and binary files', () => {
+    const { root, git, write, base } = repoWith('`apps/x/`', { 'apps/x/a.ts': 'a\n' });
+    symlinkSync('nowhere', join(root, 'apps/x/dangling.ts'));
+    write('apps/x/binary.ts', `\0${'line\n'.repeat(minLines)}`);
+    git('init', '-q', 'apps/x/nested');
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.com',
+        'commit',
+        '-q',
+        '--allow-empty',
+        '-m',
+        'n',
+      ],
+      { cwd: join(root, 'apps/x/nested') },
+    );
+    expect(leftAloneInRepo(root, base)).toEqual([]);
   });
 
   it('prints an ADR left alone as a note and still passes', () => {

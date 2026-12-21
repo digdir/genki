@@ -4,6 +4,7 @@ import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { indexPath, isAdr, renderIndex } from './adr-index.ts';
+import { regularFile } from './comment-check.ts';
 
 export const adrDir = 'docs/adr';
 export const baselinePath = `${adrDir}/verified-by-baseline.txt`;
@@ -381,8 +382,12 @@ export const leftAloneInRepo = (root: string, base: string, head?: string): stri
   }
   for (const path of diff('--name-only', '--diff-filter=D')) changed.set(path, Infinity);
   if (!head)
-    for (const path of lines(git(root, ['ls-files', '--others', '--exclude-standard'])))
-      changed.set(path, lines(readFileSync(join(root, path), 'utf8')).length);
+    for (const path of lines(git(root, ['ls-files', '--others', '--exclude-standard']))) {
+      if (!regularFile(join(root, path))) continue;
+      const text = readFileSync(join(root, path), 'utf8');
+      // As numstat counts: blank lines too, and none in a binary file.
+      changed.set(path, text.includes('\0') ? 0 : text.replace(/\n$/, '').split('\n').length);
+    }
   const adrs = lines(git(root, ['ls-files', '--', adrDir]))
     .filter((path) => isAdr(posix.basename(path)) && existsSync(join(root, path)))
     .map((path) => [posix.basename(path), readFileSync(join(root, path), 'utf8')]);
