@@ -83,4 +83,4 @@ export const embeddingErrorFromStatus = (
   return new EmbeddingError('unavailable', 'the embedder is unavailable');
 };
 
-export { authenticatedFetch, authHeaders, type Credential } from '@genai/kernel';
+export { authenticatedFetch, authHeaders, billedFailure, type Credential } from '@genai/kernel';

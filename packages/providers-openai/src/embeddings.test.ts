@@ -197,6 +197,16 @@ describe('the openai/embeddings@1 adapter', () => {
     expect(seen).toHaveLength(1);
   });
 
+  it('an answer without its vectors still meters the tokens the provider billed', async () => {
+    const { url } = await fake(() => ({ status: 200, json: { usage: { prompt_tokens: 4 } } }));
+    const { ctx, metered } = testContext();
+
+    await expect(router(url).open(ref, ctx).embed(['a'])).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(metered.map((m) => m.usage)).toEqual([{ inputTokens: 4, requests: 1 }]);
+  });
+
   it('fails when the endpoint returns vectors of another length than the catalog says', async () => {
     const { url } = await fake(() => ({
       status: 200,

@@ -1,4 +1,5 @@
 import {
+  billedFailure,
   ModelError,
   type DecisionAnswer,
   type DecisionRequest,
@@ -96,21 +97,25 @@ export const decisionsResult = (
     throw new ModelError('unavailable', 'the decision response does not have the decide shape');
   const body = parsed.data;
   const answers: DecisionAnswer[] = body.answers;
+  const cached = body.usage.input_tokens_details?.cached_tokens;
+  const usage = {
+    inputTokens: body.usage.input_tokens,
+    outputTokens: body.usage.output_tokens,
+    ...(cached ? { cachedInputTokens: cached } : {}),
+    requests: 1,
+  };
   if (
     answers.length !== request.questions.length ||
     answers.some((a, i) => a.name !== null && a.name !== request.questions[i]?.name)
   )
-    throw new ModelError('unavailable', 'the decision answers do not match the questions');
-  const cached = body.usage.input_tokens_details?.cached_tokens;
+    throw billedFailure(
+      new ModelError('unavailable', 'the decision answers do not match the questions'),
+      usage,
+    );
   const dropped = droppedFields(raw, body);
   return {
     answers,
-    usage: {
-      inputTokens: body.usage.input_tokens,
-      outputTokens: body.usage.output_tokens,
-      ...(cached ? { cachedInputTokens: cached } : {}),
-      requests: 1,
-    },
+    usage,
     servedModel: body.model ?? model.deployment,
     calibrated: true,
     ...(dropped ? { dropped } : {}),

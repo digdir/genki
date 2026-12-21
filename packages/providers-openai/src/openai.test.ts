@@ -648,6 +648,21 @@ describe('openai-chat adapter', () => {
     expect(audit[0]).not.toHaveProperty('dropped');
   });
 
+  it('a chat completion without choices still meters the tokens the provider billed', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      json: { model: 'gpt-4o', usage: { prompt_tokens: 11, completion_tokens: 0 } },
+    }));
+    const { ctx, metered } = testContext();
+
+    await expect(open(router(url), undefined, ctx).chat(user('hei'))).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(metered.map((m) => m.usage)).toEqual([
+      { inputTokens: 11, outputTokens: 0, requests: 1 },
+    ]);
+  });
+
   it('retries a rate-limited request, and reports a persistent limit as rate_limited', async () => {
     const flaky = await fake((_b, attempt) =>
       attempt === 1

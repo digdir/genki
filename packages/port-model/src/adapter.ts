@@ -106,7 +106,13 @@ export const describedError = (
     : errorFromStatus(status, message, undefined, body);
 };
 
-export { authenticatedFetch, authHeaders, shape, type Credential } from '@genai/kernel';
+export {
+  authenticatedFetch,
+  authHeaders,
+  billedFailure,
+  shape,
+  type Credential,
+} from '@genai/kernel';
 
 export interface DiscoveredDeployment {
   deployment: string;

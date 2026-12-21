@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { envSecrets } from '@genai/kernel';
+import { envSecrets, type GateRecord } from '@genai/kernel';
 import { ModelRouter, type ChatChunk, type ChatRequest } from '@genai/port-model';
 import { fakeHttp, testContext, type FakeReply, type FakeServer } from '@genai/port-model/testing';
 import { openAiChat } from './index.js';
@@ -132,8 +132,10 @@ const setup = (
     sources: [{ kind: 'fake', list: async () => [{ deployment: 'gpt-6.1-sol' }] }],
   });
   const { ctx, metered } = testContext(signal);
-  const open = (id = 'foundry/gpt-6.1-sol') => router.open({ kind: 'model', id }, ctx);
-  return { router, open, metered };
+  const audit: GateRecord[] = [];
+  const audited = { ...ctx, audit: async (record: GateRecord) => void audit.push(record) };
+  const open = (id = 'foundry/gpt-6.1-sol') => router.open({ kind: 'model', id }, audited);
+  return { router, open, metered, audit };
 };
 const collect = async (stream: AsyncIterable<ChatChunk>) => {
   const chunks: ChatChunk[] = [];
@@ -621,7 +623,7 @@ describe('OpenAI Responses behind the model port', () => {
   });
 
   it.each(['error', 'response.failed', 'truncated'])(
-    'fails an unsuccessful %s stream without metering a completed request',
+    'fails an unsuccessful %s stream, and meters only the usage its answer says was billed',
     async (kind) => {
       const { url } = await fake(() => ({
         status: 200,
@@ -643,7 +645,11 @@ describe('OpenAI Responses behind the model port', () => {
       }));
       const { open, metered } = setup(url);
       await expect(collect(open().chatStream(ask))).rejects.toMatchObject({ code: 'unavailable' });
-      expect(metered).toEqual([]);
+      expect(metered.map((m) => m.usage)).toEqual(
+        kind === 'response.failed'
+          ? [{ inputTokens: 21, outputTokens: 8, cachedInputTokens: 13, requests: 1 }]
+          : [],
+      );
     },
   );
 
@@ -661,5 +667,117 @@ describe('OpenAI Responses behind the model port', () => {
       message: 'the model is unavailable',
       provider: { status: 503, body: expect.stringContaining('the deployment is overloaded') },
     });
+  });
+
+  it('a Responses answer counts the fields it leaves out, by the kind of each output item', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      json: response(
+        [
+          { ...text('Hei'), surprise: 1 },
+          { type: 'image_generation_call', id: 'ig_1' },
+        ],
+        { novelty: true },
+      ),
+    }));
+    const { open, audit } = setup(url);
+    await open().chat(ask);
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 3 }]);
+  });
+
+  it('a Responses answer with every documented field counts none', async () => {
+    const documented = {
+      access_programs: null,
+      output_text: 'Hei',
+      created_at: 0,
+      error: null,
+      incomplete_details: null,
+      instructions: null,
+      metadata: {},
+      parallel_tool_calls: true,
+      temperature: 1,
+      tool_choice: 'auto',
+      tools: [],
+      top_p: 1,
+      background: false,
+      completed_at: 0,
+      conversation: null,
+      image: null,
+      input_transformations: null,
+      max_output_tokens: null,
+      max_tool_calls: null,
+      moderation: null,
+      previous_response_id: null,
+      prompt: null,
+      prompt_cache_diagnostics: null,
+      prompt_cache_key: null,
+      prompt_cache_options: null,
+      prompt_cache_retention: null,
+      reasoning: { effort: 'low', summary: null },
+      safety_identifier: null,
+      service_tier: 'default',
+      text: { format: { type: 'text' } },
+      tool_usage: null,
+      top_logprobs: 0,
+      truncation: 'disabled',
+      user: null,
+    };
+    const items = [
+      { ...text('Hei'), phase: null },
+      { ...reasoning, content: [], status: 'completed' },
+      { ...call(), async: false, caller: null, namespace: null },
+      { type: 'web_search_call', id: 'ws_1', status: 'completed', action: {}, results: null },
+      { type: 'file_search_call', id: 'fs_1', status: 'completed', queries: [], results: null },
+    ];
+    items[0] = {
+      ...items[0],
+      content: [
+        { type: 'output_text', text: 'Hei', annotations: [], logprobs: [] },
+        { type: 'refusal', refusal: '' },
+      ],
+    } as (typeof items)[0];
+    const { url } = await fake(() => ({ status: 200, json: response(items, documented) }));
+    const { open, audit } = setup(url);
+    await open().chat({ ...ask, tools });
+    expect(audit[0]).not.toHaveProperty('dropped');
+  });
+
+  it('a streamed Responses answer counts the fields its events and its final answer leave out', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        event('response.created', { sequence_number: 0, response: response([]) }),
+        event('response.output_text.delta', {
+          sequence_number: 1,
+          item_id: 'msg_1',
+          output_index: 0,
+          content_index: 0,
+          delta: 'Hei',
+          logprobs: [],
+          obfuscation: 'xy',
+          surprise: 1,
+        }),
+        event('response.completed', {
+          sequence_number: 2,
+          response: response([text('Hei')], { novelty: true }),
+        }),
+      ],
+    }));
+    const { open, audit } = setup(url);
+    await collect(open().chatStream(ask));
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 2 }]);
+  });
+
+  it('a Responses answer that failed after the provider billed still meters its usage', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      json: response([], { status: 'failed', error: { code: 'server_error', message: 'boom' } }),
+    }));
+    const { open, metered, audit } = setup(url);
+    await expect(open().chat(ask)).rejects.toMatchObject({ code: 'unavailable' });
+    expect(metered.map((m) => m.usage)).toEqual([
+      { inputTokens: 21, outputTokens: 8, cachedInputTokens: 13, requests: 1 },
+    ]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 21 } }]);
   });
 });

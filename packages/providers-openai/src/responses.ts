@@ -1,7 +1,11 @@
 import {
+  billedFailure,
+  byKind,
   imageDataUrl,
   ModelError,
   shape,
+  unknownFields,
+  type KnownFields,
   type ChatChunk,
   type ChatRequest,
   type ChatResult,
@@ -189,13 +193,144 @@ export const responsesParams = (
   };
 };
 
-export const responsesResult = (response: Response): ChatResult => {
+const outputText: KnownFields = byKind('type', {
+  output_text: { text: true, annotations: true, logprobs: true },
+  refusal: { refusal: true },
+});
+
+/** A Response's documented fields, as the OpenAI SDK's types list them; the others are counted as dropped. */
+const responseFields: KnownFields = {
+  ...Object.fromEntries(
+    [
+      'id',
+      'access_programs',
+      'output_text',
+      'created_at',
+      'error',
+      'incomplete_details',
+      'instructions',
+      'metadata',
+      'model',
+      'object',
+      'parallel_tool_calls',
+      'temperature',
+      'tool_choice',
+      'tools',
+      'top_p',
+      'background',
+      'completed_at',
+      'conversation',
+      'image',
+      'input_transformations',
+      'max_output_tokens',
+      'max_tool_calls',
+      'moderation',
+      'previous_response_id',
+      'prompt',
+      'prompt_cache_diagnostics',
+      'prompt_cache_key',
+      'prompt_cache_options',
+      'prompt_cache_retention',
+      'reasoning',
+      'safety_identifier',
+      'service_tier',
+      'status',
+      'text',
+      'tool_usage',
+      'top_logprobs',
+      'truncation',
+      'user',
+    ].map((key) => [key, true as const]),
+  ),
+  usage: {
+    input_tokens: true,
+    input_tokens_details: true,
+    output_tokens: true,
+    output_tokens_details: true,
+    total_tokens: true,
+  },
+  output: [
+    byKind('type', {
+      message: { id: true, role: true, status: true, phase: true, content: [outputText] },
+      reasoning: {
+        id: true,
+        summary: [{ type: true, text: true }],
+        content: true,
+        encrypted_content: true,
+        status: true,
+      },
+      function_call: {
+        id: true,
+        call_id: true,
+        name: true,
+        arguments: true,
+        status: true,
+        async: true,
+        caller: true,
+        namespace: true,
+      },
+      web_search_call: { id: true, status: true, action: true, results: true },
+      file_search_call: { id: true, status: true, queries: true, results: true },
+    }),
+  ],
+};
+
+const envelope = { type: true, sequence_number: true } as const;
+
+/** The stream events the adapter reads, with their documented fields; their answers are counted at the end. */
+const eventFields: Record<string, KnownFields> = {
+  'response.created': { ...envelope, response: true },
+  'response.in_progress': { ...envelope, response: true },
+  'response.output_text.delta': {
+    ...envelope,
+    item_id: true,
+    output_index: true,
+    content_index: true,
+    delta: true,
+    logprobs: true,
+    obfuscation: true,
+  },
+  'response.output_item.added': { ...envelope, output_index: true, item: true },
+  'response.output_item.done': { ...envelope, output_index: true, item: true },
+  'response.function_call_arguments.delta': {
+    ...envelope,
+    item_id: true,
+    output_index: true,
+    delta: true,
+    obfuscation: true,
+  },
+  'response.function_call_arguments.done': {
+    ...envelope,
+    item_id: true,
+    output_index: true,
+    arguments: true,
+  },
+  'response.completed': { ...envelope, response: true },
+  'response.incomplete': { ...envelope, response: true },
+  'response.failed': { ...envelope, response: true },
+  error: { ...envelope, code: true, message: true, param: true },
+};
+
+const usageOf = (response: Response): ChatResult['usage'] => ({
+  inputTokens: response.usage?.input_tokens ?? 0,
+  outputTokens: response.usage?.output_tokens ?? 0,
+  ...(response.usage?.input_tokens_details?.cached_tokens
+    ? { cachedInputTokens: response.usage.input_tokens_details.cached_tokens }
+    : {}),
+  requests: 1,
+});
+
+export const responsesResult = (response: Response, extra = 0): ChatResult => {
   if (response.error || response.status === 'failed') {
-    throw new ModelError(
-      String(response.error?.code) === 'content_filter' ? 'content_filtered' : 'unavailable',
-      response.error?.message ?? 'the response failed',
+    throw billedFailure(
+      new ModelError(
+        String(response.error?.code) === 'content_filter' ? 'content_filtered' : 'unavailable',
+        response.error?.message ?? 'the response failed',
+      ),
+      response.usage ? usageOf(response) : undefined,
     );
   }
+  const dropped = extra + unknownFields(response, responseFields);
   const output = response.output;
   const toolCalls = output.flatMap((item) =>
     item.type === 'function_call'
@@ -229,15 +364,9 @@ export const responsesResult = (response: Response): ChatResult => {
             : toolCalls.length
               ? 'tool_calls'
               : 'stop',
-    usage: {
-      inputTokens: response.usage?.input_tokens ?? 0,
-      outputTokens: response.usage?.output_tokens ?? 0,
-      ...(response.usage?.input_tokens_details?.cached_tokens
-        ? { cachedInputTokens: response.usage.input_tokens_details.cached_tokens }
-        : {}),
-      requests: 1,
-    },
+    usage: usageOf(response),
     servedModel: response.model,
+    ...(dropped ? { dropped } : {}),
     ...(reasoning.length || output.some((item) => item.type === 'message' && item.phase != null)
       ? { continuation: { api: 'openai-responses', output: replayOutput(output) } }
       : {}),
@@ -250,7 +379,10 @@ export async function* responsesStream(
   const output = new Map<number, ResponseOutputItem>();
   let content = '';
   let terminal: Response | undefined;
+  let extra = 0;
   for await (const event of stream) {
+    const fields = Object.hasOwn(eventFields, event.type) ? eventFields[event.type] : undefined;
+    if (fields) extra += unknownFields(event, fields);
     if (event.type === 'response.output_text.delta') {
       content += event.delta;
       yield { kind: 'delta', text: event.delta };
@@ -279,12 +411,15 @@ export async function* responsesStream(
     }
   }
   if (!terminal) throw new ModelError('unavailable', 'the response stream ended without a result');
-  const result = responsesResult({
-    ...terminal,
-    output: terminal.output.length
-      ? terminal.output
-      : [...output.entries()].sort(([a], [b]) => a - b).map(([, item]) => item),
-  });
+  const result = responsesResult(
+    {
+      ...terminal,
+      output: terminal.output.length
+        ? terminal.output
+        : [...output.entries()].sort(([a], [b]) => a - b).map(([, item]) => item),
+    },
+    extra,
+  );
   if (result.content && result.content !== content) {
     if (!result.content.startsWith(content))
       throw new ModelError('unavailable', 'the response stream text was inconsistent');

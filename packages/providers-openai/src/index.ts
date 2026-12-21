@@ -28,10 +28,12 @@ import {
   type ModelAdapter,
   type ToolCall,
   type TunableParameter,
+  billedFailure,
+  unknownFields,
+  type KnownFields,
 } from '@genai/port-model';
 import { z } from 'zod';
 import { decisionsBody, decisionsPath, decisionsResult } from './decisions.js';
-import { unknownFields, type KnownFields } from './unknown-fields.js';
 import {
   responsesContinuation,
   responsesParams,
@@ -54,6 +56,13 @@ const withoutTrailingSlashes = (url: string) => {
 };
 
 const cached = (tokens: number | undefined) => (tokens ? { cachedInputTokens: tokens } : {});
+
+const completionUsage = (usage: ChatCompletion['usage']): ChatResult['usage'] => ({
+  inputTokens: usage?.prompt_tokens ?? 0,
+  outputTokens: usage?.completion_tokens ?? 0,
+  ...cached(usage?.prompt_tokens_details?.cached_tokens),
+  requests: 1,
+});
 
 const chatCompletionsOptions = z.strictObject({
   tokenParam: z.enum(['max_tokens', 'max_completion_tokens']).default('max_completion_tokens'),
@@ -353,6 +362,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             : 'default',
       }),
       chat: async (model, request, signal): Promise<ChatResult> => {
+        let billed: ChatResult['usage'] | undefined;
         try {
           const { response: result, dropped } = await create(
             model,
@@ -394,6 +404,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
               ...(dropped.length ? { droppedParameters: dropped } : {}),
             };
           const response = result.response;
+          if (response?.usage) billed = completionUsage(response.usage);
           const choice = response.choices[0];
           const left = unknownFields(response, completionFields);
           return {
@@ -404,18 +415,13 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
                 : [],
             ),
             finishReason: finishReasons[choice?.finish_reason ?? ''] ?? 'other',
-            usage: {
-              inputTokens: response.usage?.prompt_tokens ?? 0,
-              outputTokens: response.usage?.completion_tokens ?? 0,
-              ...cached(response.usage?.prompt_tokens_details?.cached_tokens),
-              requests: 1,
-            },
+            usage: completionUsage(response.usage),
             servedModel: response.model,
             ...(dropped.length ? { droppedParameters: dropped } : {}),
             ...(left ? { dropped: left } : {}),
           };
         } catch (error) {
-          throw toModelError(error, signal);
+          throw billedFailure(toModelError(error, signal), billed);
         }
       },
 
@@ -438,6 +444,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
         const calls = new Map<number, ToolCall>();
         const dropped: TunableParameter[] = [];
         let left = 0;
+        let billed = false;
         try {
           const opened = await create(model, request, async (api, omit, tokenParam) => {
             if (api === 'responses')
@@ -489,12 +496,8 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             left += unknownFields(chunk, chunkFields);
             served = chunk.model || served;
             if (chunk.usage) {
-              usage = {
-                inputTokens: chunk.usage.prompt_tokens,
-                outputTokens: chunk.usage.completion_tokens,
-                ...cached(chunk.usage.prompt_tokens_details?.cached_tokens),
-                requests: 1,
-              };
+              usage = completionUsage(chunk.usage);
+              billed = true;
             }
             const choice = chunk.choices[0];
             if (!choice) continue;
@@ -514,7 +517,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             }
           }
         } catch (error) {
-          throw toModelError(error, signal);
+          throw billedFailure(toModelError(error, signal), billed ? usage : undefined);
         }
         yield {
           kind: 'done',
