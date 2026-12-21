@@ -572,6 +572,17 @@ describe('knowledge.ingest and knowledge.index', () => {
     expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['A']);
   }, 60_000);
 
+  it('a run reports how many documents it sends jobs for', async () => {
+    const s = await scenario();
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    await s.file('b.md', '# B\n\nInnhold i b.');
+    const first = await runOnce(s);
+    expect(await reportOf(first.run)).toMatchObject({ new: 2, sent: 2 });
+    await s.file('c.md', '# C\n\nInnhold i c.');
+    const again = await runOnce(s);
+    expect(await reportOf(again.run)).toMatchObject({ new: 1, unchanged: 2, sent: 1 });
+  }, 60_000);
+
   it('records in the run report whether its listing was exact', async () => {
     const inexact = { now: false };
     const s = await scenario({}, undefined, { inexact });

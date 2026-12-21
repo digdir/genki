@@ -133,6 +133,7 @@ const runPlanner = (
   const listedIds = new Set<string>();
   const seen: Extract<RecordWrite, { kind: 'seen' }>[] = [];
   const seenProcess: string[] = [];
+  let sent = 0;
   // A seen record its generation lacks, such as one an earlier delivery wrote, is still to index.
   const lacking = (record: OwnedRecord) => {
     if (record.applied === record.change) return false;
@@ -180,7 +181,8 @@ const runPlanner = (
           counts.unchanged++;
         }
       }
-      return { writes, process, counts: { ...counts } };
+      sent += process.length;
+      return { writes, process, counts: { ...counts }, sent };
     },
     finish: (complete) => {
       const writes: RecordWrite[] = [...seen];
@@ -197,7 +199,8 @@ const runPlanner = (
             counts.deleted++;
           } else writes.push({ kind: 'missing', id: record.id });
         }
-      return { writes, process, counts: { ...counts } };
+      sent += process.length;
+      return { writes, process, counts: { ...counts }, sent };
     },
   };
 };
@@ -215,6 +218,7 @@ export const planRun = (
     writes: [...page.writes, ...end.writes],
     process: [...page.process, ...end.process],
     counts: end.counts,
+    sent: end.sent ?? 0,
   };
 };
 

@@ -726,6 +726,8 @@ export const knowledgeWork = (
             {
               ...plan.counts,
               held: plan.counts.held ?? 0,
+              // The documents the run sends jobs for, which its switch's progress counts (issue 592).
+              sent: plan.sent ?? 0,
               listing: listing.complete() ? 'exact' : 'inexact',
               ...skips(),
             },

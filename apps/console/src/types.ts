@@ -903,7 +903,7 @@ export interface EngineSwitch {
   from: string;
   to: string;
   state: EngineSwitchState;
-  progress: { percent: number; documents: number; total?: number };
+  progress: { percent: number; documents: number; total?: number; already?: number };
   error?: { message: string; percent: number };
   generation?: string;
   failedDocuments?: number;

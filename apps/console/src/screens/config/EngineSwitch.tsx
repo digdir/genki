@@ -284,10 +284,20 @@ const Loaded = ({
       <Paragraph data-size="sm">
         <strong>{t(stateLabels[current.state])}</strong>
         {current.state === 'running'
-          ? ` · ${t('engineSwitch.progress', {
-              percent: current.progress.percent,
-              documents: current.progress.documents,
-            })}`
+          ? ` · ${
+              // A run started again over a partly filled generation says what it found there (issue 592).
+              current.progress.already && current.progress.total
+                ? t('engineSwitch.progressAlready', {
+                    percent: current.progress.percent,
+                    documents: current.progress.documents,
+                    total: current.progress.total,
+                    already: current.progress.already,
+                  })
+                : t('engineSwitch.progress', {
+                    percent: current.progress.percent,
+                    documents: current.progress.documents,
+                  })
+            }`
           : ''}
       </Paragraph>
       {current.generation ? (

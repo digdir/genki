@@ -245,6 +245,7 @@ describe('planRun', () => {
     );
     expect(plan.process).toEqual(['behind', 'absent']);
     expect(plan.counts).toEqual({ new: 0, changed: 0, deleted: 0, unchanged: 3, pending: 2 });
+    expect(plan.sent).toBe(2);
   });
 
   it('counts new, changed and unchanged documents', () => {
@@ -450,6 +451,7 @@ describe('ingestListing page by page (issue 569)', () => {
       apply,
     } as unknown as DocumentRecords;
     const reported: RunCounts[] = [];
+    const sent: (number | undefined)[] = [];
     await ingestListing({
       records,
       listing: {
@@ -465,10 +467,15 @@ describe('ingestListing page by page (issue 569)', () => {
       pipeline: 'docs',
       generation: 'g-1',
       pageSize: 2,
-      onPlan: async (plan) => reported.push(plan.counts),
+      onPlan: async (plan) => {
+        reported.push(plan.counts);
+        sent.push(plan.sent);
+      },
       send: async () => undefined,
     });
     expect(reported).toEqual([{ new: 1, changed: 1, deleted: 1, unchanged: 1 }]);
+    // The whole run's jobs, though the last write sends only the deleted record's.
+    expect(sent).toEqual([3]);
     expect(calls).toEqual([
       { writes: ['changed:changed'], process: ['changed'] },
       { writes: ['new:new'], process: ['new'] },

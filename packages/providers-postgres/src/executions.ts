@@ -19,6 +19,8 @@ export interface IngestionExecutionReport {
   held?: number;
   /** Seen records the generation lacked, such as pages an earlier delivery wrote: sent to index. */
   pending?: number;
+  /** Documents the run sends index jobs for; left out by a run from before issue 592. */
+  sent?: number;
   /** Whether the listing passed every check exactly, or only within its source's cap (issue 1656). */
   listing?: 'exact' | 'inexact';
   /** Chunks the run's stored documents wrote: past `knowledge.heavyThreshold`, its documents wait for the window. */

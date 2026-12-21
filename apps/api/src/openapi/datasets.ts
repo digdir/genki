@@ -695,6 +695,11 @@ const EngineSwitch = z
       percent: z.number(),
       documents: z.number().int(),
       total: z.number().int().optional(),
+      already: z
+        .number()
+        .int()
+        .optional()
+        .describe('Listed documents the generation already held, so its runs sent them no job'),
     }),
     attempt: z.number().int(),
     startedAt: z.string(),

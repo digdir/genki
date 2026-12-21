@@ -95,6 +95,8 @@ export interface SwitchProgress {
   percent: number;
   documents: number;
   total?: number;
+  /** Listed documents the generation already held, so the run sent them no job (issue 592). */
+  already?: number;
 }
 
 export interface SwitchDecision {
@@ -1151,11 +1153,27 @@ export const createEngineSwitchesModule =
       | 'deleted'
       | 'stored'
       | 'skipped'
-      | 'failedDocuments';
+      | 'failedDocuments'
+      | 'sent';
     // A held change is written into a new generation, which lacks it, so it counts as listed (issue 1656).
     const listedCounts: Count[] = ['new', 'changed', 'held', 'unchanged', 'deleted'];
     const countOfReports = (runs: Execution[], keys: Count[]) =>
       runs.reduce((sum, r) => sum + keys.reduce((n, k) => n + (r.report?.[k] ?? 0), 0), 0);
+    // A fill counts over the documents its runs sent jobs for, or all they listed before issue 592.
+    const totalOf = (runs: Execution[]) => {
+      let total = 0;
+      let already = 0;
+      for (const r of runs) {
+        const listed = countOfReports([r], listedCounts);
+        const sent = r.report?.sent;
+        if (sent === undefined) total += listed;
+        else {
+          total += sent;
+          already += Math.max(0, listed - sent);
+        }
+      }
+      return { total, already };
+    };
 
     /**
      * A copy's documents from its runs' reports: stored ones are copied, the index jobs' skips have
@@ -1380,7 +1398,7 @@ export const createEngineSwitchesModule =
                   ).filter((r) => r !== undefined),
                 )
               : undefined;
-          const listed = countOfReports(runs, listedCounts);
+          const { total, already } = totalOf(runs);
           const comparing = await update(
             scope,
             entry.id,
@@ -1394,7 +1412,8 @@ export const createEngineSwitchesModule =
                     progress: {
                       percent: 100,
                       documents: written,
-                      ...(listed > 0 ? { total: listed } : {}),
+                      ...(total > 0 ? { total } : {}),
+                      ...(already > 0 ? { already } : {}),
                     },
                     ...(failedDocuments > 0 ? { failedDocuments } : {}),
                     ...(copied ? { copied } : {}),
@@ -1407,17 +1426,30 @@ export const createEngineSwitchesModule =
           continue;
         }
         if (spec.state !== 'running') continue;
-        const reports = runs;
-        const total = countOfReports(reports, listedCounts);
-        const documents = countOfReports(reports, ['stored', 'skipped', 'failedDocuments']);
+        const { total, already } = totalOf(runs);
+        const documents = countOfReports(runs, ['stored', 'skipped', 'failedDocuments']);
         const percent = total > 0 ? Math.min(99, Math.floor((documents / total) * 100)) : 0;
-        if (percent === spec.progress.percent && documents === spec.progress.documents) continue;
+        if (
+          percent === spec.progress.percent &&
+          documents === spec.progress.documents &&
+          total === (spec.progress.total ?? 0) &&
+          already === (spec.progress.already ?? 0)
+        )
+          continue;
         await update(
           scope,
           entry.id,
           (s) =>
             s.state === 'running' && sameRun(s, spec)
-              ? { ...s, progress: { percent, documents, ...(total > 0 ? { total } : {}) } }
+              ? {
+                  ...s,
+                  progress: {
+                    percent,
+                    documents,
+                    ...(total > 0 ? { total } : {}),
+                    ...(already > 0 ? { already } : {}),
+                  },
+                }
               : undefined,
           systemActor,
           `${percent} prosent overført`,
