@@ -1012,9 +1012,7 @@ const SourceItem = ({
                     <Markdown
                       text={text}
                       links={false}
-                      // An open entry's table, a tool's or a document's, scrolls sideways in a box named
-                      // as its entry, rather than break its amounts; a closed preview keeps no box in
-                      // the tab order.
+                      // An open entry's table scrolls sideways in a named box; a closed one has none.
                       {...(isOpen
                         ? { tableName: () => t('sources.lookupTable', { title: given }) }
                         : {})}

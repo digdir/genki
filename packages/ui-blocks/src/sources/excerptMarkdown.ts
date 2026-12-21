@@ -330,7 +330,8 @@ const ruleOf = (cell = '') => {
 };
 
 // A figure in a cell, «612 345», «-12 004», «4,9 %» or «75 880¹⁾», bold or not.
-const FIGURE = /^[-\u2212\u2013+]?\d[\d \u00a0.,]*(?:[ \u00a0]?%)?[\u2070\u00b9\u00b2\u00b3\u2074-\u207e]*$/u;
+const FIGURE =
+  /^[-\u2212\u2013+]?\d[\d \u00a0.,]*(?:[ \u00a0]?%)?[\u2070\u00b9\u00b2\u00b3\u2074-\u207e]*$/u;
 const isFigure = (cell: string) => FIGURE.test(cell.replace(/\*\*|__/g, ''));
 const NO_FIGURE = /^[-\u2013\u2212]?$/;
 
@@ -340,11 +341,7 @@ const held = (cell: string) => (isFigure(cell) ? cell.replace(/ /g, '\u00a0') : 
 const row = (cells: string[], width: number) =>
   `| ${Array.from({ length: width }, (_, j) => cells[j] ?? '').join(' | ')} |`;
 
-/**
- * Rows of one table as a whole Markdown table, so it is drawn as a table. Rows the chunk cut from
- * their header get a header of empty cells, which the quote does not show; every row gets the
- * widest row's cells, and a row of empty cells or a delimiter after the first goes.
- */
+// One table's rows as a whole Markdown table; rows cut from their header get an empty one.
 const tableOf = (lines: string[]) => {
   const rows = lines.map(cellsOf);
   const headed = rows.length > 1 && !isDelimiter(rows[0] ?? []) && isDelimiter(rows[1] ?? []);

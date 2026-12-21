@@ -44,12 +44,11 @@ const textOf = (node: Node): string =>
         (node.textContent ?? '').replace(/\u00a0/g, ' ')
       : [...node.childNodes].map(textOf).join('');
 
-// A table's rows as the reader sees them: each row's cells, the header row first when it has one.
+// A table's rows as cells, the header row first.
 const rowsOf = (table: Element) =>
   [...table.querySelectorAll('tr')].map((tr) => [...tr.children].map((cell) => textOf(cell)));
 
-// The text as a reader sees it: paragraphs apart, lines and list items each on a line, a table's
-// rows as its cells joined by « · ».
+// The text as a reader sees it: blocks apart, items and table rows («a · b») a line each.
 const shown = (markdown: string) =>
   [...(drawn(markdown).firstElementChild?.children ?? [])]
     .map((block) =>
@@ -222,7 +221,9 @@ describe('excerptMarkdown, the chunk as the reader sees it', () => {
     ]);
     expect(screen.getAllByRole('columnheader')).toHaveLength(5);
     expect(screen.getByRole('cell', { name: '671\u00a0004' }).dataset.align).toBe('right');
-    expect(screen.getByRole('cell', { name: '841\u00a0495' }).querySelector('strong')).not.toBeNull();
+    expect(
+      screen.getByRole('cell', { name: '841\u00a0495' }).querySelector('strong'),
+    ).not.toBeNull();
     expect(container.querySelector('.uib-markdown-heading')?.textContent).toBe('2.2 Lønn');
     expect(textOf(container)).not.toContain('|');
   });
