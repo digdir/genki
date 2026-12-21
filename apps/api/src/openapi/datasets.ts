@@ -31,6 +31,7 @@ import {
 import { applyBody, proposeBody, revertBody, verifyBody } from '../dataset-enrichment.js';
 import { switchStates } from '../engine-switches.js';
 import { changeReason, Problem, problemContent } from '../http.js';
+import { previewRowsDefault, previewRowsMax, sourcePreviewSpec } from '@genai/ingest';
 import { pipelineSpec } from '../ingestion.js';
 import { engineCapabilities } from '../knowledge-endpoints.js';
 import { withContentReasons } from './content-reason.js';
@@ -591,6 +592,50 @@ const PipelineEstimate = z
     }),
   })
   .openapi('IngestionPipelineEstimate');
+
+const SourcePreviewInput = z
+  .object({
+    source: sourcePreviewSpec,
+    rows: z
+      .number()
+      .int()
+      .min(1)
+      .max(previewRowsMax)
+      .default(previewRowsDefault)
+      .describe('How many of the first rows to read'),
+  })
+  .openapi('SourcePreviewInput', {
+    description:
+      'A file source as a pipeline names it, with the mapping left out or given to try. Lookups, filter and constants are kept as given; the preview reads no lookup file.',
+  });
+const SourcePreview = z
+  .object({
+    file: z.string().describe("The first file's origin, as a document's id is made from it"),
+    files: z.number().int().describe('How many files the source reads; the rest are not read'),
+    columns: z
+      .array(z.object({ name: z.string(), type: z.string() }))
+      .describe("The first file's top-level columns, with the types its footer gives"),
+    rowCount: z.number().int().optional().describe('The rows the first file declares'),
+    rows: z
+      .array(z.record(z.string(), z.unknown()))
+      .describe('The first rows, every column, with long text cut short'),
+    missing: z.array(z.string()).describe('The columns the mapping names that the file lacks'),
+    documents: z
+      .array(
+        z.object({
+          sourceId: z.string(),
+          title: z.string(),
+          markdown: z.string(),
+          url: z.string().optional(),
+          fields: z.record(z.string(), z.unknown()),
+          skip: z.enum(['no_text', 'too_large']).optional(),
+        }),
+      )
+      .describe(
+        'The first rows as the documents they become, after the filter; empty without a mapping or with a missing column',
+      ),
+  })
+  .openapi('SourcePreview');
 
 const CapabilitySummary = z.object({
   supported: z.array(z.enum(engineCapabilities)),
@@ -1292,6 +1337,18 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
         200: json(PipelineEstimate, 'Estimate'),
         ...guarded(base, 'manage-datasets'),
         409: either('This source cannot be estimated'),
+      },
+    }),
+    createRoute({
+      method: 'post',
+      path: `${base.path}/datasets/{dataset}/source-preview`,
+      summary: `Read a file source's columns and first rows before saving it, through the same egress guard and byte caps as a run; an upload is read only from this dataset (${who(base, 'manage-datasets')})`,
+      request: { params: params(), body: body(SourcePreviewInput) },
+      responses: {
+        200: json(SourcePreview, 'Columns, first rows and documents'),
+        ...guarded(base, 'manage-datasets'),
+        409: either('This platform cannot read file sources'),
+        422: either('Invalid source, or the source could not be read, and why'),
       },
     }),
     createRoute({

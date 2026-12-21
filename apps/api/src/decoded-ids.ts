@@ -20,6 +20,7 @@ const datasetSubPaths = new Set([
   'uploads',
   'search',
   'documents',
+  'source-preview',
 ]);
 const catalogSubPaths = new Set(['versions']);
 

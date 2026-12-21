@@ -11,6 +11,7 @@ import {
   type IngestSource,
   type IngestSourceOptions,
   parquetSourcesOf,
+  previewSource,
   type ParquetAccess,
   type PhraseCache,
   type PhraseStorage,
@@ -149,6 +150,7 @@ export const indexIngestionBackend = (options: IndexIngestionOptions): Ingestion
       if (source.kind !== 'kudos') return undefined;
       return estimateKudos(options.kudos ?? {}, source);
     },
+    preview: (source, scope, rows, signal) => previewSource(source, sources, scope, signal, rows),
     run: async (job: IngestionJob, signal: AbortSignal): Promise<IngestionReport> => {
       const tenant = job.tenant ?? options.platformTenant;
       const phraseModels = [

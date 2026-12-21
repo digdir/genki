@@ -1,3 +1,4 @@
+import { SourceRefused } from './source-refused.js';
 import { mkdir, mkdtemp, open, rm, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
@@ -13,6 +14,7 @@ import {
   parquetSource,
   parquetUploadName,
   parquetUploadOrigin,
+  plainParquetValue,
   type HuggingFaceSource,
   type ParquetFile,
   type ParquetLookup,
@@ -20,8 +22,12 @@ import {
   type ParquetReader,
 } from './parquet.js';
 import {
+  previewRowsDefault,
   readsParquetUpload,
   uploadPrefix,
+  type ParquetPreviewSpec,
+  type PreviewDocument,
+  type SourcePreview,
   type ParquetSources,
   type ParquetSourceSpec as ParquetSpec,
   type SourceScope,
@@ -86,7 +92,11 @@ const policyFor = (access: ParquetAccess) => ({
   allowedHosts: new Set<string>(),
 });
 
-const shardUrls = async (source: ParquetSpec, access: ParquetAccess, web: GuardedFetchOptions) => {
+const shardUrls = async (
+  source: Pick<ParquetSpec, 'url' | 'urls' | 'huggingface' | 'table' | 'upload'>,
+  access: ParquetAccess,
+  web: GuardedFetchOptions,
+) => {
   if (source.upload) return [];
   const hf = source.huggingface;
   if (!hf || 'file' in hf) return [...new Set(source.urls ?? [parquetLocation(source).url])].sort();
@@ -156,13 +166,12 @@ const shardUrls = async (source: ParquetSpec, access: ParquetAccess, web: Guarde
   return [...paths].sort().map((path) => hfUrl(hf, path));
 };
 
-export const parquetSourceOf = (
+/** Opens a source's files as private scratch files, through the egress guard and within the byte caps. */
+const parquetFiles = (
   access: ParquetAccess,
-  source: ParquetSpec,
-  web: GuardedFetchOptions = {},
+  fetchOptions: GuardedFetchOptions,
   uploads?: ParquetUploads,
 ) => {
-  const fetchOptions = { ...web, ...(access.fetch ? { fetch: access.fetch } : {}) };
   const scratch = async () => {
     const root = access.workingDirectory ?? tmpdir();
     await mkdir(root, { recursive: true });
@@ -259,6 +268,17 @@ export const parquetSourceOf = (
         uploadedAt: found.info.createdAt,
       });
     });
+  return { download, fromUpload, read };
+};
+
+export const parquetSourceOf = (
+  access: ParquetAccess,
+  source: ParquetSpec,
+  web: GuardedFetchOptions = {},
+  uploads?: ParquetUploads,
+) => {
+  const fetchOptions = { ...web, ...(access.fetch ? { fetch: access.fetch } : {}) };
+  const { download, fromUpload, read } = parquetFiles(access, fetchOptions, uploads);
   // Lookup files are read one at a time before the first shard, so only one file is on disk.
   const lookups = async () => {
     const tables: ParquetLookupTable[] = [];
@@ -326,6 +346,120 @@ export const parquetSourceOf = (
   });
 };
 
+const previewTextMax = 500;
+const previewMarkdownMax = 2000;
+
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+// A cell for the preview: plain JSON, with long text cut so a wide row stays small.
+const previewCell = (value: unknown): unknown => {
+  const v = plainParquetValue(value);
+  if (typeof v === 'string') return cut(v, previewTextMax);
+  if (typeof v === 'bigint') return v.toString();
+  if (Array.isArray(v)) return v.slice(0, 20).map(previewCell);
+  if (v && typeof v === 'object')
+    return cut(
+      JSON.stringify(v, (_, x: unknown) => (typeof x === 'bigint' ? x.toString() : x)),
+      previewTextMax,
+    );
+  return v ?? null;
+};
+
+// The decoder's own words can name offsets and internals; the owner is told only that it failed.
+const unreadable = (error: unknown) => {
+  if (!(error instanceof Error)) return new SourceRefused(couldNotRead, { cause: error });
+  if (error.name === 'AbortError') return error;
+  // The reader's own sentence comes before a colon; the decoder's words after it.
+  if (error.name === 'ParquetReadError')
+    return new SourceRefused(error.message.split(':')[0] ?? couldNotRead, { cause: error });
+  return new SourceRefused(couldNotRead, { cause: error });
+};
+const couldNotRead = 'the Parquet file could not be read';
+
+// The footer, first rows and mapped documents of one downloaded file.
+const previewOfFile = async (
+  access: ParquetAccess,
+  source: ParquetPreviewSpec,
+  file: ParquetFile,
+  rows: number,
+  signal: AbortSignal | undefined,
+  origin: string,
+) => {
+  const footer = access.reader.footer
+    ? await access.reader.footer(file)
+    : {
+        columns: (await access.reader.columns(file)).map((name) => ({ name, type: 'unknown' })),
+      };
+  const names = footer.columns.map((c) => c.name);
+  const read: Record<string, unknown>[] = [];
+  for await (const row of access.reader.rows(file, names, rows)) {
+    signal?.throwIfAborted();
+    read.push(row);
+    if (read.length >= rows) break;
+  }
+  const missing = source.mapping ? missingColumns(source.mapping, names) : [];
+  const documents: PreviewDocument[] = [];
+  if (source.mapping && missing.length === 0) {
+    const mapped = parquetSource({
+      rows: read,
+      mapping: { ...source.mapping, lookups: [] },
+      origin,
+    });
+    for await (const record of mapped.records())
+      documents.push({
+        sourceId: record.sourceId,
+        title: cut(record.title, previewTextMax),
+        markdown: cut(record.markdown, previewMarkdownMax),
+        ...(record.url ? { url: record.url } : {}),
+        fields: Object.fromEntries(
+          Object.entries(record.fields).map(([k, v]) => [k, previewCell(v)]),
+        ),
+        ...(record.skip ? { skip: record.skip } : {}),
+      });
+  }
+  return {
+    columns: footer.columns,
+    ...('rows' in footer ? { rowCount: footer.rows } : {}),
+    rows: read.map((row) =>
+      Object.fromEntries(names.map((name) => [name, previewCell(row[name])])),
+    ),
+    missing,
+    documents,
+  };
+};
+
+/** Reads a source's first file as a run would: its footer, first rows and mapped documents. */
+export const parquetPreviewOf = async (
+  access: ParquetAccess,
+  source: ParquetPreviewSpec,
+  web: GuardedFetchOptions = {},
+  uploads?: ParquetUploads,
+  rows = previewRowsDefault,
+): Promise<SourcePreview> => {
+  const fetchOptions = { ...web, ...(access.fetch ? { fetch: access.fetch } : {}) };
+  const { download, fromUpload } = parquetFiles(access, fetchOptions, uploads);
+  const upload = source.upload?.name;
+  const files = upload ? [upload] : await shardUrls(source, access, fetchOptions);
+  const first = files[0];
+  if (first === undefined) throw new Error('Parquet file pattern matched no files');
+  const temp = upload
+    ? await fromUpload(upload, source.maxBytes, 'preview.parquet')
+    : await download(first, source.maxBytes, 'preview.parquet');
+  const origin = parquetLocation(source, uploads).origin;
+  try {
+    const read = await previewOfFile(access, source, temp.file, rows, fetchOptions.signal, origin);
+    return {
+      file: upload ? origin : (files.length > 1 ? first : parquetLocation(source).origin) || first,
+      files: files.length,
+      ...read,
+    };
+  } catch (error) {
+    throw unreadable(error);
+  } finally {
+    await temp.dispose();
+  }
+};
+
 /** The Parquet hook of the ingest source options, reading uploads from the run's own dataset. */
 export const parquetSourcesOf = (
   access: ParquetAccess,
@@ -333,4 +467,6 @@ export const parquetSourcesOf = (
 ): ParquetSources => ({
   source: (spec, web, scope) =>
     parquetSourceOf(access, spec, web, { ...scope, ...(blobs ? { blobs } : {}) }),
+  preview: (spec, web, scope, rows) =>
+    parquetPreviewOf(access, spec, web, { ...scope, ...(blobs ? { blobs } : {}) }, rows),
 });

@@ -3,7 +3,12 @@ import { tenantSecretNamePattern } from '@genai/composition';
 import type { ActorNames } from './actor-names.js';
 import { testCase, testSet, type TestSet, type TestSetStore } from '@genai/eval';
 import { guardrailSchemas, ruleKinds } from '@genai/guardrails';
-import type { DatabaseConnection } from '@genai/ingest';
+import {
+  previewRowsDefault,
+  previewRowsMax,
+  sourcePreviewSpec,
+  type DatabaseConnection,
+} from '@genai/ingest';
 import { fieldFills } from '@genai/jobs';
 import {
   datasetLicence,
@@ -735,6 +740,29 @@ const datasetSpec = (body: DatasetBody, adapter: KnowledgeAdapter | undefined) =
   };
 };
 
+const sourcePreviewRequest = z.strictObject({
+  source: sourcePreviewSpec,
+  rows: z.number().int().min(1).max(previewRowsMax).default(previewRowsDefault),
+});
+
+// Why a file could not be read, when the error is one that names only what the owner typed.
+const readableFailures = new Set([
+  'WebsiteFetchFailed',
+  'ResponseTooLarge',
+  'ParquetReadError',
+  'SourceRefused',
+]);
+const readRefusal = (error: unknown) => {
+  if (!(error instanceof Error)) return undefined;
+  // Its message names the address it was sent on to, such as a signed CDN URL: only the status is shown.
+  if (error.name === 'HttpStatusError' && 'status' in error)
+    return `The file answered HTTP ${String(error.status)}.`;
+  if (readableFailures.has(error.name)) return error.message;
+  if (/^(the uploaded Parquet file|Parquet|the Parquet|invalid Parquet)/.test(error.message))
+    return error.message;
+  return undefined;
+};
+
 const problem = (
   c: Context,
   status: 400 | 401 | 403 | 404 | 409 | 422 | 502 | 503 | 504,
@@ -1458,6 +1486,44 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
         : problem(c, 409, 'Antallet dokumenter kan ikke anslås for denne kilden', [
             { path: 'source', message: found.spec.source.kind },
           ]);
+    });
+    // The columns and first rows of a file source, read as a run would, before it is saved (issue 1441).
+    app.post(`${base}/datasets/:dataset/source-preview`, async (c) => {
+      const guard = await access(c, 'manage-datasets');
+      if ('response' in guard) return guard.response;
+      const item = itemFor(c, guard.scope);
+      if (!item) return problem(c, 404, 'Not found');
+      const refused = keyRefused(c, guard.principal, item);
+      if (refused) return refused;
+      const parsed = sourcePreviewRequest.safeParse(await body(c));
+      if (!parsed.success)
+        return problem(
+          c,
+          422,
+          'Invalid source',
+          parsed.error.issues.map((i) => ({
+            path: i.path.map(String).join('.'),
+            message: i.message,
+          })),
+        );
+      const tenant = guard.scope === platformScope ? deps.platformTenant : guard.scope;
+      try {
+        const preview = await deps.ingestion.preview(
+          parsed.data.source,
+          { tenant, dataset: item.id },
+          parsed.data.rows,
+          c.req.raw.signal,
+        );
+        return preview
+          ? c.json(preview)
+          : problem(c, 409, 'This platform cannot read file sources');
+      } catch (error) {
+        const reason = readRefusal(error);
+        if (reason === undefined) throw error;
+        return problem(c, 422, 'The source could not be read', [
+          { path: 'source', message: reason },
+        ]);
+      }
     });
     app.get(`${base}/datasets/:dataset/pipelines/:id/versions`, async (c) => {
       const guard = await access(c);

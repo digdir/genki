@@ -13,7 +13,7 @@ import {
   stepFlowDefinition,
 } from '@genai/definitions';
 import { guardrailSchemas } from '@genai/guardrails';
-import { chunkStrategySpec, pipelineSpec } from '@genai/ingest';
+import { chunkStrategySpec, parquetMapping, pipelineSpec } from '@genai/ingest';
 import { isPlatformRight } from '@genai/identity';
 import { knowledgeCatalog } from '@genai/port-knowledge';
 import { modelCatalog } from '@genai/port-model';
@@ -171,6 +171,37 @@ describe('configuration schemas (ADR 0030)', () => {
     for (const kind of kinds)
       expect(agrees(chunkStrategySpec, schema, example(kind), kind)).toBe(true);
     expect(agrees(chunkStrategySpec, schema, { kind: 'page', width: 3 }, 'page width')).toBe(false);
+  });
+
+  it('/schemas serves ParquetMapping with its limits, every field labelled in bokmål and English (issue 1441)', async () => {
+    const { schemas, listing } = await served();
+    expect(listing.data.map((e) => e.kind)).toContain('ParquetMapping');
+    const schema = schemas.get('ParquetMapping@v1') as Json;
+    expect(schema['x-right']).toBe('manage-datasets');
+    const fields = (schema.properties as Record<string, Json>).fields as Json;
+    const of = (name: string) => (fields.properties as Record<string, Json>)[name] as Json;
+    expect(of('text')).toMatchObject({ minItems: 1, maxItems: 20 });
+    expect(of('metadata')).toMatchObject({ maxItems: 30 });
+    for (const name of ['id', 'title', 'text', 'url', 'date', 'year', 'metadata']) {
+      const label = of(name)['x-label'] as Record<string, string>;
+      expect(label.nb?.trim(), name).toBeTruthy();
+      expect(label.en?.trim(), name).toBeTruthy();
+      if (name !== 'id') expect(label.nb, name).not.toBe(label.en);
+    }
+    const mapping = { fields: { id: 'record_id', title: 'name', text: ['summary'] } };
+    expect(agrees(parquetMapping, schema, mapping, 'a mapping')).toBe(true);
+    expect(agrees(parquetMapping, schema, { fields: { id: 'record_id' } }, 'no text')).toBe(false);
+  });
+
+  it('serves the ParquetMapping schema the portal mock serves', async () => {
+    const { schemas } = await served();
+    const mock = JSON.parse(
+      readFileSync(
+        join(repo, 'apps', 'portal', 'src', 'mock', 'parquet-mapping-schema.json'),
+        'utf8',
+      ),
+    ) as unknown;
+    expect(mock).toEqual(schemas.get('ParquetMapping@v1'));
   });
 
   it('every API route with a fixed path appears in /openapi.json', async () => {

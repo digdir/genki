@@ -153,7 +153,63 @@ export type PipelineSource =
       pace?: number;
     }
   | { kind: 'upload' }
-  | { kind: 'kudos'; types: string[]; since?: string; orgs?: string[] };
+  | { kind: 'kudos'; types: string[]; since?: string; orgs?: string[] }
+  | ParquetSource;
+
+/** A stored metadata column: its name, or the column stored under another name. */
+export type ParquetMetadataField = string | { column: string; as: string };
+
+/** The mapping of a Parquet source; the form shows the fields and keeps the rest as stored. */
+export interface ParquetMapping {
+  fields: {
+    id: string;
+    title: string;
+    text: string[];
+    url?: string;
+    date?: string;
+    year?: string;
+    metadata?: ParquetMetadataField[];
+    constants?: Record<string, string>;
+  };
+  filter?: unknown[];
+  maxRows?: number;
+  lookups?: unknown[];
+}
+
+/** Where a Parquet table is read from: Hugging Face, an https URL or a file uploaded to the dataset. */
+export interface ParquetLocation {
+  kind: 'parquet';
+  huggingface?:
+    | { dataset: string; file: string; revision?: string }
+    | { dataset: string; table: string; files: string | string[]; revision?: string };
+  url?: string;
+  urls?: string[];
+  table?: string;
+  upload?: { name: string };
+  maxBytes?: number;
+}
+
+export interface ParquetSource extends ParquetLocation {
+  mapping: ParquetMapping;
+}
+
+/** A file source's columns and first rows, read by the API as a run would (issue 1441). */
+export interface SourcePreview {
+  file: string;
+  files: number;
+  columns: { name: string; type: string }[];
+  rowCount?: number;
+  rows: Record<string, unknown>[];
+  missing: string[];
+  documents: {
+    sourceId: string;
+    title: string;
+    markdown: string;
+    url?: string;
+    fields: Record<string, unknown>;
+    skip?: 'no_text' | 'too_large';
+  }[];
+}
 
 export interface PipelineInput {
   name: string;
@@ -390,6 +446,16 @@ export const datasetsApi = (ctx: ApiContext) => {
       ctx.request<DatasetDeleteResult>('DELETE', dataset(tenant, id), {}, reasonHeader(reason)),
     pipelines: async (tenant: string, id: string, signal?: AbortSignal) =>
       (await ctx.get<{ data: PipelineView[] }>(`${dataset(tenant, id)}/pipelines`, signal)).data,
+    previewSource: (
+      tenant: string,
+      id: string,
+      source: ParquetLocation & { mapping?: ParquetMapping },
+      rows = 5,
+    ) =>
+      (ctx.query ?? ctx.request)<SourcePreview>('POST', `${dataset(tenant, id)}/source-preview`, {
+        source,
+        rows,
+      }),
     createPipeline: (
       tenant: string,
       id: string,

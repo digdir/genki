@@ -18,7 +18,13 @@ import {
 import { useFormat } from '@genai/i18n/react';
 import { useRef, useState, type ComponentRef } from 'react';
 import type { ApiClient } from '../../api';
-import type { EndpointAuth, PipelineSource, Schedule, SearchScope } from '../../api/datasets';
+import type {
+  EndpointAuth,
+  PipelineSource,
+  Schedule,
+  SearchScope,
+  SourcePreview,
+} from '../../api/datasets';
 import { BusyButton } from '../../components/BusyButton';
 import { BackLink } from '../../components/BackLink';
 import { reasonProblem, ReasonField } from '../../components/ReasonField';
@@ -29,6 +35,21 @@ import { ApiError } from '../../api/error';
 import { useT, type PlainKey, type T } from '../../i18n';
 import type { Residency } from '../../types';
 import { FilePicker } from './FilePicker';
+import { ParquetColumns, ParquetPlaceFields, useColumnLimits } from './ParquetSource';
+import {
+  blankPlace,
+  columnProblems,
+  guessedFields,
+  hasProblems,
+  locationOf,
+  missingOf,
+  placeProblem,
+  shownFields,
+  withShownFields,
+  type ColumnLimits,
+  type ParquetPlace,
+  type ShownFields,
+} from './parquet-model';
 import type { NewSource } from './model';
 import {
   fileProblem,
@@ -40,6 +61,8 @@ import {
   uniqueId,
   widest,
   failureText,
+  readFailureText,
+  reasonText,
 } from './live-model';
 
 type Source = NewSource;
@@ -54,6 +77,7 @@ const choices: [Source, PlainKey, PlainKey][] = [
   ['upload', 'datasets.uploadFiles', 'datasets.liveChoiceUploadDesc'],
   ['endpoint', 'datasets.sourceEndpoint', 'datasets.choiceEndpointDesc'],
   ['kudos', 'datasets.sourceKudos', 'datasets.choiceKudosDesc'],
+  ['parquet', 'datasets.sourceParquet', 'datasets.choiceParquetDesc'],
 ];
 
 const authKinds: [AuthKind, PlainKey][] = [
@@ -79,6 +103,7 @@ const pipelineIds: Record<Exclude<Source, 'endpoint'>, string> = {
   web: 'website',
   upload: 'upload',
   kudos: 'kudos',
+  parquet: 'parquet',
 };
 
 interface Picked {
@@ -102,8 +127,17 @@ interface Form {
   apiKeyHeader: string;
   endpointResidency: Residency;
   searchScope: SearchScope;
+  parquetPlace: ParquetPlace;
+  parquetFile?: File | undefined;
+  /** The columns and first rows read from the file, for the place it was read from. */
+  preview?: SourcePreview | undefined;
+  shown: ShownFields;
+  /** The documents were read with the shown choices. */
+  asked: boolean;
   reason: string;
   tried: boolean;
+  /** Save was pressed: only then does the column form count as a problem. */
+  submitted: boolean;
 }
 
 const blank: Form = {
@@ -122,11 +156,24 @@ const blank: Form = {
   apiKeyHeader: '',
   endpointResidency: 'global',
   searchScope: 'tenant',
+  parquetPlace: blankPlace,
+  shown: shownFields(undefined),
+  asked: false,
   reason: '',
   tried: false,
+  submitted: false,
 };
 
-type FieldKey = 'name' | 'sitemap' | 'files' | 'endpointUrl' | 'auth' | 'header' | 'reason';
+type FieldKey =
+  | 'name'
+  | 'sitemap'
+  | 'files'
+  | 'endpointUrl'
+  | 'auth'
+  | 'header'
+  | 'parquetPlace'
+  | 'parquetColumns'
+  | 'reason';
 const anchors: Record<FieldKey, string> = {
   name: '#felt-navn',
   sitemap: '#felt-sitemap',
@@ -134,10 +181,28 @@ const anchors: Record<FieldKey, string> = {
   endpointUrl: '#felt-endepunkt',
   auth: '#felt-innlogging-verdi',
   header: '#felt-innlogging-header',
+  parquetPlace: '#felt-parquet-sted',
+  parquetColumns: '#parquet-kolonner-h',
   reason: '#felt-begrunnelse',
 };
 
-const errorsFor = (t: T, f: Form, taken: string[]): Partial<Record<FieldKey, string>> => {
+const placeText = (t: T, place: ParquetPlace) => {
+  const problem = placeProblem(place);
+  return problem === 'hfDataset'
+    ? t('datasets.parquetHfDatasetProblem')
+    : problem === 'hfFile'
+      ? t('datasets.parquetHfFileProblem')
+      : problem === 'url'
+        ? t('datasets.parquetUrlProblem')
+        : t('datasets.parquetUploadProblem');
+};
+
+const errorsFor = (
+  t: T,
+  f: Form,
+  taken: string[],
+  limits: ColumnLimits = {},
+): Partial<Record<FieldKey, string>> => {
   const e: Partial<Record<FieldKey, string>> = {};
   const name = f.name.trim();
   if (!name) e.name = t('datasets.nameProblem');
@@ -157,6 +222,26 @@ const errorsFor = (t: T, f: Form, taken: string[]): Partial<Record<FieldKey, str
     !headerPattern.test(f.apiKeyHeader.trim())
   )
     e.header = t('datasets.headerProblem');
+  if (f.source === 'parquet' && placeProblem(f.parquetPlace))
+    e.parquetPlace = placeText(t, f.parquetPlace);
+  if (f.source === 'parquet' && f.submitted && !placeProblem(f.parquetPlace)) {
+    if (!f.preview) e.parquetColumns = t('datasets.parquetReadFirst');
+    else {
+      const problems = columnProblems(
+        f.shown,
+        f.preview.columns.map((c) => c.name),
+        limits,
+      );
+      const missing = missingOf(problems);
+      if (missing.length)
+        e.parquetColumns = t('datasets.parquetMissingColumns', { columns: missing.join(', ') });
+      else if (problems.tooManyText)
+        e.parquetColumns = t('datasets.parquetTooMany', { max: limits.text ?? 0 });
+      else if (problems.tooManyMetadata)
+        e.parquetColumns = t('datasets.parquetTooMany', { max: limits.metadata ?? 0 });
+      else if (hasProblems(problems)) e.parquetColumns = t('datasets.parquetRequired');
+    }
+  }
   const reason = reasonProblem(f.reason, t);
   if (reason) e.reason = reason;
   return e;
@@ -187,20 +272,22 @@ const endpointFailure = (t: T, error: unknown) => {
 };
 
 const sourceOf = (f: Form): PipelineSource =>
-  f.source === 'web'
-    ? {
-        kind: 'website',
-        sitemap: f.sitemap.trim(),
-        include: toGlobs(f.include),
-        exclude: toGlobs(f.exclude),
-      }
-    : f.source === 'upload'
-      ? { kind: 'upload' }
-      : {
-          kind: 'kudos',
-          types: kudosDocumentTypes.filter((type) => f.types[type]),
-          since: `${f.fromYear}-01-01`,
-        };
+  f.source === 'parquet'
+    ? { ...locationOf(f.parquetPlace), mapping: withShownFields(undefined, f.shown) }
+    : f.source === 'web'
+      ? {
+          kind: 'website',
+          sitemap: f.sitemap.trim(),
+          include: toGlobs(f.include),
+          exclude: toGlobs(f.exclude),
+        }
+      : f.source === 'upload'
+        ? { kind: 'upload' }
+        : {
+            kind: 'kudos',
+            types: kudosDocumentTypes.filter((type) => f.types[type]),
+            since: `${f.fromYear}-01-01`,
+          };
 
 export const LiveNewDataset = ({
   api,
@@ -230,12 +317,15 @@ export const LiveNewDataset = ({
   }));
   const [busy, setBusy] = useState('');
   const [failure, setFailure] = useState('');
+  const [readFailure, setReadFailure] = useState('');
   const summaryRef = useRef<ComponentRef<typeof ErrorSummary>>(null);
   const done = useRef<{
     id?: string;
     created?: boolean;
     pipeline?: boolean;
     uploaded?: boolean;
+    /** The name and scope the dataset was made with, when it was made at the first column read. */
+    createdAs?: { name: string; searchScope: SearchScope };
   }>({});
   const [engines, retryEngines] = useAsync(
     (signal) => api.searchEngines.endpoints(tenant, signal),
@@ -246,6 +336,7 @@ export const LiveNewDataset = ({
     [api, tenant],
   );
   const prerequisitesReady = engines.status === 'ready' && existing.status === 'ready';
+  const limits = useColumnLimits(api);
   const set = (patch: Partial<Form> | ((x: Form) => Partial<Form>)) =>
     setF((x) => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }));
 
@@ -261,9 +352,12 @@ export const LiveNewDataset = ({
   const residency = known ?? 'global';
   const takenNames =
     existing.status === 'ready' ? existing.data.map((d) => d.name.trim().toLowerCase()) : [];
-  const errors = f.tried ? errorsFor(t, f, takenNames) : {};
+  const errors = f.tried ? errorsFor(t, f, takenNames, limits) : {};
   const errorList = Object.entries(errors) as [FieldKey, string][];
   const okFiles = f.files.filter((x) => !x.problem);
+
+  const samePlace = (place: ParquetPlace) =>
+    JSON.stringify(locationOf(place)) === JSON.stringify(locationOf(f.parquetPlace));
 
   const start = async () => {
     setFailure('');
@@ -312,6 +406,33 @@ export const LiveNewDataset = ({
         );
         done.current.created = true;
       }
+      const made = done.current.createdAs;
+      if (made && (made.name !== f.name.trim() || made.searchScope !== f.searchScope)) {
+        // The dataset was made when the columns were read; the name or scope changed since.
+        const change = { name: f.name.trim(), searchScope: f.searchScope };
+        await api.datasets.rename(tenant, id, change, reason);
+        done.current.createdAs = change;
+      }
+      if (f.source === 'parquet' && !done.current.pipeline) {
+        // The API reads the footer again, so a column the file lost since is named before saving.
+        const source = sourceOf(f) as Extract<PipelineSource, { kind: 'parquet' }>;
+        let checked: SourcePreview;
+        try {
+          checked = await api.datasets.previewSource(tenant, id, source);
+        } catch (error) {
+          setReadFailure(readFailureText(tRef.current, error));
+          setBusy('');
+          return;
+        }
+        if (checked.missing.length) {
+          set({ preview: checked });
+          setFailure(
+            tRef.current('datasets.parquetMissingColumns', { columns: checked.missing.join(', ') }),
+          );
+          setBusy('');
+          return;
+        }
+      }
       if (!done.current.pipeline) {
         setBusy(tRef.current('datasets.busyPipeline'));
         await api.datasets.createPipeline(
@@ -346,10 +467,99 @@ export const LiveNewDataset = ({
     }
   };
 
+  const datasetFirst = async (reason: string) => {
+    const taken = existing.status === 'ready' ? existing.data.map((d) => d.id) : [];
+    const id = done.current.id ?? uniqueId(f.name, taken);
+    done.current.id = id;
+    if (!done.current.created) {
+      setBusy(tRef.current('datasets.busyCreating'));
+      await api.datasets.create(
+        tenant,
+        id,
+        {
+          name: f.name.trim(),
+          endpoint: platformEngine,
+          residency,
+          searchScope: f.searchScope,
+          ...(embedding
+            ? { embedding: { model: embedding.model, dimensions: embedding.dimensions } }
+            : {}),
+        },
+        reason,
+      );
+      done.current.created = true;
+      done.current.createdAs = { name: f.name.trim(), searchScope: f.searchScope };
+    }
+    return id;
+  };
+
+  // Reads the file's columns and first rows through the API, as a run would read them (issue 1441).
+  const readColumns = async () => {
+    if (busy || !prerequisitesReady) return;
+    const e = errorsFor(t, f, takenNames, limits);
+    if (e.name || e.reason || e.parquetPlace) {
+      set({ tried: true });
+      setTimeout(() => summaryRef.current?.focus(), 30);
+      return;
+    }
+    setReadFailure('');
+    const reason = f.reason.trim();
+    try {
+      const id = await datasetFirst(reason);
+      let place = f.parquetPlace;
+      if (place.way === 'upload' && f.parquetFile && !done.current.uploaded) {
+        setBusy(tRef.current('datasets.busyUploading'));
+        const result = await api.datasets.upload(tenant, id, [f.parquetFile], reason);
+        // The dataset stores a file under a cleaned name, which is the name a source reads.
+        const stored = result.uploaded[0];
+        if (!stored) {
+          const skipped = result.skipped[0];
+          setReadFailure(
+            skipped
+              ? reasonText(tRef.current, skipped.reason)
+              : tRef.current('datasets.parquetUploadProblem'),
+          );
+          setBusy('');
+          return;
+        }
+        done.current.uploaded = true;
+        place = { ...place, upload: stored.name };
+        set({ parquetPlace: place });
+      }
+      setBusy(tRef.current('datasets.parquetReadingColumns'));
+      const preview = await api.datasets.previewSource(tenant, id, locationOf(place));
+      set((x) => ({
+        preview,
+        asked: false,
+        shown: x.shown.id ? x.shown : guessedFields(preview.columns.map((c) => c.name)),
+      }));
+    } catch (error) {
+      setReadFailure(readFailureText(tRef.current, error));
+    }
+    setBusy('');
+  };
+
+  const showDocuments = async () => {
+    const id = done.current.id;
+    if (busy || !id || !f.preview) return;
+    setBusy(tRef.current('datasets.parquetReadingColumns'));
+    try {
+      const preview = await api.datasets.previewSource(tenant, id, {
+        ...locationOf(f.parquetPlace),
+        mapping: withShownFields(undefined, f.shown),
+      });
+      set({ preview, asked: true });
+    } catch (error) {
+      setReadFailure(readFailureText(tRef.current, error));
+    }
+    setBusy('');
+  };
+
   const submit = () => {
     if (busy) return;
-    if (Object.keys(errorsFor(t, f, takenNames)).length) {
-      set({ tried: true });
+    if (!f.submitted) set({ submitted: true });
+    if (Object.keys(errorsFor(t, { ...f, submitted: true }, takenNames, limits)).length) {
+      set({ tried: true, submitted: true });
       setTimeout(() => summaryRef.current?.focus(), 30);
       return;
     }
@@ -576,6 +786,98 @@ export const LiveNewDataset = ({
                 ))}
               </Select>
             </Field>
+          </div>
+        ) : null}
+        {f.source === 'parquet' ? (
+          <div className="stack" id="felt-parquet-sted">
+            <ParquetPlaceFields
+              place={f.parquetPlace}
+              problem={errors.parquetPlace ? placeProblem(f.parquetPlace) : undefined}
+              onChange={(parquetPlace) => {
+                if (parquetPlace.upload !== f.parquetPlace.upload) done.current.uploaded = false;
+                if (!samePlace(parquetPlace)) setReadFailure('');
+                set({
+                  parquetPlace,
+                  asked: false,
+                  ...(samePlace(parquetPlace) ? {} : { preview: undefined }),
+                });
+              }}
+              upload={
+                <>
+                  <FilePicker
+                    id="parquet-filvelger"
+                    label={t('datasets.parquetChooseFile')}
+                    accept=".parquet"
+                    multiple={false}
+                    hint={t('datasets.parquetDropHelp')}
+                    onFiles={(files) => {
+                      const file = files.find((x) => x.name.toLowerCase().endsWith('.parquet'));
+                      done.current.uploaded = false;
+                      setReadFailure('');
+                      setF((x) => {
+                        const rest = { ...x, preview: undefined, asked: false };
+                        delete rest.parquetFile;
+                        return file
+                          ? {
+                              ...rest,
+                              parquetFile: file,
+                              parquetPlace: { ...x.parquetPlace, upload: file.name },
+                            }
+                          : { ...rest, parquetPlace: { ...x.parquetPlace, upload: '' } };
+                      });
+                    }}
+                  />
+                  {f.parquetFile ? (
+                    <span className="meta">
+                      <strong>{f.parquetFile.name}</strong> {sizeText(t, fmt, f.parquetFile.size)}
+                    </span>
+                  ) : null}
+                </>
+              }
+            />
+            <div className="stack-xs">
+              <div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void readColumns()}
+                  aria-disabled={Boolean(busy) || !prerequisitesReady || undefined}
+                >
+                  {t('datasets.parquetReadColumns')}
+                </Button>
+              </div>
+              {!done.current.created ? (
+                <span className="meta">{t('datasets.parquetCreatesNow')}</span>
+              ) : null}
+            </div>
+            {readFailure ? (
+              <Alert data-color="danger" data-size="sm" role="alert">
+                <Heading level={2} data-size="2xs">
+                  {t('datasets.parquetCouldNotRead')}
+                </Heading>
+                <Paragraph data-size="sm">{readFailure}</Paragraph>
+              </Alert>
+            ) : null}
+            {f.preview ? (
+              <ParquetColumns
+                api={api}
+                preview={f.preview}
+                shown={f.shown}
+                onChange={(shown) => set({ shown, asked: false })}
+                problems={
+                  f.tried
+                    ? columnProblems(
+                        f.shown,
+                        f.preview.columns.map((c) => c.name),
+                        limits,
+                      )
+                    : undefined
+                }
+                onShowDocuments={() => void showDocuments()}
+                busy={Boolean(busy)}
+                asked={f.asked}
+              />
+            ) : null}
           </div>
         ) : null}
         {f.source === 'upload' ? (

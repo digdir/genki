@@ -1,0 +1,328 @@
+import {
+  Button,
+  Card,
+  Chip,
+  Field,
+  Fieldset,
+  Heading,
+  Label,
+  Paragraph,
+  Radio,
+  Select,
+  Tag,
+  Textfield,
+  ValidationMessage,
+} from '@digdir/designsystemet-react';
+import { useFormat, useLocale } from '@genai/i18n/react';
+import { resolveText, useSchema, type UiSchema } from '@genai/schema-forms';
+import type { ApiClient } from '../../api';
+import type { SourcePreview } from '../../api/datasets';
+import { useT, type PlainKey } from '../../i18n';
+import { Loading } from '../../states';
+import type {
+  ColumnLimits,
+  ColumnProblems,
+  ParquetPlace,
+  ParquetWay,
+  ShownFields,
+} from './parquet-model';
+
+const ways: [ParquetWay, PlainKey][] = [
+  ['huggingface', 'datasets.parquetWayHuggingface'],
+  ['url', 'datasets.parquetWayUrl'],
+  ['upload', 'datasets.parquetWayUpload'],
+];
+
+export type PlaceField = 'hfDataset' | 'hfFile' | 'url' | 'upload';
+
+/** Where the Parquet file is: a way, then the fields of that way; an upload's picker comes from the caller. */
+export const ParquetPlaceFields = ({
+  place,
+  onChange,
+  problem,
+  upload,
+}: {
+  place: ParquetPlace;
+  onChange: (place: ParquetPlace) => void;
+  problem?: PlaceField | undefined;
+  upload: React.ReactNode;
+}) => {
+  const t = useT();
+  const set = (patch: Partial<ParquetPlace>) => onChange({ ...place, ...patch });
+  return (
+    <div className="stack">
+      <Fieldset>
+        <Fieldset.Legend>{t('datasets.parquetWay')}</Fieldset.Legend>
+        {ways.map(([way, label]) => (
+          <Radio
+            key={way}
+            name="parquet-way"
+            value={way}
+            label={t(label)}
+            checked={place.way === way}
+            onChange={() => set({ way })}
+          />
+        ))}
+      </Fieldset>
+      {place.way === 'huggingface' ? (
+        <>
+          <Textfield
+            id="felt-hf-datasett"
+            className="narrow-field"
+            label={t('datasets.parquetHfDataset')}
+            description={t('datasets.parquetHfDatasetHelp')}
+            value={place.hfDataset}
+            error={problem === 'hfDataset' ? t('datasets.parquetHfDatasetProblem') : undefined}
+            onChange={(e) => set({ hfDataset: e.target.value })}
+          />
+          <Textfield
+            id="felt-hf-fil"
+            className="narrow-field"
+            label={t('datasets.parquetHfFile')}
+            description={t('datasets.parquetHfFileHelp')}
+            value={place.hfFile}
+            error={problem === 'hfFile' ? t('datasets.parquetHfFileProblem') : undefined}
+            onChange={(e) => set({ hfFile: e.target.value })}
+          />
+        </>
+      ) : null}
+      {place.way === 'url' ? (
+        <Textfield
+          id="felt-parquet-url"
+          className="narrow-field"
+          type="url"
+          placeholder="https://"
+          label={t('datasets.parquetUrl')}
+          value={place.url}
+          error={problem === 'url' ? t('datasets.parquetUrlProblem') : undefined}
+          onChange={(e) => set({ url: e.target.value })}
+        />
+      ) : null}
+      {place.way === 'upload' ? (
+        <div className="stack-sm">
+          {upload}
+          {problem === 'upload' ? (
+            <ValidationMessage>{t('datasets.parquetUploadProblem')}</ValidationMessage>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// The embedded text starts with the title in bold, which the card already shows as its heading.
+const bodyOf = (d: SourcePreview['documents'][number]) =>
+  d.markdown.startsWith(`**${d.title}**`)
+    ? d.markdown.slice(d.title.length + 4).trimStart()
+    : d.markdown;
+
+type Single = 'id' | 'title' | 'url' | 'date' | 'year';
+type Many = 'text' | 'metadata';
+
+const fieldSchema = (schema: UiSchema, name: string): UiSchema => {
+  const fields = schema.properties?.fields;
+  return (fields?.properties?.[name] ?? {}) as UiSchema;
+};
+
+const maxItemsOf = (schema: UiSchema, name: string) => {
+  const max = fieldSchema(schema, name).maxItems;
+  return typeof max === 'number' ? max : undefined;
+};
+
+/** The most text and metadata columns ParquetMapping@v1 takes, once the schema has loaded. */
+export const useColumnLimits = (api: ApiClient): ColumnLimits => {
+  const loaded = useSchema(api.getJson, 'ParquetMapping');
+  if (loaded.status !== 'ready') return {};
+  return { text: maxItemsOf(loaded.data, 'text'), metadata: maxItemsOf(loaded.data, 'metadata') };
+};
+
+/** Offers only the footer's columns, labelled from ParquetMapping@v1 (ADR 0030). */
+export const ParquetColumns = ({
+  api,
+  preview,
+  shown,
+  onChange,
+  problems,
+  onShowDocuments,
+  busy,
+  asked = false,
+}: {
+  api: ApiClient;
+  preview: SourcePreview;
+  shown: ShownFields;
+  onChange: (shown: ShownFields) => void;
+  problems?: ColumnProblems | undefined;
+  onShowDocuments: () => void;
+  busy: boolean;
+  /** The documents were asked for with the current choices. */
+  asked?: boolean;
+}) => {
+  const t = useT();
+  const fmt = useFormat();
+  const { locale } = useLocale();
+  const loaded = useSchema(api.getJson, 'ParquetMapping');
+  if (loaded.status !== 'ready')
+    return (
+      <Loading label={t('datasets.parquetColumnsLoading')} shape="list" rows={2} headingLevel={3} />
+    );
+  const schema = loaded.data;
+  const labelOf = (name: string) =>
+    resolveText(fieldSchema(schema, name)['x-label'], locale) ?? name;
+  const helpOf = (name: string) => resolveText(fieldSchema(schema, name)['x-help'], locale);
+  const columns = preview.columns;
+  const set = (patch: Partial<ShownFields>) => onChange({ ...shown, ...patch });
+  const missingText = (column: string | undefined) =>
+    column ? t('datasets.parquetMissingColumn', { column }) : undefined;
+
+  const single = (name: Single, required: boolean) => {
+    const id = `felt-parquet-${name}`;
+    const missing = problems?.[name];
+    const error =
+      required && problems?.required.includes(name as 'id' | 'title')
+        ? t('datasets.parquetRequired')
+        : missingText(missing);
+    const value = shown[name];
+    return (
+      <Field className="narrow-field" key={name}>
+        <Label htmlFor={id}>{labelOf(name)}</Label>
+        {helpOf(name) ? <Field.Description>{helpOf(name)}</Field.Description> : null}
+        <Select
+          id={id}
+          value={value}
+          aria-invalid={error ? true : undefined}
+          onChange={(e) => set({ [name]: e.target.value })}
+        >
+          <Select.Option value="">
+            {required ? t('datasets.parquetChoose') : t('datasets.parquetNone')}
+          </Select.Option>
+          {missing ? <Select.Option value={missing}>{missing}</Select.Option> : null}
+          {columns.map((c) => (
+            <Select.Option key={c.name} value={c.name}>
+              {t('datasets.parquetColumnOption', { name: c.name, type: c.type })}
+            </Select.Option>
+          ))}
+        </Select>
+        {error ? <ValidationMessage>{error}</ValidationMessage> : null}
+      </Field>
+    );
+  };
+
+  const many = (name: Many) => {
+    const node = fieldSchema(schema, name);
+    const max = maxItemsOf(schema, name);
+    const min = typeof node.minItems === 'number' ? node.minItems : 0;
+    const tooMany = name === 'text' ? problems?.tooManyText : problems?.tooManyMetadata;
+    const chosen = shown[name];
+    const gone = problems?.[name] ?? [];
+    const toggle = (column: string) =>
+      set({
+        [name]: chosen.includes(column) ? chosen.filter((c) => c !== column) : [...chosen, column],
+      });
+    const error =
+      name === 'text' && problems?.required.includes('text')
+        ? t('datasets.parquetRequired')
+        : tooMany && max !== undefined
+          ? t('datasets.parquetTooMany', { max })
+          : gone.length
+            ? t('datasets.parquetMissingColumns', { columns: gone.join(', ') })
+            : undefined;
+    return (
+      <Fieldset key={name} id={`felt-parquet-${name}`}>
+        <Fieldset.Legend>{labelOf(name)}</Fieldset.Legend>
+        <Fieldset.Description>
+          {[helpOf(name), max !== undefined ? t('datasets.parquetLimit', { min, max }) : '']
+            .filter(Boolean)
+            .join(' ')}
+        </Fieldset.Description>
+        <div className="tag-row">
+          {[...gone.map((name) => ({ name, type: '' })), ...columns].map((c) => (
+            <Chip.Checkbox
+              key={c.name}
+              checked={chosen.includes(c.name)}
+              onChange={() => toggle(c.name)}
+            >
+              {c.name}
+            </Chip.Checkbox>
+          ))}
+        </div>
+        {error ? <ValidationMessage>{error}</ValidationMessage> : null}
+      </Fieldset>
+    );
+  };
+
+  return (
+    <section aria-labelledby="parquet-kolonner-h" className="stack">
+      <div className="stack-xs">
+        <Heading level={3} data-size="2xs" id="parquet-kolonner-h">
+          {resolveText(schema['x-label'], locale) ?? t('datasets.parquetColumnsTitle')}
+        </Heading>
+        <Paragraph data-size="sm">
+          {preview.rowCount !== undefined
+            ? t('datasets.parquetFacts', {
+                rows: fmt.number(preview.rowCount),
+                columns: fmt.number(columns.length),
+              })
+            : t('datasets.parquetFactsColumns', { columns: fmt.number(columns.length) })}
+          {preview.files > 1
+            ? ` ${t('datasets.parquetFactsShards', { files: fmt.number(preview.files) })}`
+            : ''}
+        </Paragraph>
+      </div>
+      {single('id', true)}
+      {single('title', true)}
+      {many('text')}
+      {single('url', false)}
+      {single('date', false)}
+      {single('year', false)}
+      {many('metadata')}
+      <Paragraph data-size="sm" className="meta">
+        {t('datasets.parquetKept')}
+      </Paragraph>
+      <div>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={onShowDocuments}
+          aria-disabled={busy || undefined}
+        >
+          {t('datasets.parquetShowDocuments')}
+        </Button>
+      </div>
+      {asked && preview.documents.length === 0 && preview.missing.length === 0 ? (
+        <Paragraph data-size="sm">{t('datasets.parquetNoDocuments')}</Paragraph>
+      ) : null}
+      {preview.documents.length > 0 ? (
+        <section aria-labelledby="parquet-dokumenter-h" className="stack-sm">
+          <Heading level={3} data-size="2xs" id="parquet-dokumenter-h">
+            {t('datasets.parquetDocuments')}
+          </Heading>
+          <div className="stack-sm">
+            {preview.documents.map((d) => (
+              <Card key={d.sourceId} data-color="neutral" className="stack-xs">
+                <strong>{d.title}</strong>
+                {d.skip === 'no_text' ? (
+                  <Tag data-size="sm" data-color="warning">
+                    {t('datasets.parquetSkipNoText')}
+                  </Tag>
+                ) : null}
+                <Paragraph data-size="sm" className="wrap">
+                  {bodyOf(d)}
+                </Paragraph>
+                {Object.keys(d.fields).length > 0 ? (
+                  <dl className="facts">
+                    {Object.entries(d.fields).map(([key, value]) => (
+                      <div key={key}>
+                        <dt>{key}</dt>
+                        <dd>{Array.isArray(value) ? value.join(', ') : String(value)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : null}
+              </Card>
+            ))}
+          </div>
+        </section>
+      ) : null}
+    </section>
+  );
+};
