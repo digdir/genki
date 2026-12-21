@@ -292,4 +292,186 @@ describe('the Kudos slice form', () => {
     type(/^Dokumenter/, u1);
     expect(valueOf(/^Startdato/)).toBe('2019-05-01');
   });
+
+  const halfType = (label: RegExp) =>
+    Object.defineProperty(screen.getByLabelText(label), 'validity', {
+      value: { badInput: true },
+      configurable: true,
+    });
+  const pipelineBody = async (writes: { url: string; body: unknown }[]) => {
+    await waitFor(() => expect(writes.some((c) => c.url.endsWith('/pipelines'))).toBe(true));
+    return writes.find((c) => c.url.endsWith('/pipelines'))?.body as { source: KudosSource };
+  };
+
+  it('Enter in a half-typed date refuses the new slice instead of reading without that limit', async () => {
+    const { writes, fetch } = recorded();
+    await openNew(fetch);
+    halfType(/^Sluttdato/);
+    const form = screen.getByLabelText(/^Sluttdato/).closest('form');
+    if (!form) throw new Error('the new-dataset form is gone');
+    fireEvent.submit(form);
+    expect((await screen.findAllByText('Skriv hele datoen, eller tøm feltet.')).length).toBe(2);
+    expect(writes).toEqual([]);
+  });
+
+  it('saving with a half-typed date is refused without leaving the field first', async () => {
+    const writes = await openSaved({ kind: 'kudos', types: ['Evaluering'], since: '2020-03-15' });
+    type(/^Startdato/, '');
+    halfType(/^Startdato/);
+    save();
+    expect(await screen.findByText('Skriv hele datoen, eller tøm feltet.')).toBeTruthy();
+    expect(writes).toEqual([]);
+  });
+
+  it('emptying the document list brings back the start date the form filled in', async () => {
+    const { writes, fetch } = recorded();
+    await openNew(fetch);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'NOU' }));
+    type(/^Dokumenter/, u1);
+    type(/^Dokumenter/, '');
+    expect(valueOf(/^Startdato/)).toBe('2020-01-01');
+    create();
+    expect((await pipelineBody(writes)).source.since).toBe('2020-01-01');
+  });
+
+  it('a start date the owner set stays, even when it is the one the form fills in', async () => {
+    const { fetch } = recorded();
+    await openNew(fetch);
+    type(/^Startdato/, '2019-05-01');
+    type(/^Startdato/, '2020-01-01');
+    type(/^Dokumenter/, u1);
+    expect(valueOf(/^Startdato/)).toBe('2020-01-01');
+    type(/^Startdato/, '');
+    type(/^Dokumenter/, '');
+    expect(valueOf(/^Startdato/)).toBe('');
+  });
+
+  it('a new slice is not made while its fields are missing, and they can be fetched again', async () => {
+    let down = true;
+    const { writes, fetch } = recorded({}, (url) =>
+      down && decodeURIComponent(url).endsWith('/schemas/KudosSource@v1')
+        ? Response.json({ title: 'Feil', status: 500 }, { status: 500 })
+        : undefined,
+    );
+    await renderLive('#/datasets/new', fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Ny dokumentsamling' });
+    fireEvent.click(screen.getByRole('radio', { name: /Kudos/ }));
+    type('Navn', 'Utvalget');
+    type('Begrunnelse', 'Utvalget skal brukes i rapportassistenten');
+    const retry = await screen.findByRole('button', { name: 'Prøv igjen' });
+    create();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(writes).toEqual([]);
+    down = false;
+    fireEvent.click(retry);
+    expect(await screen.findByLabelText(/^Startdato/)).toBeTruthy();
+    create();
+    expect((await pipelineBody(writes)).source.kind).toBe('kudos');
+  });
+
+  it('who may search is saved as chosen last, also after a refused slice', async () => {
+    let refuse = true;
+    const { writes, fetch } = recorded({}, (url, method) =>
+      refuse && method === 'POST' && url.endsWith('/pipelines')
+        ? refusal([{ path: 'spec.source.documents.0', message: invalidUuid }])
+        : undefined,
+    );
+    await openNew(fetch);
+    const [own, all] = ['tenant', 'all'].map((value) => {
+      const radio = document.querySelector(`input[name="search-scope"][value="${value}"]`);
+      if (!radio) throw new Error('the search scope choice is gone');
+      return radio;
+    }) as [Element, Element];
+    fireEvent.click(all);
+    type(/^Dokumenter/, 'ikke-en-uuid');
+    create();
+    expect((await screen.findAllByText(new RegExp(invalidUuid))).length).toBeGreaterThan(0);
+    refuse = false;
+    type(/^Dokumenter/, u1);
+    fireEvent.click(own);
+    create();
+    await waitFor(() => expect(writes.filter((c) => c.url.endsWith('/pipelines')).length).toBe(2));
+    const change = writes.find(
+      (c) => (c.body as { searchScope?: string }).searchScope === 'tenant',
+    );
+    expect(change, 'the dataset is changed to the last choice').toBeTruthy();
+  });
+
+  it('a widened slice stays saved when the dataset is refused, and the alert says which part was saved', async () => {
+    let refuse = true;
+    const writes = await openSaved(
+      { kind: 'kudos', types: ['Evaluering'], since: '2020-03-15' },
+      (url, method) =>
+        refuse && method === 'PUT' && !url.includes('/pipelines/')
+          ? Response.json({ title: 'Busy', status: 503 }, { status: 503 })
+          : undefined,
+    );
+    type('Navn', 'Nytt navn');
+    type(/^Startdato/, '2019-01-01');
+    save();
+    expect(
+      await screen.findByText(/Kilden og innlesingen er lagret, men ikke resten/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Endringene ble ikke lagret/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Forkast' }));
+    expect(valueOf(/^Startdato/)).toBe('2019-01-01');
+    refuse = false;
+    type('Navn', 'Et annet navn');
+    save();
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+    const sent = writes.filter((c) => c.url.includes('/pipelines/')).map((c) => c.body);
+    expect(sent.at(-1)).toMatchObject({ source: { since: '2019-01-01' } });
+  });
+
+  it('saving only a name sends the slice as it is stored now, not as it was when the form opened', async () => {
+    let widened = false;
+    const source = { kind: 'kudos' as const, types: ['Evaluering'], since: '2020-03-15' };
+    const stored = { ...source, since: '2018-01-01' };
+    const writes = await openSaved(source, (url, method) =>
+      widened && method === 'GET' && url.endsWith('/pipelines')
+        ? Response.json({
+            data: [
+              { id: 'kudos', version: 2, spec: { name: 'E', source: stored, schedule: 'none' } },
+            ],
+          })
+        : undefined,
+    );
+    widened = true;
+    type('Navn', 'Nytt navn');
+    save();
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+    expect(writes.find((c) => c.url.includes('/pipelines/'))?.body).toMatchObject({
+      source: stored,
+    });
+  });
+
+  it('a refusal of the document types is read out with the group of types', async () => {
+    const message = 'dokumenttypene avgrenses';
+    await openSaved({ kind: 'kudos', types: ['Evaluering'] }, (_url, method) =>
+      method === 'PUT' ? refusal([{ path: 'spec.source.types', message }]) : undefined,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: 'NOU' }));
+    save();
+    await screen.findAllByText(new RegExp(message));
+    const group = screen.getByRole('group', { name: /^Dokumenttyper/ });
+    const ids = group.getAttribute('aria-describedby')?.split(' ') ?? [];
+    expect(ids.map((x) => document.getElementById(x)?.textContent)).toContain(message);
+  });
+
+  it('a slice with no limit left is refused in words that name documents as a limit too', async () => {
+    const { fetch } = recorded();
+    await openNew(fetch);
+    type(/^Startdato/, '');
+    create();
+    expect(
+      await screen.findByText(/dokumenttyper, en startdato eller navngitte dokumenter/),
+    ).toBeTruthy();
+  });
+
+  it('offers every document type KUDOS has', async () => {
+    const { fetch } = recorded();
+    await openNew(fetch);
+    expect(screen.getByRole('checkbox', { name: 'Områdegjennomgang' })).toBeTruthy();
+  });
 });

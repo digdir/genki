@@ -36,12 +36,13 @@ import type {
 import { reasonProblem, ReasonField } from '../../components/ReasonField';
 import { useT, type PlainKey } from '../../i18n';
 import { facetLabel } from './Content';
-import { KudosSlice } from './KudosSlice';
+import { KudosSlice, useKudosSchema } from './KudosSlice';
 import {
   kudosFormOf,
   kudosRefusal,
   kudosSourceOf,
   refusalWords,
+  withHalfTyped,
   withoutProblem,
   type KudosForm,
   type KudosProblems,
@@ -171,6 +172,23 @@ const sourceFrom = (
           : kudosSourceOf(form.kudos, current)
         : current;
 
+/** The settings the pipeline holds, saved before the dataset's own. */
+const pipelineFields = [
+  'sitemap',
+  'include',
+  'exclude',
+  'pace',
+  'kudos',
+  'parquet',
+  'schedule',
+  'enabled',
+] as const;
+const pipelinePart = (form: SourceForm) =>
+  Object.fromEntries(pipelineFields.map((key) => [key, form[key]])) as Pick<
+    SourceForm,
+    (typeof pipelineFields)[number]
+  >;
+
 const frequencies: [Schedule, PlainKey, PlainKey][] = [
   ['daily', 'datasets.scheduleNightly', 'datasets.scheduleNightlyHelp'],
   ['weekly', 'datasets.scheduleWeeklyOption', 'datasets.scheduleWeeklyHelp'],
@@ -261,9 +279,12 @@ export const SourceSettings = ({
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  /** The pipeline was saved before the dataset was refused. */
+  const [partly, setPartly] = useState(false);
   const [kudosProblems, setKudosProblems] = useState<KudosProblems>({});
   const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
   const source = pipeline?.spec.source;
+  const [kudosSchema, retryKudosSchema] = useKudosSchema(api, source?.kind === 'kudos');
   const parquet = source?.kind === 'parquet' || source?.kind === 'jsonl' ? source : undefined;
   const words = tableWords(t, parquet?.kind === 'jsonl' ? 'jsonl' : 'parquet');
   const limits = useColumnLimits(api);
@@ -338,12 +359,15 @@ export const SourceSettings = ({
     if (busy) return;
     setTried(true);
     setFailure('');
+    setPartly(false);
+    const kudos = withHalfTyped(form.kudos, 'kilde-kudos');
+    if (kudos.incomplete.join() !== form.kudos.incomplete.join()) set({ kudos });
     if (
       reasonProblem(reason, t) ||
       nameMissing ||
       descriptionCleared ||
       paceProblem(form.pace) ||
-      form.kudos.incomplete.length > 0 ||
+      kudos.incomplete.length > 0 ||
       Object.keys(licenceProblems(form.licence)).length > 0
     )
       return;
@@ -376,6 +400,7 @@ export const SourceSettings = ({
     setBusy(true);
     setFailure('');
     const why = reason.trim();
+    let pipelineSaved = false;
     try {
       if (parquet && mappingChanged) {
         // The API reads the file again, so a column or key it lacks is named before saving.
@@ -402,12 +427,18 @@ export const SourceSettings = ({
         const spec = {
           ...stored.spec,
           name: form.name.trim(),
-          source: sourceFrom(form, saved, source),
+          // Unedited parts go back as stored now, not as they were when the form opened.
+          source: sourceFrom(
+            form,
+            saved,
+            stored.spec.source.kind === source.kind ? stored.spec.source : source,
+          ),
           schedule: form.schedule,
           ...(pausable && form.enabled !== saved.enabled ? { enabled: form.enabled } : {}),
         };
         if (JSON.stringify(spec) !== JSON.stringify(stored.spec))
           await api.datasets.savePipeline(tenant, view.id, pipeline.id, spec, why);
+        pipelineSaved = JSON.stringify(pipelinePart(form)) !== JSON.stringify(pipelinePart(saved));
       }
       const scopeChanged = form.searchScope !== saved.searchScope;
       const residencyChanged = form.residency !== saved.residency;
@@ -442,6 +473,10 @@ export const SourceSettings = ({
       const refused = source?.kind === 'kudos' ? kudosRefusal(tRef.current, error, form.kudos) : {};
       setKudosProblems(refused);
       setFailure(refusalWords(refused) || failureText(tRef.current, error));
+      if (pipelineSaved) {
+        setSaved((s) => ({ ...s, ...pipelinePart(form) }));
+        setPartly(true);
+      }
     } finally {
       setBusy(false);
     }
@@ -535,7 +570,8 @@ export const SourceSettings = ({
         ) : null}
         {source?.kind === 'kudos' ? (
           <KudosSlice
-            api={api}
+            schema={kudosSchema}
+            onRetry={retryKudosSchema}
             id="kilde-kudos"
             value={form.kudos}
             saved={saved.kudos}
@@ -734,7 +770,9 @@ export const SourceSettings = ({
           <div aria-live="polite">
             {failure ? (
               <Alert data-color="danger" data-size="sm" role="alert">
-                {t('datasets.changesNotSaved', { problem: failure })}
+                {t(partly ? 'datasets.onlySourceSaved' : 'datasets.changesNotSaved', {
+                  problem: failure,
+                })}
               </Alert>
             ) : null}
           </div>

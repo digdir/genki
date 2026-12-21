@@ -6,12 +6,14 @@ import {
   ValidationMessage,
 } from '@digdir/designsystemet-react';
 import { useLocale } from '@genai/i18n/react';
-import { resolveText, useSchema, type UiSchema } from '@genai/schema-forms';
+import { fetchCached, resolveText, schemaPath, type UiSchema } from '@genai/schema-forms';
 import type { ApiClient } from '../../api';
+import { useAsync, type AsyncState } from '../../hooks';
 import { useT } from '../../i18n';
 import { ErrorState, Loading } from '../../states';
 import {
   isLimited,
+  kudosFieldId,
   kudosFields,
   withDocuments,
   type KudosDate,
@@ -25,9 +27,22 @@ const optionsOf = (schema: UiSchema): string[] => {
   return typeof options === 'object' && 'enum' in options ? options.enum.map(String) : [];
 };
 
+/** KudosSource@v1, fetched only for a Kudos source, and the way to fetch it again. */
+export const useKudosSchema = (api: ApiClient, wanted: boolean) => {
+  const { locale } = useLocale();
+  return useAsync(
+    async () =>
+      wanted
+        ? ((await fetchCached(api.getJson, schemaPath('KudosSource', 'v1'), locale)) as UiSchema)
+        : undefined,
+    [api, wanted, locale],
+  );
+};
+
 /** The slice of Kudos a pipeline reads, drawn from KudosSource@v1 (ADR 0030, issue 1437). */
 export const KudosSlice = ({
-  api,
+  schema,
+  onRetry,
   id,
   value,
   saved,
@@ -35,7 +50,8 @@ export const KudosSlice = ({
   tried,
   onChange,
 }: {
-  api: ApiClient;
+  schema: AsyncState<UiSchema | undefined>;
+  onRetry: () => void;
   /** Prefix of the fields' ids. */
   id: string;
   value: KudosForm;
@@ -47,13 +63,14 @@ export const KudosSlice = ({
 }) => {
   const t = useT();
   const { locale } = useLocale();
-  const loaded = useSchema(api.getJson, 'KudosSource');
-  if (loaded.status === 'failed') return <ErrorState error={loaded.error} headingLevel={3} />;
-  if (loaded.status !== 'ready')
+  if (schema.status === 'error')
+    return <ErrorState error={schema.error} onRetry={onRetry} headingLevel={3} />;
+  if (schema.status !== 'ready' || !schema.data)
     return (
       <Loading label={t('datasets.parquetColumnsLoading')} shape="list" rows={3} headingLevel={3} />
     );
-  const schemaOf = (field: KudosField) => loaded.data.properties?.[field] ?? {};
+  const { properties } = schema.data;
+  const schemaOf = (field: KudosField) => properties?.[field] ?? {};
   const label = (field: KudosField) => resolveText(schemaOf(field)['x-label'], locale) ?? field;
   const help = (field: KudosField) => resolveText(schemaOf(field)['x-help'], locale);
   // A field a saved slice does not limit reads everything, so setting it would narrow the slice.
@@ -80,7 +97,7 @@ export const KudosSlice = ({
   const date = (field: KudosDate) =>
     offered(field) ? (
       <Textfield
-        id={`${id}-${field}`}
+        id={kudosFieldId(id, field)}
         className="narrow-field"
         type="date"
         label={label(field)}
@@ -92,7 +109,16 @@ export const KudosSlice = ({
           problems[field] ??
           (tried && value.incomplete.includes(field) ? t('datasets.dateIncomplete') : undefined)
         }
-        onChange={(e) => onChange({ ...value, [field]: e.target.value }, field)}
+        onChange={(e) =>
+          onChange(
+            {
+              ...value,
+              [field]: e.target.value,
+              ...(field === 'since' && !saved ? { ownSince: true } : {}),
+            },
+            field,
+          )
+        }
         onBlur={(e) => {
           const half = e.target.validity.badInput;
           if (half === value.incomplete.includes(field)) return;
@@ -105,7 +131,7 @@ export const KudosSlice = ({
   const list = (field: 'orgs' | 'documents') =>
     offered(field) ? (
       <Textfield
-        id={`${id}-${field}`}
+        id={kudosFieldId(id, field)}
         multiline
         rows={4}
         label={label(field)}
@@ -127,7 +153,7 @@ export const KudosSlice = ({
     <div className="stack">
       {saved ? <Paragraph data-size="sm">{t('datasets.kudosOnlyWidens')}</Paragraph> : null}
       {offered('types') ? (
-        <Fieldset>
+        <Fieldset aria-describedby={problems.types ? `${id}-types-problem` : undefined}>
           <Fieldset.Legend>{label('types')}</Fieldset.Legend>
           <Fieldset.Description>
             {saved ? t('datasets.keptTypes') : help('types')}
@@ -154,7 +180,9 @@ export const KudosSlice = ({
                   </Chip.Checkbox>
                 ))}
           </div>
-          {problems.types ? <ValidationMessage>{problems.types}</ValidationMessage> : null}
+          {problems.types ? (
+            <ValidationMessage id={`${id}-types-problem`}>{problems.types}</ValidationMessage>
+          ) : null}
         </Fieldset>
       ) : null}
       {date('since')}

@@ -34,12 +34,13 @@ import { ApiError } from '../../api/error';
 import { useT, type PlainKey, type T } from '../../i18n';
 import type { Residency } from '../../types';
 import { FilePicker } from './FilePicker';
-import { KudosSlice } from './KudosSlice';
+import { KudosSlice, useKudosSchema } from './KudosSlice';
 import {
   blankKudos,
   kudosRefusal,
   kudosSourceOf,
   refusalWords,
+  withHalfTyped,
   withoutProblem,
   type KudosForm,
   type KudosProblems,
@@ -355,7 +356,7 @@ export const LiveNewDataset = ({
     created?: boolean;
     pipeline?: boolean;
     uploaded?: boolean;
-    /** The name and scope the dataset was made with, when it was made at the first column read. */
+    /** The name and scope the dataset was made with; a try again may change them. */
     createdAs?: { name: string; searchScope: SearchScope };
   }>({});
   const [engines, retryEngines] = useAsync(
@@ -366,7 +367,12 @@ export const LiveNewDataset = ({
     (signal) => api.datasets.list(tenant, signal),
     [api, tenant],
   );
-  const prerequisitesReady = engines.status === 'ready' && existing.status === 'ready';
+  const kudos = f.source === 'kudos';
+  const [kudosSchema, retryKudosSchema] = useKudosSchema(api, kudos);
+  const prerequisitesReady =
+    engines.status === 'ready' &&
+    existing.status === 'ready' &&
+    (!kudos || (kudosSchema.status === 'ready' && kudosSchema.data !== undefined));
   const limits = useColumnLimits(api);
   const set = (patch: Partial<Form> | ((x: Form) => Partial<Form>)) =>
     setF((x) => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }));
@@ -436,10 +442,11 @@ export const LiveNewDataset = ({
           reason,
         );
         done.current.created = true;
+        done.current.createdAs = { name: f.name.trim(), searchScope: f.searchScope };
       }
       const made = done.current.createdAs;
       if (made && (made.name !== f.name.trim() || made.searchScope !== f.searchScope)) {
-        // The dataset was made when the columns were read; the name or scope changed since.
+        // The dataset was made at the column read or a refused try; the name or scope changed since.
         const change = { name: f.name.trim(), searchScope: f.searchScope };
         await api.datasets.rename(tenant, id, change, reason);
         done.current.createdAs = change;
@@ -596,9 +603,10 @@ export const LiveNewDataset = ({
 
   const submit = () => {
     if (busy) return;
+    const typed = { ...f, submitted: true, kudos: withHalfTyped(f.kudos, 'felt-kudos') };
     if (!f.submitted) set({ submitted: true });
-    if (Object.keys(errorsFor(t, { ...f, submitted: true }, takenNames, limits)).length) {
-      set({ tried: true, submitted: true });
+    if (Object.keys(errorsFor(t, typed, takenNames, limits)).length) {
+      set({ tried: true, submitted: true, kudos: typed.kudos });
       setTimeout(() => summaryRef.current?.focus(), 30);
       return;
     }
@@ -820,7 +828,8 @@ export const LiveNewDataset = ({
         ) : null}
         {f.source === 'kudos' ? (
           <KudosSlice
-            api={api}
+            schema={kudosSchema}
+            onRetry={retryKudosSchema}
             id="felt-kudos"
             value={f.kudos}
             problems={kudosProblems}

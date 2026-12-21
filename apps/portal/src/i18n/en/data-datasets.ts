@@ -235,7 +235,7 @@ const datasets = {
   paceProblem: 'Enter a number from 1 to 60.',
   kudosOnlyWidens:
     'A slice of Kudos can only be widened here. Make a new ingestion for a narrower slice.',
-  kudosUnlimited: 'Not limited: {fields}. Everything is read here, so there is nothing to widen.',
+  kudosUnlimited: 'Not limited: {fields}. A limit here would make the slice narrower.',
   keptTypes: 'The types ingested today cannot be removed. Choose more, or all.',
   allTypes: 'All document types',
   documentsNoStart: 'The start date is empty, so older documents in the list are read too.',
@@ -243,6 +243,7 @@ const datasets = {
   lineProblem: 'Line {line}: {problem}',
   update: 'Update',
   changesNotSaved: 'The changes were not saved. {problem}',
+  onlySourceSaved: 'The source and its ingestion were saved, but not the rest. {problem}',
   saving: 'Saving',
   runningLeave: 'The ingestion is in progress. The page updates itself, and you can leave it.',
   admission: 'The ingestion is admitted until {time}. It then stops, unless it is admitted again.',
@@ -705,7 +706,7 @@ const datasets = {
   alreadyRunning:
     'The document collection is already being ingested. Wait for that run to finish, or cancel it.',
   kudosUnbounded:
-    'An ingestion from Kudos must be limited by document types or a start date, or the whole archive is read.',
+    'An ingestion from Kudos must be limited by document types, a start date or named documents, or the whole archive is read.',
   refusedBusy: 'The service is busy right now. Try again in a little while.',
 };
 

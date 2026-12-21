@@ -230,7 +230,9 @@ describe('live new dataset', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
     expect(
-      await screen.findByText(/må avgrenses med dokumenttyper eller en startdato/),
+      await screen.findByText(
+        /må avgrenses med dokumenttyper, en startdato eller navngitte dokumenter/,
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(/needs document types/)).toBeNull();
     refuse = false;

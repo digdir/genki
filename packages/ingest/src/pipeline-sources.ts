@@ -459,7 +459,7 @@ export const unboundedKudos = (spec: { source?: unknown }) => {
 };
 
 export const unboundedKudosMessage =
-  'En innlesing fra Kudos må avgrenses med dokumenttyper eller en startdato, ellers leses hele arkivet inn.';
+  'En innlesing fra Kudos må avgrenses med dokumenttyper, en startdato eller navngitte dokumenter, ellers leses hele arkivet inn.';
 
 type KudosSourceSpec = Extract<PipelineSpec['source'], { kind: 'kudos' }>;
 

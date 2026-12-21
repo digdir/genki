@@ -1,7 +1,7 @@
 import type { LabelText, SchemaLabels } from '@genai/contracts';
 import { kudosDocumentsMax } from './pipeline-sources.js';
 
-/** The document types KUDOS lists, as its `/documents` names them (checked 2026-12-21). */
+/** Every document type in KUDOS `/documents`: their counts sum to its total (checked 2026-12-21). */
 export const kudosDocumentTypes = [
   'Evaluering',
   'Forhåndsutredning',
@@ -11,6 +11,7 @@ export const kudosDocumentTypes = [
   'KVU/KS1/KS2',
   'Melding til Stortinget',
   'NOU',
+  'Områdegjennomgang',
   'Proposisjon til Stortinget',
   'Retningslinjer',
   'Revisjonsberetning',

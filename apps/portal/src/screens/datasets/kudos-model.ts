@@ -16,6 +16,8 @@ export interface KudosForm {
   documents: string;
   /** Dates left half typed, which a date field reports as empty. */
   incomplete: KudosDate[];
+  /** The owner set the start date, so the form neither clears it nor fills it in. */
+  ownSince?: true;
 }
 
 export type KudosProblems = Partial<Record<KudosField, string>>;
@@ -57,13 +59,22 @@ export const kudosSourceOf = (form: KudosForm, stored?: KudosSource): KudosSourc
   };
 };
 
-/** Naming documents drops the start date the form filled in, which would leave older ones out. */
+/** The form's own start date would leave older named documents out, so it goes while any are named. */
 export const withDocuments = (form: KudosForm, documents: string): KudosForm => ({
   ...form,
   documents,
-  ...(!form.documents.trim() && documents.trim() && form.since === defaultSince
-    ? { since: '' }
-    : {}),
+  ...(form.ownSince ? {} : { since: documents.trim() ? '' : defaultSince }),
+});
+
+export const kudosFieldId = (prefix: string, field: KudosField) => `${prefix}-${field}`;
+
+/** The form with its half-typed dates read from the page: Enter sends a form no field has left. */
+export const withHalfTyped = (form: KudosForm, prefix: string): KudosForm => ({
+  ...form,
+  incomplete: (['since', 'until'] as const).filter((field) => {
+    const input = document.getElementById(kudosFieldId(prefix, field));
+    return input instanceof HTMLInputElement && input.validity.badInput;
+  }),
 });
 
 export const isLimited = (form: KudosForm, field: KudosField) => form[field].length > 0;
