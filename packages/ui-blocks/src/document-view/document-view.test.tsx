@@ -110,15 +110,36 @@ describe('the cited excerpt', () => {
   });
 
   it('marks no words in excerpts the footnote does not target, though they hold them too', async () => {
+    const twice: SourceDocument = {
+      index: 1,
+      title: 'Tildelingsbrev',
+      documentId: 'kudos::brev',
+      excerpts: [
+        { chunkId: 'kudos::brev-1', text: 'Målet er bedre tjenester i 2021.', position: 1 },
+        { chunkId: 'kudos::brev-2', text: 'Rapporten for bedre tjenester kommer.', position: 2 },
+      ],
+    };
+    render(
+      <DocumentView
+        sources={[twice]}
+        target={{ chunkId: 'kudos::brev-2', quote: quoteOf('bedre tjenester') }}
+        citations={cite('kudos::brev-2', 'kudos::brev-1')}
+      />,
+    );
+    await frame();
+    const part = passageOf(/Rapporten/);
+    expect(citedWords()).toEqual([`${nameOf(part)}: bedre tjenester`]);
+    expect(passageOf(/Målet/).querySelector('mark')).toBeNull();
+    expect(passageOf(/Målet/).dataset.current).toBeUndefined();
+  });
+
+  it('marks the words its footnote rests on when the reader comes from Kilder, which names only the excerpt', async () => {
     draw({
-      target: { chunkId: 'kudos::2021-2', quote: quoteOf('2021') },
-      citations: cite('kudos::2021-2', 'kudos::2021-9'),
+      target: { chunkId: 'kudos::2021-3' },
+      citations: [{ chunkId: 'kudos::2021-3', quote: quoteOf('veilederne fra DFØ') }],
     });
     await frame();
-    const part = passageOf(/594,2/);
-    expect(citedWords()).toEqual([`${nameOf(part)}: 2021`]);
-    expect(passageOf(/måloppnåelsen/).querySelector('mark')).toBeNull();
-    expect(passageOf(/internkontroll/).dataset.current).toBeUndefined();
+    expect(citedWords()).toEqual([`${nameOf(passageOf(/internkontroll/))}: veilederne fra DFØ`]);
   });
 
   it('keeps the excerpt mark, and marks no words, when the quote is not in the excerpt', async () => {
@@ -390,9 +411,25 @@ describe('«Utdrag i svaret»: jumping straight to a cited excerpt', () => {
     expect(second?.textContent).toBe('2s. 12');
   });
 
-  it('moves the excerpt mark to a chip’s excerpt and leaves the footnote’s words unmarked there', async () => {
+  it('marks, in a chip’s excerpt, the words its own footnote rests on, not the followed footnote’s', async () => {
     draw({
-      target: { chunkId: 'kudos::2021-3', quote: quoteOf('veilederne fra DFØ') },
+      target: { chunkId: 'kudos::2021-3', quote: quoteOf('2021') },
+      citations: [
+        { chunkId: 'kudos::2021-3', quote: quoteOf('2021') },
+        { chunkId: 'kudos::2021-2', quote: quoteOf('594,2 mill. kroner') },
+      ],
+    });
+    await frame();
+    fireEvent.click(within(jumps() as HTMLElement).getByRole('button', { name: /^Utdrag 2/ }));
+    await frame();
+    const part = passageOf(/594,2/);
+    expect(marked()).toEqual([part]);
+    expect(citedWords()).toEqual([`${nameOf(part)}: 594,2 mill. kroner`]);
+  });
+
+  it('marks no words in a chip’s excerpt whose footnote has none, though it holds the followed footnote’s words', async () => {
+    draw({
+      target: { chunkId: 'kudos::2021-3', quote: quoteOf('2021') },
       citations: cite('kudos::2021-3', 'kudos::2021-2'),
     });
     await frame();
@@ -401,6 +438,17 @@ describe('«Utdrag i svaret»: jumping straight to a cited excerpt', () => {
     expect(marked()).toEqual([passageOf(/594,2/)]);
     expect(citedWords()).toEqual([]);
     expect(selectedNotes()).toEqual([`${nameOf(passageOf(/594,2/))}: Valgt utdrag`]);
+  });
+
+  it('keeps the followed footnote’s words marked when its own excerpt’s chip is pressed', async () => {
+    draw({
+      target: { chunkId: 'kudos::2021-3', quote: quoteOf('veilederne fra DFØ') },
+      citations: cite('kudos::2021-3', 'kudos::2021-2'),
+    });
+    await frame();
+    fireEvent.click(within(jumps() as HTMLElement).getByRole('button', { name: /^Utdrag 1/ }));
+    await frame();
+    expect(citedWords()).toEqual([`${nameOf(passageOf(/internkontroll/))}: veilederne fra DFØ`]);
   });
 
   it('opens a cited excerpt in another of the answer’s documents, and says which document', async () => {

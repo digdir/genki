@@ -299,7 +299,7 @@
     text-decoration-line: underline;
     text-decoration-color: var(
       --genai-document-view-cited-underline-color,
-      var(--ds-color-accent-base-default)
+      var(--ds-color-accent-border-strong)
     );
     text-decoration-thickness: var(
       --genai-document-view-cited-underline-width,

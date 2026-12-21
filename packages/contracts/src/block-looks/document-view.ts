@@ -165,8 +165,8 @@ export const documentViewLook = {
     '--genai-document-view-cited-padding-block': { type: 'fixed', default: '0.0625rem' },
     '--genai-document-view-cited-padding-inline': { type: 'fixed', default: '0.125rem' },
     '--genai-document-view-cited-underline-color': {
-      type: 'baseColor',
-      default: 'color.accent.base-default',
+      type: 'borderColor',
+      default: 'color.accent.border-strong',
     },
     '--genai-document-view-cited-underline-width': {
       type: 'borderWidth',

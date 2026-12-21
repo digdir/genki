@@ -271,6 +271,15 @@ export const DocumentView = ({
     !passages.some((p) => p.chunkId === shown.chunkId);
   // Read from the target itself, so a new document never shows the last one's mark for a render.
   const marked = source && !strayChunk ? shown?.chunkId : undefined;
+  // Kilder and the chips name only the excerpt: then its first footnote's words are marked.
+  const quote =
+    shown?.quote ??
+    (marked === undefined
+      ? undefined
+      : pairing?.uses
+          .get(marked)
+          ?.map((i) => citations?.[i]?.quote)
+          .find((q) => q !== undefined));
   const shownKey = source ? documentKey(source) : '';
   // The file is the targeted document's: a jump to another document shows that one's excerpts.
   const fileState =
@@ -419,7 +428,12 @@ export const DocumentView = ({
 
   // To a cited excerpt in any of the answer's documents; another document is said aloud too.
   const jump = ({ source: to, excerpt }: Jump) => {
-    setJumped({ under: target, to: { chunkId: excerpt.chunkId, documentId: to.documentId } });
+    // Back on the followed footnote's own excerpt, its words stay marked.
+    const quote = excerpt.chunkId === target?.chunkId ? target.quote : undefined;
+    setJumped({
+      under: target,
+      to: { chunkId: excerpt.chunkId, documentId: to.documentId, quote },
+    });
     const title = to.title.trim() || t('sources.untitled');
     setSaid(
       to === source
@@ -608,8 +622,8 @@ export const DocumentView = ({
                   const titleOf = `${passageId}-${i}`;
                   const selectedOf = `${titleOf}-selected`;
                   const cited =
-                    here && shown?.quote && text && !toolResult
-                      ? citedWords(excerpt, text, shown.quote)
+                    here && quote && text && !toolResult
+                      ? citedWords(excerpt, text, quote)
                       : undefined;
                   return (
                     <li key={excerpt.chunkId}>
