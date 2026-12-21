@@ -57,4 +57,16 @@ describe('the service page shell', () => {
   it('wraps the links under Instruksjoner, so Oppsett is no wider than a phone', () => {
     expect(block(sheets.setup, '.v3-setup-instr-actions {')).toMatch(/flex-wrap: wrap;/);
   });
+
+  it('lets the panel keep its set width whatever it shows, and wraps its tab labels to fit', () => {
+    expect(block(sheets.v3, '.v3-rail {')).toMatch(/min-inline-size: 0;/);
+    const tab = block(sheets.v3, ".v3-rail-top [role='tab'] {");
+    expect(tab).toMatch(/flex-shrink: 1;/);
+    expect(tab).toMatch(/white-space: normal;/);
+  });
+
+  it('puts the value of a row on its own line when the column is narrow, also on a wide screen', () => {
+    const narrow = block(sheets.setup, '@container v3-main (max-width: 480px) {');
+    expect(narrow).toMatch(/\.v3-setup-row\[data-plain\] \.v3-setup-row-value \{[^}]*1 \/ -1;/);
+  });
 });
