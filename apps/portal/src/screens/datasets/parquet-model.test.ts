@@ -5,6 +5,8 @@ import {
   columnProblems,
   locationOf,
   placeOf,
+  placeProblem,
+  placeForFormat,
   shownFields,
   withShownFields,
 } from './parquet-model';
@@ -125,5 +127,27 @@ describe('the Parquet column form', () => {
       way: 'huggingface',
       hfFile: 'data/records.parquet',
     });
+  });
+
+  it('reads a JSONL file from an https URL or an upload, never from Hugging Face', () => {
+    const jsonl = placeForFormat(blankPlace, 'jsonl');
+    expect(jsonl.way).toBe('url');
+    const url = { ...jsonl, url: ' https://ki.norge.no/data/ki-tiltak.jsonl ' };
+    expect(locationOf(url)).toEqual({
+      kind: 'jsonl',
+      url: 'https://ki.norge.no/data/ki-tiltak.jsonl',
+    });
+    expect(locationOf({ ...jsonl, way: 'upload', upload: 'ki-tiltak.jsonl' })).toEqual({
+      kind: 'jsonl',
+      upload: { name: 'ki-tiltak.jsonl' },
+    });
+    expect(placeOf(locationOf(url))).toMatchObject({ format: 'jsonl', way: 'url' });
+    expect(placeProblem({ ...jsonl, url: 'http://ki.norge.no/a.jsonl' })).toBe('url');
+    expect(placeForFormat(url, 'parquet')).toMatchObject({ format: 'parquet', way: 'url' });
+  });
+
+  it('refuses a JSONL mapping naming a key no line of the file has', () => {
+    const shown = { ...shownFields(undefined), id: 'id', title: 'tittel', text: ['beskrivelse'] };
+    expect(columnProblems(shown, ['id', 'navn', 'beskrivelse'], {}).title).toBe('tittel');
   });
 });

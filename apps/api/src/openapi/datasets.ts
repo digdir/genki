@@ -634,6 +634,12 @@ const SourcePreview = z
       .describe(
         'The first rows as the documents they become, after the filter; empty without a mapping or with a missing column',
       ),
+    refused: z
+      .array(z.object({ line: z.number().int(), reason: z.string() }))
+      .optional()
+      .describe(
+        "A JSONL file's lines a run would refuse, among the first 1000, by number and why; never the line itself",
+      ),
   })
   .openapi('SourcePreview');
 

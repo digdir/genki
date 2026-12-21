@@ -12,6 +12,8 @@ import {
   type ParquetIngestSource,
   type ParquetMapping,
 } from './parquet.js';
+import type { SourcePreview } from './pipeline-sources.js';
+import { previewCell, previewDocuments } from './source-preview.js';
 import { SourceRefused } from './source-refused.js';
 import {
   defaultFetchPolicy,
@@ -279,6 +281,8 @@ async function* spooled(
 export interface JsonlSample {
   /** Every key of the lines read, up to the first 1000, in the order first seen. */
   keys: string[];
+  /** Each key's JSON type, from the first line that gives it a value other than null. */
+  types: Record<string, string>;
   rows: Record<string, unknown>[];
   /** The lines skipped on the way, by number and why. */
   refused: { line: number; reason: string }[];
@@ -293,15 +297,20 @@ export const jsonlSample = async (
   options: JsonlReadOptions,
   count = 5,
 ): Promise<JsonlSample> => {
-  const sample: JsonlSample = { keys: [], rows: [], refused: [] };
+  const sample: JsonlSample = { keys: [], types: {}, rows: [], refused: [] };
   const keys = new Set<string>();
+  const types = new Map<string, string>();
   const reader = new LineReader(jsonlLineMaxBytes);
   const take = (lines: Iterable<Parsed>) => {
     for (const parsed of lines) {
       if ('reason' in parsed) sample.refused.push({ line: parsed.line, reason: parsed.reason });
       else {
         if (sample.rows.length < count) sample.rows.push(parsed.row);
-        for (const key of Object.keys(parsed.row)) keys.add(key);
+        for (const [key, value] of Object.entries(parsed.row)) {
+          keys.add(key);
+          if (types.get(key) === undefined || types.get(key) === 'null')
+            types.set(key, jsonType(value));
+        }
       }
       // A key only a later line has is still a key a mapping may name.
       if (parsed.line >= sampleLines) throw new Enough();
@@ -323,7 +332,15 @@ export const jsonlSample = async (
         );
       } catch (error) {
         if (error instanceof Enough || error instanceof JsonlLineError) throw error;
-        throw fetchFailure(error, options.web?.signal);
+        const failed = fetchFailure(error, options.web?.signal);
+        // A busy server is no fault of the platform's: an owner who checks a file is told why it failed.
+        if (
+          failed instanceof Error &&
+          !(failed instanceof SourceRefused) &&
+          !options.web?.signal?.aborted
+        )
+          throw new SourceRefused(failed.message, { cause: error });
+        throw failed;
       }
     } else throw new Error('a JSONL source needs exactly one of url and upload');
     take(reader.end());
@@ -331,7 +348,41 @@ export const jsonlSample = async (
     if (!(error instanceof Enough)) throw error;
   }
   sample.keys = [...keys];
+  sample.types = Object.fromEntries(types);
   return sample;
+};
+
+const jsonType = (value: unknown) =>
+  value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+
+const jsonlOrigin = (location: JsonlLocation, uploads: JsonlReadOptions['uploads']) =>
+  location.upload
+    ? parquetUploadOrigin(uploads?.tenant ?? '', uploads?.dataset ?? '', location.upload.name)
+    : (location.url ?? '');
+
+/** A JSONL file's keys, first rows and documents, read as a run reads it, before it is saved. */
+export const jsonlPreviewOf = async (
+  location: JsonlLocation & { mapping?: ParquetMapping | undefined },
+  options: JsonlReadOptions,
+  rows: number,
+): Promise<SourcePreview> => {
+  const sample = await jsonlSample(location, options, rows);
+  const origin = jsonlOrigin(location, options.uploads);
+  const missing = location.mapping ? missingColumns(location.mapping, sample.keys) : [];
+  return {
+    file: origin,
+    files: 1,
+    columns: sample.keys.map((name) => ({ name, type: sample.types[name] ?? 'null' })),
+    rows: sample.rows.map((row) =>
+      Object.fromEntries(sample.keys.map((key) => [key, previewCell(row[key])])),
+    ),
+    missing,
+    documents:
+      location.mapping && missing.length === 0
+        ? await previewDocuments(location.mapping, sample.rows, origin)
+        : [],
+    refused: sample.refused.slice(0, 20),
+  };
 };
 
 /** A JSONL source: each line one row, mapped by the same mapping as a Parquet table. */
@@ -377,13 +428,7 @@ export const jsonlSourceOf = (
       yield* lines(reread);
     }
   };
-  const origin = location.upload
-    ? parquetUploadOrigin(
-        options.uploads?.tenant ?? '',
-        options.uploads?.dataset ?? '',
-        location.upload.name,
-      )
-    : (location.url ?? '');
+  const origin = jsonlOrigin(location, options.uploads);
   return parquetSource({
     rows: rows(),
     mapping,

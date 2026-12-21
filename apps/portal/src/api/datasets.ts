@@ -154,7 +154,8 @@ export type PipelineSource =
     }
   | { kind: 'upload' }
   | { kind: 'kudos'; types: string[]; since?: string; orgs?: string[] }
-  | ParquetSource;
+  | ParquetSource
+  | JsonlSource;
 
 /** A stored metadata column: its name, or the column stored under another name. */
 export type ParquetMetadataField = string | { column: string; as: string };
@@ -193,6 +194,23 @@ export interface ParquetSource extends ParquetLocation {
   mapping: ParquetMapping;
 }
 
+/** Where a JSONL file is read from: an https URL or a .jsonl file uploaded to the dataset. */
+export interface JsonlLocation {
+  kind: 'jsonl';
+  url?: string;
+  upload?: { name: string };
+  maxBytes?: number;
+}
+
+/** A JSONL source maps each line's keys as a Parquet source maps columns, without lookups. */
+export interface JsonlSource extends JsonlLocation {
+  mapping: ParquetMapping;
+}
+
+/** A file the column form reads: a Parquet table or a JSONL file. */
+export type TableLocation = ParquetLocation | JsonlLocation;
+export type TableSource = ParquetSource | JsonlSource;
+
 /** A file source's columns and first rows, read by the API as a run would (issue 1441). */
 export interface SourcePreview {
   file: string;
@@ -209,6 +227,8 @@ export interface SourcePreview {
     fields: Record<string, unknown>;
     skip?: 'no_text' | 'too_large';
   }[];
+  /** A JSONL file's lines a run would refuse, by number and why (issue 1742). */
+  refused?: { line: number; reason: string }[];
 }
 
 export interface PipelineInput {
@@ -449,7 +469,7 @@ export const datasetsApi = (ctx: ApiContext) => {
     previewSource: (
       tenant: string,
       id: string,
-      source: ParquetLocation & { mapping?: ParquetMapping },
+      source: TableLocation & { mapping?: ParquetMapping },
       rows = 5,
     ) =>
       (ctx.query ?? ctx.request)<SourcePreview>('POST', `${dataset(tenant, id)}/source-preview`, {

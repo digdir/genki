@@ -14,7 +14,6 @@ import {
   parquetSource,
   parquetUploadName,
   parquetUploadOrigin,
-  plainParquetValue,
   type HuggingFaceSource,
   type ParquetFile,
   type ParquetLookup,
@@ -26,12 +25,12 @@ import {
   readsParquetUpload,
   uploadPrefix,
   type ParquetPreviewSpec,
-  type PreviewDocument,
   type SourcePreview,
   type ParquetSources,
   type ParquetSourceSpec as ParquetSpec,
   type SourceScope,
 } from './pipeline-sources.js';
+import { previewCell, previewDocuments } from './source-preview.js';
 import {
   defaultFetchPolicy,
   guardedFetchBytes,
@@ -346,25 +345,6 @@ export const parquetSourceOf = (
   });
 };
 
-const previewTextMax = 500;
-const previewMarkdownMax = 2000;
-
-const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
-
-// A cell for the preview: plain JSON, with long text cut so a wide row stays small.
-const previewCell = (value: unknown): unknown => {
-  const v = plainParquetValue(value);
-  if (typeof v === 'string') return cut(v, previewTextMax);
-  if (typeof v === 'bigint') return v.toString();
-  if (Array.isArray(v)) return v.slice(0, 20).map(previewCell);
-  if (v && typeof v === 'object')
-    return cut(
-      JSON.stringify(v, (_, x: unknown) => (typeof x === 'bigint' ? x.toString() : x)),
-      previewTextMax,
-    );
-  return v ?? null;
-};
-
 // The decoder's own words can name offsets and internals; the owner is told only that it failed.
 const unreadable = (error: unknown) => {
   if (!(error instanceof Error)) return new SourceRefused(couldNotRead, { cause: error });
@@ -398,25 +378,10 @@ const previewOfFile = async (
     if (read.length >= rows) break;
   }
   const missing = source.mapping ? missingColumns(source.mapping, names) : [];
-  const documents: PreviewDocument[] = [];
-  if (source.mapping && missing.length === 0) {
-    const mapped = parquetSource({
-      rows: read,
-      mapping: { ...source.mapping, lookups: [] },
-      origin,
-    });
-    for await (const record of mapped.records())
-      documents.push({
-        sourceId: record.sourceId,
-        title: cut(record.title, previewTextMax),
-        markdown: cut(record.markdown, previewMarkdownMax),
-        ...(record.url ? { url: record.url } : {}),
-        fields: Object.fromEntries(
-          Object.entries(record.fields).map(([k, v]) => [k, previewCell(v)]),
-        ),
-        ...(record.skip ? { skip: record.skip } : {}),
-      });
-  }
+  const documents =
+    source.mapping && missing.length === 0
+      ? await previewDocuments(source.mapping, read, origin)
+      : [];
   return {
     columns: footer.columns,
     ...('rows' in footer ? { rowCount: footer.rows } : {}),

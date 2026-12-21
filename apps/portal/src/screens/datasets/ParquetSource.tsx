@@ -1,4 +1,5 @@
 import {
+  Alert,
   Button,
   Card,
   Chip,
@@ -17,21 +18,71 @@ import { useFormat, useLocale } from '@genai/i18n/react';
 import { resolveText, useSchema, type UiSchema } from '@genai/schema-forms';
 import type { ApiClient } from '../../api';
 import type { SourcePreview } from '../../api/datasets';
-import { useT, type PlainKey } from '../../i18n';
+import { useT, type PlainKey, type T } from '../../i18n';
 import { Loading } from '../../states';
-import type {
-  ColumnLimits,
-  ColumnProblems,
-  ParquetPlace,
-  ParquetWay,
-  ShownFields,
+import {
+  waysOf,
+  type ColumnLimits,
+  type ColumnProblems,
+  type ParquetPlace,
+  type ParquetWay,
+  type ShownFields,
+  type TableFormat,
 } from './parquet-model';
 
-const ways: [ParquetWay, PlainKey][] = [
-  ['huggingface', 'datasets.parquetWayHuggingface'],
-  ['url', 'datasets.parquetWayUrl'],
-  ['upload', 'datasets.parquetWayUpload'],
-];
+const wayLabels: Record<ParquetWay, PlainKey> = {
+  huggingface: 'datasets.parquetWayHuggingface',
+  url: 'datasets.parquetWayUrl',
+  upload: 'datasets.parquetWayUpload',
+};
+
+/** The words that name a Parquet file's columns, or a JSONL file's keys. */
+export const tableWords = (t: T, format: TableFormat) =>
+  format === 'jsonl'
+    ? {
+        urlProblem: t('datasets.jsonlUrlProblem'),
+        uploadProblem: t('datasets.jsonlUploadProblem'),
+        dropHelp: t('datasets.jsonlDropHelp'),
+        readColumns: t('datasets.jsonlReadKeys'),
+        readingColumns: t('datasets.jsonlReadingKeys'),
+        readFirst: t('datasets.jsonlReadFirst'),
+        createsNow: t('datasets.jsonlCreatesNow'),
+        choose: t('datasets.jsonlChoose'),
+        required: t('datasets.jsonlRequired'),
+        tooMany: (max: number) => t('datasets.jsonlTooMany', { max }),
+        missingColumn: (column: string) => t('datasets.jsonlMissingKey', { column }),
+        missingColumns: (columns: string[]) =>
+          t('datasets.jsonlMissingKeys', { columns: columns.join(', ') }),
+      }
+    : {
+        urlProblem: t('datasets.parquetUrlProblem'),
+        uploadProblem: t('datasets.parquetUploadProblem'),
+        dropHelp: t('datasets.parquetDropHelp'),
+        readColumns: t('datasets.parquetReadColumns'),
+        readingColumns: t('datasets.parquetReadingColumns'),
+        readFirst: t('datasets.parquetReadFirst'),
+        createsNow: t('datasets.parquetCreatesNow'),
+        choose: t('datasets.parquetChoose'),
+        required: t('datasets.parquetRequired'),
+        tooMany: (max: number) => t('datasets.parquetTooMany', { max }),
+        missingColumn: (column: string) => t('datasets.parquetMissingColumn', { column }),
+        missingColumns: (columns: string[]) =>
+          t('datasets.parquetMissingColumns', { columns: columns.join(', ') }),
+      };
+
+/** The file kind a file name says, by its extension. */
+export const fileFormatOf = (name: string): TableFormat | undefined =>
+  /\.jsonl$/i.test(name) ? 'jsonl' : /\.parquet$/i.test(name) ? 'parquet' : undefined;
+
+const refusedReasons: Partial<Record<string, PlainKey>> = {
+  'not valid JSON': 'datasets.jsonlNotJson',
+  'not a JSON object': 'datasets.jsonlNotObject',
+  'not valid UTF-8': 'datasets.jsonlNotUtf8',
+};
+const reasonOf = (t: T, reason: string) => {
+  const key = refusedReasons[reason];
+  return key ? t(key) : reason;
+};
 
 export type PlaceField = 'hfDataset' | 'hfFile' | 'url' | 'upload';
 
@@ -48,17 +99,18 @@ export const ParquetPlaceFields = ({
   upload: React.ReactNode;
 }) => {
   const t = useT();
+  const words = tableWords(t, place.format);
   const set = (patch: Partial<ParquetPlace>) => onChange({ ...place, ...patch });
   return (
     <div className="stack">
       <Fieldset>
         <Fieldset.Legend>{t('datasets.parquetWay')}</Fieldset.Legend>
-        {ways.map(([way, label]) => (
+        {waysOf(place.format).map((way) => (
           <Radio
             key={way}
             name="parquet-way"
             value={way}
-            label={t(label)}
+            label={t(wayLabels[way])}
             checked={place.way === way}
             onChange={() => set({ way })}
           />
@@ -94,7 +146,7 @@ export const ParquetPlaceFields = ({
           placeholder="https://"
           label={t('datasets.parquetUrl')}
           value={place.url}
-          error={problem === 'url' ? t('datasets.parquetUrlProblem') : undefined}
+          error={problem === 'url' ? words.urlProblem : undefined}
           onChange={(e) => set({ url: e.target.value })}
         />
       ) : null}
@@ -102,7 +154,7 @@ export const ParquetPlaceFields = ({
         <div className="stack-sm">
           {upload}
           {problem === 'upload' ? (
-            <ValidationMessage>{t('datasets.parquetUploadProblem')}</ValidationMessage>
+            <ValidationMessage>{words.uploadProblem}</ValidationMessage>
           ) : null}
         </div>
       ) : null}
@@ -146,9 +198,12 @@ export const ParquetColumns = ({
   onShowDocuments,
   busy,
   asked = false,
+  format = 'parquet',
 }: {
   api: ApiClient;
   preview: SourcePreview;
+  /** A JSONL file's columns are its keys, named so. */
+  format?: TableFormat;
   shown: ShownFields;
   onChange: (shown: ShownFields) => void;
   problems?: ColumnProblems | undefined;
@@ -158,6 +213,7 @@ export const ParquetColumns = ({
   asked?: boolean;
 }) => {
   const t = useT();
+  const words = tableWords(t, format);
   const fmt = useFormat();
   const { locale } = useLocale();
   const loaded = useSchema(api.getJson, 'ParquetMapping');
@@ -172,14 +228,14 @@ export const ParquetColumns = ({
   const columns = preview.columns;
   const set = (patch: Partial<ShownFields>) => onChange({ ...shown, ...patch });
   const missingText = (column: string | undefined) =>
-    column ? t('datasets.parquetMissingColumn', { column }) : undefined;
+    column ? words.missingColumn(column) : undefined;
 
   const single = (name: Single, required: boolean) => {
     const id = `felt-parquet-${name}`;
     const missing = problems?.[name];
     const error =
       required && problems?.required.includes(name as 'id' | 'title')
-        ? t('datasets.parquetRequired')
+        ? words.required
         : missingText(missing);
     const value = shown[name];
     return (
@@ -193,7 +249,7 @@ export const ParquetColumns = ({
           onChange={(e) => set({ [name]: e.target.value })}
         >
           <Select.Option value="">
-            {required ? t('datasets.parquetChoose') : t('datasets.parquetNone')}
+            {required ? words.choose : t('datasets.parquetNone')}
           </Select.Option>
           {missing ? <Select.Option value={missing}>{missing}</Select.Option> : null}
           {columns.map((c) => (
@@ -220,11 +276,11 @@ export const ParquetColumns = ({
       });
     const error =
       name === 'text' && problems?.required.includes('text')
-        ? t('datasets.parquetRequired')
+        ? words.required
         : tooMany && max !== undefined
-          ? t('datasets.parquetTooMany', { max })
+          ? words.tooMany(max)
           : gone.length
-            ? t('datasets.parquetMissingColumns', { columns: gone.join(', ') })
+            ? words.missingColumns(gone)
             : undefined;
     return (
       <Fieldset key={name} id={`felt-parquet-${name}`}>
@@ -254,20 +310,42 @@ export const ParquetColumns = ({
     <section aria-labelledby="parquet-kolonner-h" className="stack">
       <div className="stack-xs">
         <Heading level={3} data-size="2xs" id="parquet-kolonner-h">
-          {resolveText(schema['x-label'], locale) ?? t('datasets.parquetColumnsTitle')}
+          {format === 'jsonl'
+            ? t('datasets.jsonlKeysTitle')
+            : (resolveText(schema['x-label'], locale) ?? t('datasets.parquetColumnsTitle'))}
         </Heading>
         <Paragraph data-size="sm">
-          {preview.rowCount !== undefined
-            ? t('datasets.parquetFacts', {
-                rows: fmt.number(preview.rowCount),
-                columns: fmt.number(columns.length),
-              })
-            : t('datasets.parquetFactsColumns', { columns: fmt.number(columns.length) })}
+          {format === 'jsonl'
+            ? t('datasets.jsonlFacts', { columns: fmt.number(columns.length) })
+            : preview.rowCount !== undefined
+              ? t('datasets.parquetFacts', {
+                  rows: fmt.number(preview.rowCount),
+                  columns: fmt.number(columns.length),
+                })
+              : t('datasets.parquetFactsColumns', { columns: fmt.number(columns.length) })}
           {preview.files > 1
             ? ` ${t('datasets.parquetFactsShards', { files: fmt.number(preview.files) })}`
             : ''}
         </Paragraph>
       </div>
+      {preview.refused?.length ? (
+        <Alert data-color="warning" data-size="sm">
+          <Heading level={4} data-size="2xs">
+            {t('datasets.jsonlRefusedTitle')}
+          </Heading>
+          <Paragraph data-size="sm">{t('datasets.jsonlRefusedHelp')}</Paragraph>
+          <ul>
+            {preview.refused.map((r) => (
+              <li key={r.line}>
+                {t('datasets.jsonlRefusedLine', {
+                  line: fmt.number(r.line),
+                  reason: reasonOf(t, r.reason),
+                })}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      ) : null}
       {single('id', true)}
       {single('title', true)}
       {many('text')}

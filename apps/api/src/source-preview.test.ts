@@ -4,6 +4,7 @@ import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import {
   HttpStatusError,
+  JsonlLineError,
   ResponseTooLarge,
   SourceRefused,
   WebsiteFetchFailed,
@@ -185,6 +186,49 @@ describe("a source's columns before saving (issue 1441)", () => {
     const text = JSON.stringify(await response.json());
     expect(text).toContain('Filen svarte med HTTP 404.');
     expect(text).not.toContain('cdn-lfs');
+  });
+
+  it('reads a JSONL source by its URL or upload for its own tenant and dataset (issue 1742)', async () => {
+    const preview = vi.fn<NonNullable<IngestionBackend['preview']>>(async () => ({
+      ...footer,
+      file: 'https://ki.norge.no/data/ki-tiltak.jsonl',
+      refused: [{ line: 4, reason: 'not valid JSON' }],
+    }));
+    const { call, url } = await boot(preview);
+    const jsonl = { kind: 'jsonl', url: 'https://ki.norge.no/data/ki-tiltak.jsonl' };
+    const response = await call(url, { source: jsonl });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ refused: [{ line: 4 }] });
+    const uploaded = await call(url, {
+      source: { kind: 'jsonl', upload: { name: 'ki-tiltak.jsonl' } },
+    });
+    expect(uploaded.status).toBe(200);
+    expect(preview).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'jsonl', upload: { name: 'ki-tiltak.jsonl' } }),
+      { tenant: digdir, dataset: `${digdir}/policies` },
+      5,
+      expect.any(AbortSignal),
+    );
+    const both = await call(url, { source: { ...jsonl, upload: { name: 'a.jsonl' } } });
+    expect(both.status).toBe(422);
+    expect(preview).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives the line a JSONL file failed on in bokmål, without the line itself', async () => {
+    const preview = vi.fn<NonNullable<IngestionBackend['preview']>>(async () => {
+      throw new JsonlLineError(3, 'longer than 8388608 bytes');
+    });
+    const { call, url } = await boot(preview);
+    const response = await call(
+      url,
+      { source: { kind: 'jsonl', upload: { name: 'ki-tiltak.jsonl' } } },
+      'kari',
+      'nb',
+    );
+    expect(response.status).toBe(422);
+    expect(JSON.stringify(await response.json())).toContain(
+      'JSONL-linje 3 er lengre enn 8388608 byte',
+    );
   });
 
   it('answers a platform that cannot read file sources with a conflict', async () => {

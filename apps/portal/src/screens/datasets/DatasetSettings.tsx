@@ -32,12 +32,13 @@ import type {
   Schedule,
   SearchScope,
   SourcePreview,
+  TableSource,
 } from '../../api/datasets';
 import { reasonProblem, ReasonField } from '../../components/ReasonField';
 import { kudosDocumentTypes } from '../../data/datasets';
 import { useT, type PlainKey } from '../../i18n';
 import { facetLabel } from './Content';
-import { ParquetColumns, useColumnLimits } from './ParquetSource';
+import { ParquetColumns, tableWords, useColumnLimits } from './ParquetSource';
 import {
   columnProblems,
   hasProblems,
@@ -109,7 +110,9 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     pace: source?.kind === 'website' && source.pace !== undefined ? String(source.pace) : '',
     types: source?.kind === 'kudos' ? source.types : [],
     fromYear: source?.kind === 'kudos' && source.since ? source.since.slice(0, 4) : defaultFromYear,
-    parquet: shownFields(source?.kind === 'parquet' ? source.mapping : undefined),
+    parquet: shownFields(
+      source?.kind === 'parquet' || source?.kind === 'jsonl' ? source.mapping : undefined,
+    ),
     schedule: pipeline?.spec.schedule ?? 'none',
     enabled: pipeline?.spec.enabled !== false,
     searchScope: view.searchScope ?? 'tenant',
@@ -160,7 +163,7 @@ const sourceFrom = (
   saved: SourceForm,
   current: PipelineSource,
 ): PipelineSource =>
-  current.kind === 'parquet'
+  current.kind === 'parquet' || current.kind === 'jsonl'
     ? // An unchanged mapping is sent as stored, so a save of other settings adds no pipeline version.
       JSON.stringify(form.parquet) === JSON.stringify(saved.parquet)
       ? current
@@ -196,8 +199,8 @@ const filterChoices: [FilterKind | '', PlainKey][] = [
 
 const filterSample = 50;
 
-/** Where a saved Parquet source reads its table, as one line. */
-const parquetPlaceText = (source: Extract<PipelineSource, { kind: 'parquet' }>) => {
+/** Where a saved Parquet or JSONL source reads its file, as one line. */
+const parquetPlaceText = (source: TableSource) => {
   const place = placeOf(source);
   if (place.way === 'upload') return place.upload;
   if (place.way === 'url') return place.url;
@@ -263,7 +266,8 @@ export const SourceSettings = ({
   const [failure, setFailure] = useState('');
   const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
   const source = pipeline?.spec.source;
-  const parquet = source?.kind === 'parquet' ? source : undefined;
+  const parquet = source?.kind === 'parquet' || source?.kind === 'jsonl' ? source : undefined;
+  const words = tableWords(t, parquet?.kind === 'jsonl' ? 'jsonl' : 'parquet');
   const limits = useColumnLimits(api);
   const [preview, setPreview] = useState<SourcePreview>();
   const [asked, setAsked] = useState(false);
@@ -353,12 +357,10 @@ export const SourceSettings = ({
       if (hasProblems(problems)) {
         setFailure(
           missing.length
-            ? t('datasets.parquetMissingColumns', { columns: missing.join(', ') })
+            ? words.missingColumns(missing)
             : problems.tooManyText || problems.tooManyMetadata
-              ? t('datasets.parquetTooMany', {
-                  max: (problems.tooManyText ? limits.text : limits.metadata) ?? 0,
-                })
-              : t('datasets.parquetRequired'),
+              ? words.tooMany((problems.tooManyText ? limits.text : limits.metadata) ?? 0)
+              : words.required,
         );
         return;
       }
@@ -368,16 +370,14 @@ export const SourceSettings = ({
     const why = reason.trim();
     try {
       if (parquet && mappingChanged) {
-        // The API reads the file's footer again, so a column it lacks is named before saving.
+        // The API reads the file again, so a column or key it lacks is named before saving.
         const checked = await api.datasets.previewSource(tenant, view.id, {
           ...parquet,
           mapping: withShownFields(parquet.mapping, form.parquet),
         });
         setPreview(checked);
         if (checked.missing.length) {
-          setFailure(
-            tRef.current('datasets.parquetMissingColumns', { columns: checked.missing.join(', ') }),
-          );
+          setFailure(words.missingColumns(checked.missing));
           return;
         }
       }
@@ -582,6 +582,7 @@ export const SourceSettings = ({
                 onShowDocuments={() => void readColumns(true)}
                 busy={reading}
                 asked={asked}
+                format={parquet.kind}
               />
             ) : ownScope ? (
               <div className="stack-xs">
@@ -592,9 +593,7 @@ export const SourceSettings = ({
                     onClick={() => void readColumns(false)}
                     aria-disabled={reading || undefined}
                   >
-                    {reading
-                      ? t('datasets.parquetReadingColumns')
-                      : t('datasets.parquetReadColumns')}
+                    {reading ? words.readingColumns : words.readColumns}
                   </Button>
                 </div>
               </div>
