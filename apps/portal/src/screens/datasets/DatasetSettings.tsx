@@ -66,6 +66,7 @@ import {
   failureText,
   fromGlobs,
   isOwnEndpoint,
+  readFailureText,
   residencyText,
   sourceText,
   toGlobs,
@@ -274,7 +275,7 @@ export const SourceSettings = ({
       setPreview(read);
       setAsked(withMapping);
     } catch (error) {
-      setReadFailure(failureText(tRef.current, error));
+      setReadFailure(readFailureText(tRef.current, error));
     } finally {
       setReading(false);
     }

@@ -21,7 +21,10 @@ interface Call {
 const urlOf = (input: RequestInfo | URL) =>
   typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
-const recorded = (datasets: FeatureMockOptions['datasets'] = {}) => {
+const recorded = (
+  datasets: FeatureMockOptions['datasets'] = {},
+  override?: (url: string) => Response | undefined,
+) => {
   const calls: Call[] = [];
   const base = mockFetch(undefined, undefined, undefined, undefined, { features: { datasets } });
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -31,7 +34,7 @@ const recorded = (datasets: FeatureMockOptions['datasets'] = {}) => {
       method: init?.method ?? 'GET',
       body: typeof raw === 'string' ? (JSON.parse(raw) as unknown) : undefined,
     });
-    return base(input, init);
+    return override?.(urlOf(input)) ?? base(input, init);
   };
   return { calls, fetch };
 };
@@ -141,6 +144,40 @@ describe('a Parquet source in the portal (issue 1441)', () => {
         },
       },
     });
+  });
+
+  it('a file the API cannot read says why, as a failed read and not a failed run', async () => {
+    const reason = 'Website fetch host resolves to a private or reserved address: 10.0.0.5';
+    const { fetch } = recorded({}, (url) =>
+      url.endsWith('/source-preview')
+        ? Response.json(
+            {
+              type: 'about:blank',
+              title: 'The source could not be read',
+              status: 422,
+              errors: [{ path: 'source', message: reason }],
+            },
+            { status: 422, headers: { 'content-type': 'application/problem+json' } },
+          )
+        : undefined,
+    );
+    await renderLive('#/datasets/new', fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Ny dokumentsamling' });
+    fireEvent.click(screen.getByRole('radio', { name: /Parquet/ }));
+    fireEvent.click(screen.getByRole('radio', { name: 'En https-adresse' }));
+    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Privat fil' } });
+    fireEvent.change(screen.getByLabelText('Adresse til filen'), {
+      target: { value: 'https://10.0.0.5/a.parquet' },
+    });
+    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
+      target: { value: 'Prøver en fil på et privat nett' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Les kolonnene i filen' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('heading', { name: 'Kunne ikke lese filen' })).toBeTruthy();
+    expect(alert.textContent).toContain('private or reserved');
+    expect(screen.queryByText('Vi fikk ikke startet innlesingen')).toBeNull();
   });
 
   it("a mapping naming a column the file does not have is refused with the column's name before saving", async () => {

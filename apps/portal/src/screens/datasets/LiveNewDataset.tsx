@@ -60,6 +60,7 @@ import {
   uniqueId,
   widest,
   failureText,
+  readFailureText,
 } from './live-model';
 
 type Source = NewSource;
@@ -305,6 +306,7 @@ export const LiveNewDataset = ({
   }));
   const [busy, setBusy] = useState('');
   const [failure, setFailure] = useState('');
+  const [readFailure, setReadFailure] = useState('');
   const summaryRef = useRef<ComponentRef<typeof ErrorSummary>>(null);
   const done = useRef<{
     id?: string;
@@ -471,7 +473,7 @@ export const LiveNewDataset = ({
       setTimeout(() => summaryRef.current?.focus(), 30);
       return;
     }
-    setFailure('');
+    setReadFailure('');
     const reason = f.reason.trim();
     try {
       const id = await datasetFirst(reason);
@@ -488,7 +490,7 @@ export const LiveNewDataset = ({
         shown: x.shown.id ? x.shown : guessedFields(preview.columns.map((c) => c.name)),
       }));
     } catch (error) {
-      setFailure(failureText(tRef.current, error));
+      setReadFailure(readFailureText(tRef.current, error));
     }
     setBusy('');
   };
@@ -504,7 +506,7 @@ export const LiveNewDataset = ({
       });
       set({ preview, asked: true });
     } catch (error) {
-      setFailure(failureText(tRef.current, error));
+      setReadFailure(readFailureText(tRef.current, error));
     }
     setBusy('');
   };
@@ -799,6 +801,14 @@ export const LiveNewDataset = ({
                 <span className="meta">{t('datasets.parquetCreatesNow')}</span>
               ) : null}
             </div>
+            {readFailure ? (
+              <Alert data-color="danger" data-size="sm" role="alert">
+                <Heading level={2} data-size="2xs">
+                  {t('datasets.parquetCouldNotRead')}
+                </Heading>
+                <Paragraph data-size="sm">{readFailure}</Paragraph>
+              </Alert>
+            ) : null}
             {f.preview ? (
               <ParquetColumns
                 api={api}

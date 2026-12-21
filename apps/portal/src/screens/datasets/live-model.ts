@@ -371,6 +371,15 @@ export const failureText = (t: T, error: unknown) => {
   return known ? t(known) : t('datasets.somethingWrong');
 };
 
+/** Why a source's file could not be read: the API's own reason, which names what the owner typed. */
+export const readFailureText = (t: T, error: unknown) => {
+  const reasons =
+    error instanceof ApiError && error.status === 422
+      ? (error.problem?.errors ?? []).map((e) => e.message).filter(Boolean)
+      : [];
+  return reasons.length ? reasons.join(' ') : failureText(t, error);
+};
+
 const tableRule = /^[\s|:-]*$/;
 const dotLeader = /\.{4,}/g;
 
