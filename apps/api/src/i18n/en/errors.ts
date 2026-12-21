@@ -258,6 +258,9 @@ export const catalogErrors = {
 
 export const knowledgeErrors = {
   databasesOff: 'Database connections are not turned on in the platform',
+  parquetUnreadable: 'the Parquet file could not be read',
+  parquetHttpStatus: 'The file answered HTTP {status}.',
+  parquetNotParquet: 'The file is not a readable Parquet file',
   databasesOffDetail: 'database sources are turned off on this platform',
   fillDatabase: 'Fill in where the database is and how the platform signs in',
   missingTable: 'The suggestion is missing a table and fields',

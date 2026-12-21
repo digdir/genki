@@ -260,6 +260,9 @@ export const catalogErrors = defineNamespace({
 
 export const knowledgeErrors = defineNamespace({
   databasesOff: 'Koblinger til databaser er ikke slått på i plattformen',
+  parquetUnreadable: 'Parquet-filen kunne ikke leses',
+  parquetHttpStatus: 'Filen svarte med HTTP {status}.',
+  parquetNotParquet: 'Filen er ikke en lesbar Parquet-fil',
   databasesOffDetail: 'databasekilder er slått av i denne plattformen',
   fillDatabase: 'Fyll inn hvor databasen er og hvordan plattformen logger på',
   missingTable: 'Forslaget mangler tabell og felt',

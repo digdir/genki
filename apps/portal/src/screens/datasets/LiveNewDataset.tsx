@@ -831,9 +831,7 @@ export const LiveNewDataset = ({
                     <span className="meta">
                       <strong>{f.parquetFile.name}</strong> {sizeText(t, fmt, f.parquetFile.size)}
                     </span>
-                  ) : (
-                    <span className="meta">{t('datasets.parquetUploadOne')}</span>
-                  )}
+                  ) : null}
                 </>
               }
             />

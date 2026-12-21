@@ -59,10 +59,11 @@ const boot = async (preview: NonNullable<IngestionBackend['preview']>) => {
   const app = new Hono();
   app.use('*', localeMiddleware);
   platform.mount(app, admin);
-  const call = (path: string, body?: unknown, who = 'kari') =>
+  const call = (path: string, body?: unknown, who = 'kari', language?: string) =>
     app.request(path, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
+        ...(language ? { 'accept-language': language } : {}),
         authorization: `Bearer ${who}`,
         'content-type': 'application/json',
         'change-reason': 'Testendring',
@@ -173,10 +174,10 @@ describe("a source's columns before saving (issue 1441)", () => {
       );
     });
     const { call, url } = await boot(preview);
-    const response = await call(url, { source: huggingface });
+    const response = await call(url, { source: huggingface }, 'kari', 'nb');
     expect(response.status).toBe(422);
     const text = JSON.stringify(await response.json());
-    expect(text).toContain('HTTP 404');
+    expect(text).toContain('Filen svarte med HTTP 404.');
     expect(text).not.toContain('cdn-lfs');
   });
 

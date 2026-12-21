@@ -405,30 +405,38 @@ describe('a Parquet source in the portal (issue 1441)', () => {
     expect(renamed?.body).toMatchObject({ name: 'KI-retningslinjer' });
   });
 
-  it('saving other settings sends a stored mapping as it was stored', async () => {
-    const mapping: ParquetMapping = {
-      fields: {
-        id: 'record_id',
-        title: 'name',
-        text: ['summary'],
-        metadata: ['country', { column: 'country', as: 'land' }],
+  it.each<[string, ParquetMapping]>([
+    [
+      'a column stored twice',
+      {
+        fields: {
+          id: 'record_id',
+          title: 'name',
+          text: ['summary'],
+          metadata: ['country', { column: 'country', as: 'land' }],
+        },
       },
-    };
-    const { calls, fetch } = recorded({ pipelines: parquetPipeline(mapping) });
-    await renderLive(nettsider, fetch);
-    fireEvent.change(await screen.findByLabelText('Navn'), {
-      target: { value: 'Alle KI-retningslinjer' },
-    });
-    saveWithReason('Et navn som sier hva som er her');
+    ],
+    ['no metadata', { fields: { id: 'record_id', title: 'name', text: ['summary'] } }],
+  ])(
+    'saving other settings sends a stored mapping as it was stored, with %s',
+    async (_, mapping) => {
+      const { calls, fetch } = recorded({ pipelines: parquetPipeline(mapping) });
+      await renderLive(nettsider, fetch);
+      fireEvent.change(await screen.findByLabelText('Navn'), {
+        target: { value: 'Alle KI-retningslinjer' },
+      });
+      saveWithReason('Et navn som sier hva som er her');
 
-    await waitFor(() =>
-      expect(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/pipelines/parquet'))).toBe(
-        true,
-      ),
-    );
-    const put = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/pipelines/parquet'));
-    expect((put?.body as { source: { mapping: unknown } }).source.mapping).toEqual(mapping);
-  });
+      await waitFor(() =>
+        expect(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/pipelines/parquet'))).toBe(
+          true,
+        ),
+      );
+      const put = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/pipelines/parquet'));
+      expect((put?.body as { source: { mapping: unknown } }).source.mapping).toEqual(mapping);
+    },
+  );
 
   it('takes no more text columns than the schema allows', async () => {
     const { calls, fetch } = recorded(

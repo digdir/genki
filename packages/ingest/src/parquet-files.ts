@@ -366,10 +366,15 @@ const previewCell = (value: unknown): unknown => {
 };
 
 // The decoder's own words can name offsets and internals; the owner is told only that it failed.
-const unreadable = (error: unknown) =>
-  error instanceof Error && (error.name === 'AbortError' || error.name === 'ParquetReadError')
-    ? error
-    : new SourceRefused('the Parquet file could not be read', { cause: error });
+const unreadable = (error: unknown) => {
+  if (!(error instanceof Error)) return new SourceRefused(couldNotRead, { cause: error });
+  if (error.name === 'AbortError') return error;
+  // The reader's own sentence comes before a colon; the decoder's words after it.
+  if (error.name === 'ParquetReadError')
+    return new SourceRefused(error.message.split(':')[0] ?? couldNotRead, { cause: error });
+  return new SourceRefused(couldNotRead, { cause: error });
+};
+const couldNotRead = 'the Parquet file could not be read';
 
 // The footer, first rows and mapped documents of one downloaded file.
 const previewOfFile = async (
