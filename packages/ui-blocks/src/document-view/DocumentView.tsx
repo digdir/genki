@@ -169,6 +169,15 @@ const citedWords = (
   return { hits: [hit], offsets: drawn.offsets };
 };
 
+/** The cited words as a PDF viewer's `search`, one phrase; pdf.js reads it, other viewers skip it. */
+const pdfSearch = (excerpt: SourceExcerpt, quote: TextQuote | undefined) => {
+  if (!quote || excerpt.textUnavailable) return '';
+  const drawn = visibleText(excerptMarkdown(excerpt.text), false).text;
+  const range = citedRange(excerpt.text, drawn, quote);
+  const words = range ? drawn.slice(range.start, range.end).replace(/\s+/g, ' ').trim() : '';
+  return words ? `&search=${encodeURIComponent(words)}&phrase=true` : '';
+};
+
 /** A cited excerpt that «Utdrag i svaret» jumps to: its number, and the document it is in. */
 interface Jump {
   n: number;
@@ -299,7 +308,7 @@ export const DocumentView = ({
     pageExcerpt?.page !== undefined &&
     pageExcerpt.url !== undefined &&
     sameFile(pageExcerpt.url, pdf.source)
-      ? `${pdf.url.split('#', 1)[0]}#page=${pageExcerpt.page}`
+      ? `${pdf.url.split('#', 1)[0]}#page=${pageExcerpt.page}${pdfSearch(pageExcerpt, quote)}`
       : pdf?.url;
   // A file the view cannot show is as none: the excerpts, and a line saying so.
   const fileMissed = fileState !== undefined && !fileLoading && !pdf;

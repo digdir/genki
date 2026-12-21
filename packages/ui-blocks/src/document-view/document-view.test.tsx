@@ -1176,6 +1176,38 @@ describe('the whole document from the host', () => {
     ).toBe('/api/files/2021#page=12');
   });
 
+  it('asks the PDF viewer to find the cited words on that page, as one phrase, where the viewer can', () => {
+    const file = {
+      status: 'ready' as const,
+      file: { ...pdf, source: 'https://kudos.dfo.no/dokument/2021' },
+    };
+    const quote = { exact: '594,2 mill. kroner', prefix: '', suffix: '' };
+    const { unmount } = draw({
+      file,
+      target: { documentId: 'kudos::2021', chunkId: 'kudos::2021-2', quote },
+    });
+    expect(frameOf()?.getAttribute('src')).toBe(
+      '/api/files/2021#page=12&search=594%2C2%20mill.%20kroner&phrase=true',
+    );
+    unmount();
+    viewer(true);
+    smallScreen();
+    draw({ file, target: { documentId: 'kudos::2021', chunkId: 'kudos::2021-2', quote } });
+    expect(
+      screen.getByRole('link', { name: /^Åpne dokumentet \(PDF\)/ }).getAttribute('href'),
+    ).toBe('/api/files/2021#page=12&search=594%2C2%20mill.%20kroner&phrase=true');
+  });
+
+  it('asks the PDF viewer to find nothing when the quoted words are not in the excerpt', () => {
+    const file = {
+      status: 'ready' as const,
+      file: { ...pdf, source: 'https://kudos.dfo.no/dokument/2021' },
+    };
+    const quote = { exact: 'står ikke i utdraget', prefix: '', suffix: '' };
+    draw({ file, target: { documentId: 'kudos::2021', chunkId: 'kudos::2021-2', quote } });
+    expect(frameOf()?.getAttribute('src')).toBe('/api/files/2021#page=12');
+  });
+
   it('opens the PDF at the page when the excerpt names its file in another spelling than the host', () => {
     const named = 'https://KUDOS.dfo.no/dokument/2021/filer/Årsrapport 2021.pdf';
     const sources = [

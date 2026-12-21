@@ -100,14 +100,19 @@
                 shown excerpt's page, <code>#page=N</code>, when the host says the file is that
                 excerpt's own (<code>source</code> is the excerpt's <code>url</code> before
                 <code>#page=N</code>); another file, or one the host does not name, opens at its
-                start. A footnote to another page loads the file anew at that page. No excerpt is
-                marked in it, so there is no «Utdrag i svaret» row and no quote note. It is beta
-                because the file comes from the host until genki offers a route for a document's
-                file, and the excerpts cannot be marked in it before genki gives their place. Where
-                the browser has no viewer of its own (<code>navigator.pdfViewerEnabled</code> is
-                false, as on Android) or the screen is a phone's, narrower than 40rem or lower than
-                30rem, a framed PDF shows one page that cannot be scrolled, or nothing: the view
-                links to it instead, «Åpne dokumentet (PDF)», in a new tab. While the host is
+                start. When the cited words are found in that excerpt, the address also asks the
+                viewer to find them, <code>&amp;search=…&amp;phrase=true</code>: pdf.js, Firefox's
+                viewer, reads it and marks them; a viewer that does not read it ignores it. Which
+                other viewers read it is not checked. A footnote to another page loads the file anew
+                at that page. No excerpt is marked in it, so there is no «Utdrag i svaret» row and
+                no quote note. It is beta because the file comes from the host until genki offers a
+                route for a document's file, and the excerpts cannot be marked in it before genki
+                gives their place. Where the browser has no viewer of its own (<code
+                  >navigator.pdfViewerEnabled</code
+                >
+                is false, as on Android) or the screen is a phone's, narrower than 40rem or lower
+                than 30rem, a framed PDF shows one page that cannot be scrolled, or nothing: the
+                view links to it instead, «Åpne dokumentet (PDF)», in a new tab. While the host is
                 finding the file the view says «Henter dokumentet …». When it has none, or the file
                 is not a PDF at a web address, the excerpts are shown with «Hele dokumentet kan ikke
                 vises her.», and when it fails, with «Fikk ikke vist hele dokumentet.» A document
@@ -767,7 +772,11 @@
                 run to one document inside, but <code>/v1/chat/completions</code> takes no such
                 field.
               </li>
-              <li>The PDF page itself, with the passage marked on it, needs pages from genki.</li>
+              <li>
+                The PDF page itself, with the cited passage's box drawn on it, needs the parts'
+                boxes sent with each excerpt and a page genki draws (ADR 0055); the browser's own
+                viewer cannot draw over its page.
+              </li>
               <li>
                 A source from an MCP, OpenAPI or A2A connection carries no address of its own, so it
                 gets no link. Should a connection be able to give one?
