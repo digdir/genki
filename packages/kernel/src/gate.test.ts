@@ -8,6 +8,7 @@ import {
   GateError,
   InMemoryEventLog,
   type GateChunk,
+  type GatePort,
   type GatePayload,
   type GateRecord,
   type GateTarget,
@@ -93,7 +94,7 @@ const contextFor = (setup: GateLaneSetup, metered: Usage[], audit: GateRecord[])
 
 const targetFor = (
   setup: GateLaneSetup,
-  port: string,
+  port: GatePort,
   operation: string,
   admission: GateTarget['admission'],
 ): GateTarget => ({
@@ -107,12 +108,14 @@ const targetFor = (
   ...(setup.sharedWith ? { tenants: setup.sharedWith } : {}),
   ...(setup.routerResidency ? { routerResidency: setup.routerResidency } : {}),
   ...(setup.requestResidency ? { requestResidency: setup.requestResidency } : {}),
+  maturity: setup.maturity ?? 'production',
+  processorRecord: setup.processorRecorded ?? true,
 });
 
 type Answer = Record<string, unknown>;
 
 const lane = <Req>(
-  port: string,
+  port: GatePort,
   operation: string,
   admission: GateTarget['admission'],
   payload: GatePayload<Answer>,
@@ -125,7 +128,21 @@ const lane = <Req>(
   operation,
   admission,
   tenant,
-  has: { enabled: true, sharing: true, routerResidency: true, requestResidency: true },
+  endpoint: 'fake',
+  synthetic: false,
+  has: {
+    enabled: true,
+    sharing: true,
+    routerResidency: true,
+    requestResidency: true,
+    maturity: true,
+    processorRecord: true,
+    mediaInput: false,
+    mediaOutput: false,
+    egress: false,
+    text: true,
+    countsDropped: true,
+  },
   answersWithText: text !== undefined,
   refusalOf: (error) => (error instanceof GateError ? error.refusal : undefined),
   open: (setup) => {
@@ -135,6 +152,7 @@ const lane = <Req>(
     const gate = createGate({
       admits: () => setup.admitted ?? true,
       quota: async () => (setup.quotaExhausted ? 'the monthly token quota is used up' : undefined),
+      ...(setup.tier ? { tier: setup.tier } : {}),
     });
     const send = (r: Req) => {
       upstream.push(...sent(r));
@@ -143,6 +161,7 @@ const lane = <Req>(
     };
     return {
       upstream,
+      egress: [],
       metered,
       audit,
       call: async (input, extra = {}) => {

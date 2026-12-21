@@ -45,6 +45,7 @@ files:
   - packages/composition/src/block-settings.ts
   - packages/composition/src/catalog-registry.ts
   - packages/composition/src/prices.ts
+  - packages/composition/src/model-adapters.ts
   - packages/composition/src/model-relist.ts
   - packages/composition/src/discovery-retry.ts
   - packages/composition/src/config-store.ts

@@ -49,7 +49,7 @@ export const gatedModel = (
 ): ModelPort => {
   const info = port.info();
   const target = {
-    port: 'model',
+    port: 'model' as const,
     operation: 'chat',
     model: { kind: 'model', id: info.id },
     residency: info.residency,
@@ -72,7 +72,7 @@ export const gatedDecision = (
 ): DecisionPort => {
   const info = port.info();
   const target = {
-    port: 'decision',
+    port: 'decision' as const,
     operation: 'decide',
     model: { kind: 'model', id: info.id },
     residency: info.residency,

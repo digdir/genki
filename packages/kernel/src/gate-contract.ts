@@ -1,5 +1,15 @@
 import type { ResourceProvenance, Usage } from '@genai/contracts';
-import type { Admission, GateRecord, GateRefusal, PayloadGuard, Residency } from './gate.js';
+import {
+  gatePorts,
+  type Admission,
+  type EnvironmentTier,
+  type GatePort,
+  type GateRecord,
+  type GateRefusal,
+  type Maturity,
+  type PayloadGuard,
+  type Residency,
+} from './gate.js';
 
 export const gateContractVersion = 'gate@1';
 
@@ -14,6 +24,16 @@ export interface GateLaneSetup {
   requestResidency?: Residency;
   serviceResidency?: Residency;
   quotaExhausted?: boolean;
+  tier?: EnvironmentTier;
+  maturity?: Maturity;
+  processorRecorded?: boolean;
+  /** The service's risk assessment lets no media out unmasked. */
+  unconsentedMedia?: boolean;
+  mediaMaxBytes?: number;
+  /** The environment allows no media type in an answer. */
+  keepsNoMedia?: boolean;
+  /** The endpoint's egress guard refuses every request. */
+  egressRefused?: boolean;
   guards?: PayloadGuard[];
   failUpstream?: boolean;
   unknownAnswerField?: boolean;
@@ -23,17 +43,27 @@ export interface GateLaneSetup {
 export type Smuggled = 'field' | 'url' | 'object-id';
 
 export interface GateLaneRun {
-  call(text: string, extra?: { media?: boolean; smuggle?: Smuggled }): Promise<string | undefined>;
+  /** `media` puts an image where text belongs; `attach` sends media in the field that carries it. */
+  call(
+    text: string,
+    extra?: { media?: boolean; attach?: boolean; smuggle?: Smuggled },
+  ): Promise<string | undefined>;
   stream?(text: string): Promise<string>;
   upstream: string[];
+  /** The endpoints whose egress guard saw a request. */
+  egress: string[];
   metered: Usage[];
   audit: GateRecord[];
   provenance?: ResourceProvenance[];
 }
 
-export interface GateLane {
-  port: string;
+export interface GateOperation {
+  port: GatePort;
   operation: string;
+}
+
+export interface GateLane extends GateOperation {
+  endpoint: string;
   admission: Admission;
   tenant: string;
   has: {
@@ -42,7 +72,19 @@ export interface GateLane {
     routerResidency: boolean;
     requestResidency: boolean;
     provenance?: boolean;
+    maturity: boolean;
+    processorRecord: boolean;
+    mediaInput: boolean;
+    mediaOutput: boolean;
+    egress: boolean;
+    /** False when the input has no field for the caller's text. */
+    text: boolean;
+    countsDropped: boolean;
   };
+  /** Carries no real data, so maturity in a test environment, the processor record and media consent let it through. */
+  synthetic: boolean;
+  /** A live session is admitted before its first message, so a refused message is audited as failed. */
+  live?: boolean;
   answersWithText: boolean;
   refusalOf(error: unknown): GateRefusal | undefined;
   open(setup: GateLaneSetup): GateLaneRun;
@@ -71,41 +113,73 @@ const refusalOf = async (
   lane: GateLane,
   setup: GateLaneSetup,
   text = 'hei',
-  media = false,
-  smuggle?: Smuggled,
+  extra: Parameters<GateLaneRun['call']>[1] = {},
 ) => {
   const run = lane.open(setup);
   let refusal: GateRefusal | undefined;
   let refused = false;
   try {
-    await run.call(text, { media, ...(smuggle ? { smuggle } : {}) });
+    await run.call(text, extra);
   } catch (error) {
     refused = true;
     refusal = lane.refusalOf(error);
   }
   const record = run.audit.at(-1);
-  if (refused && record && (record.outcome !== 'refused' || record.refusal !== refusal))
-    fail(`${lane.port}: refused as ${String(refusal)} but audited as ${JSON.stringify(record)}`);
+  const midSession = lane.live && record?.outcome === 'failed';
+  if (
+    refused &&
+    record &&
+    !midSession &&
+    (record.outcome !== 'refused' || record.refusal !== refusal)
+  )
+    fail(
+      `${lane.port}/${lane.operation}: refused as ${String(refusal)} but audited as ${JSON.stringify(record)}`,
+    );
   return { refused, refusal, upstream: run.upstream.length };
 };
 
-const expectRefused = async (lane: GateLane, setup: GateLaneSetup, refusal: GateRefusal) => {
-  const outcome = await refusalOf(lane, setup);
-  if (!outcome.refused) fail(`${lane.port}: the call was not refused (${refusal})`);
+const expectRefused = async (
+  lane: GateLane,
+  setup: GateLaneSetup,
+  refusal: GateRefusal,
+  extra: Parameters<GateLaneRun['call']>[1] = {},
+) => {
+  const outcome = await refusalOf(lane, setup, 'hei', extra);
+  if (!outcome.refused)
+    fail(`${lane.port}/${lane.operation}: the call was not refused (${refusal})`);
   if (outcome.refusal !== refusal)
-    fail(`${lane.port}: refused as ${String(outcome.refusal)}, expected ${refusal}`);
-  if (outcome.upstream !== 0) fail(`${lane.port}: a refused call reached the provider`);
+    fail(
+      `${lane.port}/${lane.operation}: refused as ${String(outcome.refusal)}, expected ${refusal}`,
+    );
+  if (outcome.upstream !== 0)
+    fail(`${lane.port}/${lane.operation}: a refused call reached the provider`);
 };
 
-const expectAllowed = async (lane: GateLane, setup: GateLaneSetup) => {
-  const outcome = await refusalOf(lane, setup);
+const expectAllowed = async (
+  lane: GateLane,
+  setup: GateLaneSetup,
+  extra: Parameters<GateLaneRun['call']>[1] = {},
+) => {
+  const outcome = await refusalOf(lane, setup, 'hei', extra);
   if (outcome.refused)
-    fail(`${lane.port}: the call was refused as ${String(outcome.refusal)}, expected it to pass`);
+    fail(
+      `${lane.port}/${lane.operation}: the call was refused as ${String(outcome.refusal)}, expected it to pass`,
+    );
 };
 
 const everyLane = async (subject: GateContractSubject, run: (lane: GateLane) => Promise<void>) => {
   if (subject.lanes.length === 0) fail('the subject has no lanes');
   for (const lane of subject.lanes) await run(lane);
+};
+
+/** The ports, and the operations as `port/kind`, that no lane covers. */
+export const missingLanes = (
+  lanes: readonly GateOperation[],
+  operations: readonly GateOperation[],
+): string[] => {
+  const covered = new Set(lanes.flatMap((l) => [l.port, `${l.port}/${l.operation}`]));
+  const needed = [...gatePorts, ...operations.map((o) => `${o.port}/${o.operation}`)];
+  return [...new Set(needed)].filter((name) => !covered.has(name));
 };
 
 export const gateContract: GateContractSuite = {
@@ -132,7 +206,8 @@ export const gateContract: GateContractSuite = {
       name: 'refuses a call for a tenant the model is not shared with',
       run: (s) =>
         everyLane(s, async (lane) => {
-          if (!lane.has.sharing) fail(`${lane.port}: tenant sharing is not checked`);
+          if (!lane.has.sharing)
+            fail(`${lane.port}/${lane.operation}: tenant sharing is not checked`);
           await expectRefused(lane, { sharedWith: ['111222333'] }, 'not-shared');
           await expectAllowed(lane, { sharedWith: [lane.tenant] });
         }),
@@ -153,6 +228,27 @@ export const gateContract: GateContractSuite = {
         }),
     },
     {
+      name: 'refuses a kind in test, unless the call is synthetic in a test environment',
+      run: (s) =>
+        everyLane(s, async (lane) => {
+          if (!lane.has.maturity) return;
+          await expectRefused(lane, { maturity: 'test', tier: 'production' }, 'maturity');
+          if (lane.synthetic) await expectAllowed(lane, { maturity: 'test', tier: 'test' });
+          else await expectRefused(lane, { maturity: 'test', tier: 'test' }, 'maturity');
+          await expectAllowed(lane, { maturity: 'production', tier: 'production' });
+        }),
+    },
+    {
+      name: 'refuses real data on a connection without a processor record',
+      run: (s) =>
+        everyLane(s, async (lane) => {
+          if (!lane.has.processorRecord) return;
+          if (lane.synthetic) await expectAllowed(lane, { processorRecorded: false });
+          else await expectRefused(lane, { processorRecorded: false }, 'processor');
+          await expectAllowed(lane, { processorRecorded: true });
+        }),
+    },
+    {
       name: "refuses a call once the tenant's monthly token quota is used up, before it reaches the provider",
       run: (s) =>
         everyLane(s, async (lane) => {
@@ -161,7 +257,7 @@ export const gateContract: GateContractSuite = {
         }),
     },
     {
-      name: 'checks admission, enabled, sharing, residency and the monthly quota in that order',
+      name: 'checks admission, enabled, sharing, residency, maturity, the processor record and the monthly quota in that order',
       run: (s) =>
         everyLane(s, async (lane) => {
           const all: GateLaneSetup = {
@@ -170,6 +266,8 @@ export const gateContract: GateContractSuite = {
             sharedWith: ['111222333'],
             residency: 'global',
             serviceResidency: 'norway',
+            maturity: 'test',
+            processorRecorded: false,
             quotaExhausted: true,
           };
           const order: [GateRefusal, keyof GateLaneSetup, unknown][] = [
@@ -177,13 +275,17 @@ export const gateContract: GateContractSuite = {
             ['disabled', 'enabled', true],
             ['not-shared', 'sharedWith', [lane.tenant]],
             ['residency', 'residency', 'norway'],
+            ['maturity', 'maturity', 'production'],
+            ['processor', 'processorRecorded', true],
             ['quota', 'quotaExhausted', false],
           ];
           let setup = { ...all };
           for (const [refusal, key, fixed] of order) {
             const applies =
               (refusal !== 'admission' || lane.admission === 'admitted') &&
-              (refusal !== 'disabled' || lane.has.enabled);
+              (refusal !== 'disabled' || lane.has.enabled) &&
+              (refusal !== 'maturity' || lane.has.maturity) &&
+              (refusal !== 'processor' || (lane.has.processorRecord && !lane.synthetic));
             if (applies) await expectRefused(lane, setup, refusal);
             setup = { ...setup, [key]: fixed };
           }
@@ -194,22 +296,71 @@ export const gateContract: GateContractSuite = {
       name: 'refuses a payload with image, audio or file content before it leaves',
       run: (s) =>
         everyLane(s, async (lane) => {
-          const outcome = await refusalOf(lane, {}, 'se på bildet', true);
-          if (!outcome.refused) fail(`${lane.port}: a payload with an image was not refused`);
-          if (outcome.upstream > 0) fail(`${lane.port}: the image reached the provider`);
-          if (outcome.refusal !== 'media')
-            fail(`${lane.port}: refused as ${String(outcome.refusal)}`);
+          const outcome = await refusalOf(lane, {}, 'se på bildet', { media: true });
+          if (!outcome.refused)
+            fail(`${lane.port}/${lane.operation}: a payload with an image was not refused`);
+          if (outcome.upstream > 0)
+            fail(`${lane.port}/${lane.operation}: the image reached the provider`);
+          if (outcome.refusal !== 'media' && (lane.has.text || outcome.refusal !== 'shape'))
+            fail(`${lane.port}/${lane.operation}: refused as ${String(outcome.refusal)}`);
+        }),
+    },
+    {
+      name: "lets media in a request out only on the service's recorded consent, and under the cap",
+      run: (s) =>
+        everyLane(s, async (lane) => {
+          if (!lane.has.mediaInput) return;
+          const attach = { attach: true };
+          if (lane.synthetic) await expectAllowed(lane, { unconsentedMedia: true }, attach);
+          else await expectRefused(lane, { unconsentedMedia: true }, 'media', attach);
+          await expectRefused(lane, { mediaMaxBytes: 1 }, 'media', attach);
+          await expectAllowed(lane, {}, attach);
+        }),
+    },
+    {
+      name: 'refuses a call whose answer holds a media type the environment does not keep',
+      run: (s) =>
+        everyLane(s, async (lane) => {
+          if (!lane.has.mediaOutput) return;
+          await expectRefused(lane, { keepsNoMedia: true }, 'media');
+          await expectAllowed(lane, {});
+        }),
+    },
+    {
+      name: "sends every request through the endpoint's egress guard",
+      run: (s) =>
+        everyLane(s, async (lane) => {
+          if (!lane.has.egress) return;
+          const run = lane.open({});
+          await run.call('hei');
+          if (run.egress.length === 0 || run.egress.some((e) => e !== lane.endpoint))
+            fail(
+              `${lane.port}/${lane.operation}: the egress guard saw ${JSON.stringify(run.egress)}`,
+            );
+          const refused = lane.open({ egressRefused: true });
+          const passed = await refused.call('hei').then(
+            () => true,
+            () => false,
+          );
+          if (passed)
+            fail(`${lane.port}/${lane.operation}: the call passed a guard that refused it`);
+          if (refused.upstream.length > 0)
+            fail(`${lane.port}/${lane.operation}: a call the guard refused left`);
         }),
     },
     {
       name: 'refuses a request field outside the closed shape before anything leaves',
       run: (s) =>
         everyLane(s, async (lane) => {
-          const outcome = await refusalOf(lane, {}, 'hei', false, 'field');
-          if (!outcome.refused) fail(`${lane.port}: an unknown request field was not refused`);
+          const outcome = await refusalOf(lane, {}, 'hei', { smuggle: 'field' });
+          if (!outcome.refused)
+            fail(`${lane.port}/${lane.operation}: an unknown request field was not refused`);
           if (outcome.refusal !== 'shape')
-            fail(`${lane.port}: refused as ${String(outcome.refusal)}, expected shape`);
-          if (outcome.upstream > 0) fail(`${lane.port}: the unknown field reached the provider`);
+            fail(
+              `${lane.port}/${lane.operation}: refused as ${String(outcome.refusal)}, expected shape`,
+            );
+          if (outcome.upstream > 0)
+            fail(`${lane.port}/${lane.operation}: the unknown field reached the provider`);
         }),
     },
     {
@@ -217,11 +368,15 @@ export const gateContract: GateContractSuite = {
       run: (s) =>
         everyLane(s, async (lane) => {
           for (const smuggle of ['url', 'object-id'] as const) {
-            const outcome = await refusalOf(lane, {}, 'hei', false, smuggle);
-            if (!outcome.refused) fail(`${lane.port}: a request with a ${smuggle} was not refused`);
+            const outcome = await refusalOf(lane, {}, 'hei', { smuggle });
+            if (!outcome.refused)
+              fail(`${lane.port}/${lane.operation}: a request with a ${smuggle} was not refused`);
             if (outcome.refusal !== 'shape' && outcome.refusal !== 'media')
-              fail(`${lane.port}: a ${smuggle} was refused as ${String(outcome.refusal)}`);
-            if (outcome.upstream > 0) fail(`${lane.port}: the ${smuggle} reached the provider`);
+              fail(
+                `${lane.port}/${lane.operation}: a ${smuggle} was refused as ${String(outcome.refusal)}`,
+              );
+            if (outcome.upstream > 0)
+              fail(`${lane.port}/${lane.operation}: the ${smuggle} reached the provider`);
           }
         }),
     },
@@ -229,11 +384,14 @@ export const gateContract: GateContractSuite = {
       name: 'drops an unknown field in the answer and counts it in the audit event',
       run: (s) =>
         everyLane(s, async (lane) => {
+          if (!lane.has.countsDropped) return;
           const run = lane.open({ unknownAnswerField: true });
           await run.call('hei');
           const record = run.audit.at(-1);
-          if (record?.outcome !== 'ok') fail(`${lane.port}: the call did not pass`);
-          if (!record?.dropped) fail(`${lane.port}: the dropped field was not counted`);
+          if (record?.outcome !== 'ok')
+            fail(`${lane.port}/${lane.operation}: the call did not pass`);
+          if (!record?.dropped)
+            fail(`${lane.port}/${lane.operation}: the dropped field was not counted`);
         }),
     },
     {
@@ -246,9 +404,12 @@ export const gateContract: GateContractSuite = {
             () => false,
             () => true,
           );
-          if (!ended) fail(`${lane.port}: the stream went on after an unknown event`);
+          if (!ended)
+            fail(`${lane.port}/${lane.operation}: the stream went on after an unknown event`);
           if (run.audit.at(-1)?.outcome !== 'failed')
-            fail(`${lane.port}: the stream was audited as ${String(run.audit.at(-1)?.outcome)}`);
+            fail(
+              `${lane.port}/${lane.operation}: the stream was audited as ${String(run.audit.at(-1)?.outcome)}`,
+            );
         }),
     },
     {
@@ -258,26 +419,30 @@ export const gateContract: GateContractSuite = {
           if (!lane.has.provenance) return;
           const run = lane.open({});
           await run.call('hei');
-          if (!run.provenance?.length) fail(`${lane.port}: no provenance was recorded`);
+          if (!run.provenance?.length)
+            fail(`${lane.port}/${lane.operation}: no provenance was recorded`);
         }),
     },
     {
       name: 'no operation sends a valid national id upstream when the service masks national ids',
       run: (s) =>
         everyLane(s, async (lane) => {
+          if (!lane.has.text) return;
           const run = lane.open({ guards: [s.nationalIdGuard()] });
           const answer = await run.call(`Gjelder ${syntheticNationalId} saken?`);
-          if (run.upstream.length === 0) fail(`${lane.port}: nothing reached the provider`);
+          if (run.upstream.length === 0)
+            fail(`${lane.port}/${lane.operation}: nothing reached the provider`);
           if (run.upstream.some((text) => text.includes(syntheticNationalId)))
-            fail(`${lane.port}: the national id reached the provider`);
+            fail(`${lane.port}/${lane.operation}: the national id reached the provider`);
           if (lane.answersWithText && !answer?.includes(syntheticNationalId))
-            fail(`${lane.port}: the answer did not get the national id back`);
+            fail(`${lane.port}/${lane.operation}: the answer did not get the national id back`);
         }),
     },
     {
       name: 'masks once even when a strategy also masks',
       run: (s) =>
         everyLane(s, async (lane) => {
+          if (!lane.has.text) return;
           const question = `Gjelder ${syntheticNationalId} saken?`;
           const guard = s.nationalIdGuard();
           const premasked = guard.masker?.mask(question) ?? fail('the guard has no masker');
@@ -289,9 +454,11 @@ export const gateContract: GateContractSuite = {
             const answer = await run.call(text);
             const masked = run.upstream.find((t) => t.includes('Gjelder'));
             if (!masked || masked.includes(syntheticNationalId) || masked.split('«').length !== 2)
-              fail(`${lane.port}: expected one token in "${String(masked)}"`);
+              fail(`${lane.port}/${lane.operation}: expected one token in "${String(masked)}"`);
             if (lane.answersWithText && answer !== question)
-              fail(`${lane.port}: the answer was restored as "${String(answer)}"`);
+              fail(
+                `${lane.port}/${lane.operation}: the answer was restored as "${String(answer)}"`,
+              );
           }
         }),
     },
@@ -301,8 +468,10 @@ export const gateContract: GateContractSuite = {
         everyLane(s, async (lane) => {
           const run = lane.open({});
           await run.call('hei');
-          if (run.metered.length !== 1) fail(`${lane.port}: metered ${run.metered.length} times`);
-          if (!run.metered[0]?.requests) fail(`${lane.port}: the request was not counted`);
+          if (run.metered.length !== 1)
+            fail(`${lane.port}/${lane.operation}: metered ${run.metered.length} times`);
+          if (!run.metered[0]?.requests)
+            fail(`${lane.port}/${lane.operation}: the request was not counted`);
         }),
     },
     {
@@ -318,15 +487,18 @@ export const gateContract: GateContractSuite = {
           await refused.call(secret).catch(() => undefined);
           const outcomes = [ok, failed, refused].map((r) => r.audit.map((a) => a.outcome));
           if (JSON.stringify(outcomes) !== JSON.stringify([['ok'], ['failed'], ['refused']]))
-            fail(`${lane.port}: audit outcomes were ${JSON.stringify(outcomes)}`);
+            fail(`${lane.port}/${lane.operation}: audit outcomes were ${JSON.stringify(outcomes)}`);
           for (const record of [ok, failed, refused].flatMap((r) => r.audit)) {
             const text = JSON.stringify(record);
             if (text.includes('hemmelig') || text.includes(syntheticNationalId))
-              fail(`${lane.port}: the audit event holds payload text`);
+              fail(`${lane.port}/${lane.operation}: the audit event holds payload text`);
             if (record.port !== lane.port || record.operation !== lane.operation)
-              fail(`${lane.port}: the audit event names ${record.port}/${record.operation}`);
+              fail(
+                `${lane.port}/${lane.operation}: the audit event names ${record.port}/${record.operation}`,
+              );
           }
-          if (!ok.audit[0]?.usage) fail(`${lane.port}: the audit event has no usage`);
+          if (!ok.audit[0]?.usage)
+            fail(`${lane.port}/${lane.operation}: the audit event has no usage`);
         }),
     },
   ],

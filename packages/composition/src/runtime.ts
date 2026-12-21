@@ -81,6 +81,7 @@ import {
   SessionChannels,
   type DescriptorRegistry,
 } from '@genai/operations';
+import { builtInEmbeddingAdapters, builtInModelAdapters } from './model-adapters.js';
 import { liveDescriptors } from './operation-descriptors.js';
 import {
   migratedCatalog,
@@ -115,7 +116,6 @@ import {
   type ToolSource,
 } from '@genai/port-tools';
 import { A2aToolSource } from '@genai/providers-a2a-client';
-import { anthropicMessages } from '@genai/providers-anthropic';
 import {
   ConnectionToolSources,
   EgressGuard,
@@ -124,12 +124,7 @@ import {
   type ConnectionRegistry,
   type EgressOptions,
 } from '@genai/providers-mcp-client';
-import {
-  azureDeployments,
-  openAiChat,
-  openAiEmbeddings,
-  openAiModels,
-} from '@genai/providers-openai';
+import { azureDeployments, openAiModels } from '@genai/providers-openai';
 import { OpenApiToolSource } from '@genai/providers-openapi-tools';
 import { pgvectorEngine, privateSpaceReads, type KnowledgePools } from '@genai/providers-pgvector';
 import {
@@ -532,9 +527,9 @@ export const createRuntime = async (input: RuntimeInput) => {
     ...(input.hookSender ? { send: input.hookSender } : {}),
   });
 
-  const modelAdapters = [openAiChat, anthropicMessages];
+  const modelAdapters = builtInModelAdapters;
   const discoverySources = [azureDeployments, openAiModels];
-  const embeddingAdapters = [openAiEmbeddings, ...(input.embeddingAdapters ?? [])];
+  const embeddingAdapters = [...builtInEmbeddingAdapters, ...(input.embeddingAdapters ?? [])];
   const rerankAdapters = input.rerankAdapters ?? [];
   const portApis: BuiltInApi[] = [
     ...embeddingAdapters.map((a) => ({
