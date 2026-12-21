@@ -216,14 +216,14 @@ edges:
     kind: call
     target: call
     witness:
-      file: packages/composition/src/runtime.ts
+      file: packages/composition/src/model-adapters.ts
       imports: '@genai/providers-anthropic'
   - to: providers-openai
     label: Composes the OpenAI adapter and embeddings
     kind: call
     target: call
     witness:
-      file: packages/composition/src/runtime.ts
+      file: packages/composition/src/model-adapters.ts
       imports: '@genai/providers-openai'
   - to: providers-openapi-tools
     label: Composes the OpenAPI tool source
