@@ -1278,6 +1278,17 @@ describe('a source from a tool with its own data (#758)', () => {
     expect(within(box).getByRole('cell', { name: '671\u00a0004' })).toBeTruthy();
   });
 
+  it('names each of two tables in an open document excerpt by its number', () => {
+    const tables: SourceDocument = {
+      ...nkom,
+      excerpts: [{ chunkId: 'kudos::2021-1', text: '| a | 1 |\n\nTekst.\n\n| b | 2 |' }],
+    };
+    render(<Sources sources={[tables]} corpus="Kudos" citations={cite('kudos::2021-1')} />);
+    fireEvent.click(toggleOf(/^Utdrag 1/));
+    expect(screen.getByRole('group', { name: `Tabell 1 av 2 fra ${nkom.title}` })).toBeTruthy();
+    expect(screen.getByRole('group', { name: `Tabell 2 av 2 fra ${nkom.title}` })).toBeTruthy();
+  });
+
   it("keeps a closed tool entry's table out of the tab order, in no named box", () => {
     render(<Sources sources={[sum]} corpus="Kudos" citations={cite('tool:ab12cd34:1')} />);
 

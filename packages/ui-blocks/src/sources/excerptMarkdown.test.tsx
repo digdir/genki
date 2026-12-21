@@ -515,6 +515,7 @@ describe('excerptMarkdown, tables cut by the chunker', () => {
       ['Lønn', '1', '2'],
     ]);
     expect(textOf(container)).not.toContain('|');
+    expect(textOf(drawn('12 |\n| Lønn | 1 | 2 |'))).not.toContain('|');
   });
 
   it('draws a row that lost its first pipe as a row of the table above it', () => {
@@ -546,6 +547,14 @@ describe('excerptMarkdown, lists', () => {
       'Fra loven:\n1. jan. 2025 trådte loven i kraft.',
     );
     expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('keeps an item that starts with a month name in its numbered list', () => {
+    drawn('1. Mars-prosjektet\n2. Andre');
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Mars-prosjektet',
+      'Andre',
+    ]);
   });
 
   it('leaves out an item that holds nothing once its tags are gone', () => {

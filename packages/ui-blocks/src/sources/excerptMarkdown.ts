@@ -411,7 +411,7 @@ export const excerptMarkdown = (markdown: string): string => {
       return (
         TABLE_ROW.test(row) ||
         (row.startsWith('|') && nextTo(-1)) ||
-        (row.endsWith('|') && row.indexOf('|') < row.length - 1 && (nextTo(-1) || nextTo(1)))
+        (row.endsWith('|') && (nextTo(1) || (row.indexOf('|') < row.length - 1 && nextTo(-1))))
       );
     };
     if (isRow(i)) {
@@ -435,7 +435,8 @@ export const excerptMarkdown = (markdown: string): string => {
     }
     const bullet = BULLET_ITEM.exec(block);
     const item = bullet ? null : NUMBERED_ITEM.exec(block);
-    const numbered = item && !MONTH.test(item[2] ?? '') ? item : null;
+    const inList = listed || NUMBERED_ITEM.test(lines[i + 1]?.trim() ?? '');
+    const numbered = item && (inList || !MONTH.test(item[2] ?? '')) ? item : null;
     if (bullet || numbered) {
       const text = inline((bullet ? bullet[1] : numbered?.[2]) ?? '', false);
       if (text) out.push(`${bullet ? '-' : `${numbered?.[1]}.`} ${text}`);

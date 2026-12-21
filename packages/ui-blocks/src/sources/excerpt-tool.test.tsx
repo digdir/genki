@@ -193,7 +193,7 @@ describe('the excerpts in Kilder (dev-kilder-hoyre-h1b)', () => {
     expect(within(box).getByRole('cell', { name: '841\u00a0495' })).toBeTruthy();
   });
 
-  it('previews a table excerpt with its cells set apart and its rows and items on lines of their own', () => {
+  it('previews a table excerpt with its cells, rows and list items set apart', () => {
     const table: SourceDocument = {
       ...r2021,
       excerpts: [
