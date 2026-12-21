@@ -165,6 +165,11 @@ export class IndexWriterRouter {
     return this.options.adapters.find((a) => a.engine === engine);
   }
 
+  /** Whether the catalog holds the dataset, by its id or an alias it had before a rename. */
+  has(idOrAlias: string): boolean {
+    return this.#dataset(idOrAlias) !== undefined;
+  }
+
   supports(idOrAlias: string): boolean {
     const dataset = this.#dataset(idOrAlias);
     return (

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  knowledgeIndexQueue,
   knowledgeIngestQueue,
   knowledgePlatformQueues,
   type JobQueue,
@@ -445,5 +446,24 @@ describe('handing an ingest job back, with fakes (issue 1416)', () => {
       log: () => undefined,
     });
     expect(order).toEqual(['opened', `work ${knowledgeIngestQueue.name}`]);
+  });
+
+  it("gives the knowledge server's queue to the give-way before it works any of its queues", async () => {
+    const order: string[] = [];
+    const fake = {
+      work: async (queue: { name: string }) => void order.push(`work ${queue.name}`),
+    } as unknown as JobQueue;
+    await openWorkerJobs({
+      platform: { owner: {}, worker: {} },
+      knowledge: { owner: {}, writer: {} },
+      markerTimeoutMs: 1,
+      work: [],
+      knowledgeWork: [{ queue: knowledgeIndexQueue, handler: async () => undefined } as QueueWork],
+      open: async () => fake,
+      runJobs: () => ({}) as RunJobs,
+      knowledgeOpened: () => void order.push('knowledge opened'),
+      log: () => undefined,
+    });
+    expect(order).toEqual(['knowledge opened', `work ${knowledgeIndexQueue.name}`]);
   });
 });

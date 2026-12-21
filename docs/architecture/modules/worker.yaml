@@ -35,6 +35,7 @@ responsibilities:
   - Work knowledge.drop on the platform server - one generation an engine switch left, never the active one, or a deleted dataset whose latest catalog version is its deletion - all its generations and records, shared conversions kept, then a dataset_drops row that frees its id (issue 250)
   - Work knowledge.fields on the platform server - write new fields, and a url when the fill gives one, on a dataset's stored documents in every generation holding them, nothing embedded (ADR 0042)
   - Hand a running knowledge.ingest job back on shutdown, and give way to one that comes while the worker starts, without using a retry, at most 10 hand-backs per run; keep a listing's pages in listing_pages so the run's next attempt reads on, deleted when the run ends, its dataset is dropped or after 2 days (issue 1416)
+  - Let push-2, index, fill, replace and drop jobs taken while the worker starts give way under their key without using a retry, and report a catalog read that fails for another reason as that reason, not as a dataset or engine switch gone (issue 583)
   - End a knowledge run with VACUUM (ANALYZE), and send a run's documents as fill jobs past knowledge.heavyThreshold
   - Cancel a knowledge run whose document dead letters reach its pipeline's failure budget
   - Warn as knowledge listing inexact in a row when a pipeline's last three succeeded runs all had an inexact listing, which deletes nothing (issue 1656)
