@@ -685,6 +685,23 @@ describe('OpenAI Responses behind the model port', () => {
     expect(audit).toMatchObject([{ outcome: 'ok', dropped: 3 }]);
   });
 
+  it('a stream that breaks after its final answer reported usage still meters that usage', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        event('response.output_text.delta', { delta: 'Hei' }),
+        event('response.completed', { response: response([text('Hei')]) }),
+        { data: '{not json' },
+      ],
+    }));
+    const { open, metered, audit } = setup(url);
+    await expect(collect(open().chatStream(ask))).rejects.toMatchObject({ code: 'unavailable' });
+    expect(metered.map((m) => m.usage)).toEqual([
+      { inputTokens: 21, outputTokens: 8, cachedInputTokens: 13, requests: 1 },
+    ]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 21 } }]);
+  });
+
   it('a Responses answer from Azure, with the fields a live answer echoes back, counts none', async () => {
     // The top-level fields of a live answer from gpt-5.4-mini on Azure Foundry, December 2026.
     const live =

@@ -1,6 +1,7 @@
 import {
   billedFailure,
   byKind,
+  ProviderAbortError,
   imageDataUrl,
   ModelError,
   shape,
@@ -396,35 +397,48 @@ export async function* responsesStream(
   let content = '';
   let terminal: Response | undefined;
   let extra = 0;
-  for await (const event of stream) {
-    const fields = Object.hasOwn(eventFields, event.type) ? eventFields[event.type] : undefined;
-    if (fields) extra += unknownFields(event, fields);
-    if (event.type === 'response.output_text.delta') {
-      content += event.delta;
-      yield { kind: 'delta', text: event.delta };
-    } else if (
-      event.type === 'response.output_item.added' ||
-      event.type === 'response.output_item.done'
-    ) {
-      output.set(event.output_index, event.item);
-    } else if (event.type === 'response.function_call_arguments.delta') {
-      const call = output.get(event.output_index);
-      if (call?.type === 'function_call') call.arguments += event.delta;
-    } else if (event.type === 'response.function_call_arguments.done') {
-      const call = output.get(event.output_index);
-      if (call?.type === 'function_call') call.arguments = event.arguments;
-    } else if (
-      event.type === 'response.completed' ||
-      event.type === 'response.incomplete' ||
-      event.type === 'response.failed'
-    ) {
-      terminal = event.response;
-    } else if (event.type === 'error') {
-      throw new ModelError(
-        event.code === 'content_filter' ? 'content_filtered' : 'unavailable',
-        event.message,
-      );
+  try {
+    for await (const event of stream) {
+      const fields = Object.hasOwn(eventFields, event.type) ? eventFields[event.type] : undefined;
+      if (fields) extra += unknownFields(event, fields);
+      if (event.type === 'response.output_text.delta') {
+        content += event.delta;
+        yield { kind: 'delta', text: event.delta };
+      } else if (
+        event.type === 'response.output_item.added' ||
+        event.type === 'response.output_item.done'
+      ) {
+        output.set(event.output_index, event.item);
+      } else if (event.type === 'response.function_call_arguments.delta') {
+        const call = output.get(event.output_index);
+        if (call?.type === 'function_call') call.arguments += event.delta;
+      } else if (event.type === 'response.function_call_arguments.done') {
+        const call = output.get(event.output_index);
+        if (call?.type === 'function_call') call.arguments = event.arguments;
+      } else if (
+        event.type === 'response.completed' ||
+        event.type === 'response.incomplete' ||
+        event.type === 'response.failed'
+      ) {
+        terminal = event.response;
+      } else if (event.type === 'error') {
+        throw new ModelError(
+          event.code === 'content_filter' ? 'content_filtered' : 'unavailable',
+          event.message,
+        );
+      }
     }
+  } catch (error) {
+    // A stream that breaks after its final answer still carries what that answer billed.
+    if (!terminal?.usage) throw error;
+    throw billedFailure(
+      error instanceof ModelError
+        ? error
+        : error instanceof ProviderAbortError
+          ? new ModelError('cancelled', 'the request was cancelled')
+          : new ModelError('unavailable', error instanceof Error ? error.message : String(error)),
+      usageOf(terminal),
+    );
   }
   if (!terminal) throw new ModelError('unavailable', 'the response stream ended without a result');
   const ended = terminal;
