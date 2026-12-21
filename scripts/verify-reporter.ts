@@ -30,6 +30,11 @@ export const reportOf = (
     .filter(({ errors, failed }) => failed || errors.length > 0)
     .map(({ file, errors, tests }) => ({ file, errors, ...(tests.length ? { tests } : {}) })),
   unhandled: unhandled.map(messageOf),
+  skipped: modules
+    .filter((module) =>
+      [...module.children.allTests()].some((test) => test.result().state === 'skipped'),
+    )
+    .map((module) => module.relativeModuleId),
 });
 
 export default class VerifyReporter implements Reporter {

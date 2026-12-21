@@ -21,6 +21,7 @@ import {
   contentHash,
   type HashOf,
   loadedDirVariable,
+  loadsOf,
   type LoadRecord,
   readRuns,
   recordPath,
@@ -484,15 +485,31 @@ export const diskTestsToRun = (tests: DiskTest[], changed: string[], all: boolea
     )
     .map(({ path }) => path);
 
-// No record with --all, or when a change can alter what every test loads, such as a config or the lockfile.
+// A new file can match a test's import.meta.glob though no file it loaded changed.
 export const testsLeftOut = (
   record: LoadRecord | undefined,
-  plan: { changedPaths: string[]; fileReadingTests: string[]; all: boolean },
+  plan: { changedPaths: string[]; addedPaths: string[]; fileReadingTests: string[]; all: boolean },
   hashOf: HashOf,
-): string[] =>
-  plan.all || runsEveryDiskTest(plan.changedPaths)
-    ? []
-    : testsToSkip(record, { changed: plan.changedPaths, keep: plan.fileReadingTests }, hashOf);
+  globs: (path: string) => boolean,
+): string[] => {
+  if (!record || plan.all || runsEveryDiskTest(plan.changedPaths)) return [];
+  const globbing = plan.addedPaths.length
+    ? Object.keys(record.tests).filter((test) => loadsOf(record, test).some(globs))
+    : [];
+  return testsToSkip(
+    record,
+    { changed: plan.changedPaths, keep: [...plan.fileReadingTests, ...globbing] },
+    hashOf,
+  );
+};
+
+const globsFiles = (root: string) => (path: string) => {
+  try {
+    return readFileSync(join(root, path), 'utf8').includes('import.meta.glob');
+  } catch {
+    return false;
+  }
+};
 
 const readRecord = (path: string): LoadRecord | undefined => {
   try {
@@ -504,8 +521,9 @@ const readRecord = (path: string): LoadRecord | undefined => {
 
 const writeRecord = (path: string, record: LoadRecord) => {
   mkdirSync(join(path, '..'), { recursive: true });
-  writeFileSync(`${path}.tmp`, JSON.stringify(record));
-  renameSync(`${path}.tmp`, path);
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(record));
+  renameSync(temporary, path);
 };
 
 const memo = (hashOf: HashOf): HashOf => {
@@ -708,6 +726,8 @@ export const verifySteps = ({
 export interface TestReport {
   files: { file: string; errors: string[]; tests?: { name: string; error: string }[] }[];
   unhandled: string[];
+  /** Test files that skipped a test: what they load is only part of what they can load. */
+  skipped?: string[];
 }
 
 const timedOut = /^(Test|Hook) timed out in \d+ms/;
@@ -1149,7 +1169,15 @@ const main = async () => {
     const record = recordPath(root);
     const hashOf = memo(contentHash(root));
     const before = readRecord(record);
-    const leftOut = testsLeftOut(before, { ...plan, changedPaths, all: Boolean(all) }, hashOf);
+    const addedPaths = changes
+      .filter(({ status }) => status === 'A' || status === 'R' || status === 'C')
+      .map(({ path }) => path);
+    const leftOut = testsLeftOut(
+      before,
+      { ...plan, changedPaths, addedPaths, all: Boolean(all) },
+      hashOf,
+      globsFiles(root),
+    );
     const runDir = mkdtempSync(join(tmpdir(), 'genki-verify-loaded-'));
     writeFileSync(join(runDir, 'skip.txt'), leftOut.join('\n'));
     process.env[skipVariable] = join(runDir, 'skip.txt');
@@ -1163,7 +1191,10 @@ const main = async () => {
     if ('fail' in settled) {
       const failed = (readReport(report)?.files ?? []).map(({ file }) => file);
       writeRecord(record, recordRun(before, [], new Set(failed), hashOf));
-    } else writeRecord(record, recordRun(before, readRuns(runDir, root), new Set(), hashOf));
+    } else {
+      const partial = new Set(readReport(report)?.skipped ?? []);
+      writeRecord(record, recordRun(before, readRuns(runDir, root), partial, hashOf));
+    }
     rmSync(runDir, { recursive: true, force: true });
     if ('fail' in settled) {
       console.error(`\ntests: ${settled.fail}`);

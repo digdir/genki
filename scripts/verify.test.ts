@@ -1048,8 +1048,14 @@ describe('the tests left out by the files they loaded', () => {
   ) =>
     testsLeftOut(
       record,
-      { changedPaths, fileReadingTests: options.fileReadingTests ?? [], all: options.all ?? false },
+      {
+        changedPaths,
+        addedPaths: [],
+        fileReadingTests: options.fileReadingTests ?? [],
+        all: options.all ?? false,
+      },
       hashOf,
+      () => false,
     );
 
   it('leaves out the tests that loaded none of the changed files when they last passed', () => {
@@ -1065,6 +1071,36 @@ describe('the tests left out by the files they loaded', () => {
       '.github/workflows/ci.yml',
     ])
       expect(leftOut(['apps/portal/src/Card.tsx', path])).toEqual([]);
+  });
+
+  it('runs a test that loaded a file globbing for files when the change adds one', () => {
+    const globbing = (path: string) => path === 'apps/portal/src/Other.tsx';
+    expect(
+      testsLeftOut(
+        record,
+        {
+          changedPaths: ['apps/portal/src/Card.tsx', 'apps/portal/src/New.tsx'],
+          addedPaths: ['apps/portal/src/New.tsx'],
+          fileReadingTests: [],
+          all: false,
+        },
+        hashOf,
+        globbing,
+      ),
+    ).toEqual([]);
+    expect(
+      testsLeftOut(
+        record,
+        {
+          changedPaths: ['apps/portal/src/Card.tsx'],
+          addedPaths: [],
+          fileReadingTests: [],
+          all: false,
+        },
+        hashOf,
+        globbing,
+      ),
+    ).toEqual(['apps/portal/src/other.test.tsx']);
   });
 
   it('never leaves out a test that reads files from disk and was picked for the change', () => {
@@ -1390,6 +1426,38 @@ describe('the verify reporter', () => {
     expect(byFile['hook.test.mjs']).toEqual([expect.stringMatching(/^Hook timed out in 50ms/)]);
     expect(byFile['wrong.test.mjs']).toEqual([expect.stringMatching(/expected 1 to be 2/)]);
     expect(written.unhandled).toEqual([expect.stringMatching(/leaked/)]);
+  }, 60_000);
+
+  it('lists the test files that skipped a test, so verify keeps no record of what they load', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-verify-reporter-'));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, 'vitest.config.mjs'),
+      'export default { test: { include: ["*.test.mjs"] } };\n',
+    );
+    writeFileSync(
+      join(dir, 'some.test.mjs'),
+      `import { it } from 'vitest';\nit.skip('is skipped', () => {});\nit('passes', () => {});\n`,
+    );
+    writeFileSync(
+      join(dir, 'fine.test.mjs'),
+      `import { it } from 'vitest';\nit('passes', () => {});\n`,
+    );
+    const report = join(dir, 'report.json');
+    const run = spawnSync(
+      process.execPath,
+      [
+        join(repoRoot, 'node_modules', 'vitest', 'vitest.mjs'),
+        'run',
+        '--root',
+        dir,
+        `--reporter=${join(repoRoot, testReporter)}`,
+      ],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, GENKI_VERIFY_REPORT: report } },
+    );
+    expect(run.status).toBe(0);
+    const written = JSON.parse(readFileSync(report, 'utf8')) as TestReport;
+    expect(written.skipped).toEqual(['some.test.mjs']);
   }, 60_000);
 
   it('names each failed test with its first error, and none for a hook that failed', () => {

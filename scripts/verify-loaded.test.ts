@@ -111,6 +111,16 @@ describe('picking tests by the files they loaded', () => {
     expect(Object.keys(next.tests)).toEqual([cardTest]);
   });
 
+  it('records nothing for a run that loaded no file but the test itself', () => {
+    withTemp((dir) => {
+      writeFileSync(
+        join(dir, 'a.json'),
+        JSON.stringify({ test: '/repo/a.test.ts', loads: ['/repo/a.test.ts', '/elsewhere/x.ts'] }),
+      );
+      expect(readRuns(dir, '/repo')).toEqual([]);
+    });
+  });
+
   it('keeps only repository files, relative to the root, without node_modules or query strings', () => {
     expect(
       repoFiles('/repo', [

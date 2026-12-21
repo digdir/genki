@@ -44,7 +44,7 @@ const digestOf = (paths: string[], hashOf: HashOf) =>
     )
     .digest('hex');
 
-const loadsOf = (record: LoadRecord, test: string) =>
+export const loadsOf = (record: LoadRecord, test: string) =>
   (record.tests[test]?.loads ?? []).flatMap((index) => record.files[index] ?? []);
 
 /** The repository files among the module ids a test loaded, relative to the root. */
@@ -68,27 +68,29 @@ export const readRuns = (dir: string, root: string): Run[] =>
       try {
         const run = JSON.parse(readFileSync(join(dir, name), 'utf8')) as Run;
         const [test] = repoFiles(root, [run.test]);
-        return test ? [{ test, loads: repoFiles(root, run.loads) }] : [];
+        const loads = repoFiles(root, run.loads);
+        // A real run loads vitest.setup.ts at least; nothing else means the paths did not match the root.
+        return test && loads.some((path) => path !== test) ? [{ test, loads }] : [];
       } catch {
         return [];
       }
     });
 
-/** The record with this run's passed test files renewed; a failed one is dropped, so it runs until it passes. */
+/** The record with this run's test files renewed; one that failed or skipped a test is dropped, so it runs. */
 export const recordRun = (
   record: LoadRecord | undefined,
   runs: Run[],
-  failed: Set<string>,
+  dropped: Set<string>,
   hashOf: HashOf,
 ): LoadRecord => {
   const entries = new Map<string, string[]>();
   for (const test of Object.keys(record?.tests ?? {}))
     if (record) entries.set(test, loadsOf(record, test));
   for (const run of runs) {
-    if (failed.has(run.test)) entries.delete(run.test);
+    if (dropped.has(run.test)) entries.delete(run.test);
     else entries.set(run.test, run.loads.includes(run.test) ? run.loads : [run.test, ...run.loads]);
   }
-  for (const test of failed) entries.delete(test);
+  for (const test of dropped) entries.delete(test);
   const files = [...new Set([...entries.values()].flat())].sort();
   const index = new Map(files.map((path, at) => [path, at]));
   const tests: LoadRecord['tests'] = {};
