@@ -750,6 +750,7 @@ const readableFailures = new Set([
   'WebsiteFetchFailed',
   'ResponseTooLarge',
   'ParquetReadError',
+  'JsonlLineError',
   'SourceRefused',
 ]);
 const readRefusal = (error: unknown) => {

@@ -1368,6 +1368,15 @@
                 only why, not the URL: the example URL answered 404 on 21 December, and the run
                 fails with <code>could not be fetched (http_404)</code> (#1742).
               </li>
+              <li>
+                The portal sets up a JSON Lines source as it sets up a Parquet one: from an https
+                URL or an uploaded <code>.jsonl</code> file, it reads the keys of the first 1000
+                lines and offers only those, shows the first lines as the sources they become, and
+                names the lines a run would stop on by number and why, never the line itself, and
+                refuses the save while there are any. A key none of those lines has is refused by
+                name before the pipeline is saved; in a file longer than 1000 lines it is only a
+                warning, since a run checks every line and a later line may have it (#1742).
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">

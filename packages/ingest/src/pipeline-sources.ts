@@ -56,7 +56,13 @@ import {
   type ParquetDocumentRecord,
   type ParquetIngestSource,
 } from './parquet.js';
-import { isTableUpload, jsonlSourceOf, jsonlUpload, type JsonlAccess } from './jsonl.js';
+import {
+  isTableUpload,
+  jsonlPreviewOf,
+  jsonlSourceOf,
+  jsonlUpload,
+  type JsonlAccess,
+} from './jsonl.js';
 import { metadataHash, PageGone, type ListedDocument, type Listing } from './document-records.js';
 import type { IngestSource, SkippedDocument } from './pipeline.js';
 import {
@@ -276,8 +282,43 @@ export const parquetPreviewSpec = z
   .refine(tableWithUrls, parquetTableIssue);
 export type ParquetPreviewSpec = z.infer<typeof parquetPreviewSpec>;
 
+// Where a JSONL file is read from; a pipeline adds its mapping, a preview may leave it out.
+const jsonlLocationFields = {
+  kind: z.literal('jsonl'),
+  url: z
+    .url({ protocol: /^https$/ })
+    .optional()
+    .describe('An https URL of the .jsonl file, read through the egress guard'),
+  upload: jsonlUpload.optional(),
+  maxBytes: z
+    .number()
+    .int()
+    .min(1024)
+    .max(20 * 1024 * 1024 * 1024)
+    .default(1024 * 1024 * 1024)
+    .describe('Disk byte cap for the downloaded file, up to the platform ceiling'),
+};
+const jsonlMapping = parquetMapping.describe(
+  'JSON keys mapped to document fields, as a Parquet mapping maps columns',
+);
+const oneJsonlLocation = (s: { url?: string | undefined; upload?: unknown }) =>
+  [s.url, s.upload].filter((v) => v !== undefined).length === 1;
+const oneJsonlLocationIssue = {
+  message: 'a JSONL source needs exactly one of url and upload',
+  path: ['url'],
+};
+
+/** A JSONL source to preview: where it is read from, and the mapping to try when there is one. */
+export const jsonlPreviewSpec = z
+  .strictObject({ ...jsonlLocationFields, mapping: jsonlMapping.optional() })
+  .refine(oneJsonlLocation, oneJsonlLocationIssue);
+export type JsonlPreviewSpec = z.infer<typeof jsonlPreviewSpec>;
+
 /** The sources the portal can preview before saving; another file kind adds its own here. */
-export const sourcePreviewSpec = z.discriminatedUnion('kind', [parquetPreviewSpec]);
+export const sourcePreviewSpec = z.discriminatedUnion('kind', [
+  parquetPreviewSpec,
+  jsonlPreviewSpec,
+]);
 export type SourcePreviewSpec = z.infer<typeof sourcePreviewSpec>;
 
 export const pipelineSpec = z.strictObject({
@@ -353,28 +394,8 @@ export const pipelineSpec = z.strictObject({
     }),
     parquetSourceSpec,
     z
-      .strictObject({
-        kind: z.literal('jsonl'),
-        url: z
-          .url({ protocol: /^https$/ })
-          .optional()
-          .describe('An https URL of the .jsonl file, read through the egress guard'),
-        upload: jsonlUpload.optional(),
-        mapping: parquetMapping.describe(
-          'JSON keys mapped to document fields, as a Parquet mapping maps columns',
-        ),
-        maxBytes: z
-          .number()
-          .int()
-          .min(1024)
-          .max(20 * 1024 * 1024 * 1024)
-          .default(1024 * 1024 * 1024)
-          .describe('Disk byte cap for the downloaded file, up to the platform ceiling'),
-      })
-      .refine((s) => [s.url, s.upload].filter((v) => v !== undefined).length === 1, {
-        message: 'a JSONL source needs exactly one of url and upload',
-        path: ['url'],
-      })
+      .strictObject({ ...jsonlLocationFields, mapping: jsonlMapping })
+      .refine(oneJsonlLocation, oneJsonlLocationIssue)
       .refine((s) => s.mapping.lookups.length === 0, {
         message: 'a JSONL source takes no lookups',
         path: ['mapping', 'lookups'],
@@ -561,6 +582,10 @@ export interface SourcePreview {
   missing: string[];
   /** The first rows as documents, when a mapping was given and the file has all its columns. */
   documents: PreviewDocument[];
+  /** A JSONL file's lines a run would refuse, among those read, by number and why. */
+  refused?: { line: number; reason: string }[];
+  /** A JSONL preview stopped before the file's end, so `missing` may name a key later lines have. */
+  sampled?: boolean;
 }
 
 export const previewRowsDefault = 5;
@@ -1047,6 +1072,23 @@ export const previewSource = async (
   rows = previewRowsDefault,
 ): Promise<SourcePreview | undefined> => {
   const count = Math.max(1, Math.min(previewRowsMax, rows));
+  if (spec.kind === 'jsonl') {
+    if (spec.upload && !options.uploads) return undefined;
+    return jsonlPreviewOf(
+      spec,
+      {
+        web: { ...options.web, ...(signal ? { signal } : {}) },
+        ...(options.jsonl ? { access: options.jsonl } : {}),
+        uploads: {
+          tenant: scope.tenant,
+          dataset: scope.dataset,
+          prefix: uploadPrefix(scope.dataset, scope.tenant),
+          ...(options.uploads ? { blobs: options.uploads } : {}),
+        },
+      },
+      count,
+    );
+  }
   // Undefined is "this platform cannot read it", which a caller answers as a conflict, not a bad file.
   if (!options.parquet?.preview) return undefined;
   if (spec.upload && !options.uploads) return undefined;

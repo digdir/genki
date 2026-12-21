@@ -42,7 +42,7 @@ export interface DatasetsMockOptions {
 
 const day = 86_400_000;
 const maxUploadBytes = 50 * 1024 * 1024;
-const uploadTypes = /\.(pdf|docx|txt|md|html?|xhtml|parquet)$/i;
+const uploadTypes = /\.(pdf|docx|txt|md|html?|xhtml|parquet|jsonl)$/i;
 
 // The name the API stores an upload under (apps/api/src/dataset-uploads.ts uploadName).
 const storedName = (raw: string) => {
@@ -808,7 +808,16 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
 
     if (area === 'source-preview' && method === 'POST')
       return json(
-        mockSourcePreview(request.body<{ source: { mapping?: ParquetMapping } }>().source),
+        mockSourcePreview(
+          request.body<{
+            source: {
+              kind?: string;
+              url?: string;
+              upload?: { name: string };
+              mapping?: ParquetMapping;
+            };
+          }>().source,
+        ),
       );
 
     if (area === 'uploads') {
