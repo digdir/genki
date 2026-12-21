@@ -66,6 +66,25 @@ describe('website fill sitemap limits', () => {
     await expect(crawl(2)).rejects.toThrow('Sitemap has more than 2 entries');
     await expect(crawl(2)).rejects.toMatchObject({ code: 'too_many_entries' });
   });
+
+  it('a sitemap index past the depth or count limit fails with a code', async () => {
+    const index = `<?xml version="1.0"?><sitemapindex><sitemap><loc>https://www.example.no/a.xml</loc></sitemap></sitemapindex>`;
+    const crawl = (limits: { maxSitemapDepth?: number; maxSitemaps?: number }) =>
+      crawlSitemap(
+        'https://www.example.no/sitemap.xml',
+        undefined,
+        { ...policy, ...limits },
+        {
+          ...served(index),
+          includeHtml: true,
+        },
+      );
+    await expect(crawl({ maxSitemapDepth: 0 })).rejects.toMatchObject({
+      name: 'WebsiteFetchFailed',
+      code: 'sitemap_too_deep',
+    });
+    await expect(crawl({ maxSitemaps: 1 })).rejects.toMatchObject({ code: 'too_many_sitemaps' });
+  });
 });
 
 describe('website request headers', () => {

@@ -394,6 +394,28 @@ describe('the errors a website fetch throws (issue 552)', () => {
     const fetched = (url: string, sent: typeof fetch = send, maxRedirects = 2) =>
       failureOf(guardedFetchBytes(url, { ...policy, maxRedirects }, 100, { resolve, fetch: sent }));
     expect(await fetched('ftp://docs.example.test/a')).toMatchObject({ code: 'not_http' });
+    expect(await fetched('not a url')).toMatchObject({ code: 'invalid_url' });
+    expect(await fetched('http://user:pw@docs.example.test/')).toMatchObject({
+      code: 'invalid_authority',
+    });
+    expect(
+      await failureOf(
+        guardedFetchBytes(
+          'http://docs.example.test/',
+          { ...policy, allowedHosts: new Set(['other.example.test']) },
+          100,
+          { resolve, fetch: send },
+        ),
+      ),
+    ).toMatchObject({ code: 'host_not_allowed' });
+    expect(
+      await failureOf(
+        guardedFetchBytes('http://docs.example.test/', policy, 100, {
+          resolve: async () => [],
+          fetch: send,
+        }),
+      ),
+    ).toMatchObject({ code: 'no_addresses' });
     expect(
       await failureOf(
         guardedFetchBytes('http://docs.example.test/', policy, 100, {
