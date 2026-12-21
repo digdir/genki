@@ -414,7 +414,7 @@ describe('a JSONL listing on the knowledge database', () => {
     expect(count).toBe(0);
   });
 
-  it('fails a run on a bad line, a missing key or a missing upload as a refusal a retry cannot fix', async () => {
+  it('fails a run on a bad line, a missing key or a missing or too large upload as a refusal', async () => {
     const bad = await givenBefore(await uploadListing(`${file}{"id":\n`));
     const missing = await givenBefore(
       await uploadListing(file, {
@@ -430,7 +430,20 @@ describe('a JSONL listing on the knowledge database', () => {
       ),
     );
 
-    for (const { error } of [bad, missing, gone]) expect(error).toBeInstanceOf(SourceRefused);
+    const large = await givenBefore(
+      await knowledgeListingOf(
+        spec({ kind: 'jsonl', upload: { name: 'stor.jsonl' }, mapping, maxBytes: 1024 }),
+        { uploads: await uploaded('stor.jsonl', file.repeat(20)) },
+        scope,
+        signal,
+      ),
+    );
+
+    for (const { error } of [bad, missing, gone, large])
+      expect(error).toBeInstanceOf(SourceRefused);
+    // A refusal is shown and logged, so it names no file a person chose.
+    expect(gone.error?.message).toBe('the uploaded JSONL file is not in the dataset');
+    expect(large.error?.message).toBe('the uploaded JSONL file is larger than 1024 bytes');
   });
 
   it('gives no value for a mapped key named like an Object method that a line lacks', async () => {
@@ -471,9 +484,7 @@ describe('a JSONL file uploaded to the dataset', () => {
       signal,
     );
 
-    await expect(all(listing)).rejects.toThrow(
-      'the uploaded JSONL file a.jsonl is not in the dataset',
-    );
+    await expect(all(listing)).rejects.toThrow('the uploaded JSONL file is not in the dataset');
   });
 
   it('is a table for a jsonl pipeline, which an upload listing leaves out', async () => {
@@ -579,9 +590,20 @@ describe('a JSONL file read from an https URL', () => {
     const net = web(() => new Response('<!DOCTYPE html>', { status: 404 }));
     const listing = await knowledgeListingOf(urlSpec(), { web: net.web }, scope, signal);
 
-    await expect(all(listing)).rejects.toThrow(
-      /^the JSONL file could not be fetched \(http_404\)$/,
-    );
+    const { error } = await givenBefore(listing);
+    expect(error?.message).toMatch(/^the JSONL file could not be fetched \(http_404\)$/);
+    expect(error).toBeInstanceOf(SourceRefused);
+  });
+
+  it('fails a 5xx or 429 download as a plain failure, not a refusal, since it may pass', async () => {
+    for (const status of [503, 429]) {
+      const net = web(() => new Response('busy', { status }));
+      const listing = await knowledgeListingOf(urlSpec(), { web: net.web }, scope, signal);
+
+      const { error } = await givenBefore(listing);
+      expect(error?.message).toBe(`the JSONL file could not be fetched (http_${status})`);
+      expect(error).not.toBeInstanceOf(SourceRefused);
+    }
   });
 
   it('refuses a file over its byte cap, naming the cap but not the URL', async () => {
@@ -593,7 +615,9 @@ describe('a JSONL file read from an https URL', () => {
       signal,
     );
 
-    await expect(all(listing)).rejects.toThrow(/^the JSONL file is larger than 1024 bytes$/);
+    const { error } = await givenBefore(listing);
+    expect(error?.message).toMatch(/^the JSONL file is larger than 1024 bytes$/);
+    expect(error).toBeInstanceOf(SourceRefused);
     expect(await readdir(root)).toEqual([]);
   });
 

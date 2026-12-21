@@ -179,7 +179,7 @@ const fetchFailure = (error: unknown, signal?: AbortSignal) => {
   if (signal?.aborted) return error;
   if (error instanceof ResponseTooLarge)
     return new SourceRefused(`the JSONL file is larger than ${error.limit ?? 0} bytes`);
-  // A 5xx or 429 may pass, so it is retried; a refusal of the guard or a 4xx gives the same again.
+  // A 5xx or 429 may pass, so it stays a plain failure; a 4xx or the guard's refusal shows its message.
   if (error instanceof HttpStatusError && (error.status >= 500 || error.status === 429))
     return new Error(`the JSONL file could not be fetched (${error.code})`);
   if (error instanceof HttpStatusError || error instanceof WebsiteFetchFailed)
@@ -190,15 +190,15 @@ const fetchFailure = (error: unknown, signal?: AbortSignal) => {
 /** An uploaded file of the pipeline's own dataset, capped as a download. */
 const uploadBytes = async (name: string, limit: number, uploads: JsonlReadOptions['uploads']) => {
   if (!jsonlUploadName.safeParse(name).success)
-    throw new SourceRefused(`the uploaded JSONL file ${name} is not in the dataset`);
+    throw new SourceRefused('the uploaded JSONL file is not in the dataset');
   if (!uploads?.blobs) throw new Error('uploads are turned off on this platform');
   const found = await uploads.blobs.get({
     tenant: uploads.tenant,
     path: `${uploads.prefix}${name}`,
   });
-  if (!found) throw new SourceRefused(`the uploaded JSONL file ${name} is not in the dataset`);
+  if (!found) throw new SourceRefused('the uploaded JSONL file is not in the dataset');
   if (found.body.byteLength > limit)
-    throw new SourceRefused(`the uploaded JSONL file ${name} is larger than ${limit} bytes`);
+    throw new SourceRefused(`the uploaded JSONL file is larger than ${limit} bytes`);
   return found;
 };
 
