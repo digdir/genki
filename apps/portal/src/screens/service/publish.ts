@@ -191,3 +191,21 @@ export const describeProblem = (problem: PublishProblem, t: T = translator('nb')
   }
   return { section, message: problem.message };
 };
+
+const setupPrefix = /^(?:setup|compareWith)\.(?:service\.definition\.)?/;
+
+/** What is wrong with a playground setup. The API's own English is replaced by the part it is about. */
+export const describeSetupProblem = (error: PublishProblem, t: T) => {
+  const path = error.path.replace(setupPrefix, '');
+  // The API writes this refusal in the reader's language.
+  if (/^datasets\[/.test(path))
+    return { section: t('service.areaKnowledge'), message: error.message, known: true };
+  const described = describeProblem({ ...error, path }, t);
+  return described.message === error.message
+    ? {
+        section: described.section,
+        message: t('playground.setupNotRunnable', { section: described.section }),
+        known: false,
+      }
+    : { ...described, known: true };
+};

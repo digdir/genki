@@ -550,6 +550,56 @@ describe('comparing when a model is refused', () => {
     expect(answer?.sides.inUse).toMatchObject({ status: 'done', text: 'Svar fra I bruk' });
     expect(answer?.sides.inUse?.error).toBeUndefined();
   });
+
+  it('names the setting only on the side the refusal is about, and still answers from the other', async () => {
+    const compared = async (path: string) => {
+      const calls: { compareWith?: unknown }[] = [];
+      const api = {
+        playground: {
+          runStream: async (
+            _tenant: string,
+            body: { compareWith?: unknown },
+            onEvent: (event: unknown) => void,
+          ) => {
+            calls.push(body);
+            if (body.compareWith)
+              throw new ApiError(422, {
+                title: 'Invalid setup',
+                status: 422,
+                errors: [{ path, message: 'Required' }],
+              } as never);
+            onEvent({
+              event: 'result',
+              setup: 'setup',
+              result: { runId: 'r1', text: 'Svar', steps: [], timeMs: 1, costNok: 0 },
+            });
+          },
+        },
+      } as unknown as ApiClient;
+      const key = `tenant/${path}`;
+      await askTry({
+        api,
+        tenant: 'tenant',
+        id: 'compared',
+        key,
+        question: 'Hva er fristen?',
+        primary: 'test',
+        primaryEdition: edition('m') as never,
+        compareWith: { ...edition('m'), version: 3 } as never,
+        failedText: 'Fikk ikke svar.',
+        setupErrorText: (errors) => setupErrorText(errors, translator('nb')),
+      });
+      expect(calls).toHaveLength(2);
+      return tryStore.read(key).answers[0]?.sides;
+    };
+
+    const second = await compared('compareWith.spec.model.primary');
+    expect(second?.inUse).toMatchObject({ status: 'failed', error: 'Modell: Må fylles ut.' });
+    expect(second?.test).toMatchObject({ status: 'done', text: 'Svar' });
+    const first = await compared('setup.spec.model.primary');
+    expect(first?.test).toMatchObject({ status: 'failed', error: 'Modell: Må fylles ut.' });
+    expect(first?.inUse).toMatchObject({ status: 'done', text: 'Svar' });
+  });
 });
 
 describe('a run the playground refuses with 422', () => {
@@ -611,6 +661,28 @@ describe('a run the playground refuses with 422', () => {
       onEvent({ event: 'failed', setup: 'setup', problem: invalid }),
     );
     expect(side?.error).toBe('Formål og målgruppe: Må fylles ut.');
+  });
+
+  const said = (errors: { path: string; message: string }[], language: 'nb' | 'en' = 'nb') =>
+    setupErrorText(errors, translator(language));
+
+  it('names the part to fix, never the English message of the API, when it has no wording for it', () => {
+    const unknown = [{ path: 'setup.spec.model.primary', message: 'unknown model foundry/x' }];
+    expect(said(unknown)).toBe('Noe i delen «Modell» passer ikke med dette oppsettet.');
+    expect(said(unknown, 'en')).toBe('Something in the “Model” part does not fit this setup.');
+  });
+
+  it('names the document collection that is not available, under Kunnskap', () => {
+    const message =
+      'Dokumentsamlingen a/b finnes ikke, eller virksomheten har ikke tilgang til den.';
+    expect(said([{ path: 'compareWith.datasets[0]', message }])).toBe(`Kunnskap: ${message}`);
+  });
+
+  it('writes each setting to fix as its own sentence, once', () => {
+    const model = { path: 'setup.spec.model.primary', message: 'Required' };
+    expect(said([model, model, { path: 'setup.spec.purpose', message: 'Required' }])).toBe(
+      'Modell: Må fylles ut. Formål og målgruppe: Må fylles ut.',
+    );
   });
 
   it('says it got no answer when the refusal names no setting', async () => {

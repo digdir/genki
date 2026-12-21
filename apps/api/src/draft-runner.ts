@@ -319,8 +319,15 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 const standInPurpose = 'purpose';
 
-const hasEmptyPurpose = (definition: unknown) =>
-  record(definition).kind === 'Service' && record(record(definition).spec).purpose === '';
+/** Whether a service draft lacks only its purpose. A purpose check has nothing to check against then. */
+const runsWithoutPurpose = (definition: unknown) => {
+  const spec = record(record(definition).spec);
+  return (
+    record(definition).kind === 'Service' &&
+    spec.purpose === '' &&
+    record(spec.guardrails)['purpose-check'] === undefined
+  );
+};
 
 const withPurpose = <D>(definition: D, purpose: string): D => ({
   ...definition,
@@ -484,7 +491,7 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
   const compile = (input: DraftTarget) => {
     const source = typeof input.definition === 'string' ? yamlOf(input.definition) : input;
     // Purpose is asked for on the publish step, so a draft can be tried in the playground before it.
-    const withoutPurpose = input.origin === 'playground' && hasEmptyPurpose(source?.definition);
+    const withoutPurpose = input.origin === 'playground' && runsWithoutPurpose(source?.definition);
     const validated = source
       ? validateDefinition(
           completed(

@@ -96,9 +96,11 @@ const applyEvent = (
   }
 };
 
-const refusedSetup = (error: unknown) => {
-  if (!(error instanceof ApiError) || error.status !== 403) return undefined;
-  const setup = (error.problem as { setup?: unknown } | undefined)?.setup;
+/** The setup a refusal is about: named by the problem, or by the path of the setting it names. */
+const refusedSetup = (error: ApiError) => {
+  const setup =
+    (error.problem as { setup?: unknown } | undefined)?.setup ??
+    (error.status === 422 ? error.problem?.errors?.[0]?.path.split('.')[0] : undefined);
   return setup === 'setup' || setup === 'compareWith' ? setup : undefined;
 };
 
@@ -181,6 +183,8 @@ export const askTry = async ({
         },
       );
     } catch (error) {
+      if (!(error instanceof ApiError) || (error.status !== 403 && error.status !== 422))
+        throw error;
       const refused = refusedSetup(error);
       if (!refused) throw error;
       const [blocked, rest] =
@@ -188,8 +192,9 @@ export const askTry = async ({
       tryStore.side(key, answerId, blocked[0], (s) => ({
         ...s,
         status: 'failed',
-        error: refusedText(blocked[1].definition.spec.model.primary),
-        refused: true,
+        ...(error.status === 422 && error.problem
+          ? { error: textOf({ ...error.problem, status: 422 }) }
+          : { error: refusedText(blocked[1].definition.spec.model.primary), refused: true }),
       }));
       if (rest) await stream(rest);
     }
