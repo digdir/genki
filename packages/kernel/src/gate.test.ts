@@ -787,6 +787,26 @@ describe('usage the provider billed for', () => {
     expect(audit[0]).not.toHaveProperty('usage');
   });
 
+  it('an answer outside its shape whose usage cannot be read is recorded as failed, with no usage', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    const readsUsage = (r: Answer) => ({
+      inputTokens: (r.usage as { inputTokens: number }).inputTokens,
+    });
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        { ...laneEmbed, usage: readsUsage },
+        ['hei'],
+        async () => ({ vectors: [['x']] }),
+      ),
+    ).rejects.not.toBeInstanceOf(TypeError);
+    expect(metered).toEqual([]);
+    expect(audit).toEqual([expect.objectContaining({ outcome: 'failed' })]);
+    expect(audit[0]).not.toHaveProperty('usage');
+  });
+
   it('a stream whose answer fails its check after the provider billed still meters its usage', async () => {
     const metered: Usage[] = [];
     const audit: GateRecord[] = [];
