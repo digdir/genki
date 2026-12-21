@@ -489,6 +489,7 @@ const listedEntries = async (
   first: string,
   init: () => Promise<RequestInit>,
   what: string,
+  send: typeof fetch = fetch,
 ): Promise<unknown[]> => {
   const origin = new URL(first).origin;
   const entries: unknown[] = [];
@@ -498,7 +499,7 @@ const listedEntries = async (
     if (visited.size >= maxListingPages)
       throw new ListingError(`listing ${what} gave more than ${maxListingPages} pages`);
     visited.add(url);
-    const response = await fetch(url, { ...(await init()), redirect: 'error' });
+    const response = await send(url, { ...(await init()), redirect: 'error' });
     if (!response.ok)
       throw new ListingError(
         `listing ${what} failed with HTTP ${response.status}`,
@@ -539,6 +540,7 @@ export const azureDeployments: DiscoverySource = {
         signal: AbortSignal.timeout(endpoint.timeoutMs),
       }),
       'deployments',
+      endpoint.fetch,
     )) as { id?: string; model?: string; status?: string }[];
     return data.flatMap((d) => (d?.id && d.status === 'succeeded' ? [listed(d.id, d.model)] : []));
   },
@@ -555,6 +557,7 @@ export const openAiModels: DiscoverySource = {
         signal: AbortSignal.timeout(endpoint.timeoutMs),
       }),
       'models',
+      endpoint.fetch,
     )) as { id?: unknown }[];
     return data.flatMap((m) => {
       if (typeof m?.id !== 'string' || !m.id) return [];

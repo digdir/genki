@@ -580,6 +580,9 @@ export class ModelRouter implements PortProvider<ModelPort> {
       baseURL,
       credential: this.#credentials.get(from) as Credential,
       timeoutMs: this.options.timeoutMs ?? 15_000,
+      fetch: this.#gate.egress(from, {
+        tenantHeader: this.#catalog.endpoints[from]?.gateway === true,
+      }),
     });
   }
 
