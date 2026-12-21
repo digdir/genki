@@ -1,3 +1,4 @@
+import { SourceRefused } from './source-refused.js';
 import { mkdir, mkdtemp, open, rm, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
@@ -364,6 +365,64 @@ const previewCell = (value: unknown): unknown => {
   return v ?? null;
 };
 
+// The decoder's own words can name offsets and internals; the owner is told only that it failed.
+const unreadable = (error: unknown) =>
+  error instanceof Error && (error.name === 'AbortError' || error.name === 'ParquetReadError')
+    ? error
+    : new SourceRefused('the Parquet file could not be read', { cause: error });
+
+// The footer, first rows and mapped documents of one downloaded file.
+const previewOfFile = async (
+  access: ParquetAccess,
+  source: ParquetPreviewSpec,
+  file: ParquetFile,
+  rows: number,
+  signal: AbortSignal | undefined,
+  origin: string,
+) => {
+  const footer = access.reader.footer
+    ? await access.reader.footer(file)
+    : {
+        columns: (await access.reader.columns(file)).map((name) => ({ name, type: 'unknown' })),
+      };
+  const names = footer.columns.map((c) => c.name);
+  const read: Record<string, unknown>[] = [];
+  for await (const row of access.reader.rows(file, names, rows)) {
+    signal?.throwIfAborted();
+    read.push(row);
+    if (read.length >= rows) break;
+  }
+  const missing = source.mapping ? missingColumns(source.mapping, names) : [];
+  const documents: PreviewDocument[] = [];
+  if (source.mapping && missing.length === 0) {
+    const mapped = parquetSource({
+      rows: read,
+      mapping: { ...source.mapping, lookups: [] },
+      origin,
+    });
+    for await (const record of mapped.records())
+      documents.push({
+        sourceId: record.sourceId,
+        title: cut(record.title, previewTextMax),
+        markdown: cut(record.markdown, previewMarkdownMax),
+        ...(record.url ? { url: record.url } : {}),
+        fields: Object.fromEntries(
+          Object.entries(record.fields).map(([k, v]) => [k, previewCell(v)]),
+        ),
+        ...(record.skip ? { skip: record.skip } : {}),
+      });
+  }
+  return {
+    columns: footer.columns,
+    ...('rows' in footer ? { rowCount: footer.rows } : {}),
+    rows: read.map((row) =>
+      Object.fromEntries(names.map((name) => [name, previewCell(row[name])])),
+    ),
+    missing,
+    documents,
+  };
+};
+
 /** Reads a source's first file as a run would: its footer, first rows and mapped documents. */
 export const parquetPreviewOf = async (
   access: ParquetAccess,
@@ -381,55 +440,16 @@ export const parquetPreviewOf = async (
   const temp = upload
     ? await fromUpload(upload, source.maxBytes, 'preview.parquet')
     : await download(first, source.maxBytes, 'preview.parquet');
+  const origin = parquetLocation(source, uploads).origin;
   try {
-    const footer = access.reader.footer
-      ? await access.reader.footer(temp.file)
-      : {
-          columns: (await access.reader.columns(temp.file)).map((name) => ({
-            name,
-            type: 'unknown',
-          })),
-        };
-    const names = footer.columns.map((c) => c.name);
-    const read: Record<string, unknown>[] = [];
-    for await (const row of access.reader.rows(temp.file, names, rows)) {
-      fetchOptions.signal?.throwIfAborted();
-      read.push(row);
-      if (read.length >= rows) break;
-    }
-    const missing = source.mapping ? missingColumns(source.mapping, names) : [];
-    const documents: PreviewDocument[] = [];
-    if (source.mapping && missing.length === 0) {
-      const mapped = parquetSource({
-        rows: read,
-        mapping: { ...source.mapping, lookups: [] },
-        origin: parquetLocation(source, uploads).origin,
-      });
-      for await (const record of mapped.records())
-        documents.push({
-          sourceId: record.sourceId,
-          title: cut(record.title, previewTextMax),
-          markdown: cut(record.markdown, previewMarkdownMax),
-          ...(record.url ? { url: record.url } : {}),
-          fields: Object.fromEntries(
-            Object.entries(record.fields).map(([k, v]) => [k, previewCell(v)]),
-          ),
-          ...(record.skip ? { skip: record.skip } : {}),
-        });
-    }
+    const read = await previewOfFile(access, source, temp.file, rows, fetchOptions.signal, origin);
     return {
-      file: upload
-        ? parquetLocation(source, uploads).origin
-        : (files.length > 1 ? first : parquetLocation(source).origin) || first,
+      file: upload ? origin : (files.length > 1 ? first : parquetLocation(source).origin) || first,
       files: files.length,
-      columns: footer.columns,
-      ...('rows' in footer ? { rowCount: footer.rows } : {}),
-      rows: read.map((row) =>
-        Object.fromEntries(names.map((name) => [name, previewCell(row[name])])),
-      ),
-      missing,
-      documents,
+      ...read,
     };
+  } catch (error) {
+    throw unreadable(error);
   } finally {
     await temp.dispose();
   }

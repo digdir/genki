@@ -987,16 +987,18 @@ export const cellarOnKnowledgeOnly =
 export const stortingetOnKnowledgeOnly =
   'a stortinget source fills only a dataset on the knowledge database';
 
-/** Reads what a file source holds before it is saved, by the kind's own reader (issue 1441). */
+/** Reads what a file source holds before it is saved, by the kind's own reader, or undefined when turned off. */
 export const previewSource = async (
   spec: SourcePreviewSpec,
   options: IngestSourceOptions,
   scope: SourceScope,
   signal?: AbortSignal,
   rows = previewRowsDefault,
-): Promise<SourcePreview> => {
+): Promise<SourcePreview | undefined> => {
   const count = Math.max(1, Math.min(previewRowsMax, rows));
-  if (!options.parquet?.preview) throw new Error('Parquet sources are turned off on this platform');
+  // Undefined is "this platform cannot read it", which a caller answers as a conflict, not a bad file.
+  if (!options.parquet?.preview) return undefined;
+  if (spec.upload && !options.uploads) return undefined;
   return options.parquet.preview(
     spec,
     { ...options.web, ...(signal ? { signal } : {}) },

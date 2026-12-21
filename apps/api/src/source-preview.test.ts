@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
-import { WebsiteFetchFailed, type SourcePreview } from '@genai/ingest';
+import { HttpStatusError, WebsiteFetchFailed, type SourcePreview } from '@genai/ingest';
 import { envSecrets } from '@genai/kernel';
 import { createAdmin } from './admin.js';
 import { createPlatform } from './composition.js';
@@ -159,5 +159,40 @@ describe("a source's columns before saving (issue 1441)", () => {
     const foreign = await call(url, { source: huggingface }, 'ola');
     expect([403, 404]).toContain(foreign.status);
     expect(preview).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the status a file answered with, never the address it was sent on to', async () => {
+    const signed = 'https://cdn-lfs.example.test/repos/ab/cd?X-Amz-Signature=abc123';
+    const preview = vi.fn<NonNullable<IngestionBackend['preview']>>(async () => {
+      throw new HttpStatusError(
+        404,
+        `Website answered HTTP 404 for ${signed}`,
+        undefined,
+        undefined,
+        signed,
+      );
+    });
+    const { call, url } = await boot(preview);
+    const response = await call(url, { source: huggingface });
+    expect(response.status).toBe(422);
+    const text = JSON.stringify(await response.json());
+    expect(text).toContain('HTTP 404');
+    expect(text).not.toContain('cdn-lfs');
+  });
+
+  it('answers a platform that cannot read file sources with a conflict', async () => {
+    const preview = vi.fn<NonNullable<IngestionBackend['preview']>>(async () => undefined);
+    const { call, url } = await boot(preview);
+    expect((await call(url, { source: huggingface })).status).toBe(409);
+  });
+
+  it('an error that is not about the file is a server error, and its words are not shown', async () => {
+    const preview = vi.fn<NonNullable<IngestionBackend['preview']>>(async () => {
+      throw new Error('connection to blob store refused at 10.1.2.3');
+    });
+    const { call, url } = await boot(preview);
+    const response = await call(url, { source: huggingface });
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain('10.1.2.3');
   });
 });

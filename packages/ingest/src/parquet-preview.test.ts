@@ -122,6 +122,15 @@ describe('Parquet preview', () => {
         { resolve: async () => [publicAddress] },
       ),
     ).resolves.toMatchObject({ rowCount: 12 });
+    const wide = new TextEncoder().encode(JSON.stringify([...policies, ...policies, ...policies]));
+    expect(wide.byteLength).toBeGreaterThan(1024);
+    await expect(
+      parquetPreviewOf(
+        { reader, workingDirectory: root, fetch: served(wide) },
+        spec({ url: 'https://data.example.test/records.parquet', maxBytes: 1024 }),
+        { resolve: async () => [publicAddress] },
+      ),
+    ).rejects.toThrow(/1024/);
     expect(await readdir(root)).toEqual([]);
   });
 
@@ -160,5 +169,37 @@ describe('Parquet preview', () => {
       500,
     );
     expect(preview.mock.calls[0]?.[3]).toBe(20);
+  });
+
+  it("a file the reader cannot decode is refused as an unreadable file, without the decoder's words", async () => {
+    const broken: ParquetReader = {
+      ...reader,
+      // eslint-disable-next-line require-yield
+      rows: async function* () {
+        throw new Error('invalid page header at offset 4711');
+      },
+    };
+    const failed = parquetPreviewOf(
+      { reader: broken, workingDirectory: await scratch(), fetch: served(file) },
+      spec({ url: 'https://data.example.test/records.parquet' }),
+      { resolve: async () => [publicAddress] },
+    );
+    await expect(failed).rejects.toMatchObject({
+      name: 'SourceRefused',
+      message: 'the Parquet file could not be read',
+    });
+  });
+
+  it('a platform without Parquet sources or uploads previews nothing', async () => {
+    const preview = vi.fn<NonNullable<ParquetSources['preview']>>();
+    const scope = { tenant: 'digdir', dataset: 'digdir/policies' };
+    expect(
+      await previewSource(spec({ url: 'https://data.example.test/a.parquet' }), {}, scope),
+    ).toBe(undefined);
+    const parquet = { source: () => Promise.reject(new Error('unused')), preview };
+    expect(
+      await previewSource(spec({ upload: { name: 'records.parquet' } }), { parquet }, scope),
+    ).toBe(undefined);
+    expect(preview).not.toHaveBeenCalled();
   });
 });

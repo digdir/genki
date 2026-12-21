@@ -748,13 +748,15 @@ const sourcePreviewRequest = z.strictObject({
 // Why a file could not be read, when the error is one that names only what the owner typed.
 const readableFailures = new Set([
   'WebsiteFetchFailed',
-  'HttpStatusError',
   'ResponseTooLarge',
   'ParquetReadError',
   'SourceRefused',
 ]);
 const readRefusal = (error: unknown) => {
   if (!(error instanceof Error)) return undefined;
+  // Its message names the address it was sent on to, such as a signed CDN URL: only the status is shown.
+  if (error.name === 'HttpStatusError' && 'status' in error)
+    return `The file answered HTTP ${String(error.status)}.`;
   if (readableFailures.has(error.name)) return error.message;
   if (/^(the uploaded Parquet file|Parquet|the Parquet|invalid Parquet)/.test(error.message))
     return error.message;

@@ -107,13 +107,13 @@ export interface IngestionBackend {
   unavailableFor?(target: IngestionTarget, pipeline?: Pipeline): string | undefined;
   run(job: IngestionJob, signal: AbortSignal): Promise<IngestionReport>;
   estimate?(pipeline: Pipeline): Promise<SourceEstimate | undefined>;
-  /** Reads a file source's columns and first rows before a pipeline is saved (issue 1441). */
+  /** Reads a file source's columns and first rows before a pipeline is saved, or undefined when off (issue 1441). */
   preview?(
     source: SourcePreviewSpec,
     scope: { tenant: string; dataset: string },
     rows: number,
     signal: AbortSignal,
-  ): Promise<SourcePreview>;
+  ): Promise<SourcePreview | undefined>;
 }
 
 export interface BackendStatus {
