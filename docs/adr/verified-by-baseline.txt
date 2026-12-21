@@ -7,5 +7,4 @@
 0022-tenant-isolation-in-postgres.md
 0024-skills-as-a-definition-kind.md
 0026-builder-assistant-and-proposals.md
-0041-durable-jobs-on-pg-boss.md
 0080-run-toolbox-for-own-engines.md

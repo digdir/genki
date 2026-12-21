@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   defineQueue,
+  FailedForGood,
   JobQueueError,
   queueWork,
   workQueues,
@@ -44,6 +45,7 @@ export const contractQueues = {
   plain: contractQueue('plain'),
   transactional: contractQueue('transactional'),
   failing: contractQueue('failing', { retryLimit: 1 }),
+  failedForGood: contractQueue('failed-for-good', { retryLimit: 2 }),
   redriven: contractQueue('redriven'),
   tenants: contractQueue('tenants'),
   cancelled: contractQueue('cancelled'),
@@ -222,6 +224,25 @@ export const describeJobQueueContract = (
       });
       const [failing] = await counts([q.failing]);
       expect(failing).toMatchObject({ queue: q.failing.name, deadLetters: 1 });
+    });
+
+    it('a job that failed for good goes to the dead-letter queue without its retries', async () => {
+      let attempts = 0;
+      await target.queue.work(q.failedForGood, async () => {
+        attempts += 1;
+        throw new FailedForGood(new Error('the source refused the listing'));
+      });
+      await target.queue.send(q.failedForGood, { tenant: ORG_A, item: 'refused' });
+      const [dead] = await waitFor(async () => {
+        const letters = await deadLetters(q.failedForGood);
+        return letters.length ? letters : undefined;
+      });
+      expect(attempts).toBe(1);
+      expect(dead).toMatchObject({
+        queue: q.failedForGood.name,
+        data: { tenant: ORG_A, item: 'refused' },
+        error: expect.stringContaining('the source refused the listing'),
+      });
     });
 
     it('sending a dead letter back works the job again', async () => {

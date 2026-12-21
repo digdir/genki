@@ -2,6 +2,8 @@ import type { Principal } from '@genai/contracts';
 import { withModelAdmission } from '@genai/composition';
 import {
   admissionHours,
+  FailedForGood,
+  knowledgeIngestQueue,
   knowledgePlatformQueues,
   knowledgeServerQueues,
   queueWork,
@@ -320,7 +322,11 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
                   try {
                     await handler(job);
                   } catch (error) {
-                    const last = job.retryCount >= definition.retryLimit;
+                    // A refused listing gets the same answer again, so its retries are skipped (issue 1752).
+                    const refused =
+                      definition.name === knowledgeIngestQueue.name &&
+                      error instanceof SourceRefused;
+                    const last = refused || job.retryCount >= definition.retryLimit;
                     const stored = storedError(definition.name, job.data, error);
                     log('a knowledge job failed', {
                       ...safeFailureFields({
@@ -333,7 +339,7 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
                       // The message the job stores, which `storedError` built without the cause's.
                       ...(stored instanceof Error ? { message: stored.message } : {}),
                     });
-                    throw stored;
+                    throw refused ? new FailedForGood(stored) : stored;
                   }
                 }
               : handler,
