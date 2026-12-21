@@ -685,6 +685,20 @@ describe('OpenAI Responses behind the model port', () => {
     expect(audit).toMatchObject([{ outcome: 'ok', dropped: 3 }]);
   });
 
+  it('a Responses answer from Azure, with the fields a live answer echoes back, counts none', async () => {
+    // The top-level fields of a live answer from gpt-5.4-mini on Azure Foundry, December 2026.
+    const live =
+      'access_programs background completed_at content_filters created_at error frequency_penalty id image incomplete_details input_transformations instructions max_output_tokens max_tool_calls metadata model moderation object output parallel_tool_calls presence_penalty previous_response_id prompt_cache_key prompt_cache_retention reasoning safety_identifier service_tier status store temperature text tool_choice tool_usage tools top_logprobs top_p truncation usage user';
+    const base = response([text('Hei')]);
+    const answer = Object.fromEntries(
+      live.split(' ').map((key) => [key, key in base ? base[key as keyof typeof base] : null]),
+    );
+    const { url } = await fake(() => ({ status: 200, json: answer }));
+    const { open, audit } = setup(url);
+    await open().chat(ask);
+    expect(audit[0]).not.toHaveProperty('dropped');
+  });
+
   it('a Responses answer with every documented field counts none', async () => {
     const documented = {
       access_programs: null,

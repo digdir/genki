@@ -240,6 +240,11 @@ const responseFields: KnownFields = {
       'top_logprobs',
       'truncation',
       'user',
+      // A live answer also echoes these, though the SDK's types leave them out; Azure adds content_filters.
+      'store',
+      'frequency_penalty',
+      'presence_penalty',
+      'content_filters',
     ].map((key) => [key, true as const]),
   ),
   usage: {
