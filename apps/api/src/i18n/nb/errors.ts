@@ -431,6 +431,10 @@ export const knowledgeErrors = defineNamespace({
   exportNotAllowed: 'eksportfilen er ikke tillatt',
   kudosConverter: 'KUDOS-kilder trenger en dokumentkonverterer',
   sourceGone: '{what} finnes ikke lenger i kilden',
+  indexNeedsVectors:
+    '{engine}-indeksen for dokumentsamlingen {dataset} trenger vektorer, men ingen vektormodell er satt opp',
+  indexDimensions:
+    '{engine}-indeksen for dokumentsamlingen {dataset} venter {expected} dimensjoner, men vektormodellen {embedder} gir {actual}',
   nothingSearchable:
     'innlesingen skrev ingenting som er søkbart: alle dokumentene den leste ble hoppet over eller feilet',
 });

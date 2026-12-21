@@ -426,10 +426,16 @@ describe('Parquet lookups through the ingestion backend and real reader', () => 
 
     await expect(
       state.backend.run(definitionsJob([lookup({ fields: ['nope'] })], 'field'), signal()),
-    ).rejects.toThrow('the Parquet lookup has no column nope');
+    ).rejects.toMatchObject({
+      sourceRefusal: true,
+      message: 'the Parquet lookup has no column nope',
+    });
     await expect(
       state.backend.run(definitionsJob([lookup({ on: 'law_id' })], 'on'), signal()),
-    ).rejects.toThrow('the Parquet file has no column law_id');
+    ).rejects.toMatchObject({
+      sourceRefusal: true,
+      message: 'the Parquet file has no column law_id',
+    });
     expect(await readdir(state.root)).toEqual([]);
   });
 

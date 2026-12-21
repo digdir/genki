@@ -150,6 +150,14 @@ describe('API languages', () => {
       'www.example.no refused 10 requests in a row (HTTP 403, cf-mitigated: challenge)',
       'www.example.no avviste 10 forespørsler på rad (HTTP 403, cf-mitigated: challenge)',
     ],
+    [
+      'opensearch index for dataset digdir/sider needs vectors, but no embedding model is configured',
+      'opensearch-indeksen for dokumentsamlingen digdir/sider trenger vektorer, men ingen vektormodell er satt opp',
+    ],
+    [
+      'opensearch index for dataset digdir/sider expects 1024 dimensions, but embedder e5 returns 768',
+      'opensearch-indeksen for dokumentsamlingen digdir/sider venter 1024 dimensjoner, men vektormodellen e5 gir 768',
+    ],
     ['fetch failed', 'fikk ikke kontakt med serveren'],
     [
       'the source refused the listing, and sending the run back gets the same answer: the uploaded Parquet file is not in the dataset',

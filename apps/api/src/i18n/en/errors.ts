@@ -428,6 +428,10 @@ export const knowledgeErrors = {
   exportNotAllowed: 'the export file is not allowed',
   kudosConverter: 'KUDOS sources need a document converter',
   sourceGone: '{what} is gone from its source',
+  indexNeedsVectors:
+    '{engine} index for dataset {dataset} needs vectors, but no embedding model is configured',
+  indexDimensions:
+    '{engine} index for dataset {dataset} expects {expected} dimensions, but embedder {embedder} returns {actual}',
   nothingSearchable:
     'the run wrote nothing searchable: every document it indexed was skipped or failed',
 } satisfies Translation<typeof source.knowledgeErrors>;
