@@ -960,6 +960,25 @@ export const memberNameErrors = {
   memberNameNotFound: 'no such name on the list',
 } satisfies Translation<typeof source.memberNameErrors>;
 
+const kudosNarrowed = (change: string) =>
+  `A Kudos slice can only be widened: ${change}. What falls outside would be deleted after two complete ingestions. Make a new ingestion for a narrower slice.`;
+
+export const kudosErrors = {
+  kudosDocumentUuid: 'a KUDOS document is named by its UUID',
+  kudosDocumentsMax: 'a Kudos slice names at most {count} documents',
+  kudosProfileMoved: kudosNarrowed('the source moves from {before} to {after}'),
+  kudosSinceMoved: kudosNarrowed('the start date moves from {before} to {after}'),
+  kudosSinceSet: kudosNarrowed('a start date is set ({after})'),
+  kudosUntilMoved: kudosNarrowed('the end date moves from {before} to {after}'),
+  kudosUntilSet: kudosNarrowed('an end date is set ({after})'),
+  kudosDocumentsLost: kudosNarrowed('the documents lose {gone}'),
+  kudosDocumentsLimited: kudosNarrowed('the documents are limited'),
+  kudosTypesLost: kudosNarrowed('the document types lose {gone}'),
+  kudosTypesLimited: kudosNarrowed('the document types are limited'),
+  kudosOrgsLost: kudosNarrowed('the organisations lose {gone}'),
+  kudosOrgsLimited: kudosNarrowed('the organisations are limited'),
+} satisfies Translation<typeof source.kudosErrors>;
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -974,4 +993,5 @@ export const errors = {
   demoErrors,
   serviceRequestErrors,
   memberNameErrors,
+  kudosErrors,
 };

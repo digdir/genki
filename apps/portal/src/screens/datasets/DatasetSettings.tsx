@@ -1,7 +1,6 @@
 import {
   Alert,
   Button,
-  Chip,
   Details,
   DetailsContent,
   DetailsSummary,
@@ -35,9 +34,18 @@ import type {
   TableSource,
 } from '../../api/datasets';
 import { reasonProblem, ReasonField } from '../../components/ReasonField';
-import { kudosDocumentTypes } from '../../data/datasets';
 import { useT, type PlainKey } from '../../i18n';
 import { facetLabel } from './Content';
+import { KudosSlice } from './KudosSlice';
+import {
+  kudosFormOf,
+  kudosRefusal,
+  kudosSourceOf,
+  refusalWords,
+  withoutProblem,
+  type KudosForm,
+  type KudosProblems,
+} from './kudos-model';
 import { ParquetColumns, tableWords, useColumnLimits } from './ParquetSource';
 import {
   columnProblems,
@@ -77,9 +85,6 @@ import {
   toGlobs,
 } from './live-model';
 
-const years = ['2010', '2015', '2018', '2020', '2022', '2024'];
-const defaultFromYear = '2020';
-
 interface SourceForm {
   name: string;
   description: string;
@@ -88,8 +93,7 @@ interface SourceForm {
   exclude: string;
   /** Seconds between requests to the site, as typed; empty is one a second (issue 1399). */
   pace: string;
-  types: string[];
-  fromYear: string;
+  kudos: KudosForm;
   schedule: Schedule;
   /** Ingestion on: the pipeline's enabled (issue 1436). */
   enabled: boolean;
@@ -110,8 +114,7 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     include: source?.kind === 'website' ? fromGlobs(source.include) : '',
     exclude: source?.kind === 'website' ? fromGlobs(source.exclude) : '',
     pace: source?.kind === 'website' && source.pace !== undefined ? String(source.pace) : '',
-    types: source?.kind === 'kudos' ? source.types : [],
-    fromYear: source?.kind === 'kudos' && source.since ? source.since.slice(0, 4) : defaultFromYear,
+    kudos: kudosFormOf(source?.kind === 'kudos' ? source : undefined),
     parquet: shownFields(
       source?.kind === 'parquet' || source?.kind === 'jsonl' ? source.mapping : undefined,
     ),
@@ -122,16 +125,6 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     filters: declaredFilters(view),
     licence: licenceFormOf(view),
   };
-};
-
-/** A source with no start date lists every year, so the default year is written only when changed. */
-const kudosSourceFrom = (
-  form: SourceForm,
-  current: Extract<PipelineSource, { kind: 'kudos' }>,
-): PipelineSource => {
-  const next: Extract<PipelineSource, { kind: 'kudos' }> = { ...current, types: form.types };
-  if (current.since || form.fromYear !== defaultFromYear) next.since = `${form.fromYear}-01-01`;
-  return next;
 };
 
 /** The pace typed, in seconds; undefined when empty or outside the 1 to 60 the API takes. */
@@ -173,7 +166,9 @@ const sourceFrom = (
     : current.kind === 'website'
       ? websiteSourceFrom(form, current)
       : current.kind === 'kudos'
-        ? kudosSourceFrom(form, current)
+        ? JSON.stringify(form.kudos) === JSON.stringify(saved.kudos)
+          ? current
+          : kudosSourceOf(form.kudos, current)
         : current;
 
 const frequencies: [Schedule, PlainKey, PlainKey][] = [
@@ -266,6 +261,7 @@ export const SourceSettings = ({
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  const [kudosProblems, setKudosProblems] = useState<KudosProblems>({});
   const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
   const source = pipeline?.spec.source;
   const parquet = source?.kind === 'parquet' || source?.kind === 'jsonl' ? source : undefined;
@@ -335,6 +331,7 @@ export const SourceSettings = ({
     setReason('');
     setTried(false);
     setFailure('');
+    setKudosProblems({});
   };
 
   const save = async () => {
@@ -345,6 +342,7 @@ export const SourceSettings = ({
       nameMissing ||
       descriptionCleared ||
       paceProblem(form.pace) ||
+      form.kudos.incomplete.length > 0 ||
       Object.keys(licenceProblems(form.licence)).length > 0
     )
       return;
@@ -394,6 +392,22 @@ export const SourceSettings = ({
           return;
         }
       }
+      // The pipeline first: a refused source then leaves the dataset's own settings unsaved too.
+      if (pipeline && source) {
+        // Read again, so a pause or another change made since the form opened is kept.
+        const stored =
+          (await api.datasets.pipelines(tenant, view.id)).find((p) => p.id === pipeline.id) ??
+          pipeline;
+        const spec = {
+          ...stored.spec,
+          name: form.name.trim(),
+          source: sourceFrom(form, saved, source),
+          schedule: form.schedule,
+          ...(pausable && form.enabled !== saved.enabled ? { enabled: form.enabled } : {}),
+        };
+        if (JSON.stringify(spec) !== JSON.stringify(stored.spec))
+          await api.datasets.savePipeline(tenant, view.id, pipeline.id, spec, why);
+      }
       const scopeChanged = form.searchScope !== saved.searchScope;
       const residencyChanged = form.residency !== saved.residency;
       const filtersChanged = JSON.stringify(form.filters) !== JSON.stringify(saved.filters);
@@ -419,27 +433,14 @@ export const SourceSettings = ({
           },
           why,
         );
-      if (pipeline && source) {
-        // Read again, so a pause or another change made since the form opened is kept.
-        const stored =
-          (await api.datasets.pipelines(tenant, view.id)).find((p) => p.id === pipeline.id) ??
-          pipeline;
-        const spec = {
-          ...stored.spec,
-          name: form.name.trim(),
-          source: sourceFrom(form, saved, source),
-          schedule: form.schedule,
-          ...(pausable && form.enabled !== saved.enabled ? { enabled: form.enabled } : {}),
-        };
-        if (JSON.stringify(spec) !== JSON.stringify(stored.spec))
-          await api.datasets.savePipeline(tenant, view.id, pipeline.id, spec, why);
-      }
       setSaved(form);
       setReason('');
       setTried(false);
       onSaved(tRef.current('datasets.savedAt', { time: fmt.time(new Date()) }));
     } catch (error) {
-      setFailure(failureText(tRef.current, error));
+      const refused = source?.kind === 'kudos' ? kudosRefusal(tRef.current, error, form.kudos) : {};
+      setKudosProblems(refused);
+      setFailure(refusalWords(refused) || failureText(tRef.current, error));
     } finally {
       setBusy(false);
     }
@@ -532,43 +533,18 @@ export const SourceSettings = ({
           </>
         ) : null}
         {source?.kind === 'kudos' ? (
-          <>
-            <Fieldset>
-              <Fieldset.Legend>{t('datasets.documentTypes')}</Fieldset.Legend>
-              <Fieldset.Description>{t('datasets.noTypeMeansAll')}</Fieldset.Description>
-              <div className="tag-row">
-                {kudosDocumentTypes.map((type) => (
-                  <Chip.Checkbox
-                    key={type}
-                    checked={form.types.includes(type)}
-                    onChange={() =>
-                      set({
-                        types: form.types.includes(type)
-                          ? form.types.filter((x) => x !== type)
-                          : [...form.types, type],
-                      })
-                    }
-                  >
-                    {type}
-                  </Chip.Checkbox>
-                ))}
-              </div>
-            </Fieldset>
-            <Field className="year-field">
-              <Label htmlFor="kilde-fra-ar">{t('datasets.fromYear')}</Label>
-              <Select
-                id="kilde-fra-ar"
-                value={form.fromYear}
-                onChange={(e) => set({ fromYear: e.target.value })}
-              >
-                {years.map((y) => (
-                  <Select.Option key={y} value={y}>
-                    {y}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Field>
-          </>
+          <KudosSlice
+            api={api}
+            id="kilde-kudos"
+            value={form.kudos}
+            saved={saved.kudos}
+            problems={kudosProblems}
+            tried={tried}
+            onChange={(kudos, field) => {
+              set({ kudos });
+              setKudosProblems((x) => withoutProblem(x, field));
+            }}
+          />
         ) : null}
         {parquet ? (
           <div className="stack">

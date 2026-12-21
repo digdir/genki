@@ -1,7 +1,6 @@
 import {
   Alert,
   Button,
-  Chip,
   ErrorSummary,
   Field,
   Fieldset,
@@ -29,13 +28,22 @@ import type {
 import { BusyButton } from '../../components/BusyButton';
 import { BackLink } from '../../components/BackLink';
 import { reasonProblem, ReasonField } from '../../components/ReasonField';
-import { kudosDocumentTypes } from '../../data/datasets';
 import { useAsync } from '../../hooks';
 import { ErrorState, Loading } from '../../states';
 import { ApiError } from '../../api/error';
 import { useT, type PlainKey, type T } from '../../i18n';
 import type { Residency } from '../../types';
 import { FilePicker } from './FilePicker';
+import { KudosSlice } from './KudosSlice';
+import {
+  blankKudos,
+  kudosRefusal,
+  kudosSourceOf,
+  refusalWords,
+  withoutProblem,
+  type KudosForm,
+  type KudosProblems,
+} from './kudos-model';
 import {
   fileFormatOf,
   ParquetColumns,
@@ -81,7 +89,6 @@ type AuthKind = EndpointAuth['kind'];
 
 const urlPattern = /^https:\/\/[^\s.]+\.[^\s]+/;
 const headerPattern = /^[A-Za-z0-9-]{1,64}$/;
-const years = ['2010', '2015', '2018', '2020', '2022', '2024'];
 
 const choices: [Source, PlainKey, PlainKey][] = [
   ['web', 'datasets.sourceWeb', 'datasets.liveChoiceWebDesc'],
@@ -134,8 +141,7 @@ interface Form {
   sitemap: string;
   include: string;
   exclude: string;
-  types: Record<string, boolean>;
-  fromYear: string;
+  kudos: KudosForm;
   files: Picked[];
   schedule: Schedule;
   endpointUrl: string;
@@ -163,8 +169,7 @@ const blank: Form = {
   sitemap: '',
   include: '',
   exclude: '',
-  types: {},
-  fromYear: '2020',
+  kudos: blankKudos,
   files: [],
   schedule: 'daily',
   endpointUrl: '',
@@ -188,6 +193,8 @@ type FieldKey =
   | 'endpointUrl'
   | 'auth'
   | 'header'
+  | 'kudosSince'
+  | 'kudosUntil'
   | 'parquetPlace'
   | 'parquetColumns'
   | 'reason';
@@ -198,6 +205,8 @@ const anchors: Record<FieldKey, string> = {
   endpointUrl: '#felt-endepunkt',
   auth: '#felt-innlogging-verdi',
   header: '#felt-innlogging-header',
+  kudosSince: '#felt-kudos-since',
+  kudosUntil: '#felt-kudos-until',
   parquetPlace: '#felt-parquet-sted',
   parquetColumns: '#parquet-kolonner-h',
   reason: '#felt-begrunnelse',
@@ -240,6 +249,10 @@ const errorsFor = (
     !headerPattern.test(f.apiKeyHeader.trim())
   )
     e.header = t('datasets.headerProblem');
+  if (f.source === 'kudos') {
+    if (f.kudos.incomplete.includes('since')) e.kudosSince = t('datasets.dateIncomplete');
+    if (f.kudos.incomplete.includes('until')) e.kudosUntil = t('datasets.dateIncomplete');
+  }
   const table = formatOf(f.source);
   const words = tableWords(t, f.parquetPlace.format);
   if (table && placeProblem(f.parquetPlace)) e.parquetPlace = placeText(t, f.parquetPlace);
@@ -303,11 +316,7 @@ const sourceOf = (f: Form): PipelineSource =>
         }
       : f.source === 'upload'
         ? { kind: 'upload' }
-        : {
-            kind: 'kudos',
-            types: kudosDocumentTypes.filter((type) => f.types[type]),
-            since: `${f.fromYear}-01-01`,
-          };
+        : kudosSourceOf(f.kudos);
 
 export const LiveNewDataset = ({
   api,
@@ -339,6 +348,7 @@ export const LiveNewDataset = ({
   const [busy, setBusy] = useState('');
   const [failure, setFailure] = useState('');
   const [readFailure, setReadFailure] = useState('');
+  const [kudosProblems, setKudosProblems] = useState<KudosProblems>({});
   const summaryRef = useRef<ComponentRef<typeof ErrorSummary>>(null);
   const done = useRef<{
     id?: string;
@@ -489,7 +499,9 @@ export const LiveNewDataset = ({
       await api.datasets.execute(tenant, id, pipelineId, reason);
       onCreated(`${tenant}/${id}`);
     } catch (error) {
-      setFailure(failureText(tRef.current, error));
+      const refused = f.source === 'kudos' ? kudosRefusal(tRef.current, error, f.kudos) : {};
+      setKudosProblems(refused);
+      setFailure(refusalWords(refused) || failureText(tRef.current, error));
       setBusy('');
     }
   };
@@ -807,37 +819,17 @@ export const LiveNewDataset = ({
           </div>
         ) : null}
         {f.source === 'kudos' ? (
-          <div className="stack">
-            <Fieldset>
-              <Fieldset.Legend>{t('datasets.documentTypes')}</Fieldset.Legend>
-              <Fieldset.Description>{t('datasets.noTypeMeansAll')}</Fieldset.Description>
-              <div className="tag-row">
-                {kudosDocumentTypes.map((type) => (
-                  <Chip.Checkbox
-                    key={type}
-                    checked={!!f.types[type]}
-                    onChange={() => set((x) => ({ types: { ...x.types, [type]: !x.types[type] } }))}
-                  >
-                    {type}
-                  </Chip.Checkbox>
-                ))}
-              </div>
-            </Fieldset>
-            <Field className="year-field">
-              <Label htmlFor="felt-fra-ar">{t('datasets.fromYear')}</Label>
-              <Select
-                id="felt-fra-ar"
-                value={f.fromYear}
-                onChange={(e) => set({ fromYear: e.target.value })}
-              >
-                {years.map((y) => (
-                  <Select.Option key={y} value={y}>
-                    {y}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Field>
-          </div>
+          <KudosSlice
+            api={api}
+            id="felt-kudos"
+            value={f.kudos}
+            problems={kudosProblems}
+            tried={f.tried}
+            onChange={(kudos, field) => {
+              set({ kudos });
+              setKudosProblems((x) => withoutProblem(x, field));
+            }}
+          />
         ) : null}
         {formatOf(f.source) ? (
           <div className="stack" id="felt-parquet-sted">

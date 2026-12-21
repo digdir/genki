@@ -50,17 +50,6 @@ export const statusColors: Record<
   'Eget endepunkt': 'info',
 };
 
-export const kudosDocumentTypes = [
-  'Tildelingsbrev',
-  'Årsrapport',
-  'Evaluering',
-  'Statusrapport',
-  'Strategi/plan',
-  'Instruks',
-  'Melding',
-  'Proposisjon til Stortinget',
-];
-
 export const documentPageSizes = [25, 50, 100] as const;
 export type DocumentPageSize = (typeof documentPageSizes)[number];
 export const defaultDocumentPageSize: DocumentPageSize = 50;

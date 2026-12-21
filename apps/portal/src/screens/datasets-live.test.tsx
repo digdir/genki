@@ -224,7 +224,7 @@ describe('live new dataset', () => {
     fireEvent.change(screen.getByLabelText('Navn'), {
       target: { value: 'Evalueringer' },
     });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Evaluering' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Evaluering' }));
     fireEvent.change(screen.getByLabelText('Begrunnelse'), {
       target: { value: 'Evalueringene skal brukes i rapportassistenten' },
     });
@@ -280,9 +280,11 @@ describe('live new dataset', () => {
     await screen.findByRole('heading', { level: 1, name: 'Ny dokumentsamling' });
     fireEvent.click(screen.getByRole('radio', { name: /Kudos/ }));
 
-    expect(screen.getByRole('checkbox', { name: 'Statusrapport' })).toBeTruthy();
+    expect(await screen.findByRole('checkbox', { name: 'Statusrapport' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Melding til Stortinget' })).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: 'Utredning' })).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: 'Veileder' })).toBeNull();
+    // KUDOS refuses this one as a type it does not have.
+    expect(screen.queryByRole('checkbox', { name: 'Melding' })).toBeNull();
   });
 
   const reviewWebsite = async (fetch: typeof globalThis.fetch) => {

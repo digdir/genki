@@ -967,6 +967,25 @@ export const memberNameErrors = defineNamespace({
   memberNameNotFound: 'navnet finnes ikke på listen',
 });
 
+const kudosNarrowed = (change: string) =>
+  `Et utvalg fra Kudos kan bare utvides: ${change}. Det som faller utenfor, ville blitt slettet etter to fullstendige innlesinger. Lag en ny innlesing for et smalere utvalg.`;
+
+export const kudosErrors = defineNamespace({
+  kudosDocumentUuid: 'et KUDOS-dokument oppgis med sin UUID',
+  kudosDocumentsMax: 'et utvalg fra Kudos kan ha høyst {count} dokumenter',
+  kudosProfileMoved: kudosNarrowed('kilden flyttes fra {before} til {after}'),
+  kudosSinceMoved: kudosNarrowed('startdatoen flyttes fra {before} til {after}'),
+  kudosSinceSet: kudosNarrowed('en startdato settes ({after})'),
+  kudosUntilMoved: kudosNarrowed('sluttdatoen flyttes fra {before} til {after}'),
+  kudosUntilSet: kudosNarrowed('en sluttdato settes ({after})'),
+  kudosDocumentsLost: kudosNarrowed('dokumentene mister {gone}'),
+  kudosDocumentsLimited: kudosNarrowed('dokumentene avgrenses'),
+  kudosTypesLost: kudosNarrowed('dokumenttypene mister {gone}'),
+  kudosTypesLimited: kudosNarrowed('dokumenttypene avgrenses'),
+  kudosOrgsLost: kudosNarrowed('virksomhetene mister {gone}'),
+  kudosOrgsLimited: kudosNarrowed('virksomhetene avgrenses'),
+});
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -981,4 +1000,5 @@ export const errors = {
   demoErrors,
   serviceRequestErrors,
   memberNameErrors,
+  kudosErrors,
 };

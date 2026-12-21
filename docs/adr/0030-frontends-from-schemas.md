@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-10-12 (partly built; a: partly built; b: built, proven by two contract-only builds; the retired workspace noted, 2026-12-06)
 
-Not built yet (a): portal screens for settings, guardrails, service input fields, tool-connection registration, datasets, triggers and the catalogues still use handwritten forms. Built: the server, the shared renderer, the console schema browser, portal step-flow block params, portal service strategy settings and the console's chunking picker for a pipeline (`ChunkStrategy@v1`, issue 1276).
+Not built yet (a): portal screens for settings, guardrails, service input fields, tool-connection registration, datasets, triggers and the catalogues still use handwritten forms. Built: the server, the shared renderer, the console schema browser, portal step-flow block params, portal service strategy settings and the console's chunking picker for a pipeline (`ChunkStrategy@v1`, issue 1276), and the portal's form for a dataset's slice of Kudos (`KudosSource@v1`, issue 1437).
 
 The decision has two parts that can succeed or fail separately: (a) schemas and the shared renderer for the platform's own screens, and (b) schemas and the published contract for external and LLM-generated frontends.
 
