@@ -41,7 +41,7 @@ const isBicep = (path: string) => ['bicep', 'bicepparam'].includes(extensionOf(p
 export const checksFile = (path: string) => extensionOf(path) in scriptKinds || isBicep(path);
 
 const copyPath =
-  /^(docs\/|packages\/i18n\/|(apps|packages)\/[^/]+\/src\/i18n\/)|(-text|(^|\/)schema-labels)\.ts$/;
+  /^(docs\/|packages\/i18n\/|(apps|packages)\/[^/]+\/src\/i18n\/)|(-text|(^|\/)schema-labels)\.ts$|(^|\/)i18n\.tsx?$/;
 
 export const checksCopy = (path: string) => copyPath.test(path) && !/\.test\.[^/]+$/.test(path);
 
@@ -307,7 +307,9 @@ export const scanChange = (root: string, base: string, head?: string): Finding[]
   if (!head)
     for (const path of untracked(root)) {
       if (!scanned(path) || !regularFile(join(root, path))) continue;
-      const count = readFileSync(join(root, path), 'utf8').split('\n').length;
+      const source = readFileSync(join(root, path), 'utf8');
+      if (source.includes('\0')) continue;
+      const count = source.split('\n').length;
       added.set(path, new Set(Array.from({ length: count }, (_, i) => i + 1)));
     }
   return [...added]

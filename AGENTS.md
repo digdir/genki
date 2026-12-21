@@ -51,6 +51,6 @@ If you hand your changes to a maintainer who finishes and ships them, you can tu
 
 A fast deterministic check (a lint rule, a script or a unit test) beats a prose rule or an AI review: it fails before the push, the same way every time.
 
-- **Same pull request:** when you trip over a mechanical mistake (two lists that must stay in sync, an API that is easy to misuse, a test that leaks state into another) and a check under a second of about 10 to 20 lines catches it without touching unrelated files, add that check with your change.
+- **Same pull request:** when you trip over a mechanical mistake (two lists that must stay in sync, an API that is easy to misuse, a test that leaks state into another) and a check of about 10 to 20 lines that runs in under a second catches it without touching unrelated files, add that check with your change.
 - **Follow-up issue:** when the new check would mean fixing many files already on main or reshaping shared CI, file an issue for it instead, so the feature pull request stays small.
 - When the same mistake comes back and no check can hold it, add the rule here or in REVIEW.md.

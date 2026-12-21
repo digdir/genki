@@ -242,6 +242,9 @@ describe('em-dashes a change adds to copy and docs', () => {
       'packages/ui-blocks/src/i18n/en.ts',
       'apps/portal/src/components/model-text.ts',
       'packages/definitions/src/schema-labels.ts',
+      'packages/ui-blocks/src/answer/i18n.ts',
+      'apps/assistant/src/i18n.ts',
+      'packages/schema-forms/src/i18n.tsx',
     ])
       expect(dashFindings(path, catalogue, all(catalogue))).toHaveLength(1);
   });
@@ -263,6 +266,8 @@ describe('em-dashes a change adds to copy and docs', () => {
       'apps/portal/src/i18n/nb.test.ts',
       'packages/eval/testsets/a.yaml',
       'README.md',
+      'packages/ui-blocks/src/answer/i18n.test.ts',
+      'apps/api/src/i18n-keys.ts',
     ]) {
       expect(checksCopy(path)).toBe(false);
       expect(dashFindings(path, source, all(source))).toEqual([]);
@@ -400,6 +405,20 @@ describe('a change in a repository', () => {
       'old.ts:4 adds a 3-line comment; keep it to one short line (REVIEW.md)',
       'untracked.ts:1 adds a 3-line comment; keep it to one short line (REVIEW.md)',
     ]);
+  });
+
+  it('skips a new binary file in docs that happens to hold the bytes of an em-dash', () => {
+    const { root, git } = repo();
+    writeFileSync(join(root, 'a.ts'), lines('export const a = 1;'));
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    const base = git('rev-parse', 'HEAD');
+    mkdirSync(join(root, 'docs', 'images'), { recursive: true });
+    writeFileSync(
+      join(root, 'docs', 'images', 'shot.png'),
+      Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0a]), Buffer.from(dash)]),
+    );
+    expect(scanChange(root, base)).toEqual([]);
   });
 
   it('reads the diff the same with git set to other path prefixes', () => {

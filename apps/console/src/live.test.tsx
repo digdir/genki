@@ -382,7 +382,7 @@ describe('sidebar', () => {
 
   it('stretches the sidebar and its border to the full page height', () => {
     const rule = (selector: string) =>
-      new RegExp(`(^|\\n)${selector.replace('.', '\\.')} \\{([^}]*)\\}`).exec(
+      new RegExp(`(^|\\n)${selector.replaceAll('.', '\\.')} \\{([^}]*)\\}`).exec(
         readFileSync(`${import.meta.dirname}/app.css`, 'utf8'),
       )?.[2] ?? '';
 
