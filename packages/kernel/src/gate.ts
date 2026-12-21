@@ -36,6 +36,17 @@ export const narrowerResidency = (a: Residency | undefined, b: Residency | undef
 
 export type Admission = 'admitted' | 'open';
 
+/** Every port whose calls go through the gate; `gate@1` fails while one has no lane. */
+export const gatePorts = [
+  'model',
+  'decision',
+  'embedding',
+  'rerank',
+  'operation',
+  'described',
+] as const;
+export type GatePort = (typeof gatePorts)[number];
+
 export type GateRefusal =
   | 'admission'
   | 'disabled'
@@ -134,7 +145,7 @@ export interface GateRecord {
 }
 
 export interface GateTarget {
-  port: string;
+  port: GatePort;
   operation: string;
   model: Ref;
   endpoint?: string;

@@ -474,6 +474,10 @@ export const liveServiceReferences = async (
   );
 };
 
+/** The adapters every runtime has; `gate@1` needs a lane for each kind they implement. */
+export const builtInModelAdapters = [openAiChat, anthropicMessages];
+export const builtInEmbeddingAdapters = [openAiEmbeddings];
+
 export const createRuntime = async (input: RuntimeInput) => {
   const { platformTenant, vault } = input;
   const configEntries = input.configEntries ?? new InMemoryConfigEntryStore();
@@ -532,9 +536,9 @@ export const createRuntime = async (input: RuntimeInput) => {
     ...(input.hookSender ? { send: input.hookSender } : {}),
   });
 
-  const modelAdapters = [openAiChat, anthropicMessages];
+  const modelAdapters = builtInModelAdapters;
   const discoverySources = [azureDeployments, openAiModels];
-  const embeddingAdapters = [openAiEmbeddings, ...(input.embeddingAdapters ?? [])];
+  const embeddingAdapters = [...builtInEmbeddingAdapters, ...(input.embeddingAdapters ?? [])];
   const rerankAdapters = input.rerankAdapters ?? [];
   const portApis: BuiltInApi[] = [
     ...embeddingAdapters.map((a) => ({
