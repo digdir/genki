@@ -319,7 +319,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 const standInPurpose = 'purpose';
 
-/** Whether a service draft lacks only its purpose. A purpose check has nothing to check against then. */
+/** Whether the purpose is empty and no purpose check needs it to check against. */
 const runsWithoutPurpose = (definition: unknown) => {
   const spec = record(record(definition).spec);
   return (
