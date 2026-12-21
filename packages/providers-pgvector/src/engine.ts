@@ -160,10 +160,8 @@ export const pgvectorEngine = (options: PgvectorEngineOptions = {}): PgvectorEng
     const embedder = options.embedder(dataset);
     const vectors = await embedEachOnce(queries, (texts) => embedder.embed(texts));
     const dims = dataset.embedding?.dimensions;
-    if (vectors.length !== queries.length || vectors.some((v) => v.length !== dims))
-      throw new Error(
-        `the embedder did not return ${queries.length} vectors of ${dims} dimensions`,
-      );
+    if (vectors.some((v) => v.length !== dims))
+      throw new Error(`the embedder returned a vector that is not of ${dims} dimensions`);
     return vectors;
   };
 

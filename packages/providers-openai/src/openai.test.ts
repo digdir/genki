@@ -476,68 +476,175 @@ describe('openai-chat adapter', () => {
     expect(seen[0]?.body).toMatchObject({ stream: true, stream_options: { include_usage: true } });
   });
 
+  const audited = (url: string) => {
+    const audit: GateRecord[] = [];
+    const { ctx } = testContext();
+    return {
+      audit,
+      port: open(router(url), undefined, { ...ctx, audit: async (r) => void audit.push(r) }),
+    };
+  };
+
+  // Every field of a chat completion as OpenAI documents it, with Azure's content filter results.
+  const documentedCompletion = {
+    id: 'chatcmpl-1',
+    object: 'chat.completion',
+    created: 0,
+    model: 'gpt-4o-2024-11-20',
+    system_fingerprint: 'fp_1',
+    service_tier: 'default',
+    prompt_filter_results: [{ prompt_index: 0, content_filter_results: {} }],
+    choices: [
+      {
+        index: 0,
+        message: {
+          role: 'assistant',
+          content: 'Hei',
+          refusal: null,
+          tool_calls: [
+            { id: 'call_1', type: 'function', function: { name: 'f', arguments: '{}' } },
+          ],
+          annotations: [],
+          audio: null,
+          function_call: null,
+        },
+        finish_reason: 'stop',
+        logprobs: null,
+        content_filter_results: { hate: { filtered: false, severity: 'safe' } },
+      },
+    ],
+    usage: {
+      prompt_tokens: 11,
+      completion_tokens: 7,
+      total_tokens: 18,
+      prompt_tokens_details: { cached_tokens: 0 },
+      completion_tokens_details: { reasoning_tokens: 0 },
+    },
+  };
+
+  const streamChunk = (delta: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    data: {
+      id: 'c1',
+      object: 'chat.completion.chunk',
+      created: 0,
+      model: 'gpt-4o-2024-11-20',
+      choices: [{ index: 0, delta, finish_reason: null }],
+      ...extra,
+    },
+  });
+
   it('a chat completion counts the fields of the answer it leaves out, as a described call does', async () => {
     const answer = completion('Hei');
     const { url } = await fake(() => ({
       status: 200,
       json: {
         ...answer,
-        prompt_filter_results: [],
-        choices: answer.choices.map((c) => ({ ...c, content_filter_results: {} })),
+        surprise: 1,
+        choices: answer.choices.map((c) => ({ ...c, message: { ...c.message, novel: true } })),
       },
     }));
-    const audit: GateRecord[] = [];
-    const { ctx } = testContext();
+    const { audit, port } = audited(url);
 
-    await open(router(url), undefined, {
-      ...ctx,
-      audit: async (record) => void audit.push(record),
-    }).chat(user('hei'));
+    const result = await port.chat(user('hei'));
 
     expect(audit).toMatchObject([{ outcome: 'ok', dropped: 2 }]);
+    expect(result).not.toHaveProperty('dropped');
   });
 
   it('a streamed chat completion counts the fields its chunks leave out', async () => {
-    const chunk = (delta: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
-      data: {
-        id: 'c1',
-        object: 'chat.completion.chunk',
-        created: 0,
-        model: 'gpt-4o-2024-11-20',
-        choices: [{ index: 0, delta, finish_reason: null }],
-        ...extra,
-      },
-    });
     const { url } = await fake(() => ({
       status: 200,
       sse: [
-        chunk({ content: 'Hei' }, { prompt_filter_results: [] }),
-        chunk({ content: '!' }),
+        streamChunk({ content: 'Hei' }, { surprise: 1 }),
+        streamChunk({ content: '!' }),
         { data: '[DONE]' },
       ],
     }));
-    const audit: GateRecord[] = [];
-    const { ctx } = testContext();
+    const { audit, port } = audited(url);
 
-    const port = open(router(url), undefined, {
-      ...ctx,
-      audit: async (record) => void audit.push(record),
-    });
-    for await (const c of port.chatStream(user('x'))) void c;
+    const chunks = [];
+    for await (const c of port.chatStream(user('x'))) chunks.push(c);
 
     expect(audit).toMatchObject([{ outcome: 'ok', dropped: 1 }]);
+    expect(chunks.at(-1)?.kind).toBe('done');
+    expect(chunks.at(-1)).not.toHaveProperty('result.dropped');
   });
 
-  it('a documented chat completion leaves out no fields', async () => {
-    const { url } = await fake(() => ({ status: 200, json: completion('Hei') }));
-    const audit: GateRecord[] = [];
-    const { ctx } = testContext();
+  it('a documented chat completion, Azure content filter results included, leaves out no fields', async () => {
+    const { url } = await fake(() => ({ status: 200, json: documentedCompletion }));
+    const { audit, port } = audited(url);
 
-    await open(router(url), undefined, {
-      ...ctx,
-      audit: async (record) => void audit.push(record),
-    }).chat(user('hei'));
+    await port.chat(user('hei'));
 
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).not.toHaveProperty('dropped');
+  });
+
+  it('a documented streamed chat completion that ends with a usage-only chunk leaves out no fields', async () => {
+    const filters = { content_filter_results: { hate: { filtered: false, severity: 'safe' } } };
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        {
+          data: {
+            id: '',
+            object: '',
+            created: 0,
+            model: '',
+            choices: [],
+            prompt_filter_results: [{ prompt_index: 0, content_filter_results: {} }],
+          },
+        },
+        streamChunk(
+          { role: 'assistant', content: '', refusal: null },
+          { system_fingerprint: 'fp_1', service_tier: 'default', obfuscation: 'x' },
+        ),
+        {
+          data: {
+            ...streamChunk({ content: 'Hei' }).data,
+            choices: [
+              {
+                index: 0,
+                delta: { content: 'Hei' },
+                finish_reason: null,
+                logprobs: null,
+                ...filters,
+              },
+            ],
+          },
+        },
+        {
+          data: {
+            ...streamChunk({}).data,
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_1',
+                      type: 'function',
+                      function: { name: 'f', arguments: '{}' },
+                    },
+                  ],
+                },
+                finish_reason: 'tool_calls',
+                ...filters,
+              },
+            ],
+          },
+        },
+        streamChunk({}, { choices: [], usage: documentedCompletion.usage }),
+        { data: '[DONE]' },
+      ],
+    }));
+    const { audit, port } = audited(url);
+
+    for await (const c of port.chatStream(user('x'))) void c;
+
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ outcome: 'ok', usage: { inputTokens: 11, outputTokens: 7 } });
     expect(audit[0]).not.toHaveProperty('dropped');
   });
 

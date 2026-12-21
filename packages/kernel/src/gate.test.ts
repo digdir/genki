@@ -754,6 +754,39 @@ describe('usage the provider billed for', () => {
     expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 2, requests: 1 } }]);
   });
 
+  it('a call whose answer is outside its shape still meters the usage the provider billed', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        laneEmbed,
+        ['hei'],
+        async () => ({ vectors: [['x']] }),
+      ),
+    ).rejects.toThrow();
+    expect(metered).toEqual([{ inputTokens: 2, requests: 1 }]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 2, requests: 1 } }]);
+  });
+
+  it('usage that is not counts of what was billed is not metered when the answer is outside its shape', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        { ...laneEmbed, usage: () => ({ inputTokens: -1, outputTokens: Number.NaN }) },
+        ['hei'],
+        async () => ({ vectors: [['x']] }),
+      ),
+    ).rejects.toThrow();
+    expect(metered).toEqual([]);
+    expect(audit).toEqual([expect.objectContaining({ outcome: 'failed' })]);
+    expect(audit[0]).not.toHaveProperty('usage');
+  });
+
   it('a stream whose answer fails its check after the provider billed still meters its usage', async () => {
     const metered: Usage[] = [];
     const audit: GateRecord[] = [];

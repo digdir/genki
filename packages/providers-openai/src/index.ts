@@ -224,6 +224,8 @@ const envelopeFields = {
   system_fingerprint: true,
   service_tier: true,
   usage: usageFields,
+  // Azure OpenAI adds its content filter's results to the answer and to each choice.
+  prompt_filter_results: true,
 } as const;
 
 /** A chat completion's documented fields; the others are counted as dropped, as a descriptor counts them. */
@@ -243,6 +245,7 @@ const completionFields: KnownFields = {
       },
       finish_reason: true,
       logprobs: true,
+      content_filter_results: true,
     },
   ],
 };
@@ -262,6 +265,7 @@ const chunkFields: KnownFields = {
       },
       finish_reason: true,
       logprobs: true,
+      content_filter_results: true,
     },
   ],
 };

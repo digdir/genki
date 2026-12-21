@@ -556,7 +556,23 @@ export const createGate = (options: GateOptions = {}): Gate => {
     }
   };
 
+  // The provider billed an answer outside its shape too, so its usage is metered when it reads as counts.
+  const billed = <Res>(payload: GatePayload<Res>, result: unknown): Usage | undefined => {
+    let read: Usage | undefined;
+    try {
+      read = payload.usage?.(result as Res);
+    } catch {
+      return undefined;
+    }
+    const counts = Object.entries(read ?? {}).filter(
+      ([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0,
+    );
+    return counts.length ? (Object.fromEntries(counts) as Usage) : undefined;
+  };
+
   const received = async <Res>(
+    ctx: PortContext,
+    target: GateTarget,
     payload: GatePayload<Res>,
     result: unknown,
     record: ReturnType<typeof recorder>,
@@ -569,7 +585,15 @@ export const createGate = (options: GateOptions = {}): Gate => {
         outputs: walked.outputs,
       };
     } catch (error) {
-      await record('failed');
+      const usage = billed(payload, result);
+      try {
+        if (usage) {
+          await ctx.meter(usage, target.model);
+          await outside(ctx)?.meter(ctx, usage, target.model);
+        }
+      } finally {
+        await record('failed', usage ? { usage } : {});
+      }
       throw error;
     }
   };
@@ -656,7 +680,7 @@ export const createGate = (options: GateOptions = {}): Gate => {
           await record('failed');
           throw error;
         });
-      const answer = await received(payload, raw, record);
+      const answer = await received(ctx, target, payload, raw, record);
       await settle(ctx, target, payload, answer, record);
       return await guard.finish(answer.result);
     } catch (error) {
@@ -714,7 +738,7 @@ export const createGate = (options: GateOptions = {}): Gate => {
         await record('failed');
         throw error;
       }
-      const answer = await received(payload, ended.result, record);
+      const answer = await received(ctx, target, payload, ended.result, record);
       await settle(ctx, target, payload, { ...answer, dropped: answer.dropped + extra }, record);
       finished = await guard.finish(answer.result);
     } finally {

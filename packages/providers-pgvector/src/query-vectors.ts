@@ -1,4 +1,4 @@
-/** Embeds each distinct query of a search batch once, and gives every query its vector. */
+/** Embeds each distinct query of one search batch once (a plan's searches may span batches). */
 export const embedEachOnce = async (
   queries: string[],
   embed: (texts: string[]) => Promise<number[][]>,

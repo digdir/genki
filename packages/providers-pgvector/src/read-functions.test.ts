@@ -1363,6 +1363,28 @@ describe('text search on the knowledge server', () => {
     expect(hybrid?.hits.map((h) => h.id)).toEqual(sql.map((r) => r.id));
     hybrid?.hits.forEach((h, i) => expect(h.score).toBeCloseTo(sql[i]?.score ?? Number.NaN, 12));
   });
+
+  it('a search batch embeds a query once, however many of its searches ask for it', async () => {
+    const sent: string[][] = [];
+    const counting = readEngine(api.pools, (dataset) => ({
+      embed: async (texts) => {
+        sent.push(texts);
+        return fixtureEmbedder(dataset).embed(texts);
+      },
+    }));
+    const query = 'lønn i Helsedirektoratet';
+    const [first, second] = await connectionOf(counting).search(
+      at,
+      [
+        { query, profile: 'content' },
+        { query, profile: 'content' },
+      ],
+      signal,
+    );
+    expect(sent).toEqual([[query]]);
+    expect(second?.hits.map((h) => h.id)).toEqual(first?.hits.map((h) => h.id));
+    expect(first?.hits.length).toBeGreaterThan(0);
+  });
 });
 
 describe('a metadata hit on the knowledge server', () => {
