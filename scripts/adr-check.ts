@@ -257,7 +257,7 @@ export const checkAdrs = (adrs: string[], files: Files, change: Change): string[
 // Smaller edits to a file an ADR names rarely make the ADR stale.
 export const minLines = 30;
 
-// Files most features edit, and folders too wide to say anything. An ADR naming one is not reported.
+// The named files edited most often in the four weeks before 2026-11-24, and one very wide folder.
 export const ignoredPaths = new Set([
   'apps/api/src/admin.ts',
   'apps/api/src/building-blocks.test.ts',
@@ -299,7 +299,7 @@ export const ignoredPaths = new Set([
 ]);
 
 const codeFolder = /^(apps|packages|infra|scripts|docker|\.github)\//;
-const notCode = /\.(md|html|json|ya?ml)$/;
+const prose = /\.(md|html)$/;
 const pathInBackticks = /`([\w.@-]+(?:\/[\w.@-]+)*\/?)(?::\d+(?:-\d+)?)?`/g;
 
 const namedPaths = (source: string) =>
@@ -310,7 +310,7 @@ const namedPaths = (source: string) =>
 /** Each ADR that names a path the change edits and is not itself changed; `changed` counts lines. */
 export const leftAlone = (adrs: Record<string, string>, changed: Map<string, number>): string[] => {
   const code = [...changed]
-    .filter(([path, count]) => count >= minLines && codeFolder.test(path) && !notCode.test(path))
+    .filter(([path, count]) => count >= minLines && codeFolder.test(path) && !prose.test(path))
     .map(([path]) => path);
   return Object.entries(adrs).flatMap(([name, source]) => {
     const status = statusOf(source);
@@ -370,15 +370,19 @@ export const checkRepo = (root: string, base: string, head?: string): string[] =
   );
 };
 
-/** `leftAlone` for the change since `base`; a moved file counts under its old path. */
+/** `leftAlone` for the change since `base`; a deleted or moved path counts whatever its length. */
 export const leftAloneInRepo = (root: string, base: string, head?: string): string[] => {
-  const diff = git(root, ['diff', '--no-renames', '--numstat', base, ...(head ? [head] : [])]);
-  const changed = new Map(
-    lines(diff).map((line) => {
-      const [added, deleted, ...path] = line.split('\t');
-      return [path.join('\t'), (Number(added) || 0) + (Number(deleted) || 0)];
-    }),
-  );
+  const diff = (...args: string[]) =>
+    lines(git(root, ['diff', '--no-renames', ...args, base, ...(head ? [head] : [])]));
+  const changed = new Map<string, number>();
+  for (const line of diff('--numstat')) {
+    const [added, deleted, ...path] = line.split('\t');
+    changed.set(path.join('\t'), (Number(added) || 0) + (Number(deleted) || 0));
+  }
+  for (const path of diff('--name-only', '--diff-filter=D')) changed.set(path, Infinity);
+  if (!head)
+    for (const path of lines(git(root, ['ls-files', '--others', '--exclude-standard'])))
+      changed.set(path, lines(readFileSync(join(root, path), 'utf8')).length);
   const adrs = lines(git(root, ['ls-files', '--', adrDir]))
     .filter((path) => isAdr(posix.basename(path)) && existsSync(join(root, path)))
     .map((path) => [posix.basename(path), readFileSync(join(root, path), 'utf8')]);

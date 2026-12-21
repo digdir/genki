@@ -84,7 +84,7 @@ Extra `##` sections may sit between Decision and Why when one part needs room, a
 
 ## When the check names a record you left alone
 
-`npm run adr:check` prints `note: docs/adr/NNNN-... names <file>, changed here` when a change edits a file a record names and leaves the record as it was. Read what the record says about that file. If it no longer holds, update it in the same change; if it does, say why in the PR text. So the check can find a record later, write the files it depends on as whole paths in backticks.
+`npm run adr:check` prints `note: docs/adr/NNNN-... names <file>, changed here` when a change deletes, moves or edits (at least 30 lines) a file a record names and leaves the record as it was. The files on the ignore list in `scripts/adr-check.ts` never give a note, so check records about those by hand. Read what the record says about that file. If it no longer holds, update it in the same change; if it does, say why in the PR text. So the check can find a record later, write the files it depends on as whole paths in backticks.
 
 ## Checking statuses
 

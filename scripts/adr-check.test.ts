@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -305,6 +305,11 @@ describe('ADRs a change leaves alone', () => {
     expect(report('`scripts/`', { 'scripts/a.ts': 50 })).toEqual([]);
   });
 
+  it('reports YAML and JSON an ADR names, as it does code', () => {
+    for (const path of ['apps/parity/scope.json', 'packages/eval/testsets/a.yaml'])
+      expect(report(`\`${path}\``, { [path]: 50 })[0]).toContain(path);
+  });
+
   it('stays silent on docs and on records that no longer hold', () => {
     expect(
       report('`docs/runbook.md` `infra/README.md`', {
@@ -357,25 +362,50 @@ describe('the check on a repository', () => {
     ]);
   });
 
-  it('reports a moved file under its old path, committed or not', () => {
+  const repoWith = (body: string, files: Record<string, string>) => {
     dir = mkdtempSync(join(tmpdir(), 'genki-adr-'));
     const root = dir;
     const git = (...args: string[]) =>
       execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    const write = (path: string, text: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    };
     git('init', '-q', '-b', 'main');
     git('config', 'user.email', 'test@example.com');
     git('config', 'user.name', 'test');
-    mkdirSync(join(root, 'docs/adr'), { recursive: true });
-    mkdirSync(join(root, 'apps/x'), { recursive: true });
-    writeFileSync(join(root, 'docs/adr/0001-a.md'), adr('0001', 'accepted', '`apps/x/old.ts`'));
-    writeFileSync(join(root, 'apps/x/old.ts'), 'line\n'.repeat(minLines));
+    write('docs/adr/0001-a.md', adr('0001', 'proposed', body));
+    for (const [path, text] of Object.entries(files)) write(path, text);
     git('add', '.');
     git('commit', '-q', '-m', 'base');
-    const base = git('rev-parse', 'HEAD');
+    return { root, git, write, base: git('rev-parse', 'HEAD') };
+  };
+
+  it('reports a moved file under its old path however short it is, committed or not', () => {
+    const { root, git, base } = repoWith('`apps/x/old.ts`', { 'apps/x/old.ts': 'one line\n' });
     git('mv', 'apps/x/old.ts', 'apps/x/new.ts');
     const expected = [expect.stringContaining('0001-a.md names apps/x/old.ts, changed here')];
     expect(leftAloneInRepo(root, base)).toEqual(expected);
     git('commit', '-q', '-m', 'move');
     expect(leftAloneInRepo(root, base, 'HEAD')).toEqual(expected);
+  });
+
+  it('counts a new file git does not track yet, as it does once committed', () => {
+    const { root, git, write, base } = repoWith('`apps/x/`', { 'apps/x/a.ts': 'a\n' });
+    write('apps/x/new.ts', 'line\n'.repeat(minLines));
+    const expected = [expect.stringContaining('0001-a.md names apps/x/new.ts, changed here')];
+    expect(leftAloneInRepo(root, base)).toEqual(expected);
+    git('add', '.');
+    git('commit', '-q', '-m', 'add');
+    expect(leftAloneInRepo(root, base, 'HEAD')).toEqual(expected);
+  });
+
+  it('prints an ADR left alone as a note and still passes', () => {
+    const { root, git, base } = repoWith('`apps/x/old.ts`', { 'apps/x/old.ts': 'one line\n' });
+    git('rm', '-q', 'apps/x/old.ts');
+    const script = join(import.meta.dirname, 'adr-check.ts');
+    const run = spawnSync(process.execPath, [script, base], { cwd: root, encoding: 'utf8' });
+    expect(run.stdout).toContain('note: docs/adr/0001-a.md names apps/x/old.ts, changed here');
+    expect(run.status).toBe(0);
   });
 });
