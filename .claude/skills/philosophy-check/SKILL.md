@@ -16,7 +16,7 @@ They change, so read them from the repository, never from memory or a summary:
 - `AGENTS.md`, `CONTRIBUTING.md` (with "Mistakes this repository has had to fix"), `REVIEW.md` and `.github/review-security.md`
 - `ROADMAP.md`, "What genki will not do"
 - the README's "Configuration or code?" table
-- the Decision, Why and Turned down parts of ADRs 0001, 0002, 0020, 0023, 0028, 0030, 0031, 0032 and 0047, and any ADR the plan names or touches
+- the Decision, Why or Rules, and Consequences parts (and any alternatives turned down) of ADRs 0001, 0002, 0020, 0023, 0028, 0030, 0031, 0032 and 0047, and any ADR the plan names or touches
 
 Then read the plan and list what it adds or changes: each route, screen action, job, stored field or table, model call, definition field, and each promise in its "done when".
 
