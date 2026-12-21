@@ -40,6 +40,7 @@ import {
   KnowledgeJobFailed,
   openWorkerJobs,
   safeFailureFields,
+  storedError,
 } from './knowledge-jobs.js';
 
 const platformQueue = {
@@ -275,7 +276,11 @@ describe('the reason a knowledge job failed (issue 1486)', () => {
   });
 
   it.each([
-    ['fetch', new HttpStatusError(404, 'not found'), { reason: 'http_status', status: 404 }],
+    [
+      'fetch',
+      new HttpStatusError(404, 'not found'),
+      { code: 'http_404', reason: 'http_status', status: 404 },
+    ],
     ['convert', new ConversionRefused('a.pdf', 'unsupported_type'), { reason: 'unsupported_type' }],
     [
       'chunk',
@@ -554,6 +559,83 @@ describe('the error a failed knowledge job stores (issue 552)', () => {
     );
     const [dead] = await w.knowledge.deadLetters(knowledgeIndexQueue);
     expect(dead?.error).toBe(refusal.message);
+    await w.stop();
+  });
+
+  it("a convert job's stored error keeps the code its convert error built", () => {
+    const code = 'TypeError ← UND_ERR_CONNECT_TIMEOUT';
+    const stored = storedError(
+      'knowledge.convert',
+      { record: '7' },
+      new KnowledgeJobFailed(`converting a file of record 7 failed: ${code}`, code),
+    );
+    expect((stored as { code?: unknown }).code).toBe(code);
+    expect(stored).toBeInstanceOf(KnowledgeJobFailed);
+  });
+
+  it('a knowledge job that times out is logged and stored as TimeoutError', async () => {
+    const w = await indexFailing({
+      '4716': async () => new DOMException(`fetch of ${folderPath} timed out`, 'TimeoutError'),
+    });
+    await vi.waitFor(async () =>
+      expect(await w.knowledge.deadLetters(knowledgeIndexQueue)).toHaveLength(1),
+    );
+    const [dead] = await w.knowledge.deadLetters(knowledgeIndexQueue);
+    expect(dead?.error).toMatch(/record 4716/);
+    expect(dead?.error).toContain('TimeoutError');
+    expect(dead?.error).not.toContain(folderPath);
+    const last = w.logged.find((line) => line.fields.next === 'dead letter');
+    expect(last?.fields.message).toBe(dead?.error);
+    const stored = storedError(
+      'knowledge.index',
+      { record: '4716' },
+      new DOMException('x', 'TimeoutError'),
+    );
+    expect((stored as { code?: unknown }).code).toBe('TimeoutError');
+    await w.stop();
+  });
+
+  it('a fault on the index path is stored with its reason, not as just Error', async () => {
+    const w = await indexFailing({
+      '4717': async () => new IndexFault('outside_folder', `${folderPath} is outside the folder`),
+    });
+    await vi.waitFor(async () =>
+      expect(await w.knowledge.deadLetters(knowledgeIndexQueue)).toHaveLength(1),
+    );
+    const [dead] = await w.knowledge.deadLetters(knowledgeIndexQueue);
+    expect(dead?.error).toMatch(/record 4717/);
+    expect(dead?.error).toContain('outside_folder');
+    expect(dead?.error).not.toContain(folderPath);
+    await w.stop();
+  });
+
+  it('a refusal safe to show is stored without its cause', () => {
+    const refusal = new CellarQueryRefused('cellar:subjects:REG', 10_000, 500, 'Virtuoso SR353');
+    Object.assign(refusal, { cause: enoent(folderPath) });
+    const stored = storedError('knowledge.index', { record: '4718' }, refusal);
+    expect(stored).toBeInstanceOf(CellarQueryRefused);
+    expect((stored as Error).message).toBe(refusal.message);
+    expect(stored).not.toHaveProperty('cause');
+    expect(JSON.stringify(stored, Object.getOwnPropertyNames(stored))).not.toContain(folderPath);
+  });
+
+  it("an HTTP status error is stored with its code and the host it came from, never the URL's path", async () => {
+    const refusal = new HttpStatusError(
+      503,
+      `Website answered HTTP 503 for https://www.example.no${kudosPath}`,
+      undefined,
+      undefined,
+      `https://www.example.no${kudosPath}`,
+    );
+    const w = await indexFailing({ '4719': async () => refusal });
+    await vi.waitFor(async () =>
+      expect(await w.knowledge.deadLetters(knowledgeIndexQueue)).toHaveLength(1),
+    );
+    const [dead] = await w.knowledge.deadLetters(knowledgeIndexQueue);
+    expect(dead?.error).toMatch(/record 4719/);
+    expect(dead?.error).toContain('http_503');
+    expect(dead?.error).toContain('HTTP 503 from www.example.no');
+    expect(dead?.error).not.toContain('/api/');
     await w.stop();
   });
 });

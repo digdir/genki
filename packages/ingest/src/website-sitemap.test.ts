@@ -64,6 +64,7 @@ describe('website fill sitemap limits', () => {
 
     await expect(crawl(3)).resolves.toHaveLength(3);
     await expect(crawl(2)).rejects.toThrow('Sitemap has more than 2 entries');
+    await expect(crawl(2)).rejects.toMatchObject({ code: 'too_many_entries' });
   });
 });
 

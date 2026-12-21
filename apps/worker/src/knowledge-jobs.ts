@@ -101,26 +101,8 @@ const codeOf = (code: unknown) =>
       : undefined;
 export const deepestCause = 5;
 
-/** The code of an error and of each cause, outermost first, as deep as `deepestCause`. */
-const codesAlong = (error: unknown) => {
-  const codes: string[] = [];
-  let level: unknown = error;
-  for (
-    let depth = 0;
-    depth < deepestCause && typeof level === 'object' && level !== null;
-    depth++
-  ) {
-    // A DOMException's numeric code (23 for TimeoutError) says less than its name.
-    const own =
-      level instanceof DOMException ? level.name : codeOf((level as { code?: unknown }).code);
-    if (own) codes.push(own);
-    level = (level as { cause?: unknown }).cause;
-  }
-  return codes;
-};
-
-/** An error's code or name, then each cause's code, never a message (issue 867). */
-export const causeCodes = (error: unknown) => {
+/** Each code along an error's causes, outermost first; `named` puts its name in for no code. */
+const codesAlong = (error: unknown, named = false) => {
   const codes: string[] = [];
   let level: unknown = error;
   for (
@@ -131,12 +113,18 @@ export const causeCodes = (error: unknown) => {
     // A DOMException's numeric code (23 for TimeoutError) says less than its name.
     const own =
       (level instanceof DOMException ? level.name : codeOf((level as { code?: unknown }).code)) ??
-      (depth === 0 && level instanceof Error && codeShape.test(level.name)
+      (named && depth === 0 && level instanceof Error && codeShape.test(level.name)
         ? level.name
         : undefined);
     if (own) codes.push(own);
     level = (level as { cause?: unknown }).cause;
   }
+  return codes;
+};
+
+/** An error's code or name, then each cause's code, never a message (issue 867). */
+export const causeCodes = (error: unknown) => {
+  const codes = codesAlong(error, true);
   return codes.length > 0 ? codes.join(' ← ') : 'Error';
 };
 
@@ -176,12 +164,32 @@ const httpOf = (error: unknown) => {
 /** A record id as a stored error may name it: the record's number, never one that holds a path. */
 const recordShape = /^[\w.:-]{1,128}$/;
 
+/** An error's own properties but its cause and stack, on its prototype, so its class stays. */
+const withoutCause = (error: Error) => {
+  const kept: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(error);
+  delete kept.cause;
+  delete kept.stack;
+  const copy = Object.create(Object.getPrototypeOf(error), kept) as Error;
+  Object.defineProperty(copy, 'stack', {
+    value: `${copy.name}: ${copy.message}`,
+    writable: true,
+    configurable: true,
+  });
+  return copy;
+};
+
+/** Sets a property on the stored error as its own, past a getter its prototype may have. */
+const own = (stored: Error, name: string, value: unknown) =>
+  Object.defineProperty(stored, name, { value, writable: true, configurable: true });
+
 /** A failed knowledge job's stored error: record, name, codes, HTTP host; no message (issue 552). */
 export const storedError = (queue: string, data: unknown, error: unknown): unknown => {
-  if (error instanceof SourceRefused) return error;
+  // A refusal's message is safe to show and a failed run shows it (issue 1408); a cause is not.
+  if (error instanceof SourceRefused) return withoutCause(error);
   const name = error instanceof Error && codeShape.test(error.name) ? error.name : 'Error';
   const record = (data as { record?: unknown } | null)?.record;
-  const codes = codesAlong(error);
+  // An index fault's fixed reason, such as `outside_folder`, is its only code.
+  const codes = [...(error instanceof IndexFault ? [error.reason] : []), ...codesAlong(error)];
   const http = httpOf(error);
   // `convertError` already wrote a message of fixed text, codes and Docling's categories.
   const message =
@@ -192,16 +200,17 @@ export const storedError = (queue: string, data: unknown, error: unknown): unkno
         }${http ? `, ${http}` : ''}`;
   const stored = new Error(message);
   if (error instanceof Error) Object.setPrototypeOf(stored, Object.getPrototypeOf(error));
-  Object.defineProperty(stored, 'name', { value: name, writable: true, configurable: true });
-  Object.defineProperty(stored, 'stack', {
-    value: `${name}: ${message}`,
-    writable: true,
-    configurable: true,
-  });
-  const own = codeOf((error as { code?: unknown } | null)?.code) ?? codes[0];
-  if (own) Object.assign(stored, { code: own });
-  if (error instanceof KnowledgeJobFailed && error.detail)
-    Object.assign(stored, { detail: error.detail });
+  own(stored, 'name', name);
+  own(stored, 'stack', `${name}: ${message}`);
+  // A convert error's code is built only from codes; a DOMException's number says less than its name.
+  const code =
+    error instanceof KnowledgeJobFailed
+      ? error.code
+      : error instanceof DOMException
+        ? error.name
+        : (codeOf((error as { code?: unknown } | null)?.code) ?? codes[0]);
+  if (code) own(stored, 'code', code);
+  if (error instanceof KnowledgeJobFailed && error.detail) own(stored, 'detail', error.detail);
   return stored;
 };
 
@@ -224,7 +233,7 @@ const errorKind = (error: unknown) => {
   };
 };
 
-/** Every field a failed knowledge job's log line may hold; no message, URL or source id (ADR 0042). */
+/** The error's fields a failure line may hold; the wrapper adds `storedError`'s `message`. */
 export const failureLineFields = [
   'queue',
   'job',

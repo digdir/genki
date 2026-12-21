@@ -369,3 +369,46 @@ describe('IPv6 destination rules', () => {
     expect(blockedAddress(address)).toBe(false);
   });
 });
+
+describe('the errors a website fetch throws (issue 552)', () => {
+  const resolve = async () => [publicAddress];
+  const failureOf = (promise: Promise<unknown>) =>
+    promise.then(
+      () => undefined,
+      (error: unknown) => error as { name?: string; code?: unknown; host?: unknown },
+    );
+
+  it("a website's HTTP refusal carries its status code and host, never the path", async () => {
+    const error = await failureOf(
+      guardedFetchBytes('https://docs.example.test/private/report?token=x', policy, 100, {
+        resolve,
+        fetch: async () => new Response('down', { status: 503 }),
+      }),
+    );
+    expect(error).toMatchObject({ name: 'HttpStatusError', code: 'http_503', status: 503 });
+    expect(error?.host).toBe('docs.example.test');
+  });
+
+  it('a refused website fetch has a code, so it is not stored as just Error', async () => {
+    const send = vi.fn<typeof fetch>();
+    const fetched = (url: string, sent: typeof fetch = send, maxRedirects = 2) =>
+      failureOf(guardedFetchBytes(url, { ...policy, maxRedirects }, 100, { resolve, fetch: sent }));
+    expect(await fetched('ftp://docs.example.test/a')).toMatchObject({ code: 'not_http' });
+    expect(
+      await failureOf(
+        guardedFetchBytes('http://docs.example.test/', policy, 100, {
+          resolve: async () => ['10.0.0.1'],
+          fetch: send,
+        }),
+      ),
+    ).toMatchObject({ code: 'private_address' });
+    const redirecting = async () =>
+      new Response(null, { status: 302, headers: { location: '/loop' } });
+    expect(await fetched('http://docs.example.test/loop', redirecting, 0)).toMatchObject({
+      code: 'too_many_redirects',
+    });
+    expect(
+      await fetched('http://docs.example.test/', async () => new Response(null, { status: 302 })),
+    ).toMatchObject({ code: 'redirect_without_location' });
+  });
+});
