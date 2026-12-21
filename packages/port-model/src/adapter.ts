@@ -129,7 +129,8 @@ export interface DiscoveredDeployment {
 export interface DiscoverySource {
   kind: string;
   family?: string;
+  /** Sends every request through `endpoint.fetch` when given, the connection's egress guard. */
   list(
-    endpoint: Pick<EndpointConfig, 'baseURL' | 'credential' | 'timeoutMs'>,
+    endpoint: Pick<EndpointConfig, 'baseURL' | 'credential' | 'timeoutMs' | 'fetch'>,
   ): Promise<DiscoveredDeployment[]>;
 }

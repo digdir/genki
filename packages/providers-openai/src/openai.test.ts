@@ -934,6 +934,29 @@ describe('OpenAI model list discovery', () => {
     ]);
   });
 
+  it("both listings send every request through the endpoint's fetch, so its egress guard can refuse them", async () => {
+    const { url, seen } = await fake(() => ({ status: 200, json: gatewayModels }));
+    const asked: string[] = [];
+    const refusing: typeof fetch = async (input) => {
+      asked.push(String(input));
+      throw new Error('egress refused');
+    };
+    const endpoint = {
+      baseURL: `${url}/v1`,
+      credential: { kind: 'bearer', token: async () => 'test-key' },
+      timeoutMs: 5000,
+      fetch: refusing,
+    } as const;
+
+    await expect(openAiModels.list(endpoint)).rejects.toThrow('egress refused');
+    await expect(azureDeployments.list(endpoint)).rejects.toThrow('egress refused');
+    expect(asked).toEqual([
+      `${url}/v1/models`,
+      `${url}/v1/openai/deployments?api-version=2022-12-01`,
+    ]);
+    expect(seen).toEqual([]);
+  });
+
   it('a listing that redirects fails instead of following the redirect', async () => {
     const elsewhere = await fake(() => ({ status: 200, json: { data: [] } }));
     const { url } = await fake(() => ({
