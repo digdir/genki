@@ -21,13 +21,18 @@ export interface EmbeddingCallOptions {
   maxRetries?: number;
 }
 
+/** An adapter's answer, with how many fields of the provider's answer it left out. */
+export interface AdapterEmbedResult extends EmbedResult {
+  dropped?: number;
+}
+
 export interface EmbeddingConnection<M = unknown> {
   embed(
     model: EmbeddingModelConfig<M>,
     texts: string[],
     signal: AbortSignal,
     options?: EmbeddingCallOptions,
-  ): Promise<EmbedResult>;
+  ): Promise<AdapterEmbedResult>;
 }
 
 /** The API an adapter implements in code, registered under its API id (ADR 0048). */

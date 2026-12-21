@@ -13,6 +13,7 @@ import { ModelError, type ChatResult, type ModelPort } from './port.js';
 
 export const chatPayload = (continuations: readonly Shape[] = []): GatePayload<ChatResult> => ({
   shape: chatShape(continuations),
+  dropped: (result) => result.dropped,
   end: (result) => ({
     finishReason: result.finishReason,
     ...(result.stopDetail?.category ? { refusalCategory: result.stopDetail.category } : {}),
