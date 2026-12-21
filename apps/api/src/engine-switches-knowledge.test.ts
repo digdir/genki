@@ -915,6 +915,12 @@ describe('switching a dataset into the knowledge database', () => {
       total: 3_000,
       already: 39_103,
     });
+    // A redelivered listing can miss a job that ended as it started, so done never shows past sent.
+    expect(await running({ ...listed, sent: 3_000, stored: 3_010 })).toMatchObject({
+      percent: 99,
+      documents: 3_000,
+      total: 3_000,
+    });
     // A run from before the count keeps counting over everything it listed.
     expect(await running({ ...listed, stored: 21_000 })).toEqual({
       percent: 49,

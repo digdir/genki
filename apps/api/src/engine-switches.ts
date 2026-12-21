@@ -1430,13 +1430,15 @@ export const createEngineSwitchesModule =
         if (spec.state !== 'running') continue;
         const { total, already } = totalOf(runs);
         // A re-check or a removal is a job the run sent, done once it ends (issue 592).
-        const documents = countOfReports(runs, [
+        const done = countOfReports(runs, [
           'stored',
           'skipped',
           'failedDocuments',
           'checked',
           'removed',
         ]);
+        // A redelivered listing can miss a job that ended as it started, so done may pass sent.
+        const documents = total > 0 ? Math.min(done, total) : done;
         const percent = total > 0 ? Math.min(99, Math.floor((documents / total) * 100)) : 0;
         if (
           percent === spec.progress.percent &&
