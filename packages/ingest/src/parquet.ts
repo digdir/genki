@@ -223,8 +223,14 @@ export interface ParquetFile {
   byteLength: number;
   slice(start: number, end?: number): ArrayBuffer | Promise<ArrayBuffer>;
 }
+/** A file's footer: its top-level columns with their types, and how many rows it declares. */
+export interface ParquetFooter {
+  columns: { name: string; type: string }[];
+  rows: number;
+}
 export interface ParquetReader {
   columns(bytes: Uint8Array | ParquetFile): Promise<string[]>;
+  footer?(bytes: Uint8Array | ParquetFile): Promise<ParquetFooter>;
   rows(
     bytes: Uint8Array | ParquetFile,
     columns: string[],
@@ -271,6 +277,9 @@ const plain = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(plain).filter((v) => v !== null && v !== undefined);
   return value;
 };
+
+/** A cell as plain JSON: a big integer as a number or text, a date as ISO text. */
+export const plainParquetValue = (value: unknown) => plain(value);
 
 const textOf = (value: unknown): string => {
   const v = plain(value);

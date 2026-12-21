@@ -30,7 +30,13 @@ import {
 } from '@genai/definitions';
 import { guardrailSchemaLabels } from '@genai/guardrails';
 import { negotiate } from '@genai/i18n';
-import { chunkStrategyKinds, chunkStrategySchemaLabels, chunkStrategySpec } from '@genai/ingest';
+import {
+  chunkStrategyKinds,
+  chunkStrategySchemaLabels,
+  chunkStrategySpec,
+  parquetMapping,
+  parquetMappingSchemaLabels,
+} from '@genai/ingest';
 import { pluginManifest, pluginManifestSchemaLabels, type PluginManifest } from '@genai/plugins';
 import { knowledgeCatalog, knowledgeCatalogSchemaLabels } from '@genai/port-knowledge';
 import { instructionSchemaLabels, modelCatalog, modelCatalogSchemaLabels } from '@genai/port-model';
@@ -363,6 +369,13 @@ export const schemaEntries = (sources: SchemaSources): SchemaEntry[] => {
       text('Oppdeling', 'Chunking'),
       chunkStrategySchema,
       [chunkStrategySchemaLabels],
+      datasets,
+    ),
+    top(
+      'ParquetMapping',
+      text('Kolonner i en Parquet-fil', 'Columns of a Parquet file'),
+      parquetMapping,
+      [parquetMappingSchemaLabels],
       datasets,
     ),
     top('Price', text('Pris', 'Price'), catalogPrice, [priceSchemaLabels], operator),

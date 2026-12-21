@@ -219,6 +219,67 @@ const pageFieldRules = (source: PageFieldSource) => ({
   ...(source.select ? { select: source.select } : {}),
 });
 
+// Where a Parquet table is read from; a pipeline adds its mapping, a preview may leave it out.
+const parquetLocationFields = {
+  kind: z.literal('parquet'),
+  url: z.url({ protocol: /^https$/ }).optional(),
+  huggingface: huggingFaceSource.optional(),
+  urls: z
+    .array(z.url({ protocol: /^https$/ }))
+    .min(1)
+    .max(1000)
+    .optional(),
+  upload: parquetUpload.optional(),
+  table: parquetTableName.optional(),
+  maxBytes: z
+    .number()
+    .int()
+    .min(1024)
+    .max(20 * 1024 * 1024 * 1024)
+    .default(1024 * 1024 * 1024)
+    .describe('Disk byte cap per shard, up to the platform ceiling; shards download sequentially'),
+};
+
+type ParquetLocationShape = {
+  url?: string | undefined;
+  urls?: string[] | undefined;
+  huggingface?: unknown;
+  upload?: unknown;
+  table?: string | undefined;
+};
+const oneParquetLocation = (s: ParquetLocationShape) =>
+  [s.url, s.urls, s.huggingface, s.upload].filter((v) => v !== undefined).length === 1;
+const oneParquetLocationIssue = {
+  message: 'a Parquet source needs exactly one of url, urls, huggingface and upload',
+  path: ['url'],
+};
+const parquetTableIssue = {
+  message: 'table is required exactly when urls is set',
+  path: ['table'],
+};
+const tableWithUrls = (s: ParquetLocationShape) =>
+  s.urls ? s.table !== undefined : s.table === undefined;
+
+const parquetSourceSpec = z
+  .strictObject({ ...parquetLocationFields, mapping: parquetMapping })
+  .refine(oneParquetLocation, oneParquetLocationIssue)
+  .refine(tableWithUrls, parquetTableIssue)
+  .refine((s) => s.huggingface !== undefined || s.mapping.lookups.every((l) => !l.file), {
+    message: 'a lookup file needs a huggingface source; use url otherwise',
+    path: ['mapping', 'lookups'],
+  });
+
+/** A Parquet source to preview: where it is read from, and the mapping to try when there is one. */
+export const parquetPreviewSpec = z
+  .strictObject({ ...parquetLocationFields, mapping: parquetMapping.optional() })
+  .refine(oneParquetLocation, oneParquetLocationIssue)
+  .refine(tableWithUrls, parquetTableIssue);
+export type ParquetPreviewSpec = z.infer<typeof parquetPreviewSpec>;
+
+/** The sources the portal can preview before saving; another file kind adds its own here. */
+export const sourcePreviewSpec = z.discriminatedUnion('kind', [parquetPreviewSpec]);
+export type SourcePreviewSpec = z.infer<typeof sourcePreviewSpec>;
+
 export const pipelineSpec = z.strictObject({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
@@ -290,44 +351,7 @@ export const pipelineSpec = z.strictObject({
       limit: z.number().int().positive().optional(),
       baseUrl: z.url().optional(),
     }),
-    z
-      .strictObject({
-        kind: z.literal('parquet'),
-        url: z.url({ protocol: /^https$/ }).optional(),
-        huggingface: huggingFaceSource.optional(),
-        urls: z
-          .array(z.url({ protocol: /^https$/ }))
-          .min(1)
-          .max(1000)
-          .optional(),
-        upload: parquetUpload.optional(),
-        table: parquetTableName.optional(),
-        mapping: parquetMapping,
-        maxBytes: z
-          .number()
-          .int()
-          .min(1024)
-          .max(20 * 1024 * 1024 * 1024)
-          .default(1024 * 1024 * 1024)
-          .describe(
-            'Disk byte cap per shard, up to the platform ceiling; shards download sequentially',
-          ),
-      })
-      .refine(
-        (s) => [s.url, s.urls, s.huggingface, s.upload].filter((v) => v !== undefined).length === 1,
-        {
-          message: 'a Parquet source needs exactly one of url, urls, huggingface and upload',
-          path: ['url'],
-        },
-      )
-      .refine((s) => (s.urls ? s.table !== undefined : s.table === undefined), {
-        message: 'table is required exactly when urls is set',
-        path: ['table'],
-      })
-      .refine((s) => s.huggingface !== undefined || s.mapping.lookups.every((l) => !l.file), {
-        message: 'a lookup file needs a huggingface source; use url otherwise',
-        path: ['mapping', 'lookups'],
-      }),
+    parquetSourceSpec,
     z.strictObject({
       kind: z.literal('database'),
       connection: databaseConnection,
@@ -478,6 +502,41 @@ export interface SourceScope {
   dataset: string;
 }
 
+/** One column of a previewed file, with the type its own schema gives. */
+export interface PreviewColumn {
+  name: string;
+  type: string;
+}
+
+/** A row as the document it becomes, cut short for a preview. */
+export interface PreviewDocument {
+  sourceId: string;
+  title: string;
+  markdown: string;
+  url?: string;
+  fields: Record<string, unknown>;
+  skip?: 'no_text' | 'too_large';
+}
+
+/** What a file source holds, read before a pipeline is saved: its columns, first rows and documents. */
+export interface SourcePreview {
+  /** The file the columns and rows come from, as a document's origin names it. */
+  file: string;
+  /** How many files the source reads; the columns and rows are from the first. */
+  files: number;
+  columns: PreviewColumn[];
+  /** The rows the first file declares, when its format says. */
+  rowCount?: number;
+  rows: Record<string, unknown>[];
+  /** The columns the mapping names that the file lacks. */
+  missing: string[];
+  /** The first rows as documents, when a mapping was given and the file has all its columns. */
+  documents: PreviewDocument[];
+}
+
+export const previewRowsDefault = 5;
+export const previewRowsMax = 20;
+
 /** Builds the source of a Parquet pipeline; the platform passes its reader and download limits in. */
 export interface ParquetSources {
   source(
@@ -485,6 +544,13 @@ export interface ParquetSources {
     web: GuardedFetchOptions,
     scope: SourceScope,
   ): ParquetIngestSource | Promise<ParquetIngestSource>;
+  /** Reads a source's columns and first rows, through the same guard and limits as a run. */
+  preview?(
+    spec: ParquetPreviewSpec,
+    web: GuardedFetchOptions,
+    scope: SourceScope,
+    rows: number,
+  ): Promise<SourcePreview>;
 }
 
 /** Whether a Parquet source reads an upload; a pipeline stored before lookups has no `lookups`. */
@@ -920,6 +986,24 @@ export const cellarOnKnowledgeOnly =
 /** A stortinget source keeps its documents by the knowledge database's listing rules (issue 1322). */
 export const stortingetOnKnowledgeOnly =
   'a stortinget source fills only a dataset on the knowledge database';
+
+/** Reads what a file source holds before it is saved, by the kind's own reader (issue 1441). */
+export const previewSource = async (
+  spec: SourcePreviewSpec,
+  options: IngestSourceOptions,
+  scope: SourceScope,
+  signal?: AbortSignal,
+  rows = previewRowsDefault,
+): Promise<SourcePreview> => {
+  const count = Math.max(1, Math.min(previewRowsMax, rows));
+  if (!options.parquet?.preview) throw new Error('Parquet sources are turned off on this platform');
+  return options.parquet.preview(
+    spec,
+    { ...options.web, ...(signal ? { signal } : {}) },
+    scope,
+    count,
+  );
+};
 
 /** Lists the pipeline's source and returns it as an ingest source that fetches each document. */
 export const sourceOf = async (

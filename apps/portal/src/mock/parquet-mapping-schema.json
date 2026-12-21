@@ -1,0 +1,468 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "fields": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$",
+          "x-label": {
+            "nb": "ID",
+            "en": "ID"
+          },
+          "x-help": {
+            "nb": "En kolonne med en verdi som er ulik for hver rad.",
+            "en": "A column whose value differs on every row."
+          },
+          "x-widget": "text"
+        },
+        "title": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$",
+          "x-label": {
+            "nb": "Tittel",
+            "en": "Title"
+          },
+          "x-widget": "text"
+        },
+        "text": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+          },
+          "x-label": {
+            "nb": "Tekst",
+            "en": "Text"
+          },
+          "x-help": {
+            "nb": "Kolonnene som blir dokumentets tekst, i den rekkefølgen de står.",
+            "en": "The columns that become the document's text, in the order they are listed."
+          },
+          "x-widget": "list"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$",
+          "x-label": {
+            "nb": "Lenke",
+            "en": "Link"
+          },
+          "x-help": {
+            "nb": "En kolonne med en https-adresse til raden.",
+            "en": "A column with an https address for the row."
+          },
+          "x-widget": "text"
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$",
+          "x-label": {
+            "nb": "Dato",
+            "en": "Date"
+          },
+          "x-help": {
+            "nb": "Lagres som datoen dokumentet sist ble endret.",
+            "en": "Stored as the date the document last changed."
+          },
+          "x-widget": "text"
+        },
+        "year": {
+          "description": "A date or year column; its first four digits are stored as the number field year",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$",
+          "x-label": {
+            "nb": "År",
+            "en": "Year"
+          },
+          "x-help": {
+            "nb": "En dato- eller årskolonne; de fire første sifrene lagres som år.",
+            "en": "A date or year column; its first four digits are stored as the year."
+          },
+          "x-widget": "text"
+        },
+        "metadata": {
+          "default": [],
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$",
+                    "x-label": {
+                      "nb": "Kolonne",
+                      "en": "Column"
+                    },
+                    "x-widget": "text"
+                  },
+                  "as": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                    "x-label": {
+                      "nb": "Lagres som",
+                      "en": "Stored as"
+                    },
+                    "x-widget": "text"
+                  }
+                },
+                "required": ["column", "as"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "x-label": {
+            "nb": "Felter å filtrere på",
+            "en": "Fields to filter on"
+          },
+          "x-help": {
+            "nb": "Kolonner som lagres på dokumentet, så et søk kan filtreres på dem.",
+            "en": "Columns stored on the document, so a search can be filtered on them."
+          },
+          "x-widget": "list"
+        },
+        "constants": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,62}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "x-label": {
+            "nb": "Faste verdier",
+            "en": "Fixed values"
+          },
+          "x-help": {
+            "nb": "Felt med samme verdi på hvert dokument.",
+            "en": "Fields with the same value on every document."
+          },
+          "x-widget": "map"
+        }
+      },
+      "required": ["id", "title", "text"],
+      "additionalProperties": false,
+      "x-label": {
+        "nb": "Kolonner",
+        "en": "Columns"
+      },
+      "x-help": {
+        "nb": "Hvilke kolonner i filen som blir hva i dokumentet.",
+        "en": "Which columns of the file become what in the document."
+      },
+      "x-right": "manage-datasets"
+    },
+    "filter": {
+      "default": [],
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "column": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$",
+            "x-label": {
+              "nb": "Kolonne",
+              "en": "Column"
+            },
+            "x-widget": "text"
+          },
+          "op": {
+            "type": "string",
+            "enum": ["eq", "neq", "in", "not_in", "is_null", "not_null"],
+            "x-label": {
+              "nb": "Sammenligning",
+              "en": "Comparison"
+            },
+            "x-enumLabels": {
+              "eq": {
+                "nb": "er lik",
+                "en": "equals"
+              },
+              "neq": {
+                "nb": "er ulik",
+                "en": "does not equal"
+              },
+              "in": {
+                "nb": "er en av",
+                "en": "is one of"
+              },
+              "not_in": {
+                "nb": "er ingen av",
+                "en": "is none of"
+              },
+              "is_null": {
+                "nb": "er tom",
+                "en": "is empty"
+              },
+              "not_null": {
+                "nb": "er ikke tom",
+                "en": "is not empty"
+              }
+            },
+            "x-widget": "select"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              }
+            ],
+            "x-label": {
+              "nb": "Verdi",
+              "en": "Value"
+            },
+            "x-widget": "text"
+          }
+        },
+        "required": ["column", "op"],
+        "additionalProperties": false
+      },
+      "x-label": {
+        "nb": "Vilkår",
+        "en": "Conditions"
+      },
+      "x-help": {
+        "nb": "Bare rader som oppfyller hvert vilkår, blir dokumenter.",
+        "en": "Only rows that meet every condition become documents."
+      },
+      "x-widget": "list",
+      "x-right": "manage-datasets"
+    },
+    "maxRows": {
+      "default": 50000,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200000,
+      "x-label": {
+        "nb": "Flest rader",
+        "en": "Most rows"
+      },
+      "x-help": {
+        "nb": "Rader ut over dette leses ikke.",
+        "en": "Rows past this are not read."
+      },
+      "x-widget": "number",
+      "x-right": "manage-datasets"
+    },
+    "lookups": {
+      "default": [],
+      "description": "Fields joined from other Parquet files on a key column, read once per run",
+      "maxItems": 3,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "description": "A .parquet path in the same Hugging Face dataset, read at the same revision",
+            "type": "string",
+            "pattern": "^(?!.*\\.\\.)[A-Za-z0-9_][A-Za-z0-9_./-]*\\.parquet$",
+            "x-label": {
+              "nb": "Fil i samme Hugging Face-datasett",
+              "en": "File in the same Hugging Face dataset"
+            },
+            "x-widget": "text"
+          },
+          "url": {
+            "description": "An https URL of the lookup file, for a source that is not on Hugging Face",
+            "type": "string",
+            "format": "uri",
+            "x-label": {
+              "nb": "Adresse til filen",
+              "en": "Address of the file"
+            },
+            "x-widget": "text"
+          },
+          "upload": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9æøåÆØÅ][A-Za-z0-9æøåÆØÅ._-]{0,199}\\.parquet$",
+                "x-label": {
+                  "nb": "Filnavn",
+                  "en": "File name"
+                },
+                "x-widget": "text"
+              }
+            },
+            "required": ["name"],
+            "additionalProperties": false,
+            "description": "A .parquet file uploaded to the pipeline's own dataset",
+            "x-label": {
+              "nb": "Opplastet fil",
+              "en": "Uploaded file"
+            }
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$",
+            "description": "The column in the lookup file that holds the key",
+            "x-label": {
+              "nb": "Nøkkelkolonne i oppslagsfilen",
+              "en": "Key column in the lookup file"
+            },
+            "x-widget": "text"
+          },
+          "on": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$",
+            "description": "The column in the source whose value is looked up",
+            "x-label": {
+              "nb": "Kolonne i kilden med nøkkelen",
+              "en": "Column in the source with the key"
+            },
+            "x-widget": "text"
+          },
+          "fields": {
+            "minItems": 1,
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "column": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$",
+                      "x-label": {
+                        "nb": "Kolonne",
+                        "en": "Column"
+                      },
+                      "x-widget": "text"
+                    },
+                    "as": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                      "x-label": {
+                        "nb": "Lagres som",
+                        "en": "Stored as"
+                      },
+                      "x-widget": "text"
+                    }
+                  },
+                  "required": ["column", "as"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "Lookup columns stored on each matching document, optionally renamed with as",
+            "x-label": {
+              "nb": "Kolonner som hentes",
+              "en": "Columns taken"
+            },
+            "x-widget": "list"
+          },
+          "maxRows": {
+            "default": 200000,
+            "description": "The run fails if the lookup file has more rows",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "x-label": {
+              "nb": "Flest rader i oppslagsfilen",
+              "en": "Most rows in the lookup file"
+            },
+            "x-widget": "number"
+          },
+          "maxMemoryBytes": {
+            "default": 67108864,
+            "description": "Estimated memory cap for the key map; the run fails above it",
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 268435456,
+            "x-label": {
+              "nb": "Mest minne (byte)",
+              "en": "Most memory (bytes)"
+            },
+            "x-widget": "number"
+          },
+          "maxBytes": {
+            "default": 1073741824,
+            "description": "Disk byte cap for the downloaded lookup file",
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 21474836480,
+            "x-label": {
+              "nb": "Største fil (byte)",
+              "en": "Largest file (bytes)"
+            },
+            "x-widget": "number"
+          }
+        },
+        "required": ["key", "on", "fields"],
+        "additionalProperties": false
+      },
+      "x-label": {
+        "nb": "Oppslag",
+        "en": "Lookups"
+      },
+      "x-help": {
+        "nb": "Felt hentet fra en annen Parquet-fil med samme nøkkel.",
+        "en": "Fields taken from another Parquet file with the same key."
+      },
+      "x-widget": "list",
+      "x-right": "manage-datasets"
+    }
+  },
+  "required": ["fields"],
+  "additionalProperties": false,
+  "x-right": "manage-datasets",
+  "$id": "/schemas/ParquetMapping@v1",
+  "x-label": {
+    "nb": "Kolonner i en Parquet-fil",
+    "en": "Columns of a Parquet file"
+  },
+  "x-apiVersion": "genai/v1"
+}

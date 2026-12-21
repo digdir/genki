@@ -31,11 +31,20 @@ import type {
   PipelineView,
   Schedule,
   SearchScope,
+  SourcePreview,
 } from '../../api/datasets';
 import { reasonProblem, ReasonField } from '../../components/ReasonField';
 import { kudosDocumentTypes } from '../../data/datasets';
 import { useT, type PlainKey } from '../../i18n';
 import { facetLabel } from './Content';
+import { ParquetColumns } from './ParquetSource';
+import {
+  columnProblems,
+  placeOf,
+  shownFields,
+  withShownFields,
+  type ShownFields,
+} from './parquet-model';
 import {
   LicenceCard,
   licenceChange,
@@ -82,6 +91,8 @@ interface SourceForm {
   residency: Residency;
   filters: Record<string, FieldFilter>;
   licence: LicenceForm;
+  /** A Parquet source's mapped columns (issue 1441). */
+  parquet: ShownFields;
 }
 
 const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): SourceForm => {
@@ -95,6 +106,7 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     pace: source?.kind === 'website' && source.pace !== undefined ? String(source.pace) : '',
     types: source?.kind === 'kudos' ? source.types : [],
     fromYear: source?.kind === 'kudos' && source.since ? source.since.slice(0, 4) : defaultFromYear,
+    parquet: shownFields(source?.kind === 'parquet' ? source.mapping : undefined),
     schedule: pipeline?.spec.schedule ?? 'none',
     enabled: pipeline?.spec.enabled !== false,
     searchScope: view.searchScope ?? 'tenant',
@@ -141,11 +153,13 @@ const websiteSourceFrom = (
 };
 
 const sourceFrom = (form: SourceForm, current: PipelineSource): PipelineSource =>
-  current.kind === 'website'
-    ? websiteSourceFrom(form, current)
-    : current.kind === 'kudos'
-      ? kudosSourceFrom(form, current)
-      : current;
+  current.kind === 'parquet'
+    ? { ...current, mapping: withShownFields(current.mapping, form.parquet) }
+    : current.kind === 'website'
+      ? websiteSourceFrom(form, current)
+      : current.kind === 'kudos'
+        ? kudosSourceFrom(form, current)
+        : current;
 
 const frequencies: [Schedule, PlainKey, PlainKey][] = [
   ['daily', 'datasets.scheduleNightly', 'datasets.scheduleNightlyHelp'],
@@ -171,6 +185,14 @@ const filterChoices: [FilterKind | '', PlainKey][] = [
 ];
 
 const filterSample = 50;
+
+/** Where a saved Parquet source reads its table, as one line. */
+const parquetPlaceText = (source: Extract<PipelineSource, { kind: 'parquet' }>) => {
+  const place = placeOf(source);
+  if (place.way === 'upload') return place.upload;
+  if (place.way === 'url') return place.url;
+  return `${place.hfDataset}: ${place.hfFile}`;
+};
 
 /** The pipeline's stored chunking, read only, named from ChunkStrategy@v1 (issue 1276). */
 const ChunkingFact = ({ api, spec }: { api: ApiClient; spec: Record<string, unknown> }) => {
@@ -231,6 +253,32 @@ export const SourceSettings = ({
   const [failure, setFailure] = useState('');
   const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
   const source = pipeline?.spec.source;
+  const parquet = source?.kind === 'parquet' ? source : undefined;
+  const [preview, setPreview] = useState<SourcePreview>();
+  const [asked, setAsked] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [readFailure, setReadFailure] = useState('');
+  // The file's columns and first rows, read through the API as a run reads them (issue 1441).
+  const readColumns = async (withMapping: boolean) => {
+    if (!parquet || reading) return;
+    setReading(true);
+    setReadFailure('');
+    try {
+      const read = await api.datasets.previewSource(
+        tenant,
+        view.id,
+        withMapping
+          ? { ...parquet, mapping: withShownFields(parquet.mapping, form.parquet) }
+          : { ...parquet, mapping: parquet.mapping },
+      );
+      setPreview(read);
+      setAsked(withMapping);
+    } catch (error) {
+      setReadFailure(failureText(tRef.current, error));
+    } finally {
+      setReading(false);
+    }
+  };
   const pausable = onlyPipeline && source !== undefined && source.kind !== 'upload';
   const switchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -287,6 +335,20 @@ export const SourceSettings = ({
     setFailure('');
     const why = reason.trim();
     try {
+      if (parquet && JSON.stringify(form.parquet) !== JSON.stringify(saved.parquet)) {
+        // The API reads the file's footer again, so a column it lacks is named before saving.
+        const checked = await api.datasets.previewSource(tenant, view.id, {
+          ...parquet,
+          mapping: withShownFields(parquet.mapping, form.parquet),
+        });
+        setPreview(checked);
+        if (checked.missing.length) {
+          setFailure(
+            tRef.current('datasets.parquetMissingColumns', { columns: checked.missing.join(', ') }),
+          );
+          return;
+        }
+      }
       const scopeChanged = form.searchScope !== saved.searchScope;
       const residencyChanged = form.residency !== saved.residency;
       const filtersChanged = JSON.stringify(form.filters) !== JSON.stringify(saved.filters);
@@ -462,6 +524,58 @@ export const SourceSettings = ({
               </Select>
             </Field>
           </>
+        ) : null}
+        {parquet ? (
+          <div className="stack">
+            <dl className="source-dl">
+              <div>
+                <dt>{t('datasets.parquetLocation')}</dt>
+                <dd className="wrap">{parquetPlaceText(parquet)}</dd>
+              </div>
+            </dl>
+            {preview ? (
+              <ParquetColumns
+                api={api}
+                preview={preview}
+                shown={form.parquet}
+                onChange={(shown) => {
+                  set({ parquet: shown });
+                  setAsked(false);
+                }}
+                problems={columnProblems(
+                  form.parquet,
+                  preview.columns.map((c) => c.name),
+                  Number.POSITIVE_INFINITY,
+                )}
+                onShowDocuments={() => void readColumns(true)}
+                busy={reading}
+                asked={asked}
+              />
+            ) : ownScope ? (
+              <div className="stack-xs">
+                <div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => void readColumns(false)}
+                    aria-disabled={reading || undefined}
+                  >
+                    {reading
+                      ? t('datasets.parquetReadingColumns')
+                      : t('datasets.parquetReadColumns')}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {readFailure ? (
+              <Alert data-color="danger" data-size="sm" role="alert">
+                <Heading level={3} data-size="2xs">
+                  {t('datasets.parquetCouldNotRead')}
+                </Heading>
+                <Paragraph data-size="sm">{readFailure}</Paragraph>
+              </Alert>
+            ) : null}
+          </div>
         ) : null}
       </section>
       <LicenceCard

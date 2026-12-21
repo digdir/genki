@@ -19,9 +19,9 @@ export const datasetTabPath = (id: string, tab: DetailTab, query = '') =>
 /** The query that opens Innstillinger on the ingestion switch (issue 1436). */
 export const toIngestionSwitch = 'til=innlesing';
 
-export type NewSource = 'web' | 'upload' | 'endpoint' | 'kudos';
+export type NewSource = 'web' | 'upload' | 'endpoint' | 'kudos' | 'parquet';
 
-const newSources: readonly NewSource[] = ['web', 'upload', 'endpoint', 'kudos'];
+const newSources: readonly NewSource[] = ['web', 'upload', 'endpoint', 'kudos', 'parquet'];
 
 export const newSourceOf = (kind: string | null): NewSource =>
   newSources.find((s) => s === kind) ?? 'web';

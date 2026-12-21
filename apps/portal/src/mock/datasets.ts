@@ -10,12 +10,14 @@ import type {
   DatasetChange,
   NewDatasetSpec,
   NewEndpointDataset,
+  ParquetMapping,
   SkippedDocument,
   UploadedFile,
   UploadResult,
 } from '../api/datasets';
 import { isOpen } from '../api/datasets';
 import type { MockHandler } from '../mock';
+import { mockSourcePreview } from './source-preview';
 import {
   exampleExtraDatasets,
   exampleExtraExecutions,
@@ -40,7 +42,7 @@ export interface DatasetsMockOptions {
 
 const day = 86_400_000;
 const maxUploadBytes = 50 * 1024 * 1024;
-const uploadTypes = /\.(pdf|docx|txt|md|html?|xhtml)$/i;
+const uploadTypes = /\.(pdf|docx|txt|md|html?|xhtml|parquet)$/i;
 
 const tomorrow = () => new Date(Date.now() + day).toISOString();
 
@@ -704,7 +706,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     }
 
     const one =
-      /^\/tenants\/([^/]+)\/datasets\/([^/]+)(?:\/(pipelines|uploads)(?:\/([^/]+))?(?:\/(execute|executions)(?:\/([^/]+)\/(cancel|redrive))?)?)?$/.exec(
+      /^\/tenants\/([^/]+)\/datasets\/([^/]+)(?:\/(pipelines|uploads|source-preview)(?:\/([^/]+))?(?:\/(execute|executions)(?:\/([^/]+)\/(cancel|redrive))?)?)?$/.exec(
         path,
       );
     if (!one) return undefined;
@@ -791,6 +793,11 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
       }
       return undefined;
     }
+
+    if (area === 'source-preview' && method === 'POST')
+      return json(
+        mockSourcePreview(request.body<{ source: { mapping?: ParquetMapping } }>().source),
+      );
 
     if (area === 'uploads') {
       const files = uploads.get(dataset.fullId) ?? [];

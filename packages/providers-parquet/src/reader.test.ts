@@ -29,6 +29,15 @@ describe('Parquet reader', () => {
     );
   });
 
+  it("reads the footer's columns with their types and its row count, without reading a row", async () => {
+    const reader = parquetReader();
+    if (!reader.footer) throw new Error('the reader reads no footer');
+    const footer = await reader.footer(fixture);
+    expect(footer.columns.map((c) => c.name)).toEqual(await parquetReader().columns(fixture));
+    expect(footer.columns.find((c) => c.name === 'term')?.type).toBe('STRING');
+    expect(footer.rows).toBe((await collect(parquetReader().rows(fixture, ['id'], 1e9))).length);
+  });
+
   it('reads the asked columns of a ZSTD-compressed file, with nulls as null', async () => {
     const rows = await collect(parquetReader().rows(fixture, ['id', 'term', 'english'], 100));
 

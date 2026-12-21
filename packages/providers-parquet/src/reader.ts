@@ -6,6 +6,7 @@ import {
   parquetSchema,
   snappyUncompress,
   type Compressors,
+  type SchemaElement,
 } from 'hyparquet';
 
 const bufferOf = (bytes: Uint8Array | ParquetFile): ParquetFile => {
@@ -144,11 +145,25 @@ const boundedCompressors = (
     ]),
   );
 
+// A column's type as its footer names it: the logical type, else the converted one, else the physical.
+const typeOf = (element: SchemaElement) =>
+  element.logical_type?.type ?? element.converted_type ?? element.type ?? 'GROUP';
+
 export const parquetReader = (options: ParquetReaderLimits = {}): ParquetReader => {
   const limits = { ...defaultParquetReaderLimits, ...options };
   return {
     columns: async (bytes) =>
       parquetSchema(await metadataOf(bufferOf(bytes))).children.map((c) => c.element.name),
+    footer: async (bytes) => {
+      const metadata = await metadataOf(bufferOf(bytes));
+      return {
+        columns: parquetSchema(metadata).children.map((c) => ({
+          name: c.element.name,
+          type: typeOf(c.element),
+        })),
+        rows: Number(metadata.num_rows),
+      };
+    },
     rows: async function* (bytes, columns, maxRows) {
       const file = bufferOf(bytes);
       const metadata = await metadataOf(file);
