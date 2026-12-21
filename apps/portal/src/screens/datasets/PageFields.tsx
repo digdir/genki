@@ -219,7 +219,7 @@ export const PageFields = ({
       {saved ? <Paragraph data-size="sm">{t('datasets.pageFieldsReach')}</Paragraph> : null}
       {pageFieldKinds.map(list)}
       <div role="group" aria-labelledby={`${id}-try-h`} className="stack-sm">
-        <Heading level={3} data-size="2xs" id={`${id}-try-h`}>
+        <Heading level={3} data-size="2xs" id={`${id}-try-h`} className="card-title">
           {t('datasets.pageTryHeading')}
         </Heading>
         {uploads ? (
