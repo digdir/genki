@@ -126,7 +126,7 @@ datasets:
     licence:
       status: licensed
       url: https://data.norge.no/nlod/no/2.0
-      note: Stortingets vilkår sier NLOD uten versjon; versjonen er spurt om skriftlig.
+      note: Stortingets vilkår lenker til NLOD på data.norge.no, der den fullstendige lisensteksten er NLOD 2.0.
       credit:
         text:
           nb: 'Kilde: Stortinget, data.stortinget.no. Lisens: Norsk lisens for offentlige data (NLOD) 2.0.'

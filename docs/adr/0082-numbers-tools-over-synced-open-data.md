@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-12-06 (built for the state accounts, `state-accounts@1`, and for Stortinget's cases and written questions, `stortinget@1`). Proposed 2026-12-03. Amended 2026-12-05: rule 4's source, period and credit are also the call's source in «Kilder», a lookup the answer cites as a tool source (issue 758, ADR 0084). Amended 2026-12-08: the innstillinger and the answered written questions are files in the dataset `digdir/stortinget`, through one Stortinget client the sync shares, and the sync runs at 02:10 (issue 1322). Amended 2026-12-09: innstilling ids are kept in lowercase (issue 1322). Amended 2026-12-10: `stortinget@1` gives a lookup too, linked to the case or question on stortinget.no.
 
-Left: the net-budgeted agencies' files (`statsregnskapet_SRS_aar_*`) and Doffin, which can follow the pattern later. DFØ's and Stortinget's written answers on the licence (below). The check of the Stortinget dataset's search on genki-test (issue 1322).
+Left: the net-budgeted agencies' files (`statsregnskapet_SRS_aar_*`) and Doffin, which can follow the pattern later. DFØ's written answer on the licence (below).
 
 ## Context
 
@@ -100,7 +100,7 @@ The same pattern, with a store shaped by the source:
   - Each document has the fields `type` (`innstilling` or `question`), `session`, `committee` and `case_id` (from the cases in this copy that link the innstilling), `publication` (the innstilling's id, in lowercase: the lists of 2012-2013 to 2015-2016 write some ids as `Inns-…`, and read on 9 December 2026 Stortinget served the same text for both spellings, and www.stortinget.no the same page for `Inns-201516-002` and `inns-201516-002`), `minister` (the minister a question was put to), `date`, `title`, `source` and `licence`. An innstilling links to its page on www.stortinget.no, a question to its `qnid` page.
   - Complete or nothing: a session list that fails, comes in another layout, holds fewer than 90 % of the innstillinger this copy's cases link from that session, or is empty for a closed session fails the run, which changes and deletes nothing. While this copy lacks a session, the run deletes nothing. A document that leaves the listing is deleted after two complete runs (ADR 0042). A publication Stortinget answers with HTTP 404 and its error document is skipped as unreachable. An id the index job could not read is left out of the listing: in the lists read on 9 December 2026 only `inns-201617-098l (2)`, which Stortinget serves no text for.
   - Every file, and the dataset's description, carries Stortinget as source and the NLOD 2.0 credit.
-- **The licence.** Stortinget's terms (https://data.stortinget.no/om-datatjenesten/bruksvilkar/) say NLOD and that Stortinget is to be named as the source, without a version. Stortinget's entry on data.norge.no says NLOD 2.0 (https://data.norge.no/datasets/abd2fb04-6da7-3fa4-9d37-2b1468d72653). The tool credits Stortinget under NLOD 2.0. Stortinget is asked in writing to confirm the version; the answer is written here when it comes.
+- **The licence.** Stortinget's terms (https://data.stortinget.no/om-datatjenesten/bruksvilkar/) say NLOD and that Stortinget is to be named as the source. Their NLOD link leads to data.norge.no's summary, whose full licence text is NLOD 2.0 (https://data.norge.no/nlod/no/2.0), and Stortinget's entry on data.norge.no says NLOD 2.0 too (https://data.norge.no/datasets/abd2fb04-6da7-3fa4-9d37-2b1468d72653). The tool credits Stortinget under NLOD 2.0.
 
 ## Why
 
