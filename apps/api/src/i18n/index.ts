@@ -74,8 +74,16 @@ export const translate = (key: ApiKey, params?: Record<string, unknown>) =>
 const toEnglish = createRetranslator(nb, { en }, 'en');
 const toBokmal = createRetranslator(en, { nb }, 'nb');
 
-export const translateMessage = (text: string, locale: Locale) =>
-  (locale === 'en' ? toEnglish(text) : toBokmal(text)) ?? text;
+/** A source's refusal wraps the source's own message, so both are translated. */
+export const translateMessage = (text: string, locale: Locale): string => {
+  const { sourceRefused } = (locale === 'en' ? nb : en).knowledgeErrors;
+  const lead = sourceRefused.replace('{message}', '');
+  if (text.startsWith(lead))
+    return translators[locale]('knowledgeErrors.sourceRefused', {
+      message: translateMessage(text.slice(lead.length), locale),
+    });
+  return (locale === 'en' ? toEnglish(text) : toBokmal(text)) ?? text;
+};
 
 interface ErrorBody {
   title?: unknown;

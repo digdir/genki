@@ -386,6 +386,25 @@ export const knowledgeErrors = defineNamespace({
     'dokumentsamlingen {dataset} byttes til en annen søkemotor ({engineSwitch}); innlesingene kjører igjen når byttet er klart, tatt i bruk eller avsluttet',
   generationNotBuilt:
     'generasjonen {generation} ble ikke bygget: byggejobben sluttet uten å koble den til; prøv byttet på nytt',
+  ingestionLocked: 'miljøet er låst: bare klienter fra konfigurasjonen kan kjøre innlesing her',
+  deleteHold: 'dokumentsamlingen {dataset} blir slettet; innlesingene kjører ikke',
+  staleRun: 'plattformen startet på nytt mens kjøringen pågikk',
+  sourceRefused:
+    'kilden avviste innlesingen, og å sende kjøringen tilbake gir samme svar: {message}',
+  listingFailed:
+    'kilden kunne ikke listes, heller ikke etter nye forsøk; send kjøringen tilbake når kilden svarer',
+  hostBlocked:
+    'nettstedet avviste mange forespørsler på rad (HTTP 403 eller 429), så kjøringen stoppet og beholder dokumentene den skulle erstatte; kjør den igjen når nettstedet slipper genki inn',
+  failureBudget:
+    '{failed} dokumenter feilet, og det er så mange som innlesingen tåler; kjøringen stoppet og beholder dokumentene den skulle erstatte',
+  runNotAdmitted:
+    'kjøringen ble ikke sluppet inn, så jobbene dens henter, konverterer og vektoriserer ingenting',
+  admissionRanOut:
+    'kjøringen ble sluppet inn for mer enn {admissionHours} timer siden, og i et låst miljø henter, konverterer og vektoriserer jobbene dens da ingenting; start den på nytt',
+  queuedRunExpired:
+    'kjøringen ventet mer enn {admissionHours} timer etter at den ble sluppet inn, og i et låst miljø feiler den da uten å starte; start den på nytt',
+  cellarRefused:
+    'CELLAR avviste spørringen {query} fra posisjon {offset}, HTTP {status}: {message}',
   nothingSearchable:
     'innlesingen skrev ingenting som er søkbart: alle dokumentene den leste ble hoppet over eller feilet',
 });

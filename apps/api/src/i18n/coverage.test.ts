@@ -74,6 +74,18 @@ const scanSource = (file: string, source: string): Found[] => {
   return found;
 };
 
+/** The text of each `…Message` constant, or of the function that builds it. */
+const messageConstants = (file: string, source: string): string[] => {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  return sf.statements.filter(ts.isVariableStatement).flatMap((statement) =>
+    statement.declarationList.declarations.flatMap((d) => {
+      if (!d.initializer || !d.name.getText(sf).endsWith('Message')) return [];
+      const body = ts.isArrowFunction(d.initializer) ? d.initializer.body : d.initializer;
+      return literal(body, sf) ?? [];
+    }),
+  );
+};
+
 const scanDirectory = (root: string): Found[] => {
   const out: Found[] = [];
   const walk = (dir: string) => {
@@ -111,6 +123,19 @@ describe('API message coverage', () => {
       .filter((f) => !known.has(shape(f.text)))
       .map((f) => `${relative(root, f.file)}:${f.line} ${JSON.stringify(f.text)}`);
     expect(missing).toEqual([]);
+  });
+
+  it('every run error the platform and the worker write has a catalogue entry in both languages', () => {
+    const files = [
+      '../ingestion.ts',
+      ...['reconciler', 'knowledge-jobs', 'heavy-work'].map((f) => `../../../worker/src/${f}.ts`),
+    ];
+    const written = files.flatMap((file) =>
+      messageConstants(file, readFileSync(new URL(file, import.meta.url), 'utf8')),
+    );
+    expect(written.length).toBeGreaterThan(8);
+    const [inEnglish, inBokmal] = [shapes(en), shapes(nb)];
+    expect(written.filter((m) => !inEnglish.has(shape(m)) && !inBokmal.has(shape(m)))).toEqual([]);
   });
 
   it('finds problem titles, error messages and helper messages but not field paths', () => {

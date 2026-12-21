@@ -117,6 +117,17 @@ describe('API languages', () => {
     );
   });
 
+  it('shows a refused listing and the refusal inside it in the same language, both ways', () => {
+    // The worker's sourceRefusedMessage around a source's own message, word for word.
+    const english =
+      'the source refused the listing, and sending the run back gets the same answer: JSONL line 2 is not valid JSON';
+    const bokmal =
+      'kilden avviste innlesingen, og å sende kjøringen tilbake gir samme svar: JSONL-linje 2 er ikke gyldig JSON';
+    expect(translateMessage(english, 'nb')).toBe(bokmal);
+    expect(translateMessage(bokmal, 'en')).toBe(english);
+    expect(translateMessage(english, 'en')).toBe(english);
+  });
+
   it('shows every refusal of a demo scene or page in bokmål on bokmål screens', () => {
     for (const scene of [
       {},
