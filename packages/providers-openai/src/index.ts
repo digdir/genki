@@ -31,6 +31,7 @@ import {
 } from '@genai/port-model';
 import { z } from 'zod';
 import { decisionsBody, decisionsPath, decisionsResult } from './decisions.js';
+import { unknownFields, type KnownFields } from './unknown-fields.js';
 import {
   responsesContinuation,
   responsesParams,
@@ -200,6 +201,71 @@ const toModelError = (error: unknown, signal: AbortSignal): ModelError => {
   return new ModelError('unavailable', error instanceof Error ? error.message : String(error));
 };
 
+const usageFields: KnownFields = {
+  prompt_tokens: true,
+  completion_tokens: true,
+  total_tokens: true,
+  prompt_tokens_details: true,
+  completion_tokens_details: true,
+};
+
+const toolCallFields: KnownFields = {
+  index: true,
+  id: true,
+  type: true,
+  function: { name: true, arguments: true },
+};
+
+const envelopeFields = {
+  id: true,
+  object: true,
+  created: true,
+  model: true,
+  system_fingerprint: true,
+  service_tier: true,
+  usage: usageFields,
+} as const;
+
+/** A chat completion's documented fields; the others are counted as dropped, as a descriptor counts them. */
+const completionFields: KnownFields = {
+  ...envelopeFields,
+  choices: [
+    {
+      index: true,
+      message: {
+        role: true,
+        content: true,
+        refusal: true,
+        tool_calls: [toolCallFields],
+        annotations: true,
+        audio: true,
+        function_call: true,
+      },
+      finish_reason: true,
+      logprobs: true,
+    },
+  ],
+};
+
+const chunkFields: KnownFields = {
+  ...envelopeFields,
+  obfuscation: true,
+  choices: [
+    {
+      index: true,
+      delta: {
+        role: true,
+        content: true,
+        refusal: true,
+        tool_calls: [toolCallFields],
+        function_call: true,
+      },
+      finish_reason: true,
+      logprobs: true,
+    },
+  ],
+};
+
 const openAiHeaders = { accept: 'application/json', 'content-type': 'application/json' };
 
 export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
@@ -325,6 +391,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             };
           const response = result.response;
           const choice = response.choices[0];
+          const left = unknownFields(response, completionFields);
           return {
             content: choice?.message.content ?? '',
             toolCalls: (choice?.message.tool_calls ?? []).flatMap((c) =>
@@ -341,6 +408,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             },
             servedModel: response.model,
             ...(dropped.length ? { droppedParameters: dropped } : {}),
+            ...(left ? { dropped: left } : {}),
           };
         } catch (error) {
           throw toModelError(error, signal);
@@ -365,6 +433,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
         let usage: ChatResult['usage'] = { inputTokens: 0, outputTokens: 0, requests: 1 };
         const calls = new Map<number, ToolCall>();
         const dropped: TunableParameter[] = [];
+        let left = 0;
         try {
           const opened = await create(model, request, async (api, omit, tokenParam) => {
             if (api === 'responses')
@@ -413,6 +482,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             return;
           }
           for await (const chunk of opened.response.stream) {
+            left += unknownFields(chunk, chunkFields);
             served = chunk.model || served;
             if (chunk.usage) {
               usage = {
@@ -451,6 +521,7 @@ export const openAiChat: ModelAdapter<Partial<ModelOptions>> = {
             usage,
             servedModel: served,
             ...(dropped.length ? { droppedParameters: dropped } : {}),
+            ...(left ? { dropped: left } : {}),
           },
         };
       },

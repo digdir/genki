@@ -235,9 +235,21 @@ export class EmbeddingRouter implements PortProvider<EmbeddingPort> {
           this.options.priceOf?.(model.id),
         ),
     };
+    const checked = (texts: string[]) => (result: EmbedResult) => {
+      if (result.vectors.length !== texts.length)
+        throw new EmbeddingError(
+          'invalid_response',
+          `embedder ${model.id} returned ${result.vectors.length} vectors for ${texts.length} texts`,
+        );
+      const wrong = result.vectors.findIndex((v) => v.length !== model.dimensions);
+      if (wrong >= 0)
+        throw new EmbeddingError(
+          'invalid_response',
+          `embedder ${model.id} returned a vector of ${result.vectors[wrong]?.length} dimensions, expected ${model.dimensions}`,
+        );
+    };
 
     const send = async (texts: string[], dropped: (n: number) => void): Promise<EmbedResult> => {
-      let result: EmbedResult;
       try {
         if (described) {
           const answer = await describedSend<EmbedResult>(
@@ -251,15 +263,19 @@ export class EmbeddingRouter implements PortProvider<EmbeddingPort> {
             },
           );
           dropped(answer.dropped);
-          result = answer.result;
-        } else if (connection)
-          result = await connection.embed(
+          return answer.result;
+        }
+        if (connection) {
+          const { dropped: left, ...result } = await connection.embed(
             config,
             texts,
             ctx.signal,
             request.retries === undefined ? {} : { maxRetries: request.retries },
           );
-        else throw new EmbeddingError('unavailable', `${model.api} has no implementation`);
+          dropped(left ?? 0);
+          return result;
+        }
+        throw new EmbeddingError('unavailable', `${model.api} has no implementation`);
       } catch (error) {
         if (error instanceof EmbeddingError) throw error;
         if (ctx.signal.aborted) throw new EmbeddingError('cancelled', 'the request was cancelled');
@@ -268,26 +284,19 @@ export class EmbeddingRouter implements PortProvider<EmbeddingPort> {
           error instanceof Error ? error.message : String(error),
         );
       }
-      if (result.vectors.length !== texts.length)
-        throw new EmbeddingError(
-          'invalid_response',
-          `embedder ${model.id} returned ${result.vectors.length} vectors for ${texts.length} texts`,
-        );
-      const wrong = result.vectors.findIndex((v) => v.length !== model.dimensions);
-      if (wrong >= 0)
-        throw new EmbeddingError(
-          'invalid_response',
-          `embedder ${model.id} returned a vector of ${result.vectors[wrong]?.length} dimensions, expected ${model.dimensions}`,
-        );
-      return result;
     };
     const call = (texts: string[]) => {
       let dropped = 0;
       const gated = described ? { ...target, descriptor: described.descriptor.id } : target;
-      return this.#gate.call(ctx, gated, { ...payload, dropped: () => dropped }, texts, (sent) =>
-        send(sent, (n) => {
-          dropped = n;
-        }),
+      return this.#gate.call(
+        ctx,
+        gated,
+        { ...payload, dropped: () => dropped, check: checked(texts) },
+        texts,
+        (sent) =>
+          send(sent, (n) => {
+            dropped = n;
+          }),
       );
     };
 

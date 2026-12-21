@@ -162,6 +162,8 @@ export interface GatePayload<Res> {
   provenance?(result: Res): ResourceProvenance | undefined;
   /** Fields the adapter dropped from the provider's answer before it reached the port. */
   dropped?(result: Res): number | undefined;
+  /** Throws when the answer is unusable; runs after its usage is metered, since the provider billed it. */
+  check?(result: Res): void;
 }
 
 export type GateChunk<Res> = { kind: 'delta'; text: string } | { kind: 'done'; result: Res };
@@ -608,6 +610,12 @@ export const createGate = (options: GateOptions = {}): Gate => {
         const end = payload.end?.(answer.result);
         await ctx.meter(usage, target.model, end);
         await outside(ctx)?.meter(ctx, usage, target.model, end);
+      }
+      try {
+        payload.check?.(answer.result);
+      } catch (error) {
+        outcome = 'failed';
+        throw error;
       }
       if (refused) {
         const message = `the answer was refused: ${refused}`;

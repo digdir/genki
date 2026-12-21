@@ -372,6 +372,7 @@ export const chatShape = (continuations: readonly Shape[] = []): OperationShape 
       servedModel: plain(),
       ...continuation,
       droppedParameters: optional(array(oneOf('temperature', 'reasoning', 'maxTokens'))),
+      dropped: optional(number({ integer: true, min: 0 })),
     }),
   };
 };

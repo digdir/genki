@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { envSecrets } from '@genai/kernel';
+import { envSecrets, type GateRecord } from '@genai/kernel';
 import { ModelRouter, type ModelPort } from '@genai/port-model';
 import { fakeHttp, testContext, type FakeReply, type FakeServer } from '@genai/port-model/testing';
 import { azureDeployments, openAiChat, openAiModels } from './index.js';
@@ -474,6 +474,71 @@ describe('openai-chat adapter', () => {
       },
     });
     expect(seen[0]?.body).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+  });
+
+  it('a chat completion counts the fields of the answer it leaves out, as a described call does', async () => {
+    const answer = completion('Hei');
+    const { url } = await fake(() => ({
+      status: 200,
+      json: {
+        ...answer,
+        prompt_filter_results: [],
+        choices: answer.choices.map((c) => ({ ...c, content_filter_results: {} })),
+      },
+    }));
+    const audit: GateRecord[] = [];
+    const { ctx } = testContext();
+
+    await open(router(url), undefined, {
+      ...ctx,
+      audit: async (record) => void audit.push(record),
+    }).chat(user('hei'));
+
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 2 }]);
+  });
+
+  it('a streamed chat completion counts the fields its chunks leave out', async () => {
+    const chunk = (delta: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+      data: {
+        id: 'c1',
+        object: 'chat.completion.chunk',
+        created: 0,
+        model: 'gpt-4o-2024-11-20',
+        choices: [{ index: 0, delta, finish_reason: null }],
+        ...extra,
+      },
+    });
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        chunk({ content: 'Hei' }, { prompt_filter_results: [] }),
+        chunk({ content: '!' }),
+        { data: '[DONE]' },
+      ],
+    }));
+    const audit: GateRecord[] = [];
+    const { ctx } = testContext();
+
+    const port = open(router(url), undefined, {
+      ...ctx,
+      audit: async (record) => void audit.push(record),
+    });
+    for await (const c of port.chatStream(user('x'))) void c;
+
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 1 }]);
+  });
+
+  it('a documented chat completion leaves out no fields', async () => {
+    const { url } = await fake(() => ({ status: 200, json: completion('Hei') }));
+    const audit: GateRecord[] = [];
+    const { ctx } = testContext();
+
+    await open(router(url), undefined, {
+      ...ctx,
+      audit: async (record) => void audit.push(record),
+    }).chat(user('hei'));
+
+    expect(audit[0]).not.toHaveProperty('dropped');
   });
 
   it('retries a rate-limited request, and reports a persistent limit as rate_limited', async () => {

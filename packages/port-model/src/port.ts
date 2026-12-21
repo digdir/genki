@@ -65,6 +65,8 @@ export interface ChatResult {
   servedModel: string;
   continuation?: unknown;
   droppedParameters?: TunableParameter[];
+  /** Fields of the provider's answer the adapter left out; the gate records the count. */
+  dropped?: number;
 }
 
 export type ChatChunk = { kind: 'delta'; text: string } | { kind: 'done'; result: ChatResult };

@@ -731,3 +731,47 @@ describe('the gate outside a run', () => {
     expect(arrived).toEqual(['123456789', null]);
   });
 });
+
+describe('usage the provider billed for', () => {
+  const wrongDimensions = () => {
+    throw new Error('the answer has the wrong dimensions');
+  };
+  const failsCheck: GatePayload<Answer> = { ...laneEmbed, check: wrongDimensions };
+
+  it('a call whose answer fails its check after the provider billed still meters its usage', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        failsCheck,
+        ['hei'],
+        async () => ({ vectors: [[0.1]] }),
+      ),
+    ).rejects.toThrow('the answer has the wrong dimensions');
+    expect(metered).toEqual([{ inputTokens: 2, requests: 1 }]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 2, requests: 1 } }]);
+  });
+
+  it('a stream whose answer fails its check after the provider billed still meters its usage', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    const chunks = createGate().stream(
+      contextFor({}, metered, audit),
+      targetFor({}, 'model', 'chat', 'admitted'),
+      { ...laneChat, check: wrongDimensions },
+      { messages: ['hei'] },
+      async function* () {
+        yield { kind: 'done' as const, result: { content: 'svar' } };
+      },
+    );
+    await expect(
+      (async () => {
+        for await (const _chunk of chunks) void _chunk;
+      })(),
+    ).rejects.toThrow('the answer has the wrong dimensions');
+    expect(metered).toEqual([{ inputTokens: 2, requests: 1 }]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 2, requests: 1 } }]);
+  });
+});

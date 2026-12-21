@@ -19,6 +19,7 @@ import { searchHybrid, textSearchMs, type SearchOne } from './hybrid.js';
 import { knowledgeWriterOf } from './knowledge-writer.js';
 import { knowledgeReads } from './knowledge-reads.js';
 import { migrateKnowledgeServer, syncFilterIndexes } from './partitions.js';
+import { embedEachOnce } from './query-vectors.js';
 
 const profile = z
   .strictObject({
@@ -156,7 +157,8 @@ export const pgvectorEngine = (options: PgvectorEngineOptions = {}): PgvectorEng
 
   const queryVectors = async (dataset: Dataset, queries: string[]) => {
     if (queries.length === 0 || !options.embedder) return [];
-    const vectors = await options.embedder(dataset).embed(queries);
+    const embedder = options.embedder(dataset);
+    const vectors = await embedEachOnce(queries, (texts) => embedder.embed(texts));
     const dims = dataset.embedding?.dimensions;
     if (vectors.length !== queries.length || vectors.some((v) => v.length !== dims))
       throw new Error(

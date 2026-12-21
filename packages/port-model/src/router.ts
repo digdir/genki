@@ -1212,6 +1212,8 @@ export class ModelRouter implements PortProvider<ModelPort> {
     const observe = (result: ChatResult): ChatResult => {
       const { droppedParameters, ...rest } = result;
       if (droppedParameters?.length) void this.#observe(model.id, droppedParameters);
+      // The gate has recorded the count; the caller gets the answer alone.
+      delete rest.dropped;
       return rest;
     };
     const bounded = (input: ChatRequest): ChatRequest => {

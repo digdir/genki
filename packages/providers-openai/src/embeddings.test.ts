@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SecretResolver } from '@genai/kernel';
+import type { GateRecord, SecretResolver } from '@genai/kernel';
 import { EmbeddingRouter } from '@genai/port-embedding';
 import { testContext } from '@genai/port-embedding/testing';
 import { fakeHttp, type FakeReply, type FakeServer } from '@genai/port-model/testing';
@@ -206,5 +206,39 @@ describe('the openai/embeddings@1 adapter', () => {
     await expect(router(url).open(ref, testContext().ctx).embed(['a'])).rejects.toMatchObject({
       code: 'invalid_response',
     });
+  });
+
+  it('counts the fields of the answer it leaves out, as the openai/embeddings@1 descriptor does', async () => {
+    const { url } = await fake((body) => {
+      const answer = embeddings(body);
+      return {
+        status: 200,
+        json: {
+          ...answer,
+          data: answer.data.map((item, i) => (i === 0 ? { ...item, norm: 1 } : item)),
+          service_tier: 'default',
+        },
+      };
+    });
+    const audit: GateRecord[] = [];
+    const { ctx } = testContext();
+
+    await router(url)
+      .open(ref, { ...ctx, audit: async (record) => void audit.push(record) })
+      .embed(['skatt', 'barnehage']);
+
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 2 }]);
+  });
+
+  it('counts no fields left out of a documented answer', async () => {
+    const { url } = await fake((body) => ({ status: 200, json: embeddings(body) }));
+    const audit: GateRecord[] = [];
+    const { ctx } = testContext();
+
+    await router(url)
+      .open(ref, { ...ctx, audit: async (record) => void audit.push(record) })
+      .embed(['skatt']);
+
+    expect(audit[0]).not.toHaveProperty('dropped');
   });
 });
