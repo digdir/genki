@@ -807,7 +807,9 @@ const setupArgs = z.strictObject({
     .string()
     .min(1)
     .optional()
-    .describe('Run on this model instead of the service model, e.g. local/echo to test for free'),
+    .describe(
+      'Run on this model instead of the service model. local/echo is free but answers in a local setup only; on a deployed genki pick one of list_models, which gives each price',
+    ),
 });
 
 type SetupArgs = z.infer<typeof setupArgs>;
