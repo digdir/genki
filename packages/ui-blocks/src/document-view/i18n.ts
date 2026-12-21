@@ -60,6 +60,9 @@ export const nbDocumentView = defineNamespace({
   openFile: 'Åpne dokumentet (PDF)',
   fileNone: 'Hele dokumentet kan ikke vises her.',
   fileFailed: 'Fikk ikke vist hele dokumentet.',
+  // On the excerpt the reader came to, so the mark is said in words, not by colour alone.
+  selected: 'Valgt utdrag',
+  selectedCited: 'Valgt utdrag. Ordene svaret viser til, er markert.',
 });
 
 export const enDocumentView = {
@@ -116,6 +119,8 @@ export const enDocumentView = {
   openFile: 'Open the document (PDF)',
   fileNone: 'The whole document cannot be shown here.',
   fileFailed: 'The whole document could not be shown.',
+  selected: 'Selected excerpt',
+  selectedCited: 'Selected excerpt. The words the answer points to are marked.',
 } satisfies Translation<typeof nbDocumentView>;
 
 /** The document view's own catalogue, with the Sources words it shares, out of the shared one. */
