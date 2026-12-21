@@ -372,7 +372,7 @@ textarea.v3-setup-instr-big {
   max-block-size: none;
 }
 
-@media (max-width: 720px) {
+@container v3-main (max-width: 480px) {
   .v3-setup-row {
     grid-template-columns: 32px minmax(0, 1fr) auto;
   }
@@ -389,7 +389,9 @@ textarea.v3-setup-instr-big {
     grid-column: 2 / -1;
     grid-row: 2;
   }
+}
 
+@media (max-width: 720px) {
   .v3-setup-big-body {
     grid-template-columns: minmax(0, 1fr);
   }
