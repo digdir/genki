@@ -401,6 +401,8 @@ export const ExcerptTool = ({
             <Markdown
               text={shownText}
               links={false}
+              // A wide table scrolls sideways in its own box, so the panel does not.
+              tableName={() => t('sources.lookupTable', { title: shown.name })}
               className="uib-markdown uib-sources-ex-quote"
               highlight={highlight}
             />

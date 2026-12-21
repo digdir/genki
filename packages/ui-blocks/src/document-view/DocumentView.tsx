@@ -656,12 +656,7 @@ export const DocumentView = ({
                           <Markdown
                             text={text}
                             links={false}
-                            {...(isLookup
-                              ? {
-                                  tableName: () =>
-                                    t('sources.lookupTable', { title: documentTitle }),
-                                }
-                              : {})}
+                            tableName={() => t('sources.lookupTable', { title: documentTitle })}
                             className="uib-markdown uib-document-view-quote"
                           />
                         ) : (

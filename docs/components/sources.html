@@ -1291,8 +1291,22 @@
               </li>
               <li>
                 Kudos excerpts are Marker's Markdown from PDFs. The block drops page markers, rules
-                and running heads, and draws tables, links and tags as text; a scan checks what a
-                reader sees for leftovers.
+                and running heads, and draws links and tags as text; a scan checks what a reader
+                sees for leftovers.
+              </li>
+              <li>
+                Tables in those excerpts, such as a pay table of five columns of figures, were
+                flattened to lines of «a · b» and their headings and lists to plain lines (#1732).
+                They are now drawn as Markdown: a table in a box named «Tabell fra {title}» that
+                scrolls sideways when the excerpt is open, in the panel's card, in an excerpt shown
+                whole and in Dokumentvisning; a heading as a bold line, not a heading element, so a
+                quote adds nothing to the page's outline; «-», «*» and «+» items as a bulleted list
+                and «1.» items as a numbered list that starts at the chunk's number. A «1)» line
+                stays text, since Kudos writes footnotes that way, and so does a four-digit year.
+                Rows the chunk cut from their header get a header of empty cells that is not drawn,
+                rows of unequal length are padded to the widest, a delimiter row in the middle goes,
+                and a column empty in every row, such as a table of contents' page column, is left
+                out.
               </li>
               <li>
                 Compact rows and the info control with document and chunk ids come from the
@@ -1349,6 +1363,11 @@
                 footnote names the document, not that excerpt?
               </li>
               <li>Should less relevant sources be hidden by default?</li>
+              <li>
+                A closed excerpt that starts with a table shows the table's first rows under its
+                two-line preview. Should a closed preview show the table at all, or only the words
+                around it (#1732)?
+              </li>
               <li>
                 Every card now writes its page «(side 2)». The reference list, the document view and
                 «Kopier» (the copied answer's «Årsrapport, s. 2») still write «s. 2»: should they

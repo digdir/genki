@@ -29,3 +29,15 @@ describe('the bar over one excerpt («Alle utdrag», «1 av 35»)', () => {
     );
   });
 });
+
+describe('a table in an excerpt', () => {
+  const markdown = readFileSync(`${import.meta.dirname}/../markdown/markdown.css`, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+
+  it('hides the empty header row a table cut from its header is given', () => {
+    const at = markdown.indexOf('.uib-markdown-table thead:not(:has(th)) {');
+    expect(at).toBeGreaterThan(-1);
+    expect(markdown.slice(at, markdown.indexOf('}', at))).toContain('display: none;');
+  });
+});

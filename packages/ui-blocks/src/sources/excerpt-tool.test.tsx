@@ -177,6 +177,22 @@ describe('the excerpts in Kilder (dev-kilder-hoyre-h1b)', () => {
     expect(screen.getByText(/594,2 mill\. kroner/)).toBeTruthy();
   });
 
+  it('puts the table of an excerpt shown whole in a named box that scrolls sideways', () => {
+    const table: SourceDocument = {
+      ...r2021,
+      excerpts: [
+        {
+          chunkId: 'kudos::2021-1',
+          text: '| Lønn | 640 120 | 671 004 |\n| Sum | 802 380 | 841 495 |',
+        },
+      ],
+    };
+    render(<Host start={0} sources={[table]} citations={cite('kudos::2021-1')} />);
+    const box = screen.getByRole('group', { name: 'Tabell fra Årsrapport Nkom 2021' });
+    expect(box.classList.contains('uib-markdown-table-scroll')).toBe(true);
+    expect(within(box).getByRole('cell', { name: '841\u00a0495' })).toBeTruthy();
+  });
+
   it('offers no «Meld fra om feil kilde» and no line of where the excerpt is used, in an excerpt shown whole', () => {
     render(<Host start={0} />);
     expect(screen.queryByText(/Meld fra/)).toBeNull();
