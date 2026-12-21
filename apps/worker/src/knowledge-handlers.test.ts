@@ -191,6 +191,8 @@ const scenario = async (
     inexact?: { now: boolean };
     /** Called as the listing gives each document. */
     onListed?: () => Promise<void>;
+    /** While it holds, the worker is still starting: its catalog is not read yet (issue 583). */
+    starting?: { now: boolean };
   } = {},
 ) => {
   datasets += 1;
@@ -313,6 +315,7 @@ const scenario = async (
       } as unknown as EmbeddingPort;
     },
     ...(extra.bound ? { bound: extra.bound } : {}),
+    ...(extra.starting ? { starting: () => extra.starting?.now === true } : {}),
     ...(extra.deleted
       ? { deletedFromCatalog: async () => (extra.deleted as () => boolean)() }
       : {}),
@@ -1046,6 +1049,42 @@ describe('knowledge.ingest and knowledge.index', () => {
     });
     expect((await docsIn(target)).map((d) => d.title)).toEqual(['B']);
     expect(switched.sent.slice(before).every((d) => d.generation === target)).toBe(true);
+  }, 60_000);
+});
+
+describe('a worker still starting', () => {
+  it('a knowledge job taken while the worker is still starting is tried again, not dead-lettered', async () => {
+    const starting = { now: false };
+    const now = new Date('2026-11-15T06:57:32Z');
+    const s = await scenario({}, undefined, {
+      starting,
+      heavy: { threshold: 100_000, window: '01:00-06:00', now },
+    });
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    const run = await startRun(s.dataset.id);
+    await handler(
+      s.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    const data = s.sent[0] as Record<string, string>;
+    starting.now = true;
+    for (const queue of [knowledgeIndexQueue, knowledgeFillQueue]) {
+      const work = [...s.work.knowledge, ...s.work.heavy];
+      await expect(handler(work, queue.name)(job(queue.name, data))).resolves.toBeUndefined();
+    }
+    expect(s.sentAgain).toEqual(
+      [knowledgeIndexQueue, knowledgeFillQueue].map((queue) => ({
+        queue: queue.name,
+        data,
+        startAfter: new Date(now.getTime() + 30_000),
+      })),
+    );
+    expect(await docsIn(s.generation)).toHaveLength(0);
+    expect(await reportOf(run)).toMatchObject({ failed: [] });
+
+    starting.now = false;
+    await handler(s.work.knowledge, knowledgeIndexQueue.name)(job(knowledgeIndexQueue.name, data));
+    expect(await docsIn(s.generation)).toHaveLength(1);
   }, 60_000);
 });
 

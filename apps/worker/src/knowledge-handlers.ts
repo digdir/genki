@@ -93,6 +93,7 @@ import type { EmbeddingOpenOptions, EmbeddingPort } from '@genai/port-embedding'
 import type { RunProgress } from './run-progress.js';
 import { rederiveWork, type RederiveDeps } from './conversion-rederive.js';
 import { seedWork } from './conversion-seed.js';
+import { handBackDelayMs } from './ingest-hand-back.js';
 import { nativeOutputEntry, type NativeOutputStore } from '@genai/port-blob';
 import type { PortContext } from '@genai/kernel';
 import type { DatasetConfig } from '@genai/port-knowledge';
@@ -170,6 +171,8 @@ export interface KnowledgeHandlerDeps {
   };
   /** The pipeline's spec at the version the run was started with. */
   pipeline(run: IngestionExecution): Promise<unknown>;
+  /** Whether the worker is still starting: its catalog is not read yet (issue 583). */
+  starting?(): boolean;
   /** The dataset as the catalog names it now, with its active generation. */
   dataset(id: string, signal: AbortSignal): DatasetConfig | undefined;
   /**
@@ -828,6 +831,19 @@ export const knowledgeWork = (
         deps.bound?.();
         if (await cancelled()) return;
         const now = deps.heavy.now?.() ?? new Date();
+        // A worker still starting gives way, keeping its retries (issue 583).
+        if (deps.starting?.()) {
+          await deps.knowledge.sendAgain(queue, job, {
+            key: knowledgeKeys.index(job.data.generation, job.data.record),
+            startAfter: new Date(now.getTime() + handBackDelayMs),
+          });
+          deps.log?.('knowledge job gives way while the worker starts', {
+            queue: job.queue,
+            job: job.id,
+            run: run.id,
+          });
+          return;
+        }
         // A run that has written the heavy threshold sends its remaining documents to the window.
         if (queue === knowledgeIndexQueue && (run.report?.chunks ?? 0) >= deps.heavy.threshold()) {
           await deps.knowledge.send(knowledgeFillQueue, job.data, {

@@ -184,6 +184,7 @@ import {
   knowledgeWork,
   replacementRuns,
 } from './knowledge-handlers.js';
+import { catalogLookups } from './catalog-lookups.js';
 import { conversionRunJobs, openWorkerJobs } from './knowledge-jobs.js';
 import { platformWork } from './platform-work.js';
 import { keptReadWork, unreadableKeptPage } from './kept-documents.js';
@@ -464,23 +465,10 @@ interface SwitchSpec {
   copy?: { ids?: CopyIds; documents?: string[] };
 }
 const openSwitchStates = ['running', 'failed', 'comparing', 'ready', 'activating'];
+// Nothing only for a dataset or switch really gone; a worker still starting throws (issue 583).
+const catalog = catalogLookups(() => runtimeFor('read the catalog').writers);
 /** The dataset at a switch's endpoint, filling the switch's generation (ADR 0025). */
-const switchedDataset = (spec: SwitchSpec, signal: AbortSignal): DatasetConfig | undefined => {
-  try {
-    const { dataset } = runtimeFor('read the catalog').writers.openAt(
-      spec.dataset,
-      spec.to,
-      { signal },
-      {
-        ...(spec.embedding ? { embedding: spec.embedding } : {}),
-        ...(spec.options ? { datasetOptions: spec.options } : {}),
-      },
-    );
-    return { ...dataset, generation: spec.generation };
-  } catch {
-    return undefined;
-  }
-};
+const switchedDataset = (spec: SwitchSpec, signal: AbortSignal) => catalog.switched(spec, signal);
 const switchOfRun = async (run: { dataset: string; engineSwitch?: string }) => {
   if (!db || !run.engineSwitch) return undefined;
   const entry = (
@@ -616,13 +604,8 @@ const knowledgeHandlers =
         deletedFromCatalog: async (dataset) =>
           (await db.configEntries.history('dataset', executionScope(dataset), dataset)).at(-1)
             ?.deleted === true,
-        dataset: (id, signal) => {
-          try {
-            return runtimeFor('read the catalog').writers.open(id, { signal }).dataset;
-          } catch {
-            return undefined;
-          }
-        },
+        starting: () => !late.runtime,
+        dataset: (id, signal) => catalog.dataset(id, signal),
         switchDataset: async (run, signal) => {
           const spec = await switchOfRun(run);
           return spec && spec.dataset === run.dataset ? switchedDataset(spec, signal) : undefined;
