@@ -201,6 +201,16 @@ describe('the decide operation on openai-chat', () => {
     expect(audit[0]?.usage).toMatchObject({ requests: 1 });
   });
 
+  it('a response outside the decide shape still meters the usage it says was billed', async () => {
+    const recorded = fixture('predicate');
+    const { url } = await serve({ ...recorded.response, answers: [{ type: 'novel' }] });
+    const { port, audit, metered } = opened(router(url));
+    const error = await port.decide(requestOf(recorded)).catch((e: unknown) => e);
+    expect((error as ModelError).code).toBe('unavailable');
+    expect(metered).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ outcome: 'failed', usage: { requests: 1 } });
+  });
+
   it('counts every field the closed shape does not keep, at any depth', () => {
     expect(
       droppedFields({ a: 1, b: { c: 1, d: [{ e: 1, f: 2 }] } }, { a: 1, b: { d: [{ e: 1 }] } }),

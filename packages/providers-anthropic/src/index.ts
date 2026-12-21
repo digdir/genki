@@ -225,22 +225,12 @@ const billedTokens = (u: Partial<Message['usage']> | undefined) =>
     ? usageOf(u as Message['usage'])
     : undefined;
 
-const toolResult = { tool_use_id: true, content: true, caller: true } as const;
-
-/** A content block's documented fields by kind, as the Anthropic SDK's types list them. */
+/** The content blocks the adapter reads, with their documented fields; a block of another kind counts as one. */
 const blockFields: KnownFields = byKind('type', {
   text: { text: true, citations: true },
   thinking: { thinking: true, signature: true },
   redacted_thinking: { data: true },
   tool_use: { id: true, name: true, input: true, caller: true, toolset_name: true },
-  server_tool_use: { id: true, name: true, input: true, caller: true },
-  web_search_tool_result: toolResult,
-  web_fetch_tool_result: toolResult,
-  code_execution_tool_result: toolResult,
-  bash_code_execution_tool_result: toolResult,
-  text_editor_code_execution_tool_result: toolResult,
-  tool_search_tool_result: toolResult,
-  container_upload: { file_id: true },
 });
 
 const usageFields = {
@@ -273,7 +263,7 @@ const messageFields: KnownFields = {
   },
 };
 
-/** The stream events, with their documented fields; `ping` and `error` carry nothing the adapter reads. */
+/** Stream events of a known type, with their documented fields; `ping` and `error` are not counted. */
 const eventFields: Record<string, KnownFields> = {
   message_start: { type: true, message: messageFields },
   content_block_start: { type: true, index: true, content_block: blockFields },

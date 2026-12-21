@@ -32,19 +32,31 @@ const wireAnswer = z.discriminatedUnion('type', [
   z.object({ type: z.literal('refusal'), name: z.string().nullable() }),
 ]);
 
+const wireUsage = z.object({
+  input_tokens: count,
+  input_tokens_details: z
+    .object({ cached_tokens: count.optional(), cache_write_tokens: count.optional() })
+    .optional(),
+  output_tokens: count,
+  output_tokens_details: z.object({ reasoning_tokens: count.optional() }).optional(),
+  total_tokens: count.optional(),
+});
+
 const wireResponse = z.object({
   model: z.string().optional(),
   answers: z.array(wireAnswer),
-  usage: z.object({
-    input_tokens: count,
-    input_tokens_details: z
-      .object({ cached_tokens: count.optional(), cache_write_tokens: count.optional() })
-      .optional(),
-    output_tokens: count,
-    output_tokens_details: z.object({ reasoning_tokens: count.optional() }).optional(),
-    total_tokens: count.optional(),
-  }),
+  usage: wireUsage,
 });
+
+const usageOf = (usage: z.infer<typeof wireUsage>) => {
+  const cached = usage.input_tokens_details?.cached_tokens;
+  return {
+    inputTokens: usage.input_tokens,
+    outputTokens: usage.output_tokens,
+    ...(cached ? { cachedInputTokens: cached } : {}),
+    requests: 1,
+  };
+};
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -92,18 +104,16 @@ export const decisionsResult = (
   request: DecisionRequest,
   raw: unknown,
 ): DecisionResult => {
+  const billed = wireUsage.safeParse((raw as { usage?: unknown } | null)?.usage);
+  const usage = billed.success ? usageOf(billed.data) : undefined;
   const parsed = wireResponse.safeParse(raw);
-  if (!parsed.success)
-    throw new ModelError('unavailable', 'the decision response does not have the decide shape');
+  if (!parsed.success || !usage)
+    throw billedFailure(
+      new ModelError('unavailable', 'the decision response does not have the decide shape'),
+      usage,
+    );
   const body = parsed.data;
   const answers: DecisionAnswer[] = body.answers;
-  const cached = body.usage.input_tokens_details?.cached_tokens;
-  const usage = {
-    inputTokens: body.usage.input_tokens,
-    outputTokens: body.usage.output_tokens,
-    ...(cached ? { cachedInputTokens: cached } : {}),
-    requests: 1,
-  };
   if (
     answers.length !== request.questions.length ||
     answers.some((a, i) => a.name !== null && a.name !== request.questions[i]?.name)

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bundledDescriptorDir, descriptorRegistry, parseDescriptor } from '@genai/operations';
-import { createGate, envSecrets, type GateRecord } from '@genai/kernel';
+import { billedFailure, createGate, envSecrets, type GateRecord } from '@genai/kernel';
 import { EmbeddingRouter, parseEmbedders, type Residency } from './index.js';
 import { fakeEmbedder, fakeEmbeddingAdapter, fakeVector, testContext } from './testing.js';
 
@@ -240,6 +240,18 @@ describe('embedding router', () => {
       { inputTokens: 1, requests: 1 },
       { inputTokens: 1, requests: 1 },
     ]);
+  });
+
+  it("an adapter's plain error marked with what the provider billed is still metered", async () => {
+    const billing = fakeEmbeddingAdapter(undefined, () => {
+      throw billedFailure(new Error('the answer broke'), { inputTokens: 3 });
+    });
+    const { ctx, metered } = testContext();
+
+    await expect(setup({}, billing).router.open(ref, ctx).embed(['a'])).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(metered.map((m) => m.usage)).toEqual([{ inputTokens: 3, requests: 1 }]);
   });
 
   it("an adapter's dropped response fields are recorded on the call, as a described call's are", async () => {

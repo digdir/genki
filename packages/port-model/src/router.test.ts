@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { textPart, type Principal } from '@genai/contracts';
-import { createGate, createKernel, envSecrets, InMemoryProviderObjects } from '@genai/kernel';
+import {
+  billedFailure,
+  createGate,
+  createKernel,
+  envSecrets,
+  InMemoryProviderObjects,
+} from '@genai/kernel';
 import {
   bundledDescriptorDir,
   descriptorRegistry,
@@ -978,6 +984,24 @@ describe('reloading the catalog', () => {
 });
 
 describe('model calls through the gate', () => {
+  it("an adapter's plain error marked with what the provider billed is still metered", async () => {
+    const billing = recording('proto-a', async () => {
+      throw billedFailure(new Error('the answer broke'), { inputTokens: 3, requests: 1 });
+    });
+    const router = new ModelRouter({
+      catalog,
+      adapters: [billing.adapter, recording('proto-b').adapter],
+      secrets: envSecrets({ KEY_A: 'key-from-env' }),
+      tokenProviders: { entra: async () => 'entra-token' },
+    });
+    const { ctx, metered } = testContext();
+
+    await expect(open(router, 'a/small', ctx).chat({ messages: [] })).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(metered.map((m) => m.usage)).toEqual([{ inputTokens: 3, requests: 1 }]);
+  });
+
   it('a payload with an image is refused before it leaves', async () => {
     const { router, a } = setup();
     const image = [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }];

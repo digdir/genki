@@ -198,7 +198,7 @@ const outputText: KnownFields = byKind('type', {
   refusal: { refusal: true },
 });
 
-/** A Response's documented fields, as the OpenAI SDK's types list them; the others are counted as dropped. */
+/** A Response's documented fields (the SDK's types) and the output kinds it reads; others count as dropped. */
 const responseFields: KnownFields = {
   ...Object.fromEntries(
     [
@@ -269,15 +269,13 @@ const responseFields: KnownFields = {
         caller: true,
         namespace: true,
       },
-      web_search_call: { id: true, status: true, action: true, results: true },
-      file_search_call: { id: true, status: true, queries: true, results: true },
     }),
   ],
 };
 
 const envelope = { type: true, sequence_number: true } as const;
 
-/** The stream events the adapter reads, with their documented fields; their answers are counted at the end. */
+/** Stream events of a known type, with their documented fields; an `error` event fails the call uncounted. */
 const eventFields: Record<string, KnownFields> = {
   'response.created': { ...envelope, response: true },
   'response.in_progress': { ...envelope, response: true },
@@ -308,7 +306,6 @@ const eventFields: Record<string, KnownFields> = {
   'response.completed': { ...envelope, response: true },
   'response.incomplete': { ...envelope, response: true },
   'response.failed': { ...envelope, response: true },
-  error: { ...envelope, code: true, message: true, param: true },
 };
 
 const usageOf = (response: Response): ChatResult['usage'] => ({
@@ -320,14 +317,28 @@ const usageOf = (response: Response): ChatResult['usage'] => ({
   requests: 1,
 });
 
-export const responsesResult = (response: Response, extra = 0): ChatResult => {
-  if (response.error || response.status === 'failed') {
+/** Runs `read` on an answer, marking any error it throws with the usage the answer says was billed. */
+const billedAnswer = <T>(response: Response, read: () => T): T => {
+  try {
+    return read();
+  } catch (error) {
     throw billedFailure(
-      new ModelError(
-        String(response.error?.code) === 'content_filter' ? 'content_filtered' : 'unavailable',
-        response.error?.message ?? 'the response failed',
-      ),
+      error instanceof ModelError
+        ? error
+        : new ModelError('unavailable', error instanceof Error ? error.message : String(error)),
       response.usage ? usageOf(response) : undefined,
+    );
+  }
+};
+
+export const responsesResult = (response: Response, extra = 0): ChatResult =>
+  billedAnswer(response, () => readResult(response, extra));
+
+const readResult = (response: Response, extra: number): ChatResult => {
+  if (response.error || response.status === 'failed') {
+    throw new ModelError(
+      String(response.error?.code) === 'content_filter' ? 'content_filtered' : 'unavailable',
+      response.error?.message ?? 'the response failed',
     );
   }
   const dropped = extra + unknownFields(response, responseFields);
@@ -411,18 +422,22 @@ export async function* responsesStream(
     }
   }
   if (!terminal) throw new ModelError('unavailable', 'the response stream ended without a result');
-  const result = responsesResult(
-    {
-      ...terminal,
-      output: terminal.output.length
-        ? terminal.output
-        : [...output.entries()].sort(([a], [b]) => a - b).map(([, item]) => item),
-    },
-    extra,
-  );
-  if (result.content && result.content !== content) {
-    if (!result.content.startsWith(content))
+  const ended = terminal;
+  const result = billedAnswer(ended, () => {
+    const read = readResult(
+      {
+        ...ended,
+        output: ended.output.length
+          ? ended.output
+          : [...output.entries()].sort(([a], [b]) => a - b).map(([, item]) => item),
+      },
+      extra,
+    );
+    if (read.content && !read.content.startsWith(content))
       throw new ModelError('unavailable', 'the response stream text was inconsistent');
+    return read;
+  });
+  if (result.content && result.content !== content) {
     yield { kind: 'delta', text: result.content.slice(content.length) };
     content = result.content;
   }

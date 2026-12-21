@@ -726,8 +726,6 @@ describe('OpenAI Responses behind the model port', () => {
       { ...text('Hei'), phase: null },
       { ...reasoning, content: [], status: 'completed' },
       { ...call(), async: false, caller: null, namespace: null },
-      { type: 'web_search_call', id: 'ws_1', status: 'completed', action: {}, results: null },
-      { type: 'file_search_call', id: 'fs_1', status: 'completed', queries: [], results: null },
     ];
     items[0] = {
       ...items[0],
@@ -779,5 +777,113 @@ describe('OpenAI Responses behind the model port', () => {
       { inputTokens: 21, outputTokens: 8, cachedInputTokens: 13, requests: 1 },
     ]);
     expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 21 } }]);
+  });
+
+  const billedUsage = [{ inputTokens: 21, outputTokens: 8, cachedInputTokens: 13, requests: 1 }];
+
+  it('a Responses answer without output still meters the tokens the provider billed', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      json: { ...response([]), output: undefined },
+    }));
+    const { open, metered, audit } = setup(url);
+    await expect(open().chat(ask)).rejects.toMatchObject({ code: 'unavailable' });
+    expect(metered.map((m) => m.usage)).toEqual(billedUsage);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 21 } }]);
+  });
+
+  it('a streamed Responses answer without output still meters the tokens the provider billed', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        event('response.completed', {
+          sequence_number: 0,
+          response: { ...response([]), output: undefined },
+        }),
+      ],
+    }));
+    const { open, metered } = setup(url);
+    await expect(collect(open().chatStream(ask))).rejects.toMatchObject({ code: 'unavailable' });
+    expect(metered.map((m) => m.usage)).toEqual(billedUsage);
+  });
+
+  it('a stream whose text does not match its answer still meters the tokens the provider billed', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        event('response.output_text.delta', {
+          sequence_number: 0,
+          item_id: 'msg_1',
+          output_index: 0,
+          content_index: 0,
+          delta: 'Hei',
+        }),
+        event('response.completed', { sequence_number: 1, response: response([text('Hallo')]) }),
+      ],
+    }));
+    const { open, metered } = setup(url);
+    await expect(collect(open().chatStream(ask))).rejects.toMatchObject({
+      message: 'the response stream text was inconsistent',
+    });
+    expect(metered.map((m) => m.usage)).toEqual(billedUsage);
+  });
+
+  it('a streamed Responses answer with every documented field of the events it reads counts none', async () => {
+    const at = { sequence_number: 0, output_index: 0 };
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        event('response.created', { sequence_number: 0, response: response([]) }),
+        event('response.in_progress', { sequence_number: 0, response: response([]) }),
+        event('response.output_item.added', { ...at, item: text('') }),
+        event('response.output_text.delta', {
+          ...at,
+          item_id: 'msg_1',
+          content_index: 0,
+          delta: 'Hei',
+          logprobs: [],
+          obfuscation: 'xy',
+        }),
+        event('response.output_item.done', { ...at, item: text('Hei') }),
+        event('response.output_item.added', { ...at, output_index: 1, item: call() }),
+        event('response.function_call_arguments.delta', {
+          ...at,
+          output_index: 1,
+          item_id: 'fc_call_1',
+          delta: '{"q":"Oslo"}',
+          obfuscation: 'xy',
+        }),
+        event('response.function_call_arguments.done', {
+          ...at,
+          output_index: 1,
+          item_id: 'fc_call_1',
+          arguments: '{"q":"Oslo"}',
+        }),
+        event('response.completed', {
+          sequence_number: 0,
+          response: response([
+            text('Hei'),
+            { ...reasoning, summary: [{ type: 'summary_text', text: 'Tenker.' }] },
+            call(),
+          ]),
+        }),
+      ],
+    }));
+    const { open, audit } = setup(url);
+    await collect(open().chatStream({ ...ask, tools }));
+    expect(audit[0]).not.toHaveProperty('dropped');
+  });
+
+  it('an output item the adapter does not read counts as one dropped field', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      json: response([
+        text('Hei'),
+        { type: 'web_search_call', id: 'ws_1', status: 'completed', action: {} },
+      ]),
+    }));
+    const { open, audit } = setup(url);
+    await open().chat(ask);
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 1 }]);
   });
 });

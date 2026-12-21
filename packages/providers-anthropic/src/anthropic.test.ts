@@ -963,9 +963,6 @@ describe('what an Anthropic answer leaves out, and what it billed', () => {
         caller: { type: 'direct' },
         toolset_name: null,
       },
-      { type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: {}, caller: null },
-      { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [], caller: null },
-      { type: 'container_upload', file_id: 'f1' },
     ]);
     const { url } = await fake(() => ({
       status: 200,
@@ -1017,6 +1014,91 @@ describe('what an Anthropic answer leaves out, and what it billed', () => {
     const chunks = await drain(open(router(url), ctx).chatStream(ask));
     expect(audit).toMatchObject([{ outcome: 'ok', dropped: 2 }]);
     expect((chunks.at(-1) as { result: object }).result).not.toHaveProperty('dropped');
+  });
+
+  it('a block the adapter does not read, such as a server tool, counts as one dropped field', async () => {
+    const { url } = await fake(() => ({
+      status: 200,
+      json: message([
+        { type: 'text', text: 'Hei' },
+        { type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: {} },
+        { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [] },
+      ]),
+    }));
+    const { ctx, audit } = audited();
+    await open(router(url), ctx).chat(ask);
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 2 }]);
+  });
+
+  it('a streamed message with every documented field of its events counts none', async () => {
+    const delta = (index: number, d: Record<string, unknown>) =>
+      frame({ type: 'content_block_delta', index, delta: d });
+    const { url } = await fake(() => ({
+      status: 200,
+      sse: [
+        frame({
+          type: 'message_start',
+          message: { ...message([], null as unknown as string), stop_details: null },
+        }),
+        frame({
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'thinking', thinking: '', signature: '' },
+        }),
+        delta(0, { type: 'thinking_delta', thinking: 'Tenker.' }),
+        delta(0, { type: 'signature_delta', signature: 'sig' }),
+        frame({ type: 'content_block_stop', index: 0 }),
+        frame({
+          type: 'content_block_start',
+          index: 1,
+          content_block: { type: 'text', text: '', citations: null },
+        }),
+        delta(1, { type: 'text_delta', text: 'Hei' }),
+        delta(1, { type: 'citations_delta', citation: {} }),
+        frame({ type: 'content_block_stop', index: 1 }),
+        frame({
+          type: 'content_block_start',
+          index: 2,
+          content_block: {
+            type: 'tool_use',
+            id: 'toolu_1',
+            name: 'search',
+            input: {},
+            caller: null,
+          },
+        }),
+        delta(2, { type: 'input_json_delta', partial_json: '{}' }),
+        frame({ type: 'content_block_stop', index: 2 }),
+        frame({
+          type: 'content_block_start',
+          index: 3,
+          content_block: { type: 'redacted_thinking', data: 'x' },
+        }),
+        frame({ type: 'content_block_stop', index: 3 }),
+        frame({
+          type: 'message_delta',
+          delta: {
+            stop_reason: 'end_turn',
+            stop_sequence: null,
+            stop_details: null,
+            container: null,
+          },
+          usage: {
+            input_tokens: 20,
+            output_tokens: 3,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 5,
+            output_tokens_details: null,
+            server_tool_use: null,
+          },
+        }),
+        frame({ type: 'message_stop' }),
+      ],
+    }));
+    const { ctx, audit } = audited();
+    await drain(open(router(url), ctx).chatStream(ask));
+    expect(audit[0]).toMatchObject({ outcome: 'ok' });
+    expect(audit[0]).not.toHaveProperty('dropped');
   });
 
   it('a stream that breaks after the provider started billing still meters the tokens it reported', async () => {
