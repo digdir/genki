@@ -37,6 +37,19 @@ describe('a job delivered twice', () => {
 
     await expect(deliverTwice(handler, 'a', () => 0)).rejects.toThrow('no such row');
   });
+
+  it('gives each delivery its own copy of the message, so a mark on the first is not seen', async () => {
+    const rows: string[] = [];
+    const message = { data: { id: 'a', done: false }, signal: new AbortController().signal };
+    const handler = async ({ data, signal }: typeof message) => {
+      signal.throwIfAborted();
+      if (data.done) return;
+      data.done = true;
+      rows.push(data.id);
+    };
+
+    await expect(deliverTwice(handler, message, () => rows)).rejects.toThrow('delivered twice');
+  });
 });
 
 describe('a target deleted mid-run', () => {
@@ -104,6 +117,94 @@ describe('a target deleted mid-run', () => {
 
     expect(await deleteAfterEachStep(start)).toHaveLength(2);
     expect(typeof size).toBe('number');
+  });
+
+  /** A job on several watched deps that writes the text when the upload was there at its last look. */
+  const leaking = <D extends object>(
+    depsOf: (store: ReturnType<typeof folder>) => D,
+    job: (deps: D) => Promise<void>,
+  ) =>
+    deleteAfterEachStep((watch) => {
+      const store = folder();
+      return {
+        run: () => job(watch(depsOf(store))),
+        deleteTarget: async () => store.files.clear(),
+        check: () => expect([...store.files]).toEqual([]),
+      };
+    });
+
+  it('sees the steps of a store nested in the deps', async () => {
+    const leaked = leaking(
+      (store) => ({ store, catalog: async () => true }),
+      async (deps) => {
+        await deps.catalog();
+        if (await deps.store.get('upload')) await deps.store.put('text');
+      },
+    );
+
+    await expect(leaked).rejects.toThrow('after step 2 (get)');
+  });
+
+  it('sees a dep that is itself a function', async () => {
+    const read = async () => true;
+    const moments = await deleteAfterEachStep((watch) => ({
+      run: watch(read),
+      deleteTarget: async () => undefined,
+      check: () => undefined,
+    }));
+
+    expect(moments).toEqual(['before the first step', 'after step 1 (read)']);
+  });
+
+  it('sees each item a dep streams as a step', async () => {
+    const leaked = leaking(
+      (store) => ({
+        store,
+        async *pages() {
+          yield store.files.has('upload');
+        },
+      }),
+      async (deps) => {
+        for await (const there of deps.pages()) if (there) await deps.store.put('text');
+      },
+    );
+
+    await expect(leaked).rejects.toThrow('after step 1 (next)');
+  });
+
+  it('counts a call that fails as a step, also when the job goes on', async () => {
+    const moments = await deleteAfterEachStep((watch) => {
+      const deps = watch({
+        convert: async () => {
+          throw new Error('unreadable');
+        },
+      });
+      return {
+        run: () => deps.convert().catch(() => undefined),
+        deleteTarget: async () => undefined,
+        check: () => undefined,
+      };
+    });
+
+    expect(moments).toEqual(['before the first step', 'after step 1 (convert)']);
+  });
+
+  it('fails when the delete itself fails, also when the job catches it', async () => {
+    let runs = 0;
+    const undeleted = deleteAfterEachStep((watch) => {
+      runs += 1;
+      const first = runs === 1;
+      const store = watch(folder());
+      return {
+        run: () => store.get('upload').catch(() => undefined),
+        deleteTarget: async () => {
+          if (!first) throw new Error('delete refused');
+        },
+        check: () => undefined,
+      };
+    });
+
+    await expect(undeleted).rejects.toThrow('after step 1 (get): delete refused');
   });
 
   it('counts no step the scenario takes while it sets up', async () => {

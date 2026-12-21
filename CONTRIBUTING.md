@@ -104,7 +104,7 @@ Each of these has come back in more than one fix pull request. Check for them be
 The pull request says how risky it is and how to undo it.
 
 - **Low:** everything that does not touch the parts below. Merge when the checks pass and every review thread is answered.
-- **Sensitive:** auth, identity, tenancy, the model gate, personal data handling, migrations, `infra/`, `.github/` or the `Dockerfile`. These also get the security review in [.github/review-security.md](.github/review-security.md), and the maintainers are told in the lab's Slack channel for sensitive changes before the merge. No approval is required.
+- **Sensitive:** auth, identity, tenancy, the model gate, personal data handling, migrations, `infra/`, `.github/` or the `Dockerfile`. These also get the security review in [.github/review-security.md](.github/review-security.md), and the maintainers are told in the lab's Slack channel for sensitive changes before the merge. No approval is required. A change to a reader of uploaded or fetched content or to a job on a queue gets the security review too, without being sensitive for that alone.
 - **Undo** says whether a revert is enough, or which data or infra step it needs.
 
 ### Review and dependency updates

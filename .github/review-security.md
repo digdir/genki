@@ -2,7 +2,7 @@
 
 Runs when a pull request changes auth, identity, tenancy, the model gate, personal data handling, migrations, `infra/`, `.github/` or the `Dockerfile`, or a reader of uploaded or fetched content or a job on a queue. What genki promises to protect is in [docs/security/README.md](../docs/security/README.md).
 
-Report only what a lower-trust caller could actually do: name the caller, what they send, the check that should stop them, and what they get. No finding without that chain.
+Report only what a lower-trust caller could actually do: name the caller, what they send, the check that should stop them, and what they get. No finding without that chain, except under the two rules on readers and jobs below, which say what to name instead.
 
 Check in particular:
 
@@ -14,10 +14,10 @@ Check in particular:
 - Workflow expressions do what the author meant. `0`, `''`, `false` and `null` are falsy, so `a && b || c` is not a ternary when `b` can be falsy: `${{ x && 0 || 1 }}` is always `1`. For every `if:`, fallback, default and pass-with-no-tests style flag, ask what happens when it yields nothing and whether CI then passes green doing nothing. When a change alters what CI runs, read whatever checks have finished (`gh pr checks`, `gh run view --log`). Treat pending checks as unknown, not as missing or failed, and report a CI wiring problem only when you can show it from the workflow file or a finished run.
 - Infra changes keep secrets in Key Vault and identities federated; no new stored Azure secret.
 - Text from models, documents or users is never executed or used to build a query, path or command.
-- **Every reader of uploaded or fetched content has a byte cap and a count cap.** The count is of what the content holds many of: files, entries, pages, parts or rows. The caps hold on every path to the reader, also for a body sent without a length and for what an archive unpacks to. Content past a cap is refused with a problem type, or in a job with an error that has its own code, never cut silently. Each cap has a test at the cap and one past it (`bytesAround` and `entriesAround` in `test/input-caps.ts`).
-- **A job or queue handler delivered twice gives the same result as once, and a target deleted mid-run ends it cleanly.** It does not throw, and leaves nothing of the target behind: no row, file, chunk or index entry written after the delete. Each new job has both tests (`deliverTwice` and `deleteAfterEachStep` in `test/job-delivery.ts`).
+- **Every reader of uploaded or fetched content has a byte cap and a count cap.** The count is of what the content holds many of: files, entries, pages, parts or rows. A reader that passes one file through without parsing it needs only the byte cap. The caps hold on every path to the reader, also for a body sent without a length and for what an archive unpacks to. Content past a cap is refused with a problem type, in a job with an error that has its own code, or, once a streamed answer has started, by breaking it off with an error; it is never cut silently. Each cap has a test at the cap and one past it (`bytesAround` and `entriesAround` in `test/input-caps.ts`).
+- **A job or queue handler delivered twice gives the same result as once, and a target deleted mid-run ends it cleanly.** [ADR 0041](../docs/adr/0041-durable-jobs-on-pg-boss.md) says why: jobs run at least once. With its target gone a job does not throw, unless it does so on purpose for the queue to try again and a later try ends it. It leaves nothing of the target behind: no row, file, chunk or index entry written after the delete. An audit event or a record that the work is done may stay. Each new job has both tests (`deliverTwice` and `deleteAfterEachStep` in `test/job-delivery.ts`).
 
-Do not report denial of service, rate limits or generic hardening without a concrete path. A reader the change adds or alters without one of its caps is a concrete path: name the reader and who sends the content.
+Do not report denial of service, rate limits or generic hardening without a concrete path. A reader the change adds or alters without one of its caps is a concrete path: name the reader and who sends the content. A job the change adds or alters that breaks the rule on jobs, or a new job without one of its two tests, is reported too: name the job and the step.
 
 ## Invariants
 
