@@ -2,6 +2,7 @@ import {
   InMemoryJobQueue,
   knowledgeBuildQueue,
   knowledgeIndexQueue,
+  knowledgeKeys,
   knowledgeSeedQueue,
   queueWork,
   type JobQueue,
@@ -19,6 +20,11 @@ import {
   FileGone,
   HttpStatusError,
   IndexFault,
+  kudosClient,
+  kudosProd,
+  verifyKudosFile,
+  type KudosFile,
+  type KudosRateLimiter,
   markStep,
   PageGone,
   ResponseTooLarge,
@@ -123,6 +129,7 @@ describe('failed knowledge jobs', () => {
         step: 'other',
         error: 'error',
         code: '22021',
+        message: 'knowledge.seed failed: error (22021)',
       },
     });
     expect(w.logged).toEqual([line(1, 'retry'), line(2, 'retry'), line(3, 'dead letter')]);
@@ -405,5 +412,148 @@ describe('the reason a knowledge job failed (issue 1486)', () => {
       'size',
       'detail',
     ]);
+  });
+});
+
+/** Node's error for a folder source's file that is gone, as `readFile` throws it. */
+const enoent = (path: string) =>
+  Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path,
+  });
+
+/** A Kudos client whose every request is answered with HTTP 503, giving up at once. */
+const kudosDown = () =>
+  kudosClient({
+    profile: { ...kudosProd, retryDelaysMs: [] },
+    fetch: async () => new Response('down', { status: 503 }),
+    limiter: { take: async () => {}, pause: () => {} } as unknown as KudosRateLimiter,
+  });
+
+/** The knowledge queues in memory, with an index handler that throws the error its record names. */
+const indexFailing = async (errors: Record<string, () => Promise<unknown>>) => {
+  const opened: InMemoryJobQueue[] = [];
+  const logged: { msg: string; fields: Record<string, unknown> }[] = [];
+  // Each reading of the clock is an hour on, so every retry is due at once.
+  let at = Date.parse('2026-12-21T10:00:00Z');
+  const jobs = await openWorkerJobs<object>({
+    platform: { owner: {}, worker: {} },
+    knowledge: { owner: {}, writer: {} },
+    markerTimeoutMs: 60_000,
+    work: [],
+    knowledgeWork: [
+      queueWork(knowledgeIndexQueue, async (job) => {
+        throw await (errors[job.data.record] as () => Promise<unknown>)();
+      }),
+    ],
+    open: async () => {
+      const queue = new InMemoryJobQueue({ now: () => new Date((at += 3_600_000)), pollMs: 10 });
+      opened.push(queue);
+      return queue;
+    },
+    runJobs,
+    log: (msg, fields) => logged.push({ msg, fields }),
+  });
+  const knowledge = jobs.knowledge as JobQueue;
+  for (const record of Object.keys(errors))
+    await knowledge.send(
+      knowledgeIndexQueue,
+      { run: 'run-1', tenant: '991825827', generation: 'g-1', record },
+      { key: knowledgeKeys.index('g-1', record) },
+    );
+  return { knowledge, logged, stop: () => Promise.all(opened.map((q) => q.stop())) };
+};
+
+describe('the error a failed knowledge job stores (issue 552)', () => {
+  const folderPath = '/data/konv-2/report.md';
+  const kudosPath = '/api/v1/dokument/2f6c?secret=x';
+
+  it('a failed knowledge job stores no file path or URL in its error', async () => {
+    const w = await indexFailing({
+      '4711': async () => enoent(folderPath),
+      '4712': async () => new Error(`Kudos answered HTTP 503 for https://kudos.dfo.no${kudosPath}`),
+    });
+    await vi.waitFor(
+      async () => expect(await w.knowledge.deadLetters(knowledgeIndexQueue)).toHaveLength(2),
+      { timeout: 5_000 },
+    );
+    const stored = Object.fromEntries(
+      (await w.knowledge.deadLetters(knowledgeIndexQueue)).map((dead) => [
+        (dead.data as { record: string }).record,
+        dead.error ?? '',
+      ]),
+    );
+    expect(stored['4711']).toMatch(/record 4711/);
+    expect(stored['4711']).toMatch(/ENOENT/);
+    expect(stored['4712']).toMatch(/record 4712/);
+    for (const error of Object.values(stored)) {
+      expect(error).not.toContain('/data/konv-2');
+      expect(error).not.toContain('report.md');
+      expect(error).not.toContain('/api/v1/dokument');
+      expect(error).not.toContain('https://');
+    }
+    // The failed-job log names the stored message.
+    const last = w.logged.filter((line) => line.fields.next === 'dead letter');
+    expect(last.map((line) => line.fields.message).sort()).toEqual(Object.values(stored).sort());
+    await w.stop();
+  });
+
+  it('a Kudos error is stored with its status and host, not as Error', async () => {
+    const w = await indexFailing({
+      '4713': () =>
+        kudosDown()
+          .page(3)
+          .catch((error: unknown) => error),
+    });
+    await vi.waitFor(async () =>
+      expect(await w.knowledge.deadLetters(knowledgeIndexQueue)).toHaveLength(1),
+    );
+    const [dead] = await w.knowledge.deadLetters(knowledgeIndexQueue);
+    expect(dead?.error).toMatch(/record 4713/);
+    expect(dead?.error).toMatch(/503/);
+    expect(dead?.error).toContain('kudos.dfo.no');
+    expect(dead?.error).not.toMatch(/: Error$/);
+    expect(dead?.error).not.toContain('/api/');
+    expect(dead?.error).not.toContain('page=');
+    await w.stop();
+  });
+
+  it('a Kudos file that does not match its sha256 is stored with a code, not as Error', async () => {
+    const bytes = new TextEncoder().encode('%PDF-1.7 not the listed file');
+    const w = await indexFailing({
+      '4714': async () => {
+        try {
+          verifyKudosFile(
+            { url: `https://kudos.dfo.no${kudosPath}`, sha256: '0'.repeat(64) } as KudosFile,
+            bytes,
+            'direct',
+          );
+        } catch (error) {
+          return error;
+        }
+        throw new Error('the file was accepted');
+      },
+    });
+    await vi.waitFor(async () =>
+      expect(await w.knowledge.deadLetters(knowledgeIndexQueue)).toHaveLength(1),
+    );
+    const [dead] = await w.knowledge.deadLetters(knowledgeIndexQueue);
+    expect(dead?.error).toMatch(/record 4714/);
+    expect(dead?.error).toContain('sha256_mismatch');
+    expect(dead?.error).not.toContain('/api/');
+    await w.stop();
+  });
+
+  it('a refusal safe to show keeps its message, so the run can show it', async () => {
+    const refusal = new CellarQueryRefused('cellar:subjects:REG', 10_000, 500, 'Virtuoso SR353');
+    const w = await indexFailing({ '4715': async () => refusal });
+    await vi.waitFor(async () =>
+      expect(await w.knowledge.deadLetters(knowledgeIndexQueue)).toHaveLength(1),
+    );
+    const [dead] = await w.knowledge.deadLetters(knowledgeIndexQueue);
+    expect(dead?.error).toBe(refusal.message);
+    await w.stop();
   });
 });

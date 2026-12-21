@@ -28,6 +28,7 @@ import {
   IndexFault,
   PageGone,
   ResponseTooLarge,
+  SourceRefused,
   StaleRecord,
   type FailureStep,
 } from '@genai/ingest';
@@ -90,6 +91,55 @@ export interface WorkerJobs {
 
 type FailureLog = WorkerJobServers<unknown>['log'];
 
+/** A library's error code, such as `UND_ERR_CONNECT_TIMEOUT` or SQLSTATE `57014`: one word. */
+const codeShape = /^\w[\w.-]{0,63}$/;
+const codeOf = (code: unknown) =>
+  typeof code === 'number' && Number.isFinite(code)
+    ? String(code)
+    : typeof code === 'string' && codeShape.test(code)
+      ? code
+      : undefined;
+export const deepestCause = 5;
+
+/** The code of an error and of each cause, outermost first, as deep as `deepestCause`. */
+const codesAlong = (error: unknown) => {
+  const codes: string[] = [];
+  let level: unknown = error;
+  for (
+    let depth = 0;
+    depth < deepestCause && typeof level === 'object' && level !== null;
+    depth++
+  ) {
+    // A DOMException's numeric code (23 for TimeoutError) says less than its name.
+    const own =
+      level instanceof DOMException ? level.name : codeOf((level as { code?: unknown }).code);
+    if (own) codes.push(own);
+    level = (level as { cause?: unknown }).cause;
+  }
+  return codes;
+};
+
+/** An error's code or name, then each cause's code, never a message (issue 867). */
+export const causeCodes = (error: unknown) => {
+  const codes: string[] = [];
+  let level: unknown = error;
+  for (
+    let depth = 0;
+    depth < deepestCause && typeof level === 'object' && level !== null;
+    depth++
+  ) {
+    // A DOMException's numeric code (23 for TimeoutError) says less than its name.
+    const own =
+      (level instanceof DOMException ? level.name : codeOf((level as { code?: unknown }).code)) ??
+      (depth === 0 && level instanceof Error && codeShape.test(level.name)
+        ? level.name
+        : undefined);
+    if (own) codes.push(own);
+    level = (level as { cause?: unknown }).cause;
+  }
+  return codes.length > 0 ? codes.join(' ← ') : 'Error';
+};
+
 /**
  * A knowledge job's error with a code and, when one helps, a detail made of fixed text and codes,
  * never a file name, path or text from a file: the failed-job log names both (issue 951).
@@ -103,6 +153,57 @@ export class KnowledgeJobFailed extends Error {
     super(message);
   }
 }
+
+/** A host as a stored error may name it: letters, digits, dots and a port, never a path. */
+const hostShape = /^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d{1,5})?$/i;
+
+/** The first HTTP status, and the host it came from, along an error and its causes. */
+const httpOf = (error: unknown) => {
+  let level: unknown = error;
+  for (
+    let depth = 0;
+    depth < deepestCause && typeof level === 'object' && level !== null;
+    depth++
+  ) {
+    const { status, host } = level as { status?: unknown; host?: unknown };
+    if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status < 600)
+      return `HTTP ${status}${typeof host === 'string' && hostShape.test(host) ? ` from ${host}` : ''}`;
+    level = (level as { cause?: unknown }).cause;
+  }
+  return undefined;
+};
+
+/** A record id as a stored error may name it: the record's number, never one that holds a path. */
+const recordShape = /^[\w.:-]{1,128}$/;
+
+/** A failed knowledge job's stored error: record, name, codes, HTTP host; no message (issue 552). */
+export const storedError = (queue: string, data: unknown, error: unknown): unknown => {
+  if (error instanceof SourceRefused) return error;
+  const name = error instanceof Error && codeShape.test(error.name) ? error.name : 'Error';
+  const record = (data as { record?: unknown } | null)?.record;
+  const codes = codesAlong(error);
+  const http = httpOf(error);
+  // `convertError` already wrote a message of fixed text, codes and Docling's categories.
+  const message =
+    error instanceof KnowledgeJobFailed
+      ? error.message
+      : `${queue} failed${typeof record === 'string' && recordShape.test(record) ? ` for record ${record}` : ''}: ${name}${
+          codes.length > 0 ? ` (${codes.join(' ← ')})` : ''
+        }${http ? `, ${http}` : ''}`;
+  const stored = new Error(message);
+  if (error instanceof Error) Object.setPrototypeOf(stored, Object.getPrototypeOf(error));
+  Object.defineProperty(stored, 'name', { value: name, writable: true, configurable: true });
+  Object.defineProperty(stored, 'stack', {
+    value: `${name}: ${message}`,
+    writable: true,
+    configurable: true,
+  });
+  const own = codeOf((error as { code?: unknown } | null)?.code) ?? codes[0];
+  if (own) Object.assign(stored, { code: own });
+  if (error instanceof KnowledgeJobFailed && error.detail)
+    Object.assign(stored, { detail: error.detail });
+  return stored;
+};
 
 /**
  * An error by its name and code, such as SQLSTATE 22021 or ENOENT, never its message: a message can
@@ -191,7 +292,7 @@ export const failureFields = (queue: string, error: unknown): Record<string, unk
     ...reasonOf(error),
   });
 
-/** Logs every failed `knowledge.*` attempt with only `failureLineFields`, never a message (ADR 0042). */
+/** Logs each failed `knowledge.*` attempt and stores only `storedError`'s error (ADR 0042). */
 const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
   new Proxy(queue, {
     get(target, property) {
@@ -209,17 +310,19 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
                     await handler(job);
                   } catch (error) {
                     const last = job.retryCount >= definition.retryLimit;
-                    log(
-                      'a knowledge job failed',
-                      safeFailureFields({
+                    const stored = storedError(definition.name, job.data, error);
+                    log('a knowledge job failed', {
+                      ...safeFailureFields({
                         queue: definition.name,
                         job: job.id,
                         attempt: job.retryCount + 1,
                         next: !last ? 'retry' : definition.deadLetter ? 'dead letter' : 'none',
                         ...failureFields(definition.name, error),
                       }),
-                    );
-                    throw error;
+                      // The message the job stores, which `storedError` built without the cause's.
+                      ...(stored instanceof Error ? { message: stored.message } : {}),
+                    });
+                    throw stored;
                   }
                 }
               : handler,
