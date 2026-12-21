@@ -63,6 +63,8 @@ A change without a test that would fail without it is not done.
 - **Own your data.** Never rely on another test's rows or on test order. Close every connection before a Testcontainers container stops.
 - **Screens.** Use Testing Library and accessible roles and names, as the tests in `apps/*/src` do. Test the click that happens while data loads, and that a refetch keeps what the user chose.
 - **Patterns on untrusted input** get a linear-time test with a long adversarial string, as `packages/guardrails/src/linear-time.test.ts` does.
+- **Readers of uploaded or fetched content** have a byte cap and a count cap, with a test at each cap and one past it, built with `test/input-caps.ts`.
+- **Jobs on a queue** have a test that a second delivery changes nothing and one that deletes the target after each step, built with `test/job-delivery.ts`.
 - **A bug fix** comes with the regression test that fails before the fix. Run it before the fix to see it fail.
 
 ## Security
