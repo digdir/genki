@@ -819,7 +819,8 @@ describe('model discovery', () => {
     const source = {
       kind: 'stub-listing',
       list: async (endpoint: { baseURL: string; fetch?: typeof fetch }) => {
-        const response = await (endpoint.fetch ?? globalThis.fetch)(`${endpoint.baseURL}/models`);
+        const send = endpoint.fetch ?? (() => Promise.reject(new Error('no egress fetch')));
+        const response = await send(`${endpoint.baseURL}/models`);
         return ((await response.json()) as { data: [] }).data;
       },
     };
@@ -828,7 +829,7 @@ describe('model discovery', () => {
       adapters: [recording('proto-a').adapter, recording('proto-b').adapter],
       secrets: envSecrets({ KEY_A: 'k' }),
       sources: [source],
-      gate: { ...createGate({ tier: 'test' }), egress },
+      gate: createGate({ tier: 'test', egress }),
     });
 
     const result = await router.refresh();
