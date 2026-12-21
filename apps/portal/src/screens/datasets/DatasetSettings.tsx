@@ -37,9 +37,11 @@ import { reasonProblem, ReasonField } from '../../components/ReasonField';
 import { kudosDocumentTypes } from '../../data/datasets';
 import { useT, type PlainKey } from '../../i18n';
 import { facetLabel } from './Content';
-import { ParquetColumns } from './ParquetSource';
+import { ParquetColumns, useColumnLimits } from './ParquetSource';
 import {
   columnProblems,
+  hasProblems,
+  missingOf,
   placeOf,
   shownFields,
   withShownFields,
@@ -153,9 +155,16 @@ const websiteSourceFrom = (
   };
 };
 
-const sourceFrom = (form: SourceForm, current: PipelineSource): PipelineSource =>
+const sourceFrom = (
+  form: SourceForm,
+  saved: SourceForm,
+  current: PipelineSource,
+): PipelineSource =>
   current.kind === 'parquet'
-    ? { ...current, mapping: withShownFields(current.mapping, form.parquet) }
+    ? // An unchanged mapping is sent as stored, so a save of other settings adds no pipeline version.
+      JSON.stringify(form.parquet) === JSON.stringify(saved.parquet)
+      ? current
+      : { ...current, mapping: withShownFields(current.mapping, form.parquet) }
     : current.kind === 'website'
       ? websiteSourceFrom(form, current)
       : current.kind === 'kudos'
@@ -255,6 +264,7 @@ export const SourceSettings = ({
   const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
   const source = pipeline?.spec.source;
   const parquet = source?.kind === 'parquet' ? source : undefined;
+  const limits = useColumnLimits(api);
   const [preview, setPreview] = useState<SourcePreview>();
   const [asked, setAsked] = useState(false);
   const [reading, setReading] = useState(false);
@@ -332,11 +342,32 @@ export const SourceSettings = ({
       Object.keys(licenceProblems(form.licence)).length > 0
     )
       return;
+    const mappingChanged = JSON.stringify(form.parquet) !== JSON.stringify(saved.parquet);
+    if (parquet && preview && mappingChanged) {
+      const problems = columnProblems(
+        form.parquet,
+        preview.columns.map((c) => c.name),
+        limits,
+      );
+      const missing = missingOf(problems);
+      if (hasProblems(problems)) {
+        setFailure(
+          missing.length
+            ? t('datasets.parquetMissingColumns', { columns: missing.join(', ') })
+            : problems.tooManyText || problems.tooManyMetadata
+              ? t('datasets.parquetTooMany', {
+                  max: (problems.tooManyText ? limits.text : limits.metadata) ?? 0,
+                })
+              : t('datasets.parquetRequired'),
+        );
+        return;
+      }
+    }
     setBusy(true);
     setFailure('');
     const why = reason.trim();
     try {
-      if (parquet && JSON.stringify(form.parquet) !== JSON.stringify(saved.parquet)) {
+      if (parquet && mappingChanged) {
         // The API reads the file's footer again, so a column it lacks is named before saving.
         const checked = await api.datasets.previewSource(tenant, view.id, {
           ...parquet,
@@ -383,7 +414,7 @@ export const SourceSettings = ({
         const spec = {
           ...stored.spec,
           name: form.name.trim(),
-          source: sourceFrom(form, source),
+          source: sourceFrom(form, saved, source),
           schedule: form.schedule,
           ...(pausable && form.enabled !== saved.enabled ? { enabled: form.enabled } : {}),
         };
@@ -546,7 +577,7 @@ export const SourceSettings = ({
                 problems={columnProblems(
                   form.parquet,
                   preview.columns.map((c) => c.name),
-                  Number.POSITIVE_INFINITY,
+                  limits,
                 )}
                 onShowDocuments={() => void readColumns(true)}
                 busy={reading}

@@ -106,7 +106,19 @@ export const withShownFields = (
   stored: ParquetMapping | undefined,
   shown: ShownFields,
 ): ParquetMapping => {
-  const kept = new Map((stored?.fields.metadata ?? []).map((f) => [columnOf(f), f] as const));
+  // Matched by position, then by column, so a column stored twice under two names stays as stored.
+  const left: (ParquetMetadataField | undefined)[] = [...(stored?.fields.metadata ?? [])];
+  const holds = (at: number, column: string) => {
+    const field = left[at];
+    return field !== undefined && columnOf(field) === column;
+  };
+  const keep = (column: string, at: number): ParquetMetadataField => {
+    const found = holds(at, column) ? at : left.findIndex((_, i) => holds(i, column));
+    const field = left[found];
+    if (found < 0 || field === undefined) return column;
+    left[found] = undefined;
+    return field;
+  };
   const optional = { url: shown.url, date: shown.date, year: shown.year };
   const rest = { ...(stored?.fields ?? {}) };
   delete rest.url;
@@ -120,7 +132,7 @@ export const withShownFields = (
       title: shown.title,
       text: shown.text,
       ...Object.fromEntries(Object.entries(optional).filter(([, column]) => column)),
-      metadata: shown.metadata.map((column) => kept.get(column) ?? column),
+      metadata: shown.metadata.map(keep),
     },
   };
 };
@@ -129,6 +141,7 @@ export interface ColumnProblems {
   /** The required fields that have no column. */
   required: ('id' | 'title' | 'text')[];
   tooManyText: boolean;
+  tooManyMetadata: boolean;
   /** Each chosen column the file does not have, by the field that names it. */
   id?: string;
   title?: string;
@@ -139,11 +152,17 @@ export interface ColumnProblems {
   metadata?: string[];
 }
 
-/** What stops a save: a missing required field, too many text columns, or a column the file lacks. */
+/** The most columns the mapping takes, from ParquetMapping@v1; none when the schema has not loaded. */
+export interface ColumnLimits {
+  text?: number | undefined;
+  metadata?: number | undefined;
+}
+
+/** What stops a save: a missing required field, too many columns, or a column the file lacks. */
 export const columnProblems = (
   shown: ShownFields,
   columns: string[],
-  maxText: number,
+  limits: ColumnLimits,
 ): ColumnProblems => {
   const known = new Set(columns);
   const absent = (c: string) => c !== '' && !known.has(c);
@@ -153,7 +172,8 @@ export const columnProblems = (
       ...(shown.title ? [] : (['title'] as const)),
       ...(shown.text.length ? [] : (['text'] as const)),
     ],
-    tooManyText: shown.text.length > maxText,
+    tooManyText: limits.text !== undefined && shown.text.length > limits.text,
+    tooManyMetadata: limits.metadata !== undefined && shown.metadata.length > limits.metadata,
   };
   for (const key of ['id', 'title', 'url', 'date', 'year'] as const)
     if (absent(shown[key])) problems[key] = shown[key];
@@ -180,4 +200,4 @@ export const missingOf = (problems: ColumnProblems) => [
 ];
 
 export const hasProblems = (p: ColumnProblems) =>
-  p.required.length > 0 || p.tooManyText || missingOf(p).length > 0;
+  p.required.length > 0 || p.tooManyText || p.tooManyMetadata || missingOf(p).length > 0;

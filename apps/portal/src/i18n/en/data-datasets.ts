@@ -37,6 +37,8 @@ const datasets = {
   parquetUrlProblem: 'Write an https address of a .parquet file.',
   parquetUploadProblem: 'Choose a .parquet file.',
   parquetUploadOne: 'Choose one .parquet file.',
+  parquetChooseFile: 'Choose a file',
+  parquetDropHelp: 'Or drag the file here. One .parquet file, up to 50 MB.',
   parquetReadColumns: 'Read the columns of the file',
   parquetReadingColumns: 'Reading the columns ...',
   parquetReadFirst: 'Read the columns of the file before you save.',

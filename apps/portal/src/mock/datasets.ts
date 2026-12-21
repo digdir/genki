@@ -44,6 +44,18 @@ const day = 86_400_000;
 const maxUploadBytes = 50 * 1024 * 1024;
 const uploadTypes = /\.(pdf|docx|txt|md|html?|xhtml|parquet)$/i;
 
+// The name the API stores an upload under (apps/api/src/dataset-uploads.ts uploadName).
+const storedName = (raw: string) => {
+  const dot = raw.lastIndexOf('.');
+  const ext = dot > 0 ? raw.slice(dot).toLowerCase() : '';
+  const stem = (dot > 0 ? raw.slice(0, dot) : raw)
+    .normalize('NFC')
+    .replace(/[^A-Za-z0-9æøåÆØÅ._-]+/g, '-')
+    .replace(/^[^A-Za-z0-9æøåÆØÅ]+|-+$/g, '')
+    .slice(0, 200);
+  return `${stem}${ext}`;
+};
+
 const tomorrow = () => new Date(Date.now() + day).toISOString();
 
 export const exampleLiveDatasets: DatasetDetailView[] = [
@@ -832,7 +844,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
             result.skipped.push({ name: file.name, reason: 'too_large' });
           else
             result.uploaded.push({
-              name: file.name,
+              name: storedName(file.name),
               size: file.size,
               type: file.name.split('.').pop() ?? '',
             });

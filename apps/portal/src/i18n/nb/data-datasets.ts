@@ -36,6 +36,8 @@ export const datasets = defineNamespace({
   parquetUrlProblem: 'Skriv en https-adresse til en .parquet-fil.',
   parquetUploadProblem: 'Velg en .parquet-fil.',
   parquetUploadOne: 'Velg én .parquet-fil.',
+  parquetChooseFile: 'Velg fil',
+  parquetDropHelp: 'Eller dra filen hit. Én .parquet-fil, inntil 50 MB.',
   parquetReadColumns: 'Les kolonnene i filen',
   parquetReadingColumns: 'Leser kolonnene ...',
   parquetReadFirst: 'Les kolonnene i filen før du lagrer.',

@@ -19,7 +19,13 @@ import type { ApiClient } from '../../api';
 import type { SourcePreview } from '../../api/datasets';
 import { useT, type PlainKey } from '../../i18n';
 import { Loading } from '../../states';
-import type { ColumnProblems, ParquetPlace, ParquetWay, ShownFields } from './parquet-model';
+import type {
+  ColumnLimits,
+  ColumnProblems,
+  ParquetPlace,
+  ParquetWay,
+  ShownFields,
+} from './parquet-model';
 
 const ways: [ParquetWay, PlainKey][] = [
   ['huggingface', 'datasets.parquetWayHuggingface'],
@@ -118,6 +124,18 @@ const fieldSchema = (schema: UiSchema, name: string): UiSchema => {
   return (fields?.properties?.[name] ?? {}) as UiSchema;
 };
 
+const maxItemsOf = (schema: UiSchema, name: string) => {
+  const max = fieldSchema(schema, name).maxItems;
+  return typeof max === 'number' ? max : undefined;
+};
+
+/** The most text and metadata columns ParquetMapping@v1 takes, once the schema has loaded. */
+export const useColumnLimits = (api: ApiClient): ColumnLimits => {
+  const loaded = useSchema(api.getJson, 'ParquetMapping');
+  if (loaded.status !== 'ready') return {};
+  return { text: maxItemsOf(loaded.data, 'text'), metadata: maxItemsOf(loaded.data, 'metadata') };
+};
+
 /** Offers only the footer's columns, labelled from ParquetMapping@v1 (ADR 0030). */
 export const ParquetColumns = ({
   api,
@@ -191,8 +209,9 @@ export const ParquetColumns = ({
 
   const many = (name: Many) => {
     const node = fieldSchema(schema, name);
-    const max = typeof node.maxItems === 'number' ? node.maxItems : undefined;
+    const max = maxItemsOf(schema, name);
     const min = typeof node.minItems === 'number' ? node.minItems : 0;
+    const tooMany = name === 'text' ? problems?.tooManyText : problems?.tooManyMetadata;
     const chosen = shown[name];
     const gone = problems?.[name] ?? [];
     const toggle = (column: string) =>
@@ -202,7 +221,7 @@ export const ParquetColumns = ({
     const error =
       name === 'text' && problems?.required.includes('text')
         ? t('datasets.parquetRequired')
-        : name === 'text' && problems?.tooManyText && max !== undefined
+        : tooMany && max !== undefined
           ? t('datasets.parquetTooMany', { max })
           : gone.length
             ? t('datasets.parquetMissingColumns', { columns: gone.join(', ') })

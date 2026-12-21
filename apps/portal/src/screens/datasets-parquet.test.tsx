@@ -5,6 +5,8 @@ import { App } from '../App';
 import type { ParquetMapping } from '../api/datasets';
 import { mockAnsattporten } from '../auth';
 import { exampleOrganisations, mockFetch, type FeatureMockOptions } from '../mock';
+import schema from '../mock/parquet-mapping-schema.json';
+import { mockSourcePreview } from '../mock/source-preview';
 
 document.getAnimations ??= () => [];
 beforeEach(() => {
@@ -264,5 +266,203 @@ describe('a Parquet source in the portal (issue 1441)', () => {
         },
       },
     });
+  });
+
+  const startParquet = async (fetch: typeof globalThis.fetch, name = 'Every AI Policy Ever') => {
+    await renderLive('#/datasets/new', fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Ny dokumentsamling' });
+    fireEvent.click(screen.getByRole('radio', { name: /Parquet/ }));
+    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: name } });
+    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
+      target: { value: 'Søkbare KI-retningslinjer fra hele verden' },
+    });
+  };
+  const fromHuggingFace = () => {
+    fireEvent.change(screen.getByLabelText('Navn på Hugging Face'), {
+      target: { value: 'kelkalot/every-ai-policy-ever' },
+    });
+    fireEvent.change(screen.getByLabelText('Sti til filen'), {
+      target: { value: 'data/records.parquet' },
+    });
+  };
+  const create = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
+  const refusal = (message: string) =>
+    Response.json(
+      {
+        type: 'about:blank',
+        title: 'The source could not be read',
+        status: 422,
+        errors: [{ path: 'source', message }],
+      },
+      { status: 422, headers: { 'content-type': 'application/problem+json' } },
+    );
+
+  it('reads an uploaded file under the name the dataset stores it by', async () => {
+    const { calls, fetch } = recorded();
+    await startParquet(fetch);
+    fireEvent.click(screen.getByRole('radio', { name: 'En fil jeg laster opp' }));
+    const picker = screen.getByLabelText('Velg fil') as HTMLInputElement;
+    expect(picker.accept).toBe('.parquet');
+    expect(picker.multiple).toBe(false);
+    fireEvent.change(picker, {
+      target: { files: [new File(['PAR1'], 'Every AI policy.parquet')] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Les kolonnene i filen' }));
+
+    expect(await screen.findByText('391 rader og 6 kolonner i filen.')).toBeTruthy();
+    expect(previews(calls)[0]?.body).toMatchObject({
+      source: { kind: 'parquet', upload: { name: 'Every-AI-policy.parquet' } },
+    });
+  });
+
+  it('a file the dataset does not store is named with why, and not read', async () => {
+    const { calls, fetch } = recorded({}, (url) =>
+      url.endsWith('/uploads')
+        ? Response.json(
+            { uploaded: [], skipped: [{ name: 'stor.parquet', reason: 'too_large' }] },
+            { status: 201 },
+          )
+        : undefined,
+    );
+    await startParquet(fetch);
+    fireEvent.click(screen.getByRole('radio', { name: 'En fil jeg laster opp' }));
+    fireEvent.change(screen.getByLabelText('Velg fil'), {
+      target: { files: [new File(['PAR1'], 'stor.parquet')] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Les kolonnene i filen' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('heading', { name: 'Kunne ikke lese filen' })).toBeTruthy();
+    expect(alert.textContent).toMatch(/50 MB/);
+    expect(previews(calls)).toEqual([]);
+  });
+
+  it('a read failure goes away when the place of the file changes', async () => {
+    const { fetch } = recorded({}, (url) =>
+      url.endsWith('/source-preview') ? refusal('Website answered HTTP 404') : undefined,
+    );
+    await startParquet(fetch);
+    fromHuggingFace();
+    fireEvent.click(screen.getByRole('button', { name: 'Les kolonnene i filen' }));
+    expect(await screen.findByRole('heading', { name: 'Kunne ikke lese filen' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Sti til filen'), {
+      target: { value: 'data/other.parquet' },
+    });
+    expect(screen.queryByRole('heading', { name: 'Kunne ikke lese filen' })).toBeNull();
+  });
+
+  it('a column the file lost after it was read is named on save, and no pipeline is made', async () => {
+    let read = 0;
+    const { calls, fetch } = recorded({}, (url) => {
+      if (!url.endsWith('/source-preview') || read++ === 0) return undefined;
+      return Response.json({ ...mockSourcePreview({}), missing: ['summary'] });
+    });
+    await startParquet(fetch);
+    fromHuggingFace();
+    fireEvent.click(screen.getByRole('button', { name: 'Les kolonnene i filen' }));
+    expect(await screen.findByText('391 rader og 6 kolonner i filen.')).toBeTruthy();
+    create();
+
+    expect(
+      await screen.findByText(
+        /Filen har ikke disse kolonnene: summary\. Velg kolonner filen har\./,
+      ),
+    ).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/pipelines'))).toBe(false);
+  });
+
+  it('a file that cannot be read on save says why, and not that Kudos needs limits', async () => {
+    let read = 0;
+    const { fetch } = recorded({}, (url) =>
+      url.endsWith('/source-preview') && read++ > 0
+        ? refusal('The file answered HTTP 404.')
+        : undefined,
+    );
+    await startParquet(fetch);
+    fromHuggingFace();
+    fireEvent.click(screen.getByRole('button', { name: 'Les kolonnene i filen' }));
+    expect(await screen.findByText('391 rader og 6 kolonner i filen.')).toBeTruthy();
+    create();
+
+    expect(await screen.findByText('The file answered HTTP 404.')).toBeTruthy();
+    expect(screen.queryByText(/En innlesing fra Kudos/)).toBeNull();
+  });
+
+  it('a name changed after the columns were read is the name the dataset gets', async () => {
+    const { calls, fetch } = recorded();
+    await startParquet(fetch);
+    fromHuggingFace();
+    fireEvent.click(screen.getByRole('button', { name: 'Les kolonnene i filen' }));
+    expect(await screen.findByText('391 rader og 6 kolonner i filen.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'KI-retningslinjer' } });
+    create();
+
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/execute'))).toBe(true),
+    );
+    const renamed = calls.find((c) => c.method === 'PUT' && /\/datasets\/[^/]+$/.test(c.url));
+    expect(renamed?.body).toMatchObject({ name: 'KI-retningslinjer' });
+  });
+
+  it('saving other settings sends a stored mapping as it was stored', async () => {
+    const mapping: ParquetMapping = {
+      fields: {
+        id: 'record_id',
+        title: 'name',
+        text: ['summary'],
+        metadata: ['country', { column: 'country', as: 'land' }],
+      },
+    };
+    const { calls, fetch } = recorded({ pipelines: parquetPipeline(mapping) });
+    await renderLive(nettsider, fetch);
+    fireEvent.change(await screen.findByLabelText('Navn'), {
+      target: { value: 'Alle KI-retningslinjer' },
+    });
+    saveWithReason('Et navn som sier hva som er her');
+
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/pipelines/parquet'))).toBe(
+        true,
+      ),
+    );
+    const put = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/pipelines/parquet'));
+    expect((put?.body as { source: { mapping: unknown } }).source.mapping).toEqual(mapping);
+  });
+
+  it('takes no more text columns than the schema allows', async () => {
+    const { calls, fetch } = recorded(
+      {
+        pipelines: parquetPipeline({
+          fields: { id: 'record_id', title: 'name', text: ['summary'] },
+        }),
+      },
+      (url) => {
+        if (!url.endsWith('/schemas/ParquetMapping@v1')) return undefined;
+        const fields = schema.properties.fields;
+        return Response.json({
+          ...schema,
+          properties: {
+            ...schema.properties,
+            fields: {
+              ...fields,
+              properties: {
+                ...fields.properties,
+                text: { ...fields.properties.text, maxItems: 2 },
+              },
+            },
+          },
+        });
+      },
+    );
+    await renderLive(nettsider, fetch);
+    fireEvent.click(await screen.findByRole('button', { name: 'Les kolonnene i filen' }));
+    const text = await screen.findByRole('group', { name: /^Tekst/ });
+    fireEvent.click(within(text).getByRole('checkbox', { name: 'name' }));
+    fireEvent.click(within(text).getByRole('checkbox', { name: 'country' }));
+    saveWithReason('Mer tekst i hvert dokument');
+
+    expect(await screen.findAllByText('Velg høyst 2 kolonner.')).not.toHaveLength(0);
+    expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
   });
 });

@@ -51,9 +51,22 @@ describe('the Parquet column form', () => {
     expect(saved.fields.year).toBe('published');
   });
 
+  it('keeps a column stored twice under two names as it was stored', () => {
+    const twice: ParquetMapping = {
+      ...stored,
+      fields: { ...stored.fields, metadata: ['country', { column: 'country', as: 'land' }] },
+    };
+    expect(withShownFields(twice, shownFields(twice)).fields.metadata).toEqual([
+      'country',
+      { column: 'country', as: 'land' },
+    ]);
+  });
+
   it("names every chosen column the file's footer does not list", () => {
     const shown = { ...shownFields(stored), title: 'titel' };
-    expect(columnProblems(shown, ['record_id', 'name', 'summary', 'country'], 20)).toMatchObject({
+    expect(
+      columnProblems(shown, ['record_id', 'name', 'summary', 'country'], { text: 20 }),
+    ).toMatchObject({
       title: 'titel',
       metadata: ['region'],
     });
@@ -61,11 +74,23 @@ describe('the Parquet column form', () => {
 
   it('needs an id, a title and 1 to the most text columns', () => {
     const none = shownFields(undefined);
-    expect(columnProblems(none, ['a'], 20)).toMatchObject({
+    expect(columnProblems(none, ['a'], { text: 20 })).toMatchObject({
       required: ['id', 'title', 'text'],
     });
     const many = { ...none, id: 'a', title: 'a', text: ['a', 'a', 'a'] };
-    expect(columnProblems(many, ['a'], 2).tooManyText).toBe(true);
+    expect(columnProblems(many, ['a'], { text: 2 }).tooManyText).toBe(true);
+  });
+
+  it('refuses more metadata columns than the schema allows', () => {
+    const shown = {
+      ...shownFields(undefined),
+      id: 'a',
+      title: 'a',
+      text: ['a'],
+      metadata: ['a', 'b', 'c'],
+    };
+    expect(columnProblems(shown, ['a', 'b', 'c'], { metadata: 2 }).tooManyMetadata).toBe(true);
+    expect(columnProblems(shown, ['a', 'b', 'c'], { metadata: 3 }).tooManyMetadata).toBe(false);
   });
 
   it('reads a Hugging Face file, a shard pattern, an https URL or an uploaded file as the API takes it', () => {

@@ -35,7 +35,7 @@ import { ApiError } from '../../api/error';
 import { useT, type PlainKey, type T } from '../../i18n';
 import type { Residency } from '../../types';
 import { FilePicker } from './FilePicker';
-import { ParquetColumns, ParquetPlaceFields } from './ParquetSource';
+import { ParquetColumns, ParquetPlaceFields, useColumnLimits } from './ParquetSource';
 import {
   blankPlace,
   columnProblems,
@@ -46,6 +46,7 @@ import {
   placeProblem,
   shownFields,
   withShownFields,
+  type ColumnLimits,
   type ParquetPlace,
   type ShownFields,
 } from './parquet-model';
@@ -61,6 +62,7 @@ import {
   widest,
   failureText,
   readFailureText,
+  reasonText,
 } from './live-model';
 
 type Source = NewSource;
@@ -103,9 +105,6 @@ const pipelineIds: Record<Exclude<Source, 'endpoint'>, string> = {
   kudos: 'kudos',
   parquet: 'parquet',
 };
-
-// The most text columns a mapping takes when the schema has not said; the API refuses more.
-const fallbackMaxText = 20;
 
 interface Picked {
   file: File;
@@ -198,7 +197,12 @@ const placeText = (t: T, place: ParquetPlace) => {
         : t('datasets.parquetUploadProblem');
 };
 
-const errorsFor = (t: T, f: Form, taken: string[]): Partial<Record<FieldKey, string>> => {
+const errorsFor = (
+  t: T,
+  f: Form,
+  taken: string[],
+  limits: ColumnLimits = {},
+): Partial<Record<FieldKey, string>> => {
   const e: Partial<Record<FieldKey, string>> = {};
   const name = f.name.trim();
   if (!name) e.name = t('datasets.nameProblem');
@@ -226,11 +230,15 @@ const errorsFor = (t: T, f: Form, taken: string[]): Partial<Record<FieldKey, str
       const problems = columnProblems(
         f.shown,
         f.preview.columns.map((c) => c.name),
-        fallbackMaxText,
+        limits,
       );
       const missing = missingOf(problems);
       if (missing.length)
         e.parquetColumns = t('datasets.parquetMissingColumns', { columns: missing.join(', ') });
+      else if (problems.tooManyText)
+        e.parquetColumns = t('datasets.parquetTooMany', { max: limits.text ?? 0 });
+      else if (problems.tooManyMetadata)
+        e.parquetColumns = t('datasets.parquetTooMany', { max: limits.metadata ?? 0 });
       else if (hasProblems(problems)) e.parquetColumns = t('datasets.parquetRequired');
     }
   }
@@ -316,6 +324,8 @@ export const LiveNewDataset = ({
     created?: boolean;
     pipeline?: boolean;
     uploaded?: boolean;
+    /** The name and scope the dataset was made with, when it was made at the first column read. */
+    createdAs?: { name: string; searchScope: SearchScope };
   }>({});
   const [engines, retryEngines] = useAsync(
     (signal) => api.searchEngines.endpoints(tenant, signal),
@@ -326,6 +336,7 @@ export const LiveNewDataset = ({
     [api, tenant],
   );
   const prerequisitesReady = engines.status === 'ready' && existing.status === 'ready';
+  const limits = useColumnLimits(api);
   const set = (patch: Partial<Form> | ((x: Form) => Partial<Form>)) =>
     setF((x) => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }));
 
@@ -341,7 +352,7 @@ export const LiveNewDataset = ({
   const residency = known ?? 'global';
   const takenNames =
     existing.status === 'ready' ? existing.data.map((d) => d.name.trim().toLowerCase()) : [];
-  const errors = f.tried ? errorsFor(t, f, takenNames) : {};
+  const errors = f.tried ? errorsFor(t, f, takenNames, limits) : {};
   const errorList = Object.entries(errors) as [FieldKey, string][];
   const okFiles = f.files.filter((x) => !x.problem);
 
@@ -395,10 +406,24 @@ export const LiveNewDataset = ({
         );
         done.current.created = true;
       }
+      const made = done.current.createdAs;
+      if (made && (made.name !== f.name.trim() || made.searchScope !== f.searchScope)) {
+        // The dataset was made when the columns were read; the name or scope changed since.
+        const change = { name: f.name.trim(), searchScope: f.searchScope };
+        await api.datasets.rename(tenant, id, change, reason);
+        done.current.createdAs = change;
+      }
       if (f.source === 'parquet' && !done.current.pipeline) {
         // The API reads the footer again, so a column the file lost since is named before saving.
         const source = sourceOf(f) as Extract<PipelineSource, { kind: 'parquet' }>;
-        const checked = await api.datasets.previewSource(tenant, id, source);
+        let checked: SourcePreview;
+        try {
+          checked = await api.datasets.previewSource(tenant, id, source);
+        } catch (error) {
+          setReadFailure(readFailureText(tRef.current, error));
+          setBusy('');
+          return;
+        }
         if (checked.missing.length) {
           set({ preview: checked });
           setFailure(
@@ -463,6 +488,7 @@ export const LiveNewDataset = ({
         reason,
       );
       done.current.created = true;
+      done.current.createdAs = { name: f.name.trim(), searchScope: f.searchScope };
     }
     return id;
   };
@@ -470,7 +496,7 @@ export const LiveNewDataset = ({
   // Reads the file's columns and first rows through the API, as a run would read them (issue 1441).
   const readColumns = async () => {
     if (busy || !prerequisitesReady) return;
-    const e = errorsFor(t, f, takenNames);
+    const e = errorsFor(t, f, takenNames, limits);
     if (e.name || e.reason || e.parquetPlace) {
       set({ tried: true });
       setTimeout(() => summaryRef.current?.focus(), 30);
@@ -480,13 +506,28 @@ export const LiveNewDataset = ({
     const reason = f.reason.trim();
     try {
       const id = await datasetFirst(reason);
-      if (f.parquetPlace.way === 'upload' && f.parquetFile && !done.current.uploaded) {
+      let place = f.parquetPlace;
+      if (place.way === 'upload' && f.parquetFile && !done.current.uploaded) {
         setBusy(tRef.current('datasets.busyUploading'));
-        await api.datasets.upload(tenant, id, [f.parquetFile], reason);
+        const result = await api.datasets.upload(tenant, id, [f.parquetFile], reason);
+        // The dataset stores a file under a cleaned name, which is the name a source reads.
+        const stored = result.uploaded[0];
+        if (!stored) {
+          const skipped = result.skipped[0];
+          setReadFailure(
+            skipped
+              ? reasonText(tRef.current, skipped.reason)
+              : tRef.current('datasets.parquetUploadProblem'),
+          );
+          setBusy('');
+          return;
+        }
         done.current.uploaded = true;
+        place = { ...place, upload: stored.name };
+        set({ parquetPlace: place });
       }
       setBusy(tRef.current('datasets.parquetReadingColumns'));
-      const preview = await api.datasets.previewSource(tenant, id, locationOf(f.parquetPlace));
+      const preview = await api.datasets.previewSource(tenant, id, locationOf(place));
       set((x) => ({
         preview,
         asked: false,
@@ -517,7 +558,7 @@ export const LiveNewDataset = ({
   const submit = () => {
     if (busy) return;
     if (!f.submitted) set({ submitted: true });
-    if (Object.keys(errorsFor(t, { ...f, submitted: true }, takenNames)).length) {
+    if (Object.keys(errorsFor(t, { ...f, submitted: true }, takenNames, limits)).length) {
       set({ tried: true, submitted: true });
       setTimeout(() => summaryRef.current?.focus(), 30);
       return;
@@ -754,6 +795,7 @@ export const LiveNewDataset = ({
               problem={errors.parquetPlace ? placeProblem(f.parquetPlace) : undefined}
               onChange={(parquetPlace) => {
                 if (parquetPlace.upload !== f.parquetPlace.upload) done.current.uploaded = false;
+                if (!samePlace(parquetPlace)) setReadFailure('');
                 set({
                   parquetPlace,
                   asked: false,
@@ -764,9 +806,14 @@ export const LiveNewDataset = ({
                 <>
                   <FilePicker
                     id="parquet-filvelger"
+                    label={t('datasets.parquetChooseFile')}
+                    accept=".parquet"
+                    multiple={false}
+                    hint={t('datasets.parquetDropHelp')}
                     onFiles={(files) => {
                       const file = files.find((x) => x.name.toLowerCase().endsWith('.parquet'));
                       done.current.uploaded = false;
+                      setReadFailure('');
                       setF((x) => {
                         const rest = { ...x, preview: undefined, asked: false };
                         delete rest.parquetFile;
@@ -824,7 +871,7 @@ export const LiveNewDataset = ({
                     ? columnProblems(
                         f.shown,
                         f.preview.columns.map((c) => c.name),
-                        fallbackMaxText,
+                        limits,
                       )
                     : undefined
                 }
