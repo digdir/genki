@@ -104,6 +104,12 @@ export const ParquetPlaceFields = ({
   );
 };
 
+// The embedded text starts with the title in bold, which the card already shows as its heading.
+const bodyOf = (d: SourcePreview['documents'][number]) =>
+  d.markdown.startsWith(`**${d.title}**`)
+    ? d.markdown.slice(d.title.length + 4).trimStart()
+    : d.markdown;
+
 type Single = 'id' | 'title' | 'url' | 'date' | 'year';
 type Many = 'text' | 'metadata';
 
@@ -281,7 +287,7 @@ export const ParquetColumns = ({
                   </Tag>
                 ) : null}
                 <Paragraph data-size="sm" className="wrap">
-                  {d.markdown}
+                  {bodyOf(d)}
                 </Paragraph>
                 {Object.keys(d.fields).length > 0 ? (
                   <dl className="facts">

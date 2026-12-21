@@ -146,6 +146,25 @@ describe('a Parquet source in the portal (issue 1441)', () => {
     });
   });
 
+  it('reading the columns without a reason asks only for the reason, not to read the columns first', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive('#/datasets/new', fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Ny dokumentsamling' });
+    fireEvent.click(screen.getByRole('radio', { name: /Parquet/ }));
+    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Every AI Policy Ever' } });
+    fireEvent.change(screen.getByLabelText('Navn på Hugging Face'), {
+      target: { value: 'kelkalot/every-ai-policy-ever' },
+    });
+    fireEvent.change(screen.getByLabelText('Sti til filen'), {
+      target: { value: 'data/records.parquet' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Les kolonnene i filen' }));
+
+    expect(await screen.findByRole('link', { name: /begrunnelse på minst 10 tegn/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Les kolonnene i filen før du lagrer.' })).toBeNull();
+    expect(previews(calls)).toEqual([]);
+  });
+
   it('a file the API cannot read says why, as a failed read and not a failed run', async () => {
     const reason = 'Website fetch host resolves to a private or reserved address: 10.0.0.5';
     const { fetch } = recorded({}, (url) =>

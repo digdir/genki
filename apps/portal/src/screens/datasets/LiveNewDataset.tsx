@@ -137,6 +137,8 @@ interface Form {
   asked: boolean;
   reason: string;
   tried: boolean;
+  /** Save was pressed: only then does the column form count as a problem. */
+  submitted: boolean;
 }
 
 const blank: Form = {
@@ -160,6 +162,7 @@ const blank: Form = {
   asked: false,
   reason: '',
   tried: false,
+  submitted: false,
 };
 
 type FieldKey =
@@ -217,7 +220,7 @@ const errorsFor = (t: T, f: Form, taken: string[]): Partial<Record<FieldKey, str
     e.header = t('datasets.headerProblem');
   if (f.source === 'parquet' && placeProblem(f.parquetPlace))
     e.parquetPlace = placeText(t, f.parquetPlace);
-  if (f.source === 'parquet' && !placeProblem(f.parquetPlace)) {
+  if (f.source === 'parquet' && f.submitted && !placeProblem(f.parquetPlace)) {
     if (!f.preview) e.parquetColumns = t('datasets.parquetReadFirst');
     else {
       const problems = columnProblems(
@@ -513,8 +516,9 @@ export const LiveNewDataset = ({
 
   const submit = () => {
     if (busy) return;
-    if (Object.keys(errorsFor(t, f, takenNames)).length) {
-      set({ tried: true });
+    if (!f.submitted) set({ submitted: true });
+    if (Object.keys(errorsFor(t, { ...f, submitted: true }, takenNames)).length) {
+      set({ tried: true, submitted: true });
       setTimeout(() => summaryRef.current?.focus(), 30);
       return;
     }
