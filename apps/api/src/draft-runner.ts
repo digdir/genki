@@ -317,6 +317,16 @@ const yamlOf = (text: string): { definition: unknown } | undefined => {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+const standInPurpose = 'purpose';
+
+const hasEmptyPurpose = (definition: unknown) =>
+  record(definition).kind === 'Service' && record(record(definition).spec).purpose === '';
+
+const withPurpose = <D>(definition: D, purpose: string): D => ({
+  ...definition,
+  spec: { ...record(record(definition).spec), purpose },
+});
+
 export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
   const now = deps.now ?? (() => new Date());
 
@@ -473,12 +483,21 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
 
   const compile = (input: DraftTarget) => {
     const source = typeof input.definition === 'string' ? yamlOf(input.definition) : input;
+    // Purpose is asked for on the publish step, so a draft can be tried in the playground before it.
+    const withoutPurpose = input.origin === 'playground' && hasEmptyPurpose(source?.definition);
     const validated = source
-      ? validateDefinition(completed(source.definition), deps.plugins)
+      ? validateDefinition(
+          completed(
+            withoutPurpose ? withPurpose(source.definition, standInPurpose) : source.definition,
+          ),
+          deps.plugins,
+        )
       : validateYaml(String(input.definition), deps.plugins);
     if (!validated.ok)
       return { ok: false as const, status: 422 as const, errors: validated.errors };
-    const definition = validated.definition;
+    const definition = withoutPurpose
+      ? withPurpose(validated.definition, '')
+      : validated.definition;
     if (definition.metadata.tenant !== input.tenant)
       return failure(403, 'metadata.tenant', 'the definition belongs to another tenant');
     if (definition.kind !== 'Service') return failure(422, 'kind', 'only services can be test run');

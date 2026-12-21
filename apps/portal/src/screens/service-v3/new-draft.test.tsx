@@ -6,6 +6,8 @@ import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
 import { kari, renderLive } from '../../test-utils';
 import type { ApiClient } from '../../api';
+import type { PlaygroundRunRequest } from '../../api/playground';
+import type { PlaygroundMockOptions } from '../../mock/playground';
 import { friendlyName, saveRecommendedDraft } from './new-draft';
 import { forgetChosenEditions } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
@@ -27,12 +29,16 @@ interface SavedDraft {
   };
 }
 
-const flagsOn = (riskStep = false) => ({
-  features: { flags: { tenant: { techniques: true as const, riskStep } } },
+const flagsOn = (riskStep = false, playground: PlaygroundMockOptions = {}) => ({
+  features: { flags: { tenant: { techniques: true as const, riskStep } }, playground },
 });
 
-const start = async (flagsHeld?: Promise<void>, riskStep = false) => {
-  const base = mockFetch(undefined, undefined, undefined, undefined, flagsOn(riskStep));
+const start = async (
+  flagsHeld?: Promise<void>,
+  riskStep = false,
+  playground?: PlaygroundMockOptions,
+) => {
+  const base = mockFetch(undefined, undefined, undefined, undefined, flagsOn(riskStep, playground));
   const saved: SavedDraft[] = [];
   const writes: string[] = [];
   const published: SavedDraft[] = [];
@@ -59,11 +65,21 @@ const onSetup = () =>
     timeout: 10_000,
   });
 
-const newDraft = async (riskStep = false) => {
-  const run = await start(undefined, riskStep);
+const newDraft = async (riskStep = false, playground?: PlaygroundMockOptions) => {
+  const run = await start(undefined, riskStep, playground);
   await onSetup();
   await screen.findByRole('textbox', { name: 'Navn' }, { timeout: 10_000 });
   return run;
+};
+
+const tryFromHeader = async () => {
+  const head = document.querySelector('.v3-head') as HTMLElement;
+  fireEvent.click(await within(head).findByRole('button', { name: 'Prøv tjenesten' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Spørsmål til tjenesten' }), {
+    target: { value: 'Hva kan du hjelpe med?' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  return head;
 };
 
 beforeAll(() => {
@@ -424,6 +440,30 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
         .queryAllByRole('radio')
         .filter((radio) => radio.getAttribute('name') !== 'v3-publish-audience'),
     ).toHaveLength(0);
+  });
+
+  it('a new draft with no Formål can be tried, and the header then leads to Gå til publisering', async () => {
+    const runs: PlaygroundRunRequest[] = [];
+    await newDraft(false, { runs });
+    const head = await tryFromHeader();
+    expect(
+      await within(head).findByRole('link', { name: 'Gå til publisering' }, { timeout: 8000 }),
+    ).toBeTruthy();
+    const sent = runs[0]?.setup.service?.definition as SavedDraft['definition'] | undefined;
+    expect(sent?.spec.purpose).toBe('');
+  });
+
+  it('a refused try shows which setting to fix, and the header still leads to Prøv tjenesten', async () => {
+    await newDraft(false, {
+      invalidSetup: {
+        title: 'Invalid setup',
+        errors: [{ path: 'setup.spec.model.primary', message: 'Required' }],
+      },
+    });
+    const head = await tryFromHeader();
+    expect(await screen.findByText('Modell: Må fylles ut.', {}, { timeout: 8000 })).toBeTruthy();
+    expect(screen.queryByText('Invalid setup')).toBeNull();
+    expect(within(head).queryByRole('link', { name: 'Gå til publisering' })).toBeNull();
   });
 
   it('the publish step asks for Formål under Risiko og KI-forordningen and saves it as the purpose', async () => {

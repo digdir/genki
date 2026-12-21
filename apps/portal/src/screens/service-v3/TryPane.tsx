@@ -32,6 +32,7 @@ import { TechniqueRun, useServiceUsesTechnique } from '../techniques/ServiceTech
 import { v3Href } from './tabs';
 import { testSetIdFor, useTestQuestions } from './try-cases';
 import { changeSummary, differences } from './try-diff';
+import { setupErrorText } from './try-refusal';
 import { askTry, type TryEdition } from './try-run';
 import {
   previousAnswer,
@@ -153,6 +154,7 @@ export const TryPane = () => {
       changes: ctx.changes,
       failedText: t('v3Try.failed'),
       refusedText: (model) => t('v3Try.modelRefused', { model: modelName(model) }),
+      setupErrorText: (errors) => setupErrorText(errors, t),
     }).finally(() => setBusy(false));
   };
   const askRef = useRef(ask);
