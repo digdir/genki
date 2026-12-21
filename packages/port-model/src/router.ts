@@ -978,8 +978,11 @@ export class ModelRouter implements PortProvider<ModelPort> {
     };
     const failure = (error: unknown) => {
       if (error instanceof ModelError) return error;
-      if (ctx.signal.aborted) return new ModelError('cancelled', 'the request was cancelled');
-      return new ModelError('unavailable', error instanceof Error ? error.message : String(error));
+      const wrapped = ctx.signal.aborted
+        ? new ModelError('cancelled', 'the request was cancelled')
+        : new ModelError('unavailable', error instanceof Error ? error.message : String(error));
+      wrapped.cause = error;
+      return wrapped;
     };
     const served = { id: model.id, endpoint: model.endpoint, deployment: model.deployment };
     const operations = Object.keys(model.apis);

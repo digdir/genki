@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { unknownFields, type KnownFields } from './unknown-fields.js';
+import { byKind, unknownFields, type KnownFields } from './unknown-fields.js';
 
 const known: KnownFields = {
   id: true,
@@ -35,5 +35,17 @@ describe('unknown fields of a provider answer', () => {
 
   it('counts nothing where a list or an object was expected and something else came', () => {
     expect(unknownFields({ usage: null, data: 'x' }, known)).toBe(0);
+  });
+
+  it('reads an item by its kind, and counts an item of a kind it does not know as one field', () => {
+    const output: KnownFields = [
+      byKind('type', { message: { content: true }, reasoning: { summary: true } }),
+    ];
+    const items = [
+      { type: 'message', content: 'hei', extra: 1 },
+      { type: 'reasoning', summary: [] },
+      { type: 'image_generation_call', result: 'AAAA' },
+    ];
+    expect(unknownFields(items, output)).toBe(2);
   });
 });

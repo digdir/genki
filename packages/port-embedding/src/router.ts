@@ -278,11 +278,14 @@ export class EmbeddingRouter implements PortProvider<EmbeddingPort> {
         throw new EmbeddingError('unavailable', `${model.api} has no implementation`);
       } catch (error) {
         if (error instanceof EmbeddingError) throw error;
-        if (ctx.signal.aborted) throw new EmbeddingError('cancelled', 'the request was cancelled');
-        throw new EmbeddingError(
-          'unavailable',
-          error instanceof Error ? error.message : String(error),
-        );
+        const wrapped = ctx.signal.aborted
+          ? new EmbeddingError('cancelled', 'the request was cancelled')
+          : new EmbeddingError(
+              'unavailable',
+              error instanceof Error ? error.message : String(error),
+            );
+        wrapped.cause = error;
+        throw wrapped;
       }
     };
     const call = (texts: string[]) => {

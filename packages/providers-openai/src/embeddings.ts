@@ -1,5 +1,6 @@
 import {
   authenticatedFetch,
+  billedFailure,
   embeddingErrorFromStatus,
   EmbeddingError,
   type EmbeddingAdapter,
@@ -10,9 +11,10 @@ import {
   ProviderHttpError,
   providerJson,
   providerURL,
+  unknownFields,
+  type KnownFields,
 } from '@genai/port-model';
 import { z } from 'zod';
-import { unknownFields, type KnownFields } from './unknown-fields.js';
 import type { EmbeddingResponse } from './wire.js';
 
 const modelOptions = z.strictObject({ sendDimensions: z.boolean().default(false) });
@@ -35,6 +37,12 @@ const documented: KnownFields = {
   usage: { prompt_tokens: true, total_tokens: true },
 };
 
+/** The tokens an answer says were billed, read before anything else in it can fail. */
+const billedTokens = (response: unknown) => {
+  const tokens = (response as { usage?: { prompt_tokens?: unknown } } | null)?.usage?.prompt_tokens;
+  return typeof tokens === 'number' ? { inputTokens: tokens } : undefined;
+};
+
 export const openAiEmbeddingsApi = 'openai/embeddings@1';
 
 export const openAiEmbeddings: EmbeddingAdapter<ModelOptions> = {
@@ -47,6 +55,7 @@ export const openAiEmbeddings: EmbeddingAdapter<ModelOptions> = {
 
     return {
       embed: async (model, texts, signal, options = {}) => {
+        let billed: { inputTokens: number } | undefined;
         try {
           const response = (await providerJson({
             url,
@@ -63,6 +72,7 @@ export const openAiEmbeddings: EmbeddingAdapter<ModelOptions> = {
             fetch,
             errors: 'openai',
           })) as EmbeddingResponse;
+          billed = billedTokens(response);
           const vectors: number[][] = new Array<number[]>(texts.length);
           for (const item of response.data) vectors[item.index] = item.embedding;
           const dropped = unknownFields(response, documented);
@@ -72,7 +82,7 @@ export const openAiEmbeddings: EmbeddingAdapter<ModelOptions> = {
             ...(dropped ? { dropped } : {}),
           };
         } catch (error) {
-          throw toEmbeddingError(error);
+          throw billedFailure(toEmbeddingError(error), billed);
         }
       },
     };

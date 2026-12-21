@@ -24,3 +24,4 @@ export * from './capability-checks.js';
 export * from './kinds.js';
 export * from './discovery.js';
 export * from './http.js';
+export * from './unknown-fields.js';
