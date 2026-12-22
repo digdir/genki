@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import type { DatasetDetailView, ExecutionView } from '../../api/datasets';
 import { createApiClient } from '../../api';
@@ -11,6 +11,7 @@ import { RightsProvider } from '../../Shell';
 import { expectAccessible } from '../../test-utils';
 import { translator } from '../../i18n';
 import { facetLabel } from './Content';
+import { Skipped } from './Ingestions';
 import { LiveDatasetDetail } from './LiveDatasetDetail';
 
 document.getAnimations ??= () => [];
@@ -161,7 +162,7 @@ describe('dataset Innhold tab', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((h) => h.textContent),
-    ).toEqual(['', 'Tittel', 'Type', 'Kilde', 'Biter', 'Status']);
+    ).toEqual(['', 'Tittel', 'Type', 'Kilde', 'Søkebiter', 'Status']);
     expect(screen.getByRole('status').textContent).toBe('1-5 av 5 dokumenter');
     expect(listings(calls)[0]).toMatch(
       /\/datasets\/veiledere\/documents\?limit=50&offset=0&status=all$/,
@@ -353,14 +354,14 @@ describe('dataset Innhold tab', () => {
     await renderLive(`${veiledere}/content`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Lang veileder' }));
     const panel = await screen.findByRole('dialog', { name: 'Lang veileder' });
-    expect(await within(panel).findByText('Bit 1 av 15 · side 1')).toBeTruthy();
+    expect(await within(panel).findByText('Søkebit 1 av 15 · side 1')).toBeTruthy();
     expect(within(panel).getAllByRole('listitem')).toHaveLength(3);
-    expect(within(panel).getByText('15 biter')).toBeTruthy();
-    fireEvent.click(within(panel).getByRole('button', { name: 'Vis flere biter' }));
+    expect(within(panel).getByText('15 søkebiter')).toBeTruthy();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Vis flere søkebiter' }));
     expect(await within(panel).findByText('Tekst i bit 13')).toBeTruthy();
-    fireEvent.click(within(panel).getByRole('button', { name: 'Vis flere biter' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Vis flere søkebiter' }));
     expect(await within(panel).findByText('Tekst i bit 15')).toBeTruthy();
-    expect(within(panel).queryByRole('button', { name: 'Vis flere biter' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Vis flere søkebiter' })).toBeNull();
     expect(
       calls.filter((c) => c.url.includes('/documents/lang')).map((c) => c.url.split('?')[1]),
     ).toEqual(['chunks=0-2', 'chunks=3-12', 'chunks=13-14']);
@@ -384,7 +385,16 @@ describe('dataset Innhold tab', () => {
     await renderLive(`${veiledere}/content`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Brev om tilskudd' }));
     const panel = await screen.findByRole('dialog', { name: 'Brev om tilskudd' });
-    expect(await within(panel).findByText('Bit 1 av 1 · Søknad')).toBeTruthy();
+    expect(await within(panel).findByText('Søkebit 1 av 1 · Søknad')).toBeTruthy();
+  });
+
+  it('lists two skipped files of one name, as from two folders, each on its row', () => {
+    const complaints = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const file = { document: 'vedtak.pdf', reason: 'no_text' as const };
+    render(<Skipped list={[file, { ...file, reason: 'too_large' as const }]} />);
+    expect(screen.getAllByRole('cell', { name: 'vedtak.pdf' })).toHaveLength(2);
+    expect(complaints).not.toHaveBeenCalled();
+    complaints.mockRestore();
   });
 
   it('says about N when the total is an estimate', async () => {
@@ -427,7 +437,7 @@ describe('dataset Innhold tab', () => {
       () =>
         expect(
           screen.getAllByRole('columnheader', { hidden: true }).map((h) => h.textContent),
-        ).toEqual(['Tittel', 'Type', 'Kilde', 'Biter', 'Status']),
+        ).toEqual(['Tittel', 'Type', 'Kilde', 'Søkebiter', 'Status']),
       { timeout: 3000 },
     );
     release();

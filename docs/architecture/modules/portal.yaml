@@ -79,7 +79,7 @@ edges:
       file: apps/portal/src/screens/services/blocks/BlocksPanel.tsx
       imports: '@genai/definitions'
   - to: ui-blocks
-    label: The interface tab's block catalogue, layout rules, templates and a draft's facts
+    label: The interface tab's block catalogue, layout rules, templates and a draft's facts, and a document's parts drawn on its pages
     kind: call
     target: call
     witness:

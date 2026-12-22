@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import assistant from '../apps/assistant/vite.config.ts';
+import portal from '../apps/portal/vite.config.ts';
 import { pdfjsAssets, pdfjsFiles } from './vite-pdfjs.ts';
 
 const repo = join(import.meta.dirname, '..');
@@ -41,9 +42,29 @@ describe('the files pdf.js loads by address', () => {
     expect(served(`${base}src/main.tsx`)).toBe(false);
   });
 
-  it('are served by the assistant, which shows Dokumentvisning', () => {
-    const plugins = (assistant.plugins ?? []).flat() as { name?: string }[];
+  it.each([
+    ['the assistant, which shows Dokumentvisning', assistant],
+    ['the portal, which shows a document’s parts', portal],
+  ])('are served by %s', (_app, config) => {
+    const plugins = (config.plugins ?? []).flat() as { name?: string }[];
     expect(plugins.map((plugin) => plugin.name)).toContain('pdfjs-assets');
+  });
+
+  it('are served by every app that imports the view that draws a document’s parts', async () => {
+    const draws = globSync('apps/*/src/**/*.{ts,tsx}', { cwd: repo })
+      .filter((file) => /['"]@genai\/ui-blocks\/document-parts['"]/.test(read(file)))
+      .map((file) => file.split(sep)[1]);
+    expect(draws).toContain('portal');
+    for (const app of new Set(draws)) {
+      const { default: config } = (await import(join(repo, `apps/${app}/vite.config.ts`))) as {
+        default: { plugins?: unknown[] };
+      };
+      const plugins = (config.plugins ?? []).flat() as { name?: string }[];
+      expect(
+        plugins.map((plugin) => plugin.name),
+        app,
+      ).toContain('pdfjs-assets');
+    }
   });
 
   it('is asked for at the addresses the app serves, and the browser and the worker share a version', () => {

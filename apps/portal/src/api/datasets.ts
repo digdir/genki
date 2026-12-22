@@ -1,3 +1,4 @@
+import type { DocumentPartsData, PartsPlace } from '@genai/ui-blocks/document-parts';
 import type { ApiContext } from '../api';
 import { ApiError } from './error';
 import type { Problem, Residency } from '../types';
@@ -616,6 +617,37 @@ export const datasetsApi = (ctx: ApiContext) => {
         }`,
         signal,
       ),
+    documentParts: (
+      tenant: string,
+      id: string,
+      doc: string,
+      { file, unit, from }: PartsPlace,
+      signal?: AbortSignal,
+    ) =>
+      ctx.get<DocumentPartsData>(
+        `${dataset(tenant, id)}/documents/${enc(doc)}/parts?file=${file}&unit=${unit}&from=${from}`,
+        signal,
+      ),
+    documentPdf: async (
+      tenant: string,
+      id: string,
+      doc: string,
+      file: number,
+      signal?: AbortSignal,
+    ) => {
+      if (!ctx.send) throw new Error('downloads need a raw sender');
+      const response = await ctx.send(
+        'GET',
+        `${dataset(tenant, id)}/documents/${enc(doc)}/file?file=${file}`,
+        undefined,
+        undefined,
+        signal,
+      );
+      if (response.ok) return new Uint8Array(await response.arrayBuffer());
+      const error = await failed(response);
+      const reason = response.status === 413 ? 'too-large' : error.problem?.reason;
+      throw Object.assign(error, reason === undefined ? {} : { reason });
+    },
     createEndpoint: (tenant: string, input: NewEndpointDataset, reason: string) =>
       ctx.request<DatasetView>('POST', base(tenant), input, reasonHeader(reason)),
     original: async (tenant: string, id: string, name: string) => {

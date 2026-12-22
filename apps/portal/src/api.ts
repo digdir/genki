@@ -196,6 +196,7 @@ export interface ApiContext {
     path: string,
     body: unknown,
     headers?: Record<string, string>,
+    signal?: AbortSignal,
   ) => Promise<Response>;
 }
 
@@ -348,6 +349,7 @@ export const createApiClient = ({
     path: string,
     body: unknown,
     headers: Record<string, string> = {},
+    signal?: AbortSignal,
   ) => {
     const bearer = token();
     const binary = body instanceof Blob || body instanceof FormData;
@@ -360,6 +362,7 @@ export const createApiClient = ({
         ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
       },
       ...(body === undefined ? {} : { body: binary ? body : JSON.stringify(body) }),
+      ...(signal ? { signal } : {}),
     });
   };
 
@@ -368,9 +371,10 @@ export const createApiClient = ({
     path: string,
     body: unknown,
     headers: Record<string, string> = {},
+    signal?: AbortSignal,
   ) =>
     method === 'GET'
-      ? sendRaw(method, path, body, headers)
+      ? sendRaw(method, path, body, headers, signal)
       : afterWrite(path, () => sendRaw(method, path, body, headers));
 
   return {

@@ -1,0 +1,296 @@
+/* After Designsystemet's layers, every token read through a --genai-document-parts-* variable. */
+@layer ds.theme, ds.base, ds.components, genai.components;
+
+@layer genai.components {
+  .uib-document-parts {
+    /* Set here, not through Designsystemet's variables, which a host sets for all its dialogs. */
+    max-inline-size: var(--genai-document-parts-width, 96vw);
+    max-block-size: var(--genai-document-parts-height, 94dvh);
+    font-family: var(--genai-document-parts-font-family, var(--ds-font-family)), sans-serif;
+  }
+  .ds-dialog.uib-document-parts[open] {
+    margin: auto;
+  }
+  .uib-document-parts-head,
+  .uib-document-parts-page,
+  .uib-document-parts-panel,
+  .uib-document-parts-message {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--genai-document-parts-gap, var(--ds-size-3));
+    min-inline-size: 0;
+  }
+  /* The panel scrolls, so nothing in it is squeezed. */
+  .uib-document-parts-panel > * {
+    flex-shrink: 0;
+  }
+  .uib-document-parts-message {
+    align-items: start;
+  }
+  .uib-document-parts :is(.ds-heading, .ds-paragraph) {
+    margin: 0;
+  }
+  .uib-document-parts-head .ds-heading {
+    padding-inline-end: var(--genai-document-parts-close-room, var(--ds-size-12));
+    overflow-wrap: anywhere;
+  }
+  .uib-document-parts-bar,
+  .uib-document-parts-legend,
+  .uib-document-parts-waiting,
+  .uib-document-parts-number {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--genai-document-parts-bar-gap, var(--ds-size-2));
+  }
+  .uib-document-parts-number .ds-input {
+    inline-size: auto;
+  }
+
+  .uib-document-parts-body {
+    container: uib-document-parts / inline-size;
+  }
+  /* The panel stands beside the page, and stays while the page scrolls. */
+  @container uib-document-parts (min-width: 44rem) {
+    .uib-document-parts-page {
+      float: inline-start;
+      inline-size: var(--genai-document-parts-page-width, 58%);
+    }
+    .uib-document-parts-panel {
+      margin-inline-start: var(--genai-document-parts-panel-offset, 60%);
+    }
+  }
+  .uib-document-parts-body::after {
+    content: '';
+    display: block;
+    clear: both;
+  }
+  .uib-document-parts-panel {
+    padding: var(--genai-document-parts-panel-padding, var(--ds-size-4));
+    border: var(--genai-document-parts-panel-border-width, var(--ds-border-width-default)) solid
+      var(--genai-document-parts-panel-border-color, var(--ds-color-border-subtle));
+    border-radius: var(--genai-document-parts-panel-border-radius, var(--ds-border-radius-xl));
+    margin-block-start: var(--genai-document-parts-panel-gap, var(--ds-size-4));
+  }
+  @container uib-document-parts (min-width: 44rem) {
+    .uib-document-parts-panel {
+      position: sticky;
+      inset-block-start: var(--genai-document-parts-panel-inset, var(--ds-size-4));
+      max-block-size: var(--genai-document-parts-panel-height, 86dvh);
+      overflow: auto;
+      margin-block-start: 0;
+    }
+  }
+
+  .uib-document-parts-sheet {
+    position: relative;
+    border: var(--genai-document-parts-sheet-border-width, var(--ds-border-width-default)) solid
+      var(--genai-document-parts-sheet-border-color, var(--ds-color-border-subtle));
+    background: var(--genai-document-parts-sheet-background, var(--ds-color-background-default));
+    color: var(--genai-document-parts-sheet-color, var(--ds-color-text-default));
+  }
+  .uib-document-parts-sheet > canvas {
+    display: block;
+    inline-size: 100%;
+  }
+  .uib-document-parts-frames,
+  .uib-document-parts-mates {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* A line and a name, so not colour alone. The tint is thin enough to read the page through. */
+  .uib-document-parts-frame {
+    position: relative;
+    box-sizing: border-box;
+    margin: 0;
+    border: var(--genai-document-parts-frame-border-width, var(--ds-border-width-focus)) solid
+      var(--genai-document-parts-frame-border-color, var(--ds-color-border-default));
+    border-radius: var(--genai-document-parts-frame-border-radius, var(--ds-border-radius-sm));
+    background: color-mix(
+      in srgb,
+      var(--genai-document-parts-frame-tint, var(--ds-color-base-default)) 7%,
+      transparent
+    );
+  }
+  /* A box is as tight as the words: the line stands a little outside it. */
+  .uib-document-parts-sheet .uib-document-parts-frame {
+    position: absolute;
+    box-sizing: content-box;
+    margin: calc(-1 * var(--genai-document-parts-frame-offset, var(--ds-size-1)));
+    padding: var(--genai-document-parts-frame-offset, var(--ds-size-1));
+    border-width: var(
+      --genai-document-parts-sheet-frame-border-width,
+      var(--ds-border-width-default)
+    );
+  }
+  .uib-document-parts-flow .uib-document-parts-frame {
+    margin-block-end: var(--genai-document-parts-frame-gap, var(--ds-size-4));
+  }
+  /* The chunk's other parts have a bar at their side, the chosen one a ring as well. */
+  .uib-document-parts-frame[data-mate] {
+    box-shadow: calc(-1 * var(--genai-document-parts-mate-width, var(--ds-size-1))) 0 0 0
+      var(--genai-document-parts-mate-color, var(--ds-color-accent-base-default));
+  }
+  .uib-document-parts-frame[data-current] {
+    outline: var(--genai-document-parts-current-width, var(--ds-border-width-focus)) solid
+      var(--genai-document-parts-current-color, var(--ds-color-accent-base-default));
+    outline-offset: var(--genai-document-parts-current-offset, var(--ds-border-width-focus));
+    z-index: 1;
+  }
+  .uib-document-parts-choose {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+  .uib-document-parts-label,
+  .uib-document-parts-piece-label {
+    position: absolute;
+    padding-inline: var(--genai-document-parts-label-padding, var(--ds-size-1));
+    border-radius: var(--genai-document-parts-label-border-radius, var(--ds-border-radius-sm));
+    font-size: var(--genai-document-parts-label-font-size, 0.6875rem);
+    line-height: var(--genai-document-parts-label-line-height, 1.35);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .uib-document-parts-label {
+    inset-block-start: calc(-1 * var(--genai-document-parts-label-rise, var(--ds-size-2)));
+    inset-inline-end: 0;
+    background: var(--genai-document-parts-label-background, var(--ds-color-base-default));
+    color: var(--genai-document-parts-label-color, var(--ds-color-base-contrast-default));
+  }
+  /* In the page's margin, where it covers no words of a page in one column. */
+  .uib-document-parts-sheet .uib-document-parts-label {
+    inset-block-start: 0;
+    inset-inline: 100% auto;
+  }
+  .uib-document-parts-sheet [data-name-place] .uib-document-parts-label {
+    inset-inline: auto 0;
+  }
+  .uib-document-parts-sheet [data-name-place='above'] .uib-document-parts-label {
+    inset-block: auto 100%;
+  }
+  @container uib-document-parts (max-width: 44rem) {
+    .uib-document-parts-sheet .uib-document-parts-label {
+      font-size: var(--genai-document-parts-label-narrow-font-size, 0.5rem);
+    }
+    .uib-document-parts-sheet .uib-document-parts-frame {
+      margin: calc(
+        -1 * var(--genai-document-parts-frame-narrow-offset, var(--ds-border-width-default))
+      );
+      padding: var(--genai-document-parts-frame-narrow-offset, var(--ds-border-width-default));
+    }
+  }
+  .uib-document-parts-text {
+    padding: var(--genai-document-parts-text-padding, var(--ds-size-3));
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  /* On a blank page the text must fit the box it was read from: what does not is in the panel. */
+  .uib-document-parts-sheet .uib-document-parts-text {
+    block-size: 100%;
+    overflow: hidden;
+    padding: var(--genai-document-parts-blank-padding, var(--ds-border-width-default));
+    font-size: var(--genai-document-parts-blank-font-size, 0.75rem);
+    line-height: var(--genai-document-parts-blank-line-height, 1.3);
+  }
+  .uib-document-parts-frame:is([data-name='title'], [data-name='section_header'])
+    .uib-document-parts-text {
+    font-weight: var(--genai-document-parts-heading-weight, var(--ds-font-weight-medium));
+  }
+
+  /* What one chunk holds: a dashed line round its frames. */
+  .uib-document-parts-piece {
+    position: absolute;
+    pointer-events: none;
+  }
+  .uib-document-parts-piece,
+  .uib-document-parts-group[data-piece] {
+    outline: var(--genai-document-parts-piece-border-width, var(--ds-border-width-focus)) dashed
+      var(--genai-document-parts-piece-border-color, var(--ds-color-accent-border-strong));
+    outline-offset: var(--genai-document-parts-piece-offset, var(--ds-size-2));
+    border-radius: var(--genai-document-parts-piece-border-radius, var(--ds-border-radius-sm));
+  }
+  .uib-document-parts-group {
+    position: relative;
+  }
+  .uib-document-parts-group[data-piece] {
+    margin-block: var(--genai-document-parts-piece-gap, var(--ds-size-8));
+    margin-inline: var(--genai-document-parts-piece-side, var(--ds-size-2));
+  }
+  .uib-document-parts-piece-label {
+    inset-block-end: 100%;
+    inset-inline-start: 0;
+    margin-block-end: var(--genai-document-parts-piece-label-gap, var(--ds-size-1));
+    background: var(
+      --genai-document-parts-piece-label-background,
+      var(--ds-color-accent-base-default)
+    );
+    color: var(
+      --genai-document-parts-piece-label-color,
+      var(--ds-color-accent-base-contrast-default)
+    );
+  }
+
+  .uib-document-parts-facts {
+    display: grid;
+    gap: var(--genai-document-parts-facts-gap, var(--ds-size-1));
+    margin: 0;
+    font-size: var(--genai-document-parts-facts-font-size, var(--ds-body-sm-font-size));
+  }
+  .uib-document-parts-facts > div {
+    display: grid;
+    grid-template-columns: var(--genai-document-parts-facts-label-width, 9rem) minmax(0, 1fr);
+    gap: var(--genai-document-parts-facts-column-gap, var(--ds-size-2));
+  }
+  .uib-document-parts-facts dt {
+    color: var(--genai-document-parts-facts-label-color, var(--ds-color-text-subtle));
+  }
+  .uib-document-parts-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .uib-document-parts-chunk {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-document-parts-chunk-gap, var(--ds-size-2));
+  }
+  .uib-document-parts-raw {
+    max-block-size: var(--genai-document-parts-raw-height, 40dvh);
+    overflow: auto;
+    margin: 0;
+    padding: var(--genai-document-parts-raw-padding, var(--ds-size-2));
+    border-radius: var(--genai-document-parts-raw-border-radius, var(--ds-border-radius-xl));
+    background: var(--genai-document-parts-raw-background, var(--ds-color-surface-tinted));
+    font-size: var(--genai-document-parts-raw-font-size, var(--ds-body-xs-font-size));
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .uib-document-parts-mates > li {
+    border-inline-start: var(--genai-document-parts-mates-border-width, var(--ds-size-1)) solid
+      var(--genai-document-parts-mates-border-color, var(--ds-color-border-default));
+    margin-block-end: var(--genai-document-parts-mates-gap, var(--ds-size-1));
+  }
+  .uib-document-parts-mates .ds-button {
+    display: block;
+    inline-size: 100%;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .uib-document-parts-mates .ds-button[aria-current] {
+    font-weight: var(--genai-document-parts-mates-current-weight, var(--ds-font-weight-medium));
+    background: var(
+      --genai-document-parts-mates-current-background,
+      var(--ds-color-surface-tinted)
+    );
+  }
+}

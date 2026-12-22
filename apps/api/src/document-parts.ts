@@ -227,15 +227,44 @@ const partView = (
   { native: _native, seq, ...part }: ConversionPart,
   chunks: PartInChunk[],
   tied: boolean,
+  /** The last part the chunks read reach, when the last of the page's chunks were left out. */
+  lastRead = Infinity,
 ): DocumentPartView => ({
   key: String(seq),
   seq,
   ...part,
-  ...(tied ? { searched: chunks.length > 0 } : {}),
+  // A part of the body after that one may be in a chunk that was left out.
+  ...(tied && (seq <= lastRead || part.layer !== 'body' || part.text === '')
+    ? { searched: chunks.length > 0 }
+    : {}),
   chunks,
 });
 
 const numberOf = (value: unknown) => (typeof value === 'number' ? value : null);
+
+/** A chunk's parts under its heading path, which names the headings that lost their marks in it. */
+export const underPath = (parts: ConversionPart[], path: string[]) => {
+  // Only the lines the chunk starts with can be its headings: further down the same words are text.
+  const headings = new Map<number, number>();
+  let next = 0;
+  for (const [i, part] of parts.entries()) {
+    const at = path.findIndex((heading, h) => h >= next && heading.trim() === part.text.trim());
+    if (at < 0) break;
+    headings.set(i, at);
+    next = at + 1;
+  }
+  // A chunk that starts above its last heading does not say where that one begins.
+  const below = next > 0 ? path.slice(0, next) : path;
+  return parts.map((part, i) => {
+    const heading = headings.get(i);
+    const above = heading === undefined ? below : path.slice(0, heading);
+    return {
+      ...part,
+      ...(heading === undefined ? {} : { kind: 'section_header' as const }),
+      headingPath: part.headingPath.length > 0 ? part.headingPath : above,
+    };
+  });
+};
 
 /** A section made from the index's chunks: each is split as Markdown, so every part knows its chunk. */
 const fromChunks = (
@@ -245,7 +274,13 @@ const fromChunks = (
 ): DocumentPartsAnswer['unit'] => {
   const sections = hits.map((hit) => {
     const position = hit.position ?? 0;
-    const parts = markdownParts(hit.text).flatMap((u) => u.parts);
+    const headingPath = Array.isArray(hit.fields.headingPath)
+      ? hit.fields.headingPath.map(String)
+      : [];
+    const parts = underPath(
+      markdownParts(hit.text).flatMap((u) => u.parts),
+      headingPath,
+    );
     const place = { id: hit.id, position };
     return {
       parts: parts.map((part): DocumentPartView => ({
@@ -265,9 +300,7 @@ const fromChunks = (
         ...place,
         text: hit.text,
         contextLine: null,
-        headingPath: Array.isArray(hit.fields.headingPath)
-          ? hit.fields.headingPath.map(String)
-          : [],
+        headingPath,
         pageFrom: numberOf(hit.fields.page),
         pageTo: numberOf(hit.fields.pageEnd) ?? numberOf(hit.fields.page),
         // A hit's fields are its document's and its chunk's in one: the document's are shown apart.
@@ -353,12 +386,13 @@ export const readDocumentParts = async (
   if (!read.unit) return head;
   const { parts, chunks, ...place } = read.unit;
   const tied = chosen?.source === 'index';
+  const lastRead = place.chunksCut ? Math.max(-1, ...chunks.map((c) => c.seqTo ?? -1)) : undefined;
   return {
     ...head,
     unit: {
       ...place,
       parts: parts.map((part) =>
-        partView(part, tied ? chunks.flatMap((chunk) => inChunk(part, chunk)) : [], tied),
+        partView(part, tied ? chunks.flatMap((chunk) => inChunk(part, chunk)) : [], tied, lastRead),
       ),
       chunks: chunks.map((chunk) => chunkView(document, chunk)),
     },

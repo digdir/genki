@@ -49,15 +49,17 @@ export const pdfWords = async (bytes: Uint8Array, pages: number[]) => {
   return found;
 };
 
-const shared = (a: string[], b: string[]) => {
+/** The words of `a` that are not in `b`, each counted as often as it stands there. */
+const without = (a: string[], b: string[]) => {
   const left = new Map<string, number>();
   for (const word of b) left.set(word, (left.get(word) ?? 0) + 1);
   return a.filter((word) => {
     const n = left.get(word) ?? 0;
     left.set(word, n - 1);
-    return n > 0;
-  }).length;
+    return n <= 0;
+  });
 };
+const shared = (a: string[], b: string[]) => a.length - without(a, b).length;
 
 /** For one box: its words that are the part's, and the part's words that are in it. */
 export const boxScore = (region: ExcerptRegion, text: string, words: PageWord[]) => {
@@ -91,9 +93,51 @@ export const partRegions = (parts: ConversionPart[]) =>
       };
     });
 
+type PlacedPart = ReturnType<typeof partRegions>[number];
+/** What a list numbers its items with, which Docling stores apart from the item's text. */
+const listNumber = /^(?:\d+|\p{L}|[ivx]+)$/iu;
+const letters = (words: string[]) => [...words.join('')].sort().join('');
+
+/** The least share of the parts that must hold the same words inside their frame as in their text. */
+export const leastSame = 0.95;
+
+/** Whether a part's frames hold its own words, and the words that differ; `flip` turns the page upside down. */
+export const partInFrame = (
+  { text, kind, regions }: PlacedPart,
+  words: Map<number, PageWord[]>,
+  flip = false,
+) => {
+  const boxes = regions.map(({ page, box: [x0, y0, x1, y1] }) => ({
+    page,
+    box: flip ? [x0, 1 - y1, x1, 1 - y0] : [x0, y0, x1, y1],
+  }));
+  // A word in two of the part's own frames is one word.
+  const inside = [...new Set(boxes.map((b) => b.page))].flatMap((page) =>
+    (words.get(page) ?? [])
+      .filter(({ x, y }) =>
+        boxes.some(
+          ({ page: on, box: [x0 = 0, y0 = 0, x1 = 0, y1 = 0] }) =>
+            on === page && x >= x0 && x <= x1 && y >= y0 && y <= y1,
+        ),
+      )
+      .map((w) => w.text),
+  );
+  const wanted = wordsOf(text);
+  const extra = without(inside, wanted);
+  const lost = without(wanted, inside);
+  const numbered =
+    kind === 'list_item' &&
+    lost.length === 0 &&
+    extra.length <= 4 &&
+    extra.every((word) => listNumber.test(word));
+  // A word pdf.js gives in two runs is the same letters.
+  return { same: numbered || letters(extra) === letters(lost), extra, lost };
+};
+
 const main = async ([converted, pdfs]: string[]) => {
   if (!converted || !pdfs) throw new Error('give the folder of conversions and the folder of PDFs');
   const { doclingParts } = await import('../packages/ingest/src/docling-parts.ts');
+  const parts = { all: 0, same: 0, flipped: 0 };
   const total = { boxes: 0, inside: 0, wanted: 0, matched: 0, found: 0 };
   const percent = (n: number, of: number) => (of ? `${((100 * n) / of).toFixed(1)} %` : '-');
   for (const name of readdirSync(converted).filter((f) => f.endsWith('.json'))) {
@@ -104,6 +148,16 @@ const main = async ([converted, pdfs]: string[]) => {
     const pages = [...new Set(placed.flatMap((p) => p.regions.map((r) => r.page)))];
     const words = await pdfWords(new Uint8Array(readFileSync(pdf)), pages);
     const sum = { boxes: 0, inside: 0, wanted: 0, matched: 0, found: 0 };
+    for (const part of placed) {
+      const { same, extra, lost } = partInFrame(part, words);
+      parts.all += 1;
+      if (same) parts.same += 1;
+      else
+        console.log(
+          `  miss  page ${part.regions[0]?.page}  ${part.kind}  in the frame only: ${extra.slice(0, 8).join(' ') || '-'}  in the text only: ${lost.slice(0, 8).join(' ') || '-'}  | ${part.text.slice(0, 60).replace(/\s+/g, ' ')}`,
+        );
+      if (partInFrame(part, words, true).same) parts.flipped += 1;
+    }
     for (const { text, regions } of placed)
       for (const region of regions) {
         const score = boxScore(region, text, words.get(region.page) ?? []);
@@ -121,6 +175,15 @@ const main = async ([converted, pdfs]: string[]) => {
   console.log(
     `all  ${total.boxes} boxes  ${total.inside} words  in the box and the text ${percent(total.matched, total.inside)}  of the text in the box ${percent(total.found, total.wanted)}`,
   );
+  console.log(
+    `${parts.all} parts  the same words in the frame ${percent(parts.same, parts.all)}  with the page upside down ${percent(parts.flipped, parts.all)}`,
+  );
+  if (
+    parts.all === 0 ||
+    parts.same / parts.all < leastSame ||
+    parts.flipped / parts.all >= leastSame
+  )
+    process.exitCode = 1;
 };
 
 if (import.meta.main) await main(process.argv.slice(2));

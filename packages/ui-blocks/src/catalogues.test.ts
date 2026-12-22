@@ -18,9 +18,12 @@ const catalogueModules = modules.filter((path) => /(^|\/)(i18n|catalogue)\.ts$/.
 
 describe('the blocks’ catalogue for hosts', () => {
   it('lends a host every block’s words, from each block’s own catalogue', async () => {
+    // Only the admin apps draw it: its words would be in the first load of every assistant.
+    const adminOnly = ['document-parts/i18n.ts'];
     const missing: string[] = [];
     let catalogues = 0;
-    for (const path of catalogueModules) {
+    expect(catalogueModules).toEqual(expect.arrayContaining(adminOnly));
+    for (const path of catalogueModules.filter((module) => !adminOnly.includes(module))) {
       // Every catalogue module there is, found on disk, so a new block cannot be left out.
       const module = (await import(/* @vite-ignore */ `./${path}`)) as {
         nb?: Catalogue;
@@ -35,6 +38,7 @@ describe('the blocks’ catalogue for hosts', () => {
         if ((uiBlocksEn as Catalogue)[name] !== words) missing.push(`${path}: en.${name}`);
       }
     }
+    for (const words of [uiBlocksNb, uiBlocksEn]) expect(words).not.toHaveProperty('documentParts');
     expect(catalogues).toBeGreaterThan(4);
     expect(missing).toEqual([]);
   });

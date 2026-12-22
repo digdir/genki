@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Document parts · Components</title>
+    <meta
+      name="description"
+      content="A document with a frame round each part genki split it into, for those who manage a document collection."
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <nav aria-label="Breadcrumbs">
+        <p class="crumbs">
+          <a href="index.html">Components</a> / <span aria-current="page">Document parts</span>
+        </p>
+      </nav>
+      <article
+        class="component"
+        id="document-parts"
+        data-component="document-parts"
+        data-phase="building"
+        data-optional="true"
+        aria-labelledby="document-parts-title"
+      >
+        <div class="component-head">
+          <div>
+            <h1 id="document-parts-title">Document parts</h1>
+            <div class="badges">
+              <span class="badge phase">Building</span><span class="badge">Optional</span
+              ><span class="badge">Admin apps</span>
+            </div>
+            <p class="summary">
+              Shows how genki split a document: the page itself with a frame and a name round each
+              part, and what is stored about the part and its search chunk. It is for those who
+              manage a document collection, not for an assistant's readers.
+            </p>
+            <dl class="facts">
+              <dt>UI name</dt>
+              <dd>«Vis deler»</dd>
+              <dt>Sits in</dt>
+              <dd>
+                A large window over the portal's document panel, in the bokmål and English of the
+                portal. The console is to use the same view.
+              </dd>
+              <dt>Issue</dt>
+              <dd><a href="https://github.com/digdir/genki/issues/1777">genki#1777</a></dd>
+            </dl>
+          </div>
+          <svg class="stamp" viewBox="0 0 160 100" aria-hidden="true">
+            <rect class="s-panel" x="10" y="12" width="140" height="100" rx="10" />
+            <rect class="s-soft" x="20" y="22" width="76" height="90" rx="3" />
+            <rect class="s-accent-soft" x="26" y="29" width="50" height="12" rx="2" />
+            <rect class="s-accent" x="30" y="33" width="34" height="4" rx="2" />
+            <rect class="s-bar" x="26" y="50" width="62" height="5" rx="2.5" />
+            <rect class="s-bar" x="26" y="59" width="56" height="5" rx="2.5" />
+            <rect class="s-accent-soft" x="26" y="71" width="64" height="26" rx="2" />
+            <rect class="s-bar" x="104" y="26" width="38" height="5" rx="2.5" />
+            <rect class="s-bar" x="104" y="37" width="30" height="5" rx="2.5" />
+            <rect class="s-bar" x="104" y="48" width="36" height="5" rx="2.5" />
+          </svg>
+        </div>
+        <div class="component-body">
+          <div>
+            <h2>Use it when</h2>
+            <ul>
+              <li>
+                Someone suspects that genki read a document wrong, and wants to find the misread
+                heading or table before it gives a wrong answer.
+              </li>
+            </ul>
+            <h2>Variants</h2>
+            <ul>
+              <li>
+                <strong>A PDF with its parts:</strong> the page drawn with pdf.js, with a frame
+                round each part. Neighbouring items of a list share one frame. A part over a page
+                break is framed on both pages.
+              </li>
+              <li>
+                <strong>A blank page:</strong> when the PDF cannot be fetched or has changed since
+                genki read it, each part's text stands in its box on a blank page of the same shape,
+                and a line says why. A single page that cannot be drawn is blank alone, and can be
+                tried again.
+              </li>
+              <li>
+                <strong>A web page, a Word file or a Markdown file with stored parts:</strong> its
+                parts under each other, a section at a time, with a line that says it is not the
+                original layout.
+              </li>
+              <li>
+                <strong>A document made from its search chunks,</strong> when no parts are stored,
+                such as a row of a table, with a line that says so.
+              </li>
+              <li>
+                <strong>A PDF stored only as text:</strong> one part a page, «Hele siden», and a
+                line that says it was not split.
+              </li>
+            </ul>
+            <h2>What it does</h2>
+            <ul>
+              <li>
+                A click on a part shows its type, level, stored kind, order, headings, place and
+                span of the text, and the search chunk it is in with that chunk's other parts. Those
+                parts get a bar at their side, also on the next page, and the list leads to each.
+              </li>
+              <li>
+                A part cut into several chunks, such as a long table, lists each one with the
+                characters it holds.
+              </li>
+              <li>
+                Where the chunks were cut page by page, it lists the page's chunks and says that
+                they were not cut from the parts. A web page or a Word file has no pages, so its
+                chunks are left out there.
+              </li>
+              <li>
+                Raw content is closed until opened, and is the stored text, never drawn as Markdown
+                or HTML. The line search puts in front of a chunk is shown apart from its text.
+              </li>
+              <li>
+                «Hele dokumentet» shows what the collection holds about the document, how genki read
+                it, and its text, read a page or section at a time.
+              </li>
+              <li>
+                «Vis søkebiter» draws a dashed line round what each chunk holds. «Vis meny, topp og
+                bunn» shows the parts search leaves out. A page number is always shown.
+              </li>
+              <li>
+                It reads the parts of one page at a time and draws only that page, so a PDF with
+                hundreds of pages opens as fast as a short one. The PDF itself is fetched once.
+              </li>
+              <li>
+                Before it draws a PDF it compares the file's sha256 with the one genki read, so no
+                box is drawn on another edition of the file.
+              </li>
+              <li>
+                Each frame is a button with the part's kind and first words as its name, in a list
+                in reading order. Closing the window gives focus back to the button that opened it.
+                Choosing a part from the list of its chunk moves focus to it on the page.
+              </li>
+            </ul>
+            <h2>Props</h2>
+            <ul>
+              <li>
+                <code>DocumentParts</code> (<code>@genai/ui-blocks/document-parts</code>):
+                <code>title</code>; <code>facts</code>, what the host knows of the document in its
+                own words, a row without a value left out; <code>fields</code>, the document's
+                fields as stored; <code>load</code>, which reads one page or section;
+                <code>loadPdf</code>, which gives a file's bytes, fetched with the host's login, and
+                may refuse with the API's <code>reason</code>; <code>explain</code>, the host's
+                words for why the parts cannot be read; <code>onClose</code>.
+              </li>
+            </ul>
+            <h2>Related</h2>
+            <ul>
+              <li>
+                <a href="document-view.html">Document view</a> shows a reader the excerpt an answer
+                builds on. The two share the file that draws a page with pdf.js, and nothing else:
+                an app that shows either serves pdf.js's files (ADR 0095).
+              </li>
+              <li>The routes it reads are in <code>docs/api/datasets.md</code>.</li>
+            </ul>
+            <h2>Branding</h2>
+            <p>
+              A brand is a Designsystemet theme. The block sits in
+              <code>@layer genai.components</code> and reads every token through its own variable,
+              with the token as the fallback. A frame takes the colour family of its kind with
+              <code>data-color</code>: headings brand 1, text info, lists success, tables warning,
+              pictures, formulas and code brand 2, the rest neutral.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Variable</th>
+                  <th scope="col">Default</th>
+                  <th scope="col">Styles</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>--genai-document-parts-bar-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>gap between the controls, the counts and the page number</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-blank-font-size</code></td>
+                  <td><code>0.75rem</code></td>
+                  <td>text size of the text on a blank page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-blank-line-height</code></td>
+                  <td><code>1.3</code></td>
+                  <td>line height of the text on a blank page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-blank-padding</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>padding of a part’s text on a blank page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-chunk-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>gap in what is said of a chunk</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-close-room</code></td>
+                  <td><code>--ds-size-12</code></td>
+                  <td>room for the close button beside the title</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-current-color</code></td>
+                  <td><code>--ds-color-accent-base-default</code></td>
+                  <td>colour of the ring round the chosen part</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-current-offset</code></td>
+                  <td><code>--ds-border-width-focus</code></td>
+                  <td>space between the chosen part and its ring</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-current-width</code></td>
+                  <td><code>--ds-border-width-focus</code></td>
+                  <td>width of the ring round the chosen part</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-facts-column-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>gap between a fact’s name and its value</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-facts-font-size</code></td>
+                  <td><code>--ds-body-sm-font-size</code></td>
+                  <td>text size of the facts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-facts-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>gap between the rows of facts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-facts-label-color</code></td>
+                  <td><code>--ds-color-text-subtle</code></td>
+                  <td>text colour of the facts’ names</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-facts-label-width</code></td>
+                  <td><code>9rem</code></td>
+                  <td>width of the facts’ names</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-font-family</code></td>
+                  <td><code>--ds-font-family</code></td>
+                  <td>font</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-frame-border-color</code></td>
+                  <td><code>--ds-color-border-default</code></td>
+                  <td>line colour of a frame</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-frame-border-radius</code></td>
+                  <td><code>--ds-border-radius-sm</code></td>
+                  <td>corner of a frame</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-frame-border-width</code></td>
+                  <td><code>--ds-border-width-focus</code></td>
+                  <td>line width of a frame</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-frame-gap</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>gap between the parts of a section</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-frame-narrow-offset</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>space between a part’s box and its frame on a narrow screen</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-frame-offset</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>space between a part’s box on the page and its frame</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-frame-tint</code></td>
+                  <td><code>--ds-color-base-default</code></td>
+                  <td>tint in a frame, in the colour of its kind</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>gap between what stands under each other in the window</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-heading-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>weight of a heading’s text</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-height</code></td>
+                  <td><code>94dvh</code></td>
+                  <td>its largest height</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-label-background</code></td>
+                  <td><code>--ds-color-base-default</code></td>
+                  <td>background of a part’s name</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-label-border-radius</code></td>
+                  <td><code>--ds-border-radius-sm</code></td>
+                  <td>corner of a part’s name</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-label-color</code></td>
+                  <td><code>--ds-color-base-contrast-default</code></td>
+                  <td>text colour of a part’s name</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-label-font-size</code></td>
+                  <td><code>0.6875rem</code></td>
+                  <td>text size of a part’s name</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-label-line-height</code></td>
+                  <td><code>1.35</code></td>
+                  <td>line height of a part’s name</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-label-narrow-font-size</code></td>
+                  <td><code>0.5rem</code></td>
+                  <td>text size of a part’s name on a narrow screen</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-label-padding</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>padding of a part’s name</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-label-rise</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>how far a part’s name stands over its frame</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-mate-color</code></td>
+                  <td><code>--ds-color-accent-base-default</code></td>
+                  <td>colour of that bar</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-mate-width</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>width of the bar beside a part in the same chunk</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-mates-border-color</code></td>
+                  <td><code>--ds-color-border-default</code></td>
+                  <td>line colour of the bar in the list of the chunk’s parts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-mates-border-width</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>line width of the bar in the list of the chunk’s parts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-mates-current-background</code></td>
+                  <td><code>--ds-color-surface-tinted</code></td>
+                  <td>background of the part the panel is about, in that list</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-mates-current-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>weight of the part the panel is about, in that list</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-mates-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>gap in the list of the chunk’s parts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-page-width</code></td>
+                  <td><code>58%</code></td>
+                  <td>width of the page beside the panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-panel-border-color</code></td>
+                  <td><code>--ds-color-border-subtle</code></td>
+                  <td>line colour of the panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-panel-border-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corner of the panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-panel-border-width</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>line width of the panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-panel-gap</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>gap over the panel when it stands under the page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-panel-height</code></td>
+                  <td><code>86dvh</code></td>
+                  <td>largest height of the panel beside the page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-panel-inset</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>space over the panel while the page scrolls past it</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-panel-offset</code></td>
+                  <td><code>60%</code></td>
+                  <td>where the panel starts beside the page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-panel-padding</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>padding of the panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-piece-border-color</code></td>
+                  <td><code>--ds-color-accent-border-strong</code></td>
+                  <td>line colour of the line round a chunk</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-piece-border-radius</code></td>
+                  <td><code>--ds-border-radius-sm</code></td>
+                  <td>corner of the line round a chunk</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-piece-border-width</code></td>
+                  <td><code>--ds-border-width-focus</code></td>
+                  <td>line width of the line round a chunk</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-piece-gap</code></td>
+                  <td><code>--ds-size-8</code></td>
+                  <td>space over and under a chunk’s line in a section</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-piece-label-background</code></td>
+                  <td><code>--ds-color-accent-base-default</code></td>
+                  <td>background of a chunk’s name</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-piece-label-color</code></td>
+                  <td><code>--ds-color-accent-base-contrast-default</code></td>
+                  <td>text colour of a chunk’s name</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-piece-label-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>space between a chunk’s name and its line</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-piece-offset</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>space between a chunk’s line and its parts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-piece-side</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>space beside a chunk’s line in a section</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-raw-background</code></td>
+                  <td><code>--ds-color-surface-tinted</code></td>
+                  <td>background of raw content</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-raw-border-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corner of raw content</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-raw-font-size</code></td>
+                  <td><code>--ds-body-xs-font-size</code></td>
+                  <td>text size of raw content</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-raw-height</code></td>
+                  <td><code>40dvh</code></td>
+                  <td>largest height of raw content before it scrolls</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-raw-padding</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>padding of raw content</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-sheet-background</code></td>
+                  <td><code>--ds-color-background-default</code></td>
+                  <td>background of the page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-sheet-border-color</code></td>
+                  <td><code>--ds-color-border-subtle</code></td>
+                  <td>line colour of the page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-sheet-border-width</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>line width of the page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-sheet-color</code></td>
+                  <td><code>--ds-color-text-default</code></td>
+                  <td>text colour of the page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-sheet-frame-border-width</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>width of a frame on a page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-text-padding</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>padding of a part’s text in a section</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-parts-width</code></td>
+                  <td><code>96vw</code></td>
+                  <td>width of the window</td>
+                </tr>
+              </tbody>
+            </table>
+            <h2>What we have learned</h2>
+            <ul>
+              <li>
+                Docling keeps a list item's number apart from its text, so the text of a numbered
+                item lacks the number that is seen on the page.
+              </li>
+              <li>
+                Measured on 22 December 2026 on 27 Kudos PDFs: 98.3 % of the parts hold the same
+                words inside their box as in their text when list numbers are not counted, and 92.6
+                % when they are. With the boxes turned upside down 1.5 % do.
+              </li>
+            </ul>
+            <h2>Open questions</h2>
+            <ul>
+              <li>
+                A part over two columns is drawn as one box round both. Docling may give one box per
+                column, but the reader has not been checked for it.
+              </li>
+              <li>Scanned PDFs read with OCR have only been looked at, not measured.</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+      <nav class="pager" aria-label="Other components">
+        <a class="prev" href="document-view.html" rel="prev"><small>Previous</small>Document view</a
+        ><a class="next" href="notes.html" rel="next"><small>Next</small>Notes</a>
+      </nav>
+    </main>
+  </body>
+</html>

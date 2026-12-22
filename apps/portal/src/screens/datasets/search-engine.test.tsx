@@ -159,7 +159,7 @@ describe('Dokumentsamlinger: søkemotor', () => {
     expect(copy.checked).toBe(false);
     expect(
       within(flow).getByText(
-        'Ikke mulig: Azure AI Search bruker en annen vektormodell, så tekstbitene må lages på nytt.',
+        'Ikke mulig: Azure AI Search bruker en annen vektormodell, så søkebitene må lages på nytt.',
       ),
     ).toBeTruthy();
     const reingest = within(flow).getByRole('radio', {
@@ -187,7 +187,7 @@ describe('Dokumentsamlinger: søkemotor', () => {
     expect(copy.checked).toBe(true);
     expect(
       await within(flow).findByText(
-        'Anslag: omtrent 30 til 50 kr og 25 minutter for 48 tekstbiter.',
+        'Anslag: omtrent 30 til 50 kr og 25 minutter for 48 søkebiter.',
         {
           exact: false,
         },
@@ -206,7 +206,7 @@ describe('Dokumentsamlinger: søkemotor', () => {
     const bar = within(flow).getByRole('progressbar', { name: 'Kopierer til OpenSearch' });
     expect(bar.getAttribute('aria-valuenow')).toBe('40');
     expect(
-      within(flow).getByText('Kopierer tekstbiter: 40 prosent.').getAttribute('aria-live'),
+      within(flow).getByText('Kopierer søkebiter: 40 prosent.').getAttribute('aria-live'),
     ).toBe('polite');
     expect(within(flow).getByText(/Du kan lukke siden\. Overføringen fortsetter/)).toBeTruthy();
     expect(

@@ -43,8 +43,8 @@ export const Skipped = ({ list }: { list: SkippedDocument[] }) => {
             </TableRow>
           </TableHead>
           <TableBody>
-            {list.map((s) => (
-              <TableRow key={s.document}>
+            {list.map((s, i) => (
+              <TableRow key={`${i} ${s.document}`}>
                 <TableCell className="wrap">{s.document}</TableCell>
                 <TableCell>{reasonText(t, s.reason)}</TableCell>
               </TableRow>

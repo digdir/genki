@@ -1,7 +1,7 @@
 import { ExternalLinkIcon } from '@navikt/aksel-icons';
 import { Alert, Button, Heading, Paragraph, Tag } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import type { DatasetDocument, DocumentChunk } from '../../api/datasets';
 import { AnswerMarkdown } from '../../components/AnswerMarkdown';
@@ -12,6 +12,8 @@ import { useAsync } from '../../hooks';
 import { useT, type PlainKey, type T } from '../../i18n';
 import { sourceOf, typeOf, unitOf, yearOf } from './DocumentsTable';
 import { readableText, reasonText } from './live-model';
+
+const PartsWindow = lazy(() => import('./PartsWindow').then((m) => ({ default: m.PartsWindow })));
 
 export const firstChunks = 3;
 export const moreChunksStep = 10;
@@ -95,6 +97,7 @@ export const DocumentPanel = ({
   const [moreFailed, setMoreFailed] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [failure, setFailure] = useState('');
+  const [parts, setParts] = useState(false);
 
   const read = detail.status === 'ready' ? detail.data?.read : undefined;
   const shown: DatasetDocument = { ...doc, ...(read ?? {}) };
@@ -152,7 +155,7 @@ export const DocumentPanel = ({
   const type = typeOf(shown);
 
   return (
-    <SidePanel title={shown.title ?? shown.id} onClose={onClose} width={440}>
+    <SidePanel title={shown.title ?? shown.id} onClose={onClose} width={440} covered={parts}>
       <div className="stack-sm doc-panel">
         <div className="tag-row">
           <Tag data-size="sm" data-color={documentStatusColors[shown.status]}>
@@ -164,10 +167,20 @@ export const DocumentPanel = ({
             </Tag>
           ) : null}
         </div>
-        {shown.url || file ? (
+        {indexed || shown.url || file ? (
           <div className="row-wrap">
+            {indexed && !gone ? (
+              <Button
+                variant="primary"
+                data-size="sm"
+                aria-haspopup="dialog"
+                onClick={() => setParts(true)}
+              >
+                {t('datasets.showParts')}
+              </Button>
+            ) : null}
             {shown.url ? (
-              <Button asChild variant="primary" data-size="sm">
+              <Button asChild variant="secondary" data-size="sm">
                 <a href={shown.url} target="_blank" rel="noreferrer">
                   {t('datasets.openSource')}
                   <Icon icon={ExternalLinkIcon} />
@@ -274,6 +287,17 @@ export const DocumentPanel = ({
               </Button>
             ) : null}
           </section>
+        ) : null}
+        {parts ? (
+          <Suspense>
+            <PartsWindow
+              api={api}
+              tenant={tenant}
+              dataset={dataset}
+              doc={shown}
+              onClose={() => setParts(false)}
+            />
+          </Suspense>
         ) : null}
       </div>
     </SidePanel>

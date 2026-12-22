@@ -296,7 +296,7 @@ export const cat4 = {
   uploadReason: { one: 'Uploaded 1 file', other: 'Uploaded {count} files' },
   actionFailed: 'That did not work. Try again.',
   docsUnavailable: 'The documents cannot be shown right now.',
-  chunks: 'Chunks',
+  chunks: 'Search chunks',
   docState_indexed: 'Read',
   docState_pending: 'Waiting',
   docState_failed: 'Failed',

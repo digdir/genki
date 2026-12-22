@@ -18,6 +18,8 @@ import type {
 } from '../api/datasets';
 import { isOpen } from '../api/datasets';
 import type { MockHandler } from '../mock';
+import type { DocumentPartsData, PartsPlace } from '@genai/ui-blocks/document-parts';
+import { mockDocumentParts } from './document-parts';
 import { mockPagePreview, mockSourcePreview } from './source-preview';
 import {
   exampleExtraDatasets,
@@ -35,6 +37,9 @@ export interface DatasetsMockOptions {
   report?: { stored: number; skipped: SkippedDocument[] };
   documents?: Record<string, DatasetDocumentDetail[]>;
   documentsFound?: Record<string, number | undefined>;
+  /** What the API gives of a document's parts, by document, in place of parts made from its chunks. */
+  parts?: Record<string, (place: PartsPlace) => DocumentPartsData | Response>;
+  pdfs?: Record<string, () => Response>;
   listing?: Record<string, DocumentListing>;
   /** Datasets on the knowledge database: an upload answers with a push run of its upload pipeline. */
   pushes?: string[];
@@ -563,6 +568,40 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
             usedByCount: usedBy?.length ?? 0,
           })),
       });
+
+    const partsOf =
+      /^\/tenants\/([^/]+)\/datasets\/([^/]+)\/documents\/([^/]+)\/(parts|file)$/.exec(path);
+    if (partsOf && method === 'GET') {
+      const dataset = find(
+        decodeURIComponent(partsOf[1] ?? ''),
+        decodeURIComponent(partsOf[2] ?? ''),
+      );
+      const id = decodeURIComponent(partsOf[3] ?? '');
+      const doc = (documents[dataset?.fullId ?? ''] ?? []).find((d) => d.id === id);
+      if (!dataset || !doc) return notFound();
+      const place = {
+        file: Number(request.url.searchParams.get('file') ?? 1),
+        unit: Number(request.url.searchParams.get('unit') ?? 1),
+        from: Number(request.url.searchParams.get('from') ?? 0),
+      };
+      if (partsOf[4] === 'file')
+        return (
+          options.pdfs?.[id]?.() ??
+          json(
+            {
+              type: 'urn:genai:problem:dataset-document-file',
+              title: 'The file cannot be fetched',
+              status: 404,
+              reason: 'not-kept',
+            },
+            404,
+          )
+        );
+      const given = options.parts?.[id]?.(place) ?? mockDocumentParts(doc, place);
+      return given instanceof Response
+        ? given
+        : json({ dataset: dataset.fullId, document: id, ...given });
+    }
 
     const content =
       /^\/tenants\/([^/]+)\/datasets\/([^/]+)\/(documents|search)(?:\/([^/]+))?$/.exec(path);

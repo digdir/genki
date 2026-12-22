@@ -1,9 +1,10 @@
 import react from '@vitejs/plugin-react';
+import { pdfjsAssets } from '../../scripts/vite-pdfjs';
 import { bffProxy, ownLocalhost } from '../../scripts/vite-bff';
 import { defaultClientConditions, defineConfig } from 'vite';
 
 export default defineConfig({
-  plugins: [react(), ownLocalhost('portal')],
+  plugins: [react(), pdfjsAssets(), ownLocalhost('portal')],
   resolve: { conditions: ['source', ...defaultClientConditions] },
   build: {
     cssCodeSplit: false,

@@ -23,6 +23,12 @@
       "types": "./dist/figure/index.d.ts",
       "default": "./dist/figure/index.js"
     },
+    "./document-parts": {
+      "source": "./src/document-parts/index.ts",
+      "types": "./dist/document-parts/index.d.ts",
+      "default": "./dist/document-parts/index.js"
+    },
+    "./document-parts.css": "./src/document-parts/document-parts.css",
     "./figure.css": "./src/figure/figure.css",
     "./composer-i18n": {
       "source": "./src/composer/i18n.ts",

@@ -55,6 +55,7 @@ export interface Problem {
   detail?: string;
   error?: string;
   errors?: { path: string; message: string; id?: string }[];
+  reason?: string;
 }
 
 export interface Organisation {

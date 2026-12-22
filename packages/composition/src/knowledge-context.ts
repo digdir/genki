@@ -6,30 +6,29 @@ import { KnowledgeRouter, type DatasetEmbedding, type KnowledgePort } from '@gen
 
 export const portContexts = new AsyncLocalStorage<PortContext>();
 
-const withinContext = (port: KnowledgePort, ctx: PortContext): KnowledgePort => {
+export const withinContext = (port: KnowledgePort, ctx: PortContext): KnowledgePort => {
   const within =
     <A extends unknown[], R>(run: (...args: A) => Promise<R>) =>
     (...args: A) =>
       portContexts.run(ctx, () => run(...args));
-  const parts = port.parts ? within(port.parts.bind(port)) : undefined;
-  return {
+  // Every method by name: one the port gains does not compile until it is forwarded here.
+  const forwarded: { [K in keyof Required<KnowledgePort>]: KnowledgePort[K] | undefined } = {
     info: () => port.info(),
     search: within((request) => port.search(request)),
     searchMany: within((requests) => port.searchMany(requests)),
     fetch: within((ids) => port.fetch(ids)),
     range: within((document, from, to) => port.range(document, from, to)),
     facets: within((fields, filters) => port.facets(fields, filters)),
-    ...(parts ? { parts } : {}),
-    ...(port.documents
-      ? {
-          documents: within(
-            (request) => port.documents?.(request) ?? Promise.resolve({ documents: [] }),
-          ),
-        }
-      : {}),
-    ...(port.conversionState ? { conversionState: within(port.conversionState.bind(port)) } : {}),
-    ...(port.export ? { export: port.export } : {}),
+    parts: port.parts && within(port.parts.bind(port)),
+    documentParts: port.documentParts && within(port.documentParts.bind(port)),
+    documents: port.documents && within(port.documents.bind(port)),
+    resolveCitations: port.resolveCitations && within(port.resolveCitations.bind(port)),
+    conversionState: port.conversionState && within(port.conversionState.bind(port)),
+    export: port.export,
   };
+  return Object.fromEntries(
+    Object.entries(forwarded).filter(([, method]) => method !== undefined),
+  ) as unknown as KnowledgePort;
 };
 
 /** A generation a run reads in place of the active one, with its embedding (ADR 0042). */
