@@ -25,4 +25,4 @@ The plan said both "every change is an event in the log" and "the console API is
 ## Verified by
 
 - A reason before content: `apps/api/src/operator-access.test.ts` "refuses an operator's content read until a reason is given for that organisation today"
-- One line a day for a document's parts and PDF: `apps/api/src/document-parts.test.ts` "turning pages adds no log line"
+- One line a day for one document with its parts and PDF: `apps/api/src/document-parts.test.ts` "turning pages adds no log line"
