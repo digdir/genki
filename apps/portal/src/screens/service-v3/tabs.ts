@@ -34,9 +34,18 @@ export const v3TabLabels: Record<V3Tab, PlainKey> = {
   advanced: 'v3Frame.tabAdvanced',
 };
 
+/** The design elements whose options are under Avansert, each its own item, in the menu's order. */
+export const v3BlockItems = ['chat', 'approach', 'filter', 'sources', 'document-view'] as const;
+
+export type V3BlockItem = (typeof v3BlockItems)[number];
+
+export const isV3BlockItem = (item: string): item is V3BlockItem =>
+  (v3BlockItems as readonly string[]).includes(item);
+
 export const v3AdvancedItems = [
   'how',
   'instructions',
+  ...v3BlockItems,
   'tools',
   'variants',
   'memory',

@@ -40,12 +40,17 @@ If you hand your changes to a maintainer who finishes and ships them, you can tu
 - **Dependencies earn their place** ([ADR 0076](docs/adr/0076-dependencies-earn-their-place.md)). Before adding a package, use Node 24 and the browser, or write the sliver you need as a small tested function. Keep libraries for parsing untrusted input, crypto, protocols and our core frameworks; vendor SDKs only in `packages/providers-*`. A pull request that adds one says why.
 - **English in code,** bokmål and English for users, through the i18n catalogues. No em-dashes in copy or docs (`npm run comments:check` fails on one a change adds to `docs/` or an i18n catalogue).
 
+## Before you build
+
+Before writing code for a new feature or architectural change, run `/philosophy-check` (or `.claude/skills/philosophy-check/SKILL.md`) in a fresh agent against the issue or plan, and resolve any `breaks` it finds.
+
 ## Before you push
 
 1. `npm run verify` is green on the final tree, after your last edit, or on the same change before a rebase onto origin/main without conflicts.
 2. The model review runs in CI on the first push and posts everything it finds at once. Run `/review-change` (or `.claude/skills/review-change/SKILL.md`) first in a fresh agent that sees only the diff, REVIEW.md and `.github/review-security.md`, and fix what it finds.
 3. If the change touches `.tsx` or `.css` in `apps/*/src` or `packages/ui-*`, run `/design-system-check` (or `.claude/skills/design-system-check/SKILL.md`) and fix what it flags: Designsystemet's components and tokens, not hand-rolled HTML or fixed values. A deviation that is on purpose gets a `ds-ok: <reason>` comment. An agent that is about to push such a change runs it, or asks first.
-4. Fill in the pull request template with Risk and Undo; tick only what is true. One change per pull request.
+4. If the change is visible in the UI, attach screenshots (before and after, or after for a new screen) to the pull request description following `.claude/skills/writing-pr-descriptions/SKILL.md`, so reviewers can inspect the change without running the app locally.
+5. Fill in the pull request template with Risk and Undo; tick only what is true. One change per pull request.
 
 ## Shift left
 

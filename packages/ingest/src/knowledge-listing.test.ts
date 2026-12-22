@@ -16,6 +16,7 @@ import {
   parquetRecordMaxBytes,
   pipelineSpec,
   sourceOf,
+  unansweredPagesInARow,
   type IngestSourceOptions,
   type PipelineSpec,
   uploadPrefix,
@@ -499,6 +500,127 @@ describe('knowledge listings', () => {
     const names: (string | undefined)[] = [];
     for await (const doc of written.documents()) names.push(doc.name);
     expect(names).toEqual(['https://www.example.no/notatene/ki/']);
+  });
+});
+
+describe('a page without lastmod that does not answer while it is listed', () => {
+  type Answer = () => Response;
+  const page = (name: string) => `https://www.example.no/${name}.md`;
+  const answers: Answer = () => new Response('# Side\n\nInnhold.');
+  const timesOut: Answer = () => {
+    throw new DOMException('The operation timed out.', 'TimeoutError');
+  };
+  const connectTimesOut: Answer = () => {
+    throw new TypeError('fetch failed', {
+      cause: Object.assign(new Error('connect'), { code: 'UND_ERR_CONNECT_TIMEOUT' }),
+    });
+  };
+  const status =
+    (code: number): Answer =>
+    () =>
+      new Response('', { status: code });
+  const refused: Answer = () => {
+    throw new TypeError('fetch failed', {
+      cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }),
+    });
+  };
+  const listingWith = (
+    pages: Record<string, Answer>,
+    stop: AbortSignal = signal,
+    dated: string[] = [],
+  ) =>
+    knowledgeListingOf(
+      spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
+      {
+        hosts: unpaced(),
+        web: {
+          resolve: async () => ['93.184.216.34'],
+          fetch: (async (url: string | URL | Request) => {
+            const name = /([^/]+)\.md$/.exec(String(url))?.[1];
+            if (name === undefined)
+              return new Response(
+                sitemap(
+                  Object.keys(pages).map((n) => ({
+                    loc: page(n),
+                    ...(dated.includes(n) ? { lastmod: '2026-10-30' } : {}),
+                  })),
+                ),
+              );
+            return (pages[name] ?? status(404))();
+          }) as typeof fetch,
+        },
+      },
+      scope,
+      stop,
+    );
+
+  it.each([
+    ['times out', timesOut],
+    ['cannot be connected to in time', connectTimesOut],
+    ['answers 500', status(500)],
+  ])('a page that %s is listed without a hash and the listing goes on', async (_, fails) => {
+    const listing = await listingWith({ a: answers, treg: fails, b: answers });
+    const docs = await all(listing);
+    expect(docs.map((d) => d.files)).toEqual([
+      [{ name: page('a'), sha256: expect.any(String) }],
+      [{ name: page('treg') }],
+      [{ name: page('b'), sha256: expect.any(String) }],
+    ]);
+    expect(listing.complete()).toBe(true);
+    await expect(listing.load(first([docs[1]]).record)).rejects.toThrow();
+  });
+
+  it('pages that fail in a row up to the limit fail the listing, so an outage stops the run', async () => {
+    const down = Object.fromEntries(
+      Array.from({ length: unansweredPagesInARow }, (_, i) => [`nede${i}`, timesOut]),
+    );
+    const listing = await listingWith({ a: answers, ...down, b: answers });
+    await expect(all(listing)).rejects.toThrow('The operation timed out.');
+    expect(listing.complete()).toBe(false);
+  });
+
+  it.each([
+    ['an answer', answers],
+    ['a 404', status(404)],
+  ])('%s between failed pages starts the count again', async (_, between) => {
+    const down = (prefix: string) =>
+      Object.fromEntries(
+        Array.from({ length: unansweredPagesInARow - 1 }, (_, i) => [`${prefix}${i}`, timesOut]),
+      );
+    const pages = { ...down('x'), mellom: between, ...down('y') };
+    expect(await all(await listingWith(pages))).toHaveLength(Object.keys(pages).length);
+  });
+
+  it('a small site where every page fails also fails the listing', async () => {
+    await expect(all(await listingWith({ a: timesOut, b: timesOut }))).rejects.toThrow(
+      'The operation timed out.',
+    );
+  });
+
+  it('a small site that also lists pages with lastmod goes on when every downloaded page fails', async () => {
+    const pages = { a: answers, x: timesOut, y: timesOut };
+    const docs = await all(await listingWith(pages, signal, ['a']));
+    expect(docs.map((d) => d.files)).toEqual([[], [{ name: page('x') }], [{ name: page('y') }]]);
+  });
+
+  it.each([
+    ['a 403', status(403)],
+    ['a refused connection', refused],
+  ])('any other error, such as %s, still fails the listing', async (_, fails) => {
+    const listing = await listingWith({ a: answers, b: fails, c: answers });
+    await expect(all(listing)).rejects.toThrow();
+    expect(listing.complete()).toBe(false);
+  });
+
+  it('a job stopped while a page is fetched ends the listing', async () => {
+    const job = new AbortController();
+    const stops: Answer = () => {
+      job.abort(new DOMException('The job ran out of time.', 'TimeoutError'));
+      throw job.signal.reason;
+    };
+    await expect(
+      all(await listingWith({ a: answers, b: stops, c: answers }, job.signal)),
+    ).rejects.toThrow('The job ran out of time.');
   });
 });
 

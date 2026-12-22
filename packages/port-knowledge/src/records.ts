@@ -60,6 +60,8 @@ export interface ListedDocument {
   /** What the metadata hash covers: the record without what changes when nothing does. */
   metadata: Record<string, unknown>;
   files: ListedFile[];
+  /** Its listing could not read the page, so its index job runs even when nothing else changed. */
+  unread?: boolean;
   /** Ids the source gave the document before it renumbered (ADR 0042); a citation resolves through them. */
   earlierIds?: string[];
 }

@@ -15,6 +15,7 @@ import {
   type Credential,
   type FederatedTokens,
   type Gate,
+  type GatePort,
   type GateTarget,
   type ObjectLedger,
   type ProviderObjectRecord,
@@ -242,10 +243,10 @@ export const otherPortKinds: readonly string[] = ['embed', 'rerank'];
 export const servesModelPort = (model: { operations: readonly string[] }) =>
   model.operations.some((kind) => !otherPortKinds.includes(kind));
 
-const kindPorts: Readonly<Record<string, string>> = { chat: 'model', decide: 'decision' };
+const kindPorts: Readonly<Record<string, GatePort>> = { chat: 'model', decide: 'decision' };
 
 /** The kernel port a call of this kind goes through, named by the kind alone. */
-export const portOfKind = (kind: string) => kindPorts[kind] ?? 'operation';
+export const portOfKind = (kind: string): GatePort => kindPorts[kind] ?? 'operation';
 
 const needed = (request: ChatRequest): Capability[] => [
   ...(request.tools?.length ? (['tools'] as const) : []),

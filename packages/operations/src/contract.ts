@@ -374,7 +374,8 @@ const typedBytes = (body: unknown) =>
 
 const nullBodyStatuses = new Set([204, 205, 304]);
 
-const replayed = (step: Step | undefined, response: FixtureResponse) => {
+/** A recorded answer as the provider sent it, in the step's own encoding. */
+export const replayed = (step: Step | undefined, response: FixtureResponse) => {
   const status = response.status ?? 200;
   if (nullBodyStatuses.has(status) || (status < 300 && step?.response.encoding === 'none'))
     return new Response(null, { status, headers: response.headers ?? {} });

@@ -54,7 +54,7 @@ export type DeleteRule = 'listed' | 'crawled' | 'explicit';
 export interface Listing<Loaded = SourceDocument> {
   deletes: DeleteRule;
   documents(): AsyncIterable<ListedDocument>;
-  /** After `documents()` is read: every page came back without error and any total matched. */
+  /** After `documents()` is read: every document was listed, `unread` ones too, and any total matched. */
   complete(): boolean;
   /** Once `documents()` gave its first document: write new records only (issue 1656). */
   newOnly?(): boolean;
@@ -177,7 +177,7 @@ const runPlanner = (
             id: doc.id,
             ...(doc.earlierIds && doc.earlierIds.length > 0 ? { earlierIds: doc.earlierIds } : {}),
           });
-          if (lacking(record) || recheck(record, options)) seenProcess.push(doc.id);
+          if (lacking(record) || doc.unread || recheck(record, options)) seenProcess.push(doc.id);
           counts.unchanged++;
         }
       }
