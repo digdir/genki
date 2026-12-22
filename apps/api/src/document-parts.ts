@@ -36,7 +36,7 @@ export const withoutPath = (
   fields: Record<string, unknown> = document.fields,
 ): Record<string, unknown> => {
   if (!isFolderFile(document.id, document.fields)) return fields;
-  const { path: _path, ...rest } = fields;
+  const rest = Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'path'));
   return 'file' in rest ? { ...rest, file: nameIn(rest.file) } : rest;
 };
 
