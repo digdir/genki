@@ -4,7 +4,7 @@ import type { LabelText, SchemaLabels } from '@genai/contracts';
 const nb = {
   maxDocumentFailures: {
     label: 'Stopp innlesingen når så mange dokumenter har feilet',
-    help: 'Gjelder fra neste innlesing. Dokumentene som er lest inn før den stopper, blir med.',
+    help: 'Gjelder fra neste innlesing. Filer som ikke kan leses, hoppes over og telles ikke med. Dokumentene som er lest inn før den stopper, blir med.',
   },
   phrases: { label: 'Søkefraser' },
   'phrases.model': { label: 'Modell' },
@@ -19,7 +19,7 @@ const nb = {
 const en: Record<keyof typeof nb, LabelText> = {
   maxDocumentFailures: {
     label: 'Stop the ingestion when this many documents have failed',
-    help: 'Applies from the next ingestion. Documents ingested before it stops are kept.',
+    help: 'Applies from the next ingestion. Files that cannot be read are skipped and not counted. Documents ingested before it stops are kept.',
   },
   phrases: { label: 'Search phrases' },
   'phrases.model': { label: 'Model' },

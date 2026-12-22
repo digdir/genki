@@ -152,6 +152,26 @@ describe('the advanced dataset settings (issue 1439)', () => {
     expect(screen.queryByLabelText(failures)).toBeNull();
     expect(screen.queryByText('Søkefraser')).toBeNull();
     cleanup();
+    await open({}, (url, method) =>
+      method === 'GET' && url.endsWith('/pipelines')
+        ? Response.json({
+            data: [
+              {
+                id: 'web',
+                version: 1,
+                spec: { name: 'Sider', source: { kind: 'upload' }, schedule: 'none' },
+                settings: {
+                  maxDocumentFailures: { available: false },
+                  phrases: { available: false },
+                },
+              },
+            ],
+          })
+        : undefined,
+    );
+    expect(screen.queryByLabelText(failures)).toBeNull();
+    expect(screen.queryByText('Søkefraser')).toBeNull();
+    cleanup();
     await open();
     expect(screen.queryByLabelText(/samtidig|parallel/i)).toBeNull();
     expect(screen.queryByLabelText(/fasett|facet/i)).toBeNull();
@@ -180,7 +200,7 @@ describe('the advanced dataset settings (issue 1439)', () => {
     type(names, 'gammelt\nIkke gyldig');
     save();
     expect((await screen.findAllByText(/Skriv et helt tall fra 1 til 100/)).length).toBe(2);
-    expect(screen.getAllByText(/Linje 2: bruk små bokstaver/).length).toBe(2);
+    expect(screen.getAllByText(/Linje 2: start med a til z eller et tall/).length).toBe(2);
     expect(writes).toEqual([]);
   });
 

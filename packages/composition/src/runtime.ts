@@ -1013,6 +1013,9 @@ export const createRuntime = async (input: RuntimeInput) => {
   const taskStore = input.tasks;
   const capabilityOf = async (task: string) =>
     (await taskStore.get(task))?.task.service.capability.id;
+  /** The names a service can give a dataset: its id and its aliases (issue 1439). */
+  const datasetNames = () =>
+    [...knowledge.datasets()].flatMap(([id, { aliases }]) => [id, ...aliases]);
   const plugins: PluginSchemas = {
     strategies: new Map<string, z.ZodType>([
       [strategyKey('single-call', 1), singleCallConfig],
@@ -1040,8 +1043,9 @@ export const createRuntime = async (input: RuntimeInput) => {
     retrieval: retrievalConfig,
     rerankers: new Set(rerank.rerankers()),
     rerankerResidency: (id) => rerank.residency(id),
-    datasets: new Set(knowledge.datasets().keys()),
-    datasetFilters: (dataset) => knowledge.datasets().get(dataset)?.filters,
+    datasets: new Set(datasetNames()),
+    datasetFilters: (dataset) =>
+      knowledge.datasets().get(knowledge.resolve(dataset) ?? dataset)?.filters,
     modelNeeds: strategyModelNeeds,
     datasetNeeds: strategyDatasetNeeds,
     strategyResidency: (id, config) =>
@@ -1196,7 +1200,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     knowledgeCatalog = catalogs.knowledge;
     followKnowledge();
     rerank.reload(catalogs.rerank);
-    replaceSet(plugins.datasets, knowledge.datasets().keys());
+    replaceSet(plugins.datasets, datasetNames());
     replaceSet(plugins.rerankers, rerank.rerankers());
     replaceRecord(unitPrices, catalogs.prices);
     replaceRecord(prices, perThousandPrices(catalogs.prices));

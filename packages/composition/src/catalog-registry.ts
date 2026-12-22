@@ -1025,7 +1025,8 @@ export class CatalogRegistry {
       const listKey = listKeyOf[input.kind] as keyof CatalogReferences | undefined;
       if (listKey && this.#options.references) {
         const used = (await this.#options.references())[listKey];
-        if (used.has(id))
+        const names = input.kind === 'dataset' ? [id, ...aliasesIn(existing?.spec)] : [id];
+        if (names.some((name) => used.has(name)))
           return {
             ok: false,
             errors: [{ path: 'id', message: `${id} is used by a published service` }],

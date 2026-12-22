@@ -665,10 +665,11 @@ export class IngestionService {
 
   /** The run settings a run on this dataset's engine reads, and why not (issue 1439). */
   runSettings(target: IngestionTarget) {
+    const { available } = this.availability(target);
     const phrases = this.options.jobs?.runsAsJobs(target.dataset)
       ? { available: false, reason: knowledgePhrasesMessage }
-      : { available: true };
-    return { maxDocumentFailures: { available: this.availability(target).available }, phrases };
+      : { available };
+    return { maxDocumentFailures: { available }, phrases };
   }
 
   async pipelineIdsEver(scope: string, dataset: string): Promise<string[]> {

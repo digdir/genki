@@ -12,7 +12,7 @@ import { InMemoryIngestionBackend, type JobRunStore } from './ingestion.js';
 const digdir = '991825827';
 const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir };
 
-const boot = async () => {
+const boot = async (ingestion = new InMemoryIngestionBackend()) => {
   const platform = await createPlatform({
     catalogs: {
       models: { endpoints: {}, models: [] },
@@ -25,7 +25,7 @@ const boot = async () => {
     configurables: {
       store: new InMemoryConfigEntryStore(),
       scheduleIntervalMs: 0,
-      ingestion: new InMemoryIngestionBackend(),
+      ingestion,
       jobRuns: {
         runsAsJobs: (dataset) => dataset === `${digdir}/kunnskap`,
         runs: {} as unknown as JobRunStore,
@@ -221,6 +221,19 @@ describe('the run settings on the pipelines list (issue 1439)', () => {
       'søkefraser kan ikke fylle et datasett i kunnskapsdatabasen før innlesingsoppsettet har dem',
     );
     expect((await settings('annet', 'nb'))?.phrases).toEqual({ available: true });
+  });
+
+  it('the pipelines list says no run setting is read on an engine genki cannot fill', async () => {
+    const backend = Object.assign(new InMemoryIngestionBackend(), {
+      unavailableFor: () => 'no index writer',
+    });
+    const { call, pipelines } = await boot(backend);
+    await call(pipelines('annet'), { body: { id: 'filer', ...upload } });
+    const listed = (await (await call(pipelines('annet'))).json()) as ListedSettings;
+    expect(listed.data[0]?.settings).toEqual({
+      maxDocumentFailures: { available: false },
+      phrases: { available: false },
+    });
   });
 });
 

@@ -12,8 +12,8 @@
         "en": "Stop the ingestion when this many documents have failed"
       },
       "x-help": {
-        "nb": "Gjelder fra neste innlesing. Dokumentene som er lest inn før den stopper, blir med.",
-        "en": "Applies from the next ingestion. Documents ingested before it stops are kept."
+        "nb": "Gjelder fra neste innlesing. Filer som ikke kan leses, hoppes over og telles ikke med. Dokumentene som er lest inn før den stopper, blir med.",
+        "en": "Applies from the next ingestion. Files that cannot be read are skipped and not counted. Documents ingested before it stops are kept."
       },
       "x-widget": "number",
       "x-right": "manage-datasets"
