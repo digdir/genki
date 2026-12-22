@@ -14,19 +14,22 @@ import { RecommendedSetup, useRecommendation } from './recommended-setup';
 import { FlowWay, StrategyWay, useFlow, type LoadedFlow } from './step-composer';
 import { flowRefParts, recipeChangeCount } from './step-flow';
 import {
+  isV3BlockItem,
   v3AdvancedItemOf,
   v3AdvancedItems,
   v3Href,
   type V3AdvancedItem,
+  type V3BlockItem,
   type V3MenuItem,
 } from './tabs';
+import { blockLabel } from '../services/blocks/BlocksPanel';
 import './advanced.css';
 import { TechniqueAdvanced, useServiceUsesTechnique } from '../techniques/ServiceTechnique';
 import { wayName } from './way-name';
 import { LanguageTexts } from './setup-instructions';
 import { ExamplesEditor, MemoryItem } from './advanced-items';
 
-const itemLabels: Record<V3MenuItem, PlainKey> = {
+const itemLabels: Record<Exclude<V3MenuItem, V3BlockItem>, PlainKey> = {
   how: 'v3Advanced.itemHow',
   instructions: 'v3Advanced.itemInstructions',
   tools: 'v3Advanced.itemTools',
@@ -40,7 +43,7 @@ const itemLabels: Record<V3MenuItem, PlainKey> = {
   config: 'v3Advanced.itemConfig',
 };
 
-const itemLeads: Partial<Record<V3MenuItem, PlainKey>> = {
+const itemLeads: Partial<Record<Exclude<V3MenuItem, V3BlockItem>, PlainKey>> = {
   instructions: 'v3Advanced.leadInstructions',
   tools: 'v3Advanced.leadTools',
   variants: 'v3Advanced.leadVariants',
@@ -140,7 +143,13 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
   const t = useT();
   const { api, tenant, id, routeId, edition, detail } = useServiceV3();
   const current = v3AdvancedItemOf(detail);
-  const lead = itemLeads[current];
+  const lead = isV3BlockItem(current) ? undefined : itemLeads[current];
+  const label = (item: V3MenuItem) =>
+    isV3BlockItem(item)
+      ? t(blockLabel(item))
+      : item === 'how' && techniquesOn
+        ? t('tech.advancedItem')
+        : t(itemLabels[item]);
   const techniquesOn = useServiceUsesTechnique();
   return (
     <div className="v3-adv">
@@ -152,7 +161,7 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
                 href={v3Href(routeId, 'advanced', edition, `/${item}`)}
                 aria-current={item === current ? 'page' : undefined}
               >
-                {item === 'how' && techniquesOn ? t('tech.advancedItem') : t(itemLabels[item])}
+                {label(item)}
               </a>
             </li>
           ))}
@@ -164,13 +173,20 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
         ) : current === 'how' ? (
           <HowItem />
         ) : current === 'instructions' ? (
-          <V3Section title={t(itemLabels[current])} lead={lead ? t(lead) : undefined}>
+          <V3Section title={label(current)} lead={lead ? t(lead) : undefined}>
             <LanguageTexts />
             <ExamplesEditor />
           </V3Section>
         ) : current === 'memory' ? (
-          <V3Section title={t(itemLabels[current])} lead={lead ? t(lead) : undefined}>
+          <V3Section title={label(current)} lead={lead ? t(lead) : undefined}>
             <MemoryItem />
+          </V3Section>
+        ) : isV3BlockItem(current) ? (
+          <V3Section
+            title={label(current)}
+            lead={t('v3Advanced.leadBlock', { block: label(current) })}
+          >
+            {legacy(current)}
           </V3Section>
         ) : current === 'environments' ? (
           <div className="v3-adv-environments">
@@ -187,7 +203,7 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
             editor={legacy('config')}
           />
         ) : (
-          <V3Section title={t(itemLabels[current])} lead={lead ? t(lead) : undefined}>
+          <V3Section title={label(current)} lead={lead ? t(lead) : undefined}>
             <div className="v3-adv-legacy">{legacy(current)}</div>
           </V3Section>
         )}

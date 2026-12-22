@@ -106,9 +106,9 @@ describe('the templates', () => {
     expect(settingsOf(today, 'chat')).toMatchObject({ feedback: false, followUps: false });
   });
 
-  it('keep Approach at the standard level in knowledge-assistant-next, its tool the detailed one by its place', () => {
+  it('show Approach at the detailed level in knowledge-assistant-next, the catalogue default', () => {
     expect(settingsOf(fromTemplate('knowledge-assistant-next').layout, 'approach').level).toBe(
-      'standard',
+      'detailed',
     );
   });
 
