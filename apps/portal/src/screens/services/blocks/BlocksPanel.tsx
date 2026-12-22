@@ -3,6 +3,7 @@ import {
   Divider,
   Fieldset,
   Heading,
+  Link,
   Paragraph,
   Switch,
   Tag,
@@ -178,7 +179,13 @@ const release = (state: BuilderState, id: BlockId, zone: Zone): BuilderState => 
 };
 
 /** «Brukernes egne dokumenter» and «Dokumenter i prosjekter», or why the service cannot have them. */
-export const KeptSwitches = ({ kept }: { kept: KeptDocuments }) => {
+export const KeptSwitches = ({
+  kept,
+  disabled = false,
+}: {
+  kept: KeptDocuments;
+  disabled?: boolean;
+}) => {
   const t = useT();
   if (!kept.offered)
     return (
@@ -192,31 +199,35 @@ export const KeptSwitches = ({ kept }: { kept: KeptDocuments }) => {
         label={t('builderBlocks.keptOwn')}
         description={t('builderBlocks.keptOwnHelp')}
         checked={kept.own}
+        disabled={disabled}
         onChange={() => kept.onChange({ own: !kept.own, projects: kept.projects })}
       />
       <Switch
         label={t('builderBlocks.keptProjects')}
         description={t('builderBlocks.keptProjectsHelp')}
         checked={kept.projects}
+        disabled={disabled}
         onChange={() => kept.onChange({ own: kept.own, projects: !kept.projects })}
       />
     </>
   );
 };
 
-/** «Valg for …»: the options the draft backs, drawn from their schema; the rest with why not. */
-const BlockOptions = ({
+/** A block's options the draft backs, drawn from their schema; the rest with why not. */
+export const BlockOptionsFields = ({
   id,
   state,
   facts,
   onChange,
   conversationFiles,
+  disabled = false,
 }: {
   id: BlockId;
   state: BuilderState;
   facts: ServiceFacts | undefined;
   onChange: (next: BuilderState) => void;
   conversationFiles: ConversationFiles | undefined;
+  disabled?: boolean;
 }) => {
   const t = useT();
   const options = blockSpec(id).options.filter((o) => !inDefinition(id, o.id));
@@ -236,53 +247,72 @@ const BlockOptions = ({
       ? [`${label}: ${reasons(t, partners)}`]
       : [];
   });
-  const name = t(blockLabel(id));
+  return (
+    <>
+      {offered.length ? (
+        <SchemaForm
+          schema={wordedSchema(id, t)}
+          value={value as Value}
+          only={offered.map((o) => o.id)}
+          summary={false}
+          disabled={disabled}
+          idPrefix={`blocks-${id}`}
+          onChange={(next) =>
+            onChange(
+              offered.reduce(
+                (s, o) =>
+                  next[o.id] === undefined || next[o.id] === value[o.id]
+                    ? s
+                    : withSetting(s, id, o.id, next[o.id] as boolean | string),
+                state,
+              ),
+            )
+          }
+        />
+      ) : null}
+      {files?.offered ? (
+        <Switch
+          label={filesLabel}
+          description={
+            files.searches === false
+              ? t('builderBlocks.filesWhole')
+              : t(`${optionKey('chat', 'attachments')}Help` as BuilderKey)
+          }
+          checked={files.on}
+          disabled={disabled}
+          onChange={() => files.onChange(!files.on)}
+        />
+      ) : files ? (
+        <Paragraph data-size="sm" className="meta">
+          {`${filesLabel}: ${t('builderBlocks.filesRemote')}`}
+        </Paragraph>
+      ) : null}
+      {files?.kept ? <KeptSwitches kept={files.kept} disabled={disabled} /> : null}
+      {notes.map((note) => (
+        <Paragraph key={note} data-size="sm" className="meta">
+          {note}
+        </Paragraph>
+      ))}
+    </>
+  );
+};
+
+/** «Valg for …», folded under the block's switch. */
+const BlockOptions = (props: {
+  id: BlockId;
+  state: BuilderState;
+  facts: ServiceFacts | undefined;
+  onChange: (next: BuilderState) => void;
+  conversationFiles: ConversationFiles | undefined;
+}) => {
+  const t = useT();
   return (
     <Details data-color="neutral" className="blocks-options">
-      <Details.Summary>{t('builderBlocks.optionsFor', { block: name })}</Details.Summary>
+      <Details.Summary>
+        {t('builderBlocks.optionsFor', { block: t(blockLabel(props.id)) })}
+      </Details.Summary>
       <Details.Content className="stack-sm">
-        {offered.length ? (
-          <SchemaForm
-            schema={wordedSchema(id, t)}
-            value={value as Value}
-            only={offered.map((o) => o.id)}
-            summary={false}
-            idPrefix={`blocks-${id}`}
-            onChange={(next) =>
-              onChange(
-                offered.reduce(
-                  (s, o) =>
-                    next[o.id] === undefined || next[o.id] === value[o.id]
-                      ? s
-                      : withSetting(s, id, o.id, next[o.id] as boolean | string),
-                  state,
-                ),
-              )
-            }
-          />
-        ) : null}
-        {files?.offered ? (
-          <Switch
-            label={filesLabel}
-            description={
-              files.searches === false
-                ? t('builderBlocks.filesWhole')
-                : t(`${optionKey('chat', 'attachments')}Help` as BuilderKey)
-            }
-            checked={files.on}
-            onChange={() => files.onChange(!files.on)}
-          />
-        ) : files ? (
-          <Paragraph data-size="sm" className="meta">
-            {`${filesLabel}: ${t('builderBlocks.filesRemote')}`}
-          </Paragraph>
-        ) : null}
-        {files?.kept ? <KeptSwitches kept={files.kept} /> : null}
-        {notes.map((note) => (
-          <Paragraph key={note} data-size="sm" className="meta">
-            {note}
-          </Paragraph>
-        ))}
+        <BlockOptionsFields {...props} />
       </Details.Content>
     </Details>
   );
@@ -293,6 +323,7 @@ export const BlocksPanel = ({
   facts,
   onChange,
   conversationFiles,
+  optionsHref,
 }: {
   state: BuilderState;
   /** What the draft can back; without it every built block is offered. */
@@ -300,6 +331,8 @@ export const BlocksPanel = ({
   onChange: (next: BuilderState) => void;
   /** Chat's files switch, where the builder writes the draft's definition. */
   conversationFiles?: ConversationFiles | undefined;
+  /** Where a block's options live instead of under its switch: the service page's Avansert. */
+  optionsHref?: ((id: BlockId) => string) | undefined;
 }) => {
   const t = useT();
   return (
@@ -334,7 +367,7 @@ export const BlocksPanel = ({
                   : !offer.offered && !offer.planned
                     ? reasons(t, offer.unmet)
                     : t(spec.both ? placesHelpKey(id) : helpKey(id));
-              // Prosjekter's «Egne dokumenter» need their switch under «Valg for Samtale» (#1374).
+              // Prosjekter's «Egne dokumenter» need their switch under Samtale's options (#1374).
               const keptNote =
                 id === 'projects' &&
                 here &&
@@ -361,7 +394,13 @@ export const BlocksPanel = ({
                     disabled={!offer.offered && !here && !held}
                     onChange={() => onChange(toggled())}
                   />
-                  {here && at[0] === zone && spec.options.length > 0 ? (
+                  {here && at[0] === zone && spec.options.length > 0 && optionsHref ? (
+                    <Paragraph data-size="sm" className="meta">
+                      <Link href={optionsHref(id)}>
+                        {t('builderBlocks.optionsMoved', { block: name })}
+                      </Link>
+                    </Paragraph>
+                  ) : here && at[0] === zone && spec.options.length > 0 ? (
                     <BlockOptions
                       id={id}
                       state={state}
