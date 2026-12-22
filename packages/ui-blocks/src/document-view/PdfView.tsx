@@ -12,9 +12,12 @@ export interface PdfViewProps {
   className?: string | undefined;
 }
 
+/** Too little room for a page beside the rest of the view: the file is a link instead. */
+export const useSmallScreen = () => useMedia(SMALL_SCREEN);
+
 export const PdfView = ({ url, title, className }: PdfViewProps) => {
   const t = useT();
-  const smallScreen = useMedia(SMALL_SCREEN);
+  const smallScreen = useSmallScreen();
   const inline =
     !smallScreen && !(typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false);
   return inline ? (

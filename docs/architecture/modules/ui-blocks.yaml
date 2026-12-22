@@ -25,6 +25,7 @@ files:
   - packages/ui-blocks/src/sources/Sources.tsx
   - packages/ui-blocks/src/sources/pairing.ts
   - packages/ui-blocks/src/document-view/DocumentView.tsx
+  - packages/ui-blocks/src/document-view/CitedPages.tsx
   - packages/ui-blocks/src/filter/Filter.tsx
   - packages/ui-blocks/src/corpus/Corpus.tsx
   - packages/ui-blocks/src/documents/Documents.tsx

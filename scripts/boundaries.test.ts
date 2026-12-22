@@ -61,9 +61,16 @@ const cases: Record<string, [file: string, code: string, broken: boolean][]> = {
     ['packages/retrieval/src/a.ts', "import pg from 'pg';", true],
     ['packages/retrieval/src/a.test.ts', "import PgBoss from 'pg-boss';", true],
     ['apps/portal/src/a.ts', "import type { TokenCredential } from '@azure/identity';", true],
-    ['packages/retrieval/src/a.ts', "type Doc = typeof import('pdfjs-dist/legacy');", true],
     ['packages/retrieval/src/a.ts', "import { compressors } from 'hyparquet-compressors';", false],
     ['packages/providers-postgres/src/a.ts', "import pg from 'pg';", false],
+  ],
+  // Only the one named browser file may import pdf.js outside the provider packages (ADR 0095).
+  'pdfjs-only-where-a-pdf-is-read-or-drawn': [
+    ['packages/retrieval/src/a.ts', "type Doc = typeof import('pdfjs-dist/legacy');", true],
+    ['packages/ui-blocks/src/document-view/CitedPages.tsx', "import('pdfjs-dist');", true],
+    ['packages/ui-assembly/src/pdfjs.ts', "import('pdfjs-dist');", true],
+    ['packages/ui-blocks/src/document-view/pdfjs.ts', "import('pdfjs-dist');", false],
+    ['packages/providers-documents/src/a.ts', "import('pdfjs-dist');", false],
   ],
   'vendor-providers-only-in-composition': [
     ['packages/retrieval/src/a.ts', "import { openAi } from '@genai/providers-openai';", true],

@@ -70,11 +70,7 @@ const spansIn = (text: string, parts: PlacedPart[]) => {
   });
 };
 
-/**
- * Where an excerpt's text is on its PDF's pages, from the parts it was read from: one region per
- * part and page. Pages outside the excerpt's own are left out, so a run of a table's rows takes the
- * table's box only where the run is.
- */
+/** The places of an excerpt's text on its pages, from the parts it was read from (ADR 0095). */
 export const excerptRegions = (
   text: string,
   read: PlacedParts,

@@ -23,10 +23,7 @@ export interface PlaceOptions {
 
 const atOnce = 5;
 
-/**
- * The records with where each excerpt is on its PDF's pages (ADR 0095). A box is a help, never a
- * condition: a read that fails or is slow leaves the excerpt without, and the answer goes on.
- */
+/** Gives each published PDF excerpt its boxes; a slow or failed read leaves it without (ADR 0095). */
 export const placeExcerpts = async <R extends Placeable>(
   records: readonly R[],
   { readParts, read, signal, timeoutMs = 3000 }: PlaceOptions,

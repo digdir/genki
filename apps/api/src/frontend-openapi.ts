@@ -234,6 +234,24 @@ const Source = z
           .describe(
             "Where the excerpt opens. For a PDF excerpt with a `page`: its PDF opened at that page, `…#page=N`, the address the document's own record gives the excerpt's file, present only for an http or https PDF. For an excerpt of a web page with no `page`: the document's http or https page opened at the element the excerpt starts in, `…#<id>`, present only when the index knows that element's id. The source's `url` stays the document's page.",
           ),
+        regions: z
+          .array(
+            z.object({
+              page: z.number().int().describe('The page of the PDF, from 1.'),
+              box: z
+                .array(z.number())
+                .length(4)
+                .describe(
+                  '`[x0, y0, x1, y1]` as fractions of the page from its top left, as a reader sees it.',
+                ),
+              start: z.number().int(),
+              end: z.number().int(),
+            }),
+          )
+          .optional()
+          .describe(
+            "Where the excerpt's text is on its PDF's pages: one entry per paragraph, heading or table and page, with the span of `text` it holds, `start` to `end` in Unicode code points, end exclusive (ADR 0095). Present only beside a PDF `url`, when the index knows the places; answers stored before places were kept have none.",
+          ),
         markers: z
           .array(z.string())
           .optional()

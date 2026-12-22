@@ -593,8 +593,8 @@ describe('/v1 frontend contract: sources', () => {
         sources: Source[];
       };
 
-      const boxes = (sources?: { excerpts: { regions?: unknown }[] }[]) =>
-        sources?.[0]?.excerpts.map((e) => e.regions);
+      const boxes = (sources?: { excerpts: object[] }[]) =>
+        sources?.[0]?.excerpts.map((e) => ('regions' in e ? e.regions : undefined));
       expect(boxes(body.sources)).toEqual([[region], undefined]);
       expect(boxes(stored.get('conv-1')?.[1]?.sources)).toEqual([[region], undefined]);
     });

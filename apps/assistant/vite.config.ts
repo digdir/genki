@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
+import { pdfjsAssets } from '../../scripts/vite-pdfjs';
 import { defaultClientConditions, defineConfig } from 'vite';
 
 const api = `http://localhost:${process.env.GENAI_API_PORT ?? 8080}`;
@@ -32,7 +33,7 @@ const cert = process.env.ASSISTANT_TLS_CERT;
 const key = process.env.ASSISTANT_TLS_KEY;
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), pdfjsAssets()],
   resolve: { conditions: ['source', ...defaultClientConditions] },
   // The lazy chunks import only the entry, so there is nothing to preload.
   build: { modulePreload: false },

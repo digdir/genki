@@ -55,10 +55,11 @@ describe('what a refine turn reads of the answer it refines', () => {
 
   it('a rewritten answer keeps the boxes of the excerpts it rewrites', () => {
     const regions = [{ page: 26, box: [0.1, 0.2, 0.9, 0.3] as RegionBox, start: 0, end: 11 }];
-    const [source] = answerByExcerpt.sources;
     const placed = {
       ...answerByExcerpt,
-      sources: [{ ...source!, excerpts: [{ ...excerpt('abd', 26, '1'), regions }] }],
+      sources: answerByExcerpt.sources
+        .slice(0, 1)
+        .map((source) => ({ ...source, excerpts: [{ ...excerpt('abd', 26, '1'), regions }] })),
     };
 
     const input = refineInput(placed, { of: 'task-1', ask: 'shorter' });

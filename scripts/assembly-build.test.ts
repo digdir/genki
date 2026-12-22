@@ -102,6 +102,12 @@ describe('the assembly a deploy builds', () => {
     expect(loaded.contract).toBe(1);
   });
 
+  it('carries no pdf.js, whose files the API does not serve: a cited PDF opens in the browser’s viewer', () => {
+    const js = bytesOf(manifest.script).toString('utf8');
+    expect(js).toContain('no pdf.js in this bundle');
+    expect(js).not.toContain('PasswordException');
+  });
+
   it('mounts and unmounts with the options Kunnskapsassistenten sends, on React of its own', async () => {
     vi.stubGlobal(
       'fetch',

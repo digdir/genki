@@ -320,6 +320,67 @@
     border-radius: var(--genai-document-view-file-border-radius, var(--ds-border-radius-xl));
     background: var(--genai-document-view-file-background, var(--ds-color-surface-default));
   }
+  /* The cited pages, drawn by genki: which pages, the way to the whole PDF, then the pages. */
+  .uib-document-view-cited-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--genai-document-view-cited-head-gap, var(--ds-size-2));
+  }
+  .uib-document-view-cited-where {
+    font-weight: var(--genai-document-view-cited-where-font-weight, var(--ds-font-weight-medium));
+  }
+  .uib-document-view-cited-pages:not([hidden]) {
+    display: grid;
+    gap: var(--genai-document-view-cited-pages-gap, var(--ds-size-2));
+  }
+  .uib-document-view-pages {
+    overflow: auto;
+    block-size: var(--genai-document-view-file-block-size, 75dvh);
+    min-block-size: var(--genai-document-view-file-min-block-size, 20rem);
+    padding: var(--genai-document-view-pages-padding, var(--ds-size-2));
+    border: var(--genai-document-view-file-border-width, var(--ds-border-width-default)) solid
+      var(--genai-document-view-file-border-color, var(--ds-color-border-subtle));
+    border-radius: var(--genai-document-view-file-border-radius, var(--ds-border-radius-xl));
+    background: var(--genai-document-view-pages-background, var(--ds-color-neutral-surface-hover));
+  }
+  /* Before the pages are drawn the area takes no height, but keeps the width they are drawn at. */
+  .uib-document-view-pages:not([data-ready]) {
+    visibility: hidden;
+    block-size: 0;
+    min-block-size: 0;
+    padding-block: 0;
+    border-block-width: 0;
+  }
+  .uib-document-view-pages > * + * {
+    margin-block-start: var(--genai-document-view-pages-gap, var(--ds-size-3));
+  }
+  .uib-document-view-pages .uib-document-view-page {
+    color: var(--genai-document-view-pages-color, var(--ds-color-neutral-text-default));
+  }
+  .uib-document-view-sheet {
+    position: relative;
+  }
+  .uib-document-view-sheet > canvas {
+    display: block;
+    inline-size: 100%;
+  }
+  /* A thick ring and a tint, so not colour alone. Outside the box, to stand clear of the words. */
+  .uib-document-view-box {
+    position: absolute;
+    outline: var(--genai-document-view-box-border-width, var(--ds-border-width-focus)) solid
+      var(--genai-document-view-box-border-color, var(--ds-color-accent-base-default));
+    box-sizing: content-box;
+    margin: calc(-1 * var(--genai-document-view-box-offset, var(--ds-size-1)));
+    padding: var(--genai-document-view-box-offset, var(--ds-size-1));
+    border-radius: var(--genai-document-view-box-border-radius, var(--ds-border-radius-sm));
+    background: color-mix(
+      in srgb,
+      var(--genai-document-view-box-tint, var(--ds-color-accent-base-default)) 16%,
+      transparent
+    );
+  }
   .uib-document-view-file-note {
     color: var(--genai-document-view-file-note-color, var(--ds-color-text-subtle));
   }
