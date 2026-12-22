@@ -63,6 +63,8 @@ A change without a test that would fail without it is not done.
 - **Own your data.** Never rely on another test's rows or on test order. Close every connection before a Testcontainers container stops.
 - **Screens.** Use Testing Library and accessible roles and names, as the tests in `apps/*/src` do. Test the click that happens while data loads, and that a refetch keeps what the user chose.
 - **Patterns on untrusted input** get a linear-time test with a long adversarial string, as `packages/guardrails/src/linear-time.test.ts` does.
+- **Readers of uploaded or fetched content** have a byte cap and a count cap, with a test at each cap and one past it, built with `test/input-caps.ts`.
+- **Jobs on a queue** have a test that a second delivery changes nothing and one that deletes the target after each step, built with `test/job-delivery.ts`.
 - **A bug fix** comes with the regression test that fails before the fix. Run it before the fix to see it fail.
 
 ## Security
@@ -102,7 +104,7 @@ Each of these has come back in more than one fix pull request. Check for them be
 The pull request says how risky it is and how to undo it.
 
 - **Low:** everything that does not touch the parts below. Merge when the checks pass and every review thread is answered.
-- **Sensitive:** auth, identity, tenancy, the model gate, personal data handling, migrations, `infra/`, `.github/` or the `Dockerfile`. These also get the security review in [.github/review-security.md](.github/review-security.md), and the maintainers are told in the lab's Slack channel for sensitive changes before the merge. No approval is required.
+- **Sensitive:** auth, identity, tenancy, the model gate, personal data handling, migrations, `infra/`, `.github/` or the `Dockerfile`. These also get the security review in [.github/review-security.md](.github/review-security.md), and the maintainers are told in the lab's Slack channel for sensitive changes before the merge. No approval is required. A change to a reader of uploaded or fetched content or to a job on a queue gets the security review too, without being sensitive for that alone.
 - **Undo** says whether a revert is enough, or which data or infra step it needs.
 
 ### Review and dependency updates

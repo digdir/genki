@@ -34,6 +34,7 @@ import {
 } from './upload-convert.js';
 import { pdfTitle } from '@genai/providers-documents';
 import { uploadTitleName } from '@genai/jobs';
+import { deleteAfterEachStep } from '../../../test/job-delivery.js';
 
 const tenant = '991825827';
 const word = () => randomBytes(6).toString('hex');
@@ -89,23 +90,33 @@ const setup = (
     ...(options.log ? { log: options.log } : {}),
     ...(options.pdfTitle ? { pdfTitle: options.pdfTitle } : {}),
   });
-  /** Puts the upload and runs the job on it; the reading is undefined when none was written. */
-  const run = async (name: string, bytes: Uint8Array, mediaType = 'application/octet-stream') => {
-    const job: UploadConvertJob = {
+  const upload = async (
+    name: string,
+    bytes: Uint8Array,
+    mediaType = 'application/octet-stream',
+  ): Promise<UploadConvertJob> => {
+    const job = {
       tenant,
       folder: '991825827.klarsprak.default',
       conversation: 'k1',
       upload: randomUUID(),
     };
-    const folder = uploadFolder(job);
-    await blobs.put({ tenant, path: `${folder}/${name}` }, bytes, mediaType);
-    await work.handler({
+    await blobs.put({ tenant, path: `${uploadFolder(job)}/${name}` }, bytes, mediaType);
+    return job;
+  };
+  const deliver = (job: UploadConvertJob) =>
+    work.handler({
       id: 'j1',
       queue: uploadConvertQueue.name,
       data: job,
       retryCount: 0,
       signal: options.signal ?? new AbortController().signal,
     });
+  /** Puts the upload and runs the job on it; the reading is undefined when none was written. */
+  const run = async (name: string, bytes: Uint8Array, mediaType?: string) => {
+    const job = await upload(name, bytes, mediaType);
+    const folder = uploadFolder(job);
+    await deliver(job);
     const written = await blobs.get({ tenant, path: `${folder}/${uploadReadingName}` });
     return {
       reading: written
@@ -120,7 +131,7 @@ const setup = (
     if (!done.reading) throw new Error('no reading was written');
     return { ...done, reading: done.reading };
   };
-  return { blobs, work, convert, run };
+  return { blobs, work, convert, run, upload, deliver };
 };
 
 /** The entries of a zip whose files are stored, not compressed, such as `docxBytes` makes. */
@@ -390,18 +401,28 @@ describe('upload.convert reads a file sent with a question', () => {
   });
 
   it('a conversation deleted while its upload is read keeps none of its text', async () => {
-    const blobs = new InMemoryBlobStore();
     const docling: DocumentConverter = {
-      convert: async () => {
-        for (const b of await blobs.list(tenant)) await blobs.delete(b);
-        return { pages: ['Fristen'], converter: { name: 'docling', version: '1', settings: {} } };
-      },
+      convert: async () => ({
+        pages: ['Fristen'],
+        converter: { name: 'docling', version: '1', settings: {} },
+      }),
     };
-    const { run } = setup({ docling, blobs });
+    const pdf = pdfWithBrokenPages(['x'], []);
 
-    const { paths } = await run('brev.pdf', pdfWithBrokenPages(['x'], []));
+    const moments = await deleteAfterEachStep(async (watch) => {
+      const blobs = new InMemoryBlobStore();
+      const { upload, deliver } = setup({ docling: watch(docling), blobs: watch(blobs) });
+      const job = await upload('brev.pdf', pdf);
+      return {
+        run: () => deliver(job),
+        deleteTarget: async () => {
+          for (const b of await blobs.list(tenant)) await blobs.delete(b);
+        },
+        check: async () => expect(await blobs.list(tenant)).toEqual([]),
+      };
+    });
 
-    expect(paths).toEqual([]);
+    expect(moments).toContainEqual(expect.stringContaining('(convert)'));
   });
 
   it('a Word file is read, and its pictures are counted as skipped', async () => {

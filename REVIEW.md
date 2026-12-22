@@ -56,6 +56,6 @@ Each finding says what is wrong, the evidence (a file and line, or the command a
 
 ## Security
 
-When the pull request changes auth, identity, tenancy, the model gate, personal data handling, migrations, `infra/`, `.github/` or the `Dockerfile`, also follow [.github/review-security.md](.github/review-security.md).
+When the pull request changes auth, identity, tenancy, the model gate, personal data handling, migrations, `infra/`, `.github/` or the `Dockerfile`, or adds or changes a reader of uploaded or fetched content or a job on a queue, also follow [.github/review-security.md](.github/review-security.md).
 
 @.github/review-security.md

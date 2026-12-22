@@ -5,6 +5,7 @@ import {
   websiteFetchPolicy,
   type SitemapEntry,
 } from './website.js';
+import { bytesAround, entriesAround } from '../../../test/input-caps.js';
 
 const policy = websiteFetchPolicy({ sitemapUrl: 'https://www.example.no/sitemap.xml' });
 const resolve = async () => ['93.184.216.34'];
@@ -40,16 +41,34 @@ describe('website fill sitemap limits', () => {
   });
 
   it('a sitemap over 50 MB is refused', async () => {
-    const crawl = (bytes: number) =>
+    const { atCap, pastCap } = bytesAround(50 * megabyte);
+    const crawl = (bytes: Uint8Array<ArrayBuffer>) =>
       crawlSitemap('https://www.example.no/sitemap.xml', undefined, policy, {
-        ...served(new Uint8Array(bytes).fill(0x20)),
+        ...served(bytes),
         includeHtml: true,
       });
 
-    await expect(crawl(50 * megabyte + 1)).rejects.toThrow(
+    await expect(crawl(pastCap)).rejects.toThrow(
       'Sitemap https://www.example.no/sitemap.xml is larger than the limit of 52428800 bytes',
     );
-    await expect(crawl(50 * megabyte)).resolves.toEqual([]);
+    await expect(crawl(atCap)).resolves.toEqual([]);
+  });
+
+  it('a sitemap with as many entries as the cap is read, and one with one more is refused', async () => {
+    const { atCap, pastCap } = entriesAround(
+      3,
+      (i) => `<url><loc>https://www.example.no/side/${i}</loc></url>`,
+    );
+    const crawl = (rows: string[]) =>
+      crawlSitemap(
+        'https://www.example.no/sitemap.xml',
+        undefined,
+        { ...policy, maxSitemapEntries: 3 },
+        { ...served(`<urlset>${rows.join('')}</urlset>`), includeHtml: true },
+      );
+
+    await expect(crawl(atCap)).resolves.toHaveLength(3);
+    await expect(crawl(pastCap)).rejects.toMatchObject({ code: 'too_many_entries' });
   });
 
   it('the entry cap counts only the entries the include filter keeps', async () => {

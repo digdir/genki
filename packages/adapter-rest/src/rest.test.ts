@@ -13,6 +13,7 @@ import {
 } from '@genai/port-knowledge';
 import { memoryEngine } from '@genai/port-knowledge/testing';
 import { createRestAdapter, remoteFileOriginsFrom, type RestAdapterOptions } from './index.js';
+import { bytesAround } from '../../../test/input-caps.js';
 
 const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant: '991825827' };
 const nav: Principal = { kind: 'employee', issuer: 'test', subject: 'ola', tenant: '889640782' };
@@ -948,25 +949,26 @@ describe('a remote PDF genki serves', () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(pdfBytes);
   });
 
-  it('stops a body without a length once it passes the cap', async () => {
-    const big = new Uint8Array(64).fill(0x41);
-    big.set(pdfBytes.subarray(0, 5));
-    const streamed = () =>
-      new ReadableStream<Uint8Array>({
+  it('serves a body without a length at the cap, and stops one a byte past it', async () => {
+    const { atCap, pastCap } = bytesAround(40, '%PDF-');
+    const answer = async (body: Uint8Array) => {
+      const streamed = new ReadableStream<Uint8Array>({
         start(controller) {
-          controller.enqueue(big.subarray(0, 32));
-          controller.enqueue(big.subarray(32));
+          controller.enqueue(body.subarray(0, 32));
+          controller.enqueue(body.subarray(32));
           controller.close();
         },
       });
-    const fetcher: typeof fetch = async () =>
-      new Response(streamed(), { headers: { 'content-type': 'application/pdf' } });
-    const { app } = await setup(listed, remote(fetcher, { maxBytes: 40 }));
+      const fetcher: typeof fetch = async () =>
+        new Response(streamed, { headers: { 'content-type': 'application/pdf' } });
+      const { app } = await setup(listed, remote(fetcher, { maxBytes: 40 }));
+      return get(app, fileOf('4711'));
+    };
 
-    const res = await get(app, fileOf('4711'));
-
-    expect(res.headers.get('content-length')).toBeNull();
-    await expect(res.arrayBuffer()).rejects.toThrow();
+    const served = await answer(atCap);
+    expect(served.headers.get('content-length')).toBeNull();
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(atCap);
+    await expect((await answer(pastCap)).arrayBuffer()).rejects.toThrow();
   });
 
   it('answers document_unavailable when the source does not answer in time', async () => {

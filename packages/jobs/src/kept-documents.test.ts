@@ -17,6 +17,7 @@ import {
   type KeptUploadDeps,
 } from './kept-documents.js';
 import { MemoryKeptDocuments } from './kept-documents-memory.js';
+import { deliverTwice } from '../../../test/job-delivery.js';
 
 const tenant = '991825827';
 const now = new Date('2026-12-02T10:00:00Z');
@@ -201,9 +202,15 @@ describe('deleting a kept document', () => {
   it('a handler run twice leaves the same result', async () => {
     const s = await setup();
     await s.store.markDeleting(tenant, s.user, s.id);
-    expect(await finishKeptDelete(s.deps, { tenant, document: s.id })).toBe(true);
-    expect(await finishKeptDelete(s.deps, { tenant, document: s.id })).toBe(false);
-    expect(s.audited).toHaveLength(1);
+    const deleted: boolean[] = [];
+    const left = await deliverTwice(
+      async (job: KeptJob) => deleted.push(await finishKeptDelete(s.deps, job)),
+      { tenant, document: s.id },
+      async () => ({ audited: s.audited, files: await s.blobs.list(tenant) }),
+    );
+    expect(deleted).toEqual([true, false]);
+    expect(left.audited).toHaveLength(1);
+    expect(left.files).toEqual([]);
   });
 
   it('never deletes a document that is not marked deleting', async () => {
