@@ -47,6 +47,18 @@ import {
   type KudosForm,
   type KudosProblems,
 } from './kudos-model';
+import { PageFields } from './PageFields';
+import {
+  besidesPageFields,
+  fieldNamesOf,
+  pageFieldRefusal,
+  pageFieldsOf,
+  pageFieldWords,
+  unsendable,
+  withPageFields,
+  type PageFieldProblems,
+  type PageFieldsForm,
+} from './page-fields-model';
 import { ParquetColumns, tableWords, useColumnLimits } from './ParquetSource';
 import {
   columnProblems,
@@ -104,6 +116,8 @@ interface SourceForm {
   licence: LicenceForm;
   /** A Parquet source's mapped columns (issue 1441). */
   parquet: ShownFields;
+  /** The fields a website or upload source reads from each HTML page (issue 1438). */
+  pageFields: PageFieldsForm;
 }
 
 const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): SourceForm => {
@@ -119,6 +133,7 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     parquet: shownFields(
       source?.kind === 'parquet' || source?.kind === 'jsonl' ? source.mapping : undefined,
     ),
+    pageFields: pageFieldsOf(source),
     schedule: pipeline?.spec.schedule ?? 'none',
     enabled: pipeline?.spec.enabled !== false,
     searchScope: view.searchScope ?? 'tenant',
@@ -140,9 +155,10 @@ const paceProblem = (typed: string) => typed.trim() !== '' && paceOf(typed) === 
 
 const websiteSourceFrom = (
   form: SourceForm,
+  saved: SourceForm,
   current: Extract<PipelineSource, { kind: 'website' }>,
-): PipelineSource => {
-  const rest = { ...current };
+): Extract<PipelineSource, { kind: 'website' }> => {
+  const rest = withPageFields({ ...current }, form.pageFields, saved.pageFields);
   delete rest.pace;
   const pace = paceOf(form.pace);
   return {
@@ -165,10 +181,10 @@ const sourceFrom = (
       ? current
       : { ...current, mapping: withShownFields(current.mapping, form.parquet) }
     : current.kind === 'website'
-      ? websiteSourceFrom(form, current)
+      ? websiteSourceFrom(form, saved, current)
       : current.kind === 'kudos'
         ? editedKudos(form.kudos, saved.kudos, current)
-        : current;
+        : withPageFields(current, form.pageFields, saved.pageFields);
 
 /** The settings the pipeline holds, saved before the dataset's own. */
 const pipelineFields = [
@@ -178,6 +194,7 @@ const pipelineFields = [
   'pace',
   'kudos',
   'parquet',
+  'pageFields',
   'schedule',
   'enabled',
 ] as const;
@@ -280,6 +297,7 @@ export const SourceSettings = ({
   /** The pipeline was saved before the dataset was refused. */
   const [partly, setPartly] = useState(false);
   const [kudosProblems, setKudosProblems] = useState<KudosProblems>({});
+  const [fieldProblems, setFieldProblems] = useState<PageFieldProblems>({});
   const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
   const source = pipeline?.spec.source;
   const [kudosSchema, retryKudosSchema] = useKudosSchema(api, source?.kind === 'kudos');
@@ -334,7 +352,20 @@ export const SourceSettings = ({
             .then((page) => page.documents),
     [api, tenant, view.id, ownEndpoint, shown, readsContent],
   );
-  const seen: Record<string, ValueType> = sample.status === 'ready' ? seenFields(sample.data) : {};
+  const [htmlUploads, retryHtmlUploads] = useAsync(
+    (signal) =>
+      source?.kind === 'upload' && shown && readsContent
+        ? api.datasets
+            .uploads(tenant, view.id, signal)
+            .then((files) => files.map((f) => f.name).filter((n) => /\.x?html?$/i.test(n)))
+        : Promise.resolve([]),
+    [api, tenant, view.id, source?.kind, shown, readsContent],
+  );
+  // A field the saved pipeline names is offered before any document has it; a page gives text.
+  const seen: Record<string, ValueType> = {
+    ...Object.fromEntries(fieldNamesOf(saved.pageFields).map((name) => [name, 'string' as const])),
+    ...(sample.status === 'ready' ? seenFields(sample.data) : {}),
+  };
   const filterFields = [...new Set([...Object.keys(form.filters), ...Object.keys(seen)])].sort();
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -351,6 +382,7 @@ export const SourceSettings = ({
     setTried(false);
     setFailure('');
     setKudosProblems({});
+    setFieldProblems({});
   };
 
   const save = async () => {
@@ -369,6 +401,12 @@ export const SourceSettings = ({
       Object.keys(licenceProblems(form.licence)).length > 0
     )
       return;
+    const unsent = unsendable(t, form.pageFields);
+    setFieldProblems(unsent);
+    if (Object.keys(unsent).length > 0) {
+      setFailure(pageFieldWords(unsent));
+      return;
+    }
     const mappingChanged = JSON.stringify(form.parquet) !== JSON.stringify(saved.parquet);
     if (parquet && preview && mappingChanged) {
       const problems = savingProblems(
@@ -399,6 +437,7 @@ export const SourceSettings = ({
     setFailure('');
     const why = reason.trim();
     let pipelineSaved = false;
+    let sent: PipelineSource | undefined;
     try {
       if (parquet && mappingChanged) {
         // The API reads the file again, so a column or key it lacks is named before saving.
@@ -422,15 +461,16 @@ export const SourceSettings = ({
         const stored =
           (await api.datasets.pipelines(tenant, view.id)).find((p) => p.id === pipeline.id) ??
           pipeline;
+        // Kudos fields and a column mapping left alone go back as stored now.
+        sent = sourceFrom(
+          form,
+          saved,
+          stored.spec.source.kind === source.kind ? stored.spec.source : source,
+        );
         const spec = {
           ...stored.spec,
           name: form.name.trim(),
-          // Kudos fields and a column mapping left alone go back as stored now.
-          source: sourceFrom(
-            form,
-            saved,
-            stored.spec.source.kind === source.kind ? stored.spec.source : source,
-          ),
+          source: sent,
           ...(form.schedule !== saved.schedule ? { schedule: form.schedule } : {}),
           ...(pausable && form.enabled !== saved.enabled ? { enabled: form.enabled } : {}),
         };
@@ -470,7 +510,15 @@ export const SourceSettings = ({
     } catch (error) {
       const refused = source?.kind === 'kudos' ? kudosRefusal(tRef.current, error, form.kudos) : {};
       setKudosProblems(refused);
-      setFailure(refusalWords(refused) || failureText(tRef.current, error));
+      const fields = pageFieldRefusal(error, form.pageFields, pageFieldsOf(sent).meta);
+      setFieldProblems(fields);
+      const rest = besidesPageFields(error);
+      setFailure(
+        refusalWords(refused) ||
+          [pageFieldWords(fields), rest === undefined ? '' : failureText(tRef.current, rest)]
+            .filter(Boolean)
+            .join(' '),
+      );
       if (pipelineSaved) {
         setSaved((s) => ({ ...s, ...pipelinePart(form) }));
         setPartly(true);
@@ -634,6 +682,32 @@ export const SourceSettings = ({
           </div>
         ) : null}
       </section>
+      {source?.kind === 'website' || source?.kind === 'upload' ? (
+        <PageFields
+          id="sidefelt"
+          className="source-card"
+          source={JSON.stringify([form.sitemap, form.include, form.exclude])}
+          saved
+          value={form.pageFields}
+          problems={fieldProblems}
+          {...(source.kind === 'upload'
+            ? { uploads: htmlUploads, onRetryUploads: retryHtmlUploads }
+            : {})}
+          onChange={(pageFields) => {
+            set({ pageFields });
+            setFailure('');
+          }}
+          onProblems={setFieldProblems}
+          onTry={(page) =>
+            api.datasets.previewSource(tenant, view.id, {
+              ...(source.kind === 'website'
+                ? websiteSourceFrom(form, saved, source)
+                : withPageFields(source, form.pageFields, saved.pageFields)),
+              ...(page ? { page } : {}),
+            })
+          }
+        />
+      ) : null}
       <LicenceCard
         form={form.licence}
         set={(patch) => setForm((f) => ({ ...f, licence: { ...f.licence, ...patch } }))}
