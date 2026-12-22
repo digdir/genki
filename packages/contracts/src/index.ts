@@ -9,6 +9,7 @@ export * from './demo-scenes.js';
 export * from './demo-secrets.js';
 export * from './demo-voices.js';
 export * from './document-list.js';
+export * from './excerpt-regions.js';
 export * from './figures.js';
 export * from './follow-ups.js';
 export * from './input-fields.js';

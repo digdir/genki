@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Figure } from '@genai/contracts';
+import type { Figure, RegionBox } from '@genai/contracts';
 import { refineInput } from './plan-refine.js';
 
 const pdf = 'https://kudos.dfo.no/dokument/arsrapport/filer/rapport.pdf';
@@ -51,6 +51,21 @@ describe('what a refine turn reads of the answer it refines', () => {
       fileUrl: `${pdf}#page=26`,
       headers: ['Kunstig intelligens', 'Arbeid med KI-forordningen'],
     });
+  });
+
+  it('a rewritten answer keeps the boxes of the excerpts it rewrites', () => {
+    const regions = [{ page: 26, box: [0.1, 0.2, 0.9, 0.3] as RegionBox, start: 0, end: 11 }];
+    const [source] = answerByExcerpt.sources;
+    const placed = {
+      ...answerByExcerpt,
+      sources: [{ ...source!, excerpts: [{ ...excerpt('abd', 26, '1'), regions }] }],
+    };
+
+    const input = refineInput(placed, { of: 'task-1', ask: 'shorter' });
+
+    expect(input.chunks[0]?.regions).toEqual(regions);
+    const older = refineInput(answerByExcerpt, { of: 'task-1', ask: 'shorter' });
+    expect(older.chunks[0]).not.toHaveProperty('regions');
   });
 
   it('an answer without excerpt markers is refined by document', () => {

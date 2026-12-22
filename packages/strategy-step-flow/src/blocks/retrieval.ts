@@ -1,6 +1,6 @@
 import type { Part } from '@genai/contracts';
 import { defaultMaxOutputTokens, normaliseCitationMarkers, untrustedData } from '@genai/port-model';
-import { truncatedNotes } from '@genai/strategy-agent-loop';
+import { placeExcerpts, truncatedNotes } from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import type { Block, BlockContext } from '../blocks.js';
 import {
@@ -649,6 +649,7 @@ export const sourceRecord = (c: FlowChunk) => ({
   ...(c.page === undefined ? {} : { page: c.page }),
   ...(c.pageEnd === undefined ? {} : { pageEnd: c.pageEnd }),
   ...(c.fileUrl === undefined ? {} : { fileUrl: c.fileUrl }),
+  ...(c.regions === undefined ? {} : { regions: c.regions }),
   ...(c.elementId === undefined ? {} : { elementId: c.elementId }),
   ...(c.document === undefined ? {} : { document: c.document }),
   ...(c.position === undefined ? {} : { position: c.position }),
@@ -662,6 +663,23 @@ export const sourceRecord = (c: FlowChunk) => ({
   ...(c.credit === undefined ? {} : { credit: c.credit }),
 });
 
+/** The records with their boxes, where the flow has a dataset; a rewrite has none and keeps its own. */
+const placed = async (ctx: BlockContext, records: ReturnType<typeof sourceRecord>[]) => {
+  const signal = ctx.invocation.signal;
+  const unplaced = records.some((r) => r.fileUrl !== undefined && r.regions === undefined);
+  if (!ctx.services.retrieval || !unplaced) return records;
+  try {
+    const retrieval = await retrievalFor(ctx, undefined);
+    return await placeExcerpts(records, {
+      readParts: retrieval.readParts?.bind(retrieval),
+      signal,
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return records;
+  }
+};
+
 const answerParams = z.strictObject({ sources: z.enum(['read', 'cited']).default('read') });
 
 export const answerBlock: Block<z.infer<typeof answerInput>, z.infer<typeof answerParams>> = {
@@ -672,7 +690,7 @@ export const answerBlock: Block<z.infer<typeof answerInput>, z.infer<typeof answ
   input: answerInput,
   params: answerParams,
   output: z.looseObject({ parts: z.array(z.unknown()) }),
-  run: async function* (_ctx, input, params) {
+  run: async function* (ctx, input, params) {
     yield* [];
     const cited = new Set((input.citations ?? []).map((c) => c.chunkId));
     const chunks = (input.chunks ?? []).filter(
@@ -690,7 +708,7 @@ export const answerBlock: Block<z.infer<typeof answerInput>, z.infer<typeof answ
       },
       {
         mime: SOURCES_MIME,
-        body: { kind: 'json', json: { sources: chunks.map(sourceRecord) } },
+        body: { kind: 'json', json: { sources: await placed(ctx, chunks.map(sourceRecord)) } },
       },
     ];
     return { parts };

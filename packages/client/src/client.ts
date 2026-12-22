@@ -16,6 +16,7 @@ import type {
   Dataset,
   DocumentList,
   DocumentListRequest,
+  ExcerptRegion,
   FacetField,
   FacetRequest,
   FeedbackRequest,
@@ -91,6 +92,22 @@ const wholePage = (value: unknown) =>
 const elementLink = (url: string | undefined) =>
   url !== undefined && /^https?:\/\/[^#]*#./i.test(url) ? url : undefined;
 
+/** An excerpt's boxes on its pages, the malformed ones left out. */
+const regionsOf = (raw: unknown): { regions?: ExcerptRegion[] } => {
+  const regions = (Array.isArray(raw) ? raw : []).filter((r): r is ExcerptRegion => {
+    if (!isRecord(r) || !Array.isArray(r.box)) return false;
+    const box = r.box.filter((n) => typeof n === 'number' && n >= 0 && n <= 1);
+    return (
+      wholePage(r.page) !== undefined &&
+      box.length === 4 &&
+      r.box.length === 4 &&
+      Number.isInteger(r.start) &&
+      Number.isInteger(r.end)
+    );
+  });
+  return regions.length ? { regions } : {};
+};
+
 /** An excerpt's pages and its http(s) PDF at its page, else its web page at its element. */
 const pageOf = (e: Record<string, unknown>) => {
   const page = wholePage(e.page);
@@ -104,6 +121,7 @@ const pageOf = (e: Record<string, unknown>) => {
     page,
     ...(end !== undefined && end > page ? { pageEnd: end } : {}),
     ...(url !== undefined && /^https?:\/\//i.test(url) ? { url } : {}),
+    ...regionsOf(e.regions),
   };
 };
 

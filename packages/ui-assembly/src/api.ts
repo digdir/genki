@@ -12,6 +12,7 @@ import {
   type SearchedDocument,
   type StreamEvent,
 } from '@genai/client';
+import { regionsFrom } from '@genai/contracts/excerpt-regions';
 import { figuresFrom, type Figure } from '@genai/contracts/figures';
 import { fileType } from '@genai/ui-blocks';
 import type {
@@ -417,6 +418,8 @@ interface WireSource {
     pageEnd?: number;
     /** Its PDF opened at `page`, `…#page=N`. */
     url?: string;
+    /** Where its text is on its PDF's pages. */
+    regions?: unknown;
     /** The markers that cite this excerpt, from a service that cites excerpts. */
     markers?: string[];
   }[];
@@ -539,6 +542,7 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
         (page !== undefined ? /^https?:\/\//i : /^https?:\/\/[^#]*#./i).test(link)
           ? { url: link }
           : {}),
+        ...(page === undefined ? {} : regionsFrom(e.regions)),
         ...(text ? {} : { textUnavailable: true }),
       };
     }),

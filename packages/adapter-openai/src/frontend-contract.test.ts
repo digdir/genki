@@ -7,6 +7,7 @@ import {
   type Figure,
   type Part,
   type Principal,
+  type RegionBox,
 } from '@genai/contracts';
 import { createKernel, type Capability, type Emitted, type Strategy } from '@genai/kernel';
 import {
@@ -577,6 +578,25 @@ describe('/v1 frontend contract: sources', () => {
       ];
       expect(body.sources[0]?.excerpts).toStrictEqual(excerpts);
       expect(stored.get('conv-1')?.[1]?.sources?.[0]?.excerpts).toStrictEqual(excerpts);
+    });
+
+    it('an excerpt of a PDF carries its boxes in the answer and in the stored turn', async () => {
+      const region = { page: 12, box: [0.1, 0.2, 0.9, 0.3] as RegionBox, start: 0, end: 6 };
+      const broken = { ...region, box: [2, 0, 0, 0] as RegionBox };
+      paged(
+        { page: 12, fileUrl: pdf, regions: [region, broken] },
+        // Without a PDF to draw them on, boxes say nothing.
+        { page: 14, regions: [{ ...region, page: 14 }] },
+      );
+      const { ask, stored } = setup();
+      const body = (await (await ask({ genai_conversation: true })).json()) as {
+        sources: Source[];
+      };
+
+      const boxes = (sources?: { excerpts: { regions?: unknown }[] }[]) =>
+        sources?.[0]?.excerpts.map((e) => e.regions);
+      expect(boxes(body.sources)).toEqual([[region], undefined]);
+      expect(boxes(stored.get('conv-1')?.[1]?.sources)).toEqual([[region], undefined]);
     });
 
     it("an excerpt links to its file's address at its page", async () => {

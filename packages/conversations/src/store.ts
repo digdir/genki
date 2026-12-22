@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { Figure, ResearchPlan } from '@genai/contracts';
+import type { ExcerptRegion, Figure, ResearchPlan } from '@genai/contracts';
 import { activeLeaf } from './branches.js';
 
 export interface Owner {
@@ -40,6 +40,8 @@ export interface MessageSource {
     page?: number;
     page_end?: number;
     url?: string;
+    /** Where the text is on its PDF's pages (ADR 0095). */
+    regions?: ExcerptRegion[];
     markers?: string[];
   }[];
   markers?: string[];
