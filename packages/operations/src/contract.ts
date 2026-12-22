@@ -615,30 +615,34 @@ const withListAt = (value: unknown, path: string[], list: unknown[]): unknown =>
   return isRecord(value) ? { ...value, [key]: withListAt(value[key], rest, list) } : value;
 };
 
-/** The answer with an item missing, extra or moved, for the first list whose length `actual` follows. */
-const tamperedAnswers = (check: Check & { kind: 'same-names' }, scope: Scope) => {
-  const asked = evaluate(check.expected, scope);
-  const named = (response: unknown) => evaluate(check.actual, { ...scope, response });
-  const names = named(scope.response);
-  for (const path of pathsOf(check.actual).filter((p) => /^\$response(\.|$)/.test(p))) {
-    const items = evaluate(path, scope);
-    if (!Array.isArray(items) || items.length === 0) continue;
-    const withItems = (list: unknown[]) =>
-      withListAt(scope.response, path.split('.').slice(1), list);
-    const missing = withItems(items.slice(0, -1));
-    if (isDeepStrictEqual(named(missing), names)) continue;
-    const moved = withItems([...items].reverse());
-    const breaksOrder = checkProblem(
-      { ...check, expected: { $literal: asked } },
-      { ...scope, response: moved },
-    );
-    return [
-      { how: 'missing', response: missing },
-      { how: 'extra', response: withItems([...items, items[0]]) },
-      ...(check.ordered && breaksOrder ? [{ how: 'reordered', response: moved }] : []),
-    ];
+/** A mapping that cannot read the answer fails the call, so it refuses the answer. */
+const refuses = (check: Check, scope: Scope) => {
+  try {
+    return checkProblem(check, scope) !== undefined;
+  } catch {
+    return true;
   }
-  return [];
+};
+
+/** The answer with an item missing, extra or moved in a list `actual` reads, where that breaks what was asked. */
+const tamperedAnswers = (check: Check & { kind: 'same-names' }, scope: Scope) => {
+  const asked = { ...check, expected: { $literal: evaluate(check.expected, scope) } };
+  return pathsOf(check.actual)
+    .filter((path) => /^\$response(\.|$)/.test(path))
+    .flatMap((path) => {
+      const items = evaluate(path, scope);
+      if (!Array.isArray(items) || items.length === 0) return [];
+      const tampered: [string, unknown[]][] = [
+        ['missing', items.slice(0, -1)],
+        ['extra', [...items, items[0]]],
+        ['reordered', [...items].reverse()],
+      ];
+      return tampered.map(([how, list]) => ({
+        how,
+        response: withListAt(scope.response, path.split('.').slice(1), list),
+      }));
+    })
+    .filter(({ response }) => refuses(asked, { ...scope, response }));
 };
 
 /** Tries each same-names check, on its own, on the recorded answer with an item missing, extra or moved. */
@@ -658,7 +662,7 @@ const tamperedAnswersFail = async (
       for (const check of step.checks)
         if (check.kind === 'same-names')
           for (const { how, response } of tamperedAnswers(check, scope))
-            if (!checkProblem(check, { ...scope, response }))
+            if (!refuses(check, { ...scope, response }))
               problems.add(`step ${step.name}: the check passed with an answer ${how}`);
     },
   });

@@ -146,6 +146,29 @@ describe('the operation@1 suite', () => {
       ).toEqual([]);
     });
 
+    it('that cannot be read on a tampered answer refuses it', async () => {
+      const joined = (list: string) => `$map: { $join: [[$item.name, ${list}.1.name], '/'] }`;
+      expect(
+        await suite([
+          [asked, asked.replace('$map: $item.name', joined('$input.questions'))],
+          [got, got.replace('$map: $item.name', joined('$response.answers'))],
+        ]),
+      ).toEqual([]);
+    });
+
+    it('that is blind to a second list it reads fails the suite', async () => {
+      const second =
+        "$map: { $concat: [$item.name, { $join: [{ $each: $response.answers.0.probabilities, $map: $item.value }, '/'] }] }";
+      const expected = asked.replace('$map: $item.name', second);
+      const actual = got.replace('$map: $item.name', second);
+      expect(
+        await suite([
+          [asked, expected],
+          [got, actual],
+        ]),
+      ).toEqual([letThrough('missing', 'extra', 'reordered')]);
+    });
+
     it('is not asked to refuse a move that still answers every question in order', async () => {
       const unnamed =
         '$map: { $if: { test: $item.name, equals: severity, then: null, else: same } }';
