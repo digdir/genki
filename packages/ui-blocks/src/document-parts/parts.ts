@@ -103,6 +103,7 @@ const textIn = (
   const [from, to] = [region?.start, region?.end];
   if (part.start === null || part.end === null || typeof from !== 'number') return part.text;
   if (typeof to !== 'number' || letters.length !== part.end - part.start) return part.text;
+  if (from <= part.start && to >= part.end) return part.text;
   return letters
     .slice(from - part.start, to - part.start)
     .join('')

@@ -38,6 +38,7 @@ describe('the blocks’ catalogue for hosts', () => {
         if ((uiBlocksEn as Catalogue)[name] !== words) missing.push(`${path}: en.${name}`);
       }
     }
+    for (const words of [uiBlocksNb, uiBlocksEn]) expect(words).not.toHaveProperty('documentParts');
     expect(catalogues).toBeGreaterThan(4);
     expect(missing).toEqual([]);
   });

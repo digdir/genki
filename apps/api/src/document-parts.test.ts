@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ContextualKnowledgeRouter } from '@genai/composition/knowledge-context';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
-import { uploadDocumentId, uploadPrefix } from '@genai/ingest';
+import { markdownParts, uploadDocumentId, uploadPrefix } from '@genai/ingest';
 import { envSecrets, type PortContext } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
 import {
@@ -37,6 +37,7 @@ import {
   sourceOfRun,
   withoutPath,
   type DocumentPartsAnswer,
+  underPath,
 } from './document-parts.js';
 import { securityHeaders } from './hardening.js';
 import { plugins, settingDefinitions } from './testkit.js';
@@ -473,11 +474,60 @@ describe("reading a document's parts", () => {
     ]);
   });
 
-  it('knows no part as outside search when some of the page’s chunks were left out', async () => {
+  it.each([
+    [
+      'a line of the text that is also a heading is still text',
+      ['Årsrapport', 'Økonomi'],
+      'Økonomien er god.\n\nØkonomi\n\nMer tekst.',
+      [
+        ['text', ['Årsrapport', 'Økonomi']],
+        ['text', ['Årsrapport', 'Økonomi']],
+        ['text', ['Årsrapport', 'Økonomi']],
+      ],
+    ],
+    [
+      'a heading named as the one above it stands under that one',
+      ['Mål', 'Mål'],
+      'Mål\n\nMål\n\nTekst.',
+      [
+        ['section_header', []],
+        ['section_header', ['Mål']],
+        ['text', ['Mål', 'Mål']],
+      ],
+    ],
+    [
+      'text before the next heading is not said to be under it',
+      ['Mål', 'Tiltak'],
+      'Mål\n\nInnledning.\n\nTiltak',
+      [
+        ['section_header', []],
+        ['text', ['Mål']],
+        ['text', ['Mål']],
+      ],
+    ],
+  ])('by the chunk’s heading path: %s', (_rule, path, text, expected) => {
+    const found = underPath(
+      markdownParts(text).flatMap((u) => u.parts),
+      path,
+    );
+    expect(found.map((p) => [p.kind, p.headingPath])).toEqual(expected);
+  });
+
+  it('knows a part as outside search when it can be in no chunk that was left out', async () => {
+    const picture = part(3, { kind: 'picture', text: '' });
+    const unit = stored.unit && { ...stored.unit, parts: [...stored.unit.parts, picture] };
+    const { parts } = await boot({
+      parts: () => ({ ...stored, unit: { ...unit, chunksCut: true } }) as DocumentPartsRead,
+    });
+    const answer = await parts(tenantDoc(datasets.filer.id, 'rapport', '/parts'));
+    expect(answer.unit?.parts.map((p) => p.searched)).toEqual([false, true, undefined, false]);
+  });
+
+  it('does not know whether search reads a part after the last chunk read, when chunks were left out', async () => {
     const cut = { ...stored, unit: { ...stored.unit, chunksCut: true } } as DocumentPartsRead;
     const { parts } = await boot({ parts: () => cut });
     const { unit } = await parts(tenantDoc(datasets.filer.id, 'rapport', '/parts'));
-    expect(unit?.parts.map((p) => p.searched)).toEqual([undefined, true, undefined]);
+    expect(unit?.parts.map((p) => p.searched)).toEqual([false, true, undefined]);
   });
 
   it('makes parts from each chunk when a document has no stored parts, and ties each part to its chunk', async () => {

@@ -81,15 +81,17 @@
               <li>
                 <strong>A blank page:</strong> when the PDF cannot be fetched or has changed since
                 genki read it, each part's text stands in its box on a blank page of the same shape,
-                and a line says why.
+                and a line says why. A single page that cannot be drawn is blank alone, and can be
+                tried again.
               </li>
               <li>
-                <strong>A web page or a Word file:</strong> its parts under each other, a section at
-                a time, with a line that says it is not the original layout.
+                <strong>A web page, a Word file or a Markdown file with stored parts:</strong> its
+                parts under each other, a section at a time, with a line that says it is not the
+                original layout.
               </li>
               <li>
-                <strong>A document made from its search chunks,</strong> such as a Markdown file or
-                a row of a table, with a line that says so.
+                <strong>A document made from its search chunks,</strong> when no parts are stored,
+                such as a row of a table, with a line that says so.
               </li>
               <li>
                 <strong>A PDF read only as text:</strong> one part, «Hele siden», and a line that
@@ -109,7 +111,8 @@
               </li>
               <li>
                 Where the chunks were cut page by page, it lists the page's chunks and says that
-                they were not cut from the parts.
+                they were not cut from the parts. A web page or a Word file has no pages, so its
+                chunks are left out there.
               </li>
               <li>
                 Raw content is closed until opened, and is the stored text, never drawn as Markdown

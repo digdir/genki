@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openPdf } from '../document-view/pdfjs.js';
 import { DocumentParts, type DocumentPartsProps } from './DocumentParts.js';
 import { en, nb } from './i18n.js';
-import { colourOf, partNames } from './parts.js';
+import { colourOf, framesOf, joined, partNames } from './parts.js';
 import type {
   DocumentPartItem,
   DocumentPartsChunkItem,
@@ -571,6 +571,28 @@ describe('a chosen part', () => {
     await waitFor(() => expect(pressed()).toEqual(['Overskrift, nivå 2: Oppdrag under mål 3.1']));
   });
 
+  it('turning the page gives up the part that was looked for', async () => {
+    const next = part(5, 'text', 'Resten av søkebiten.', { on: 2, chunks: inChunk(3) });
+    const load = vi.fn<DocumentPartsProps['load']>(({ unit }) =>
+      unit === 1
+        ? Promise.resolve({
+            files: [pdfFile({ units: 2 })],
+            file: 1,
+            unit: unitOf([heading], [chunk(3, [heading, next])], { next: 300 }),
+          })
+        : new Promise(() => {}),
+    );
+    open([], {}, { load });
+    fireEvent.click(await frame(/^Overskrift/));
+    fireEvent.click(within(panel()).getByRole('button', { name: /^Avsnitt, side 2/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige' }));
+    await frame(/^Overskrift/);
+    expect(load.mock.calls.map(([place]) => [place.unit, place.from])).toEqual([
+      [1, 0],
+      [2, 0],
+    ]);
+  });
+
   it('turning the page of a PDF read only as text shows the next page’s own text', async () => {
     const page = (n: number) =>
       unitOf([part(0, 'text', `Teksten på side ${n}`, { on: n, box: [0, 0, 1, 1] })], [chunk(n)]);
@@ -603,7 +625,41 @@ describe('a chosen part', () => {
     open([unitOf([unknown], [], { chunksCut: true })]);
     await frame(/^Avsnitt/);
     expect(within(panel()).queryByText(/ikke med i søket/)).toBeNull();
-    expect(within(panel()).getByText(/Vi viser ikke søkebiten/)).toBeTruthy();
+    expect(within(panel()).getByText(/vet ikke om denne delen er i en av dem/)).toBeTruthy();
+  });
+
+  it('a table is not said to be cut into the number of chunks read when some were left out', async () => {
+    const table = part(4, 'table', '| 1 |', { chunks: inChunk(4, 5) });
+    open([unitOf([table], [chunk(4, [table]), chunk(5, [table])], { chunksCut: true })]);
+    fireEvent.click(await frame(/^Tabell/));
+    expect(within(panel()).queryByText(/delt i 2 søkebiter/)).toBeNull();
+    expect(within(panel()).getByText('Søkebiter delen ligger i')).toBeTruthy();
+  });
+
+  it('a web page whose chunks were not cut from the parts says nothing of pages', async () => {
+    const chunking = { strategy: { kind: 'page' } };
+    const file = { source: 'newest', unitKind: 'section' } as const;
+    open([unitOf([paragraph], [], { kind: 'section' })], file, {}, chunking);
+    expect(await screen.findByText(/så vi viser dem ikke her/)).toBeTruthy();
+    expect(screen.queryByText(/samme side|side for side/)).toBeNull();
+    expect(within(panel()).queryByText(/Søkebiter på side|Ingen søkebiter/)).toBeNull();
+  });
+
+  it('a page read only as text says nothing of the headings it is under', async () => {
+    open([unitOf([part(0, 'text', 'Bare tekst')])], { source: 'pages' });
+    await frame(/^Hele siden/);
+    expect(within(panel()).queryByText('Øverst')).toBeNull();
+  });
+
+  it('a part in one place keeps the spaces its text starts with', () => {
+    const code = part(1, 'code', '  if (a)');
+    code.regions = [{ unit: 1, box: [0, 0, 1, 1], start: code.start, end: code.end }];
+    expect(framesOf(unitOf([code]), false).map((f) => f.text)).toEqual(['  if (a)']);
+  });
+
+  it('chunks left out of a later read of the page count as left out of the page', () => {
+    const more = unitOf([], [], { chunksCut: true });
+    expect(joined(unitOf([paragraph]), more).chunksCut).toBe(true);
   });
 
   it('a menu’s place in search is left out where it is not stored', async () => {

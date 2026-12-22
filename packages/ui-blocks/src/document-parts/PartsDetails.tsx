@@ -136,11 +136,13 @@ interface PartDetailsProps {
   data: DocumentPartsData;
   /** The frame the reader chose, which may be on a page left behind. */
   selected: Frame & { unit: number; chunks: DocumentPartsChunkItem[] };
+  /** The page has more chunks than were read. */
+  chunksCut: boolean | undefined;
   onGoTo: (unit: number, key: string) => void;
 }
 
 /** What genki stored about a part, and the chunks it is in. */
-export const PartDetails = ({ data, selected, onGoTo }: PartDetailsProps) => {
+export const PartDetails = ({ data, selected, chunksCut, onGoTo }: PartDetailsProps) => {
   const t = useT();
   const f = useFormat();
   const range = useRange();
@@ -164,13 +166,17 @@ export const PartDetails = ({ data, selected, onGoTo }: PartDetailsProps) => {
         : undefined,
   );
   const { searched } = first;
-  const top = file?.source === 'chunks' ? undefined : t('documentParts.top');
+  // Text that was not split into parts has no headings stored, so nothing is known of its place.
+  const top =
+    file?.source === 'chunks' || selected.name === 'wholePage' ? undefined : t('documentParts.top');
   const heading =
     chunks.length < 2
       ? t('documentParts.pieceOfPart')
-      : t(first.kind === 'table' ? 'documentParts.piecesOfTable' : 'documentParts.piecesOfPart', {
-          count: chunks.length,
-        });
+      : chunksCut
+        ? t('documentParts.piecesOfCut')
+        : t(first.kind === 'table' ? 'documentParts.piecesOfTable' : 'documentParts.piecesOfPart', {
+            count: chunks.length,
+          });
   const keys = new Set(parts.map((part) => part.key));
   const mates = [
     ...new Map(chunks.flatMap((chunk) => chunk.parts).map((part) => [part.key, part])).values(),
@@ -223,7 +229,7 @@ export const PartDetails = ({ data, selected, onGoTo }: PartDetailsProps) => {
             </Paragraph>
           )}
         </>
-      ) : (
+      ) : paged ? (
         <>
           <Heading level={3} data-size="2xs">
             {t('documentParts.piecesOnPage', { n: selected.unit })}
@@ -239,7 +245,7 @@ export const PartDetails = ({ data, selected, onGoTo }: PartDetailsProps) => {
             <Piece key={chunk.id} chunk={chunk} data={data} />
           ))}
         </>
-      )}
+      ) : null}
       {mates.length > 0 ? (
         <>
           <Heading level={3} data-size="2xs">

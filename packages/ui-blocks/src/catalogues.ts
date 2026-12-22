@@ -28,6 +28,7 @@ import * as welcome from './welcome/i18n.js';
  * own catalogue, so a host that imports one block loads only that block's words.
  */
 export const nb = defineCatalogue({
+  // Without document-parts, which only the admin apps draw.
   ...shared.nb,
   ...approach.nb,
   ...sources.nb,

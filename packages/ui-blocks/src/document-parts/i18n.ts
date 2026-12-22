@@ -42,7 +42,10 @@ export const nbDocumentParts = defineNamespace({
     'Filen har ingen faste sider. Vi viser innholdet genki leste, ikke det opprinnelige utseendet.',
   noteUntiedOther:
     'Søkebitene i denne dokumentsamlingen er ikke delt etter delene. Vi viser søkebitene på samme side.',
-  pieceNotShown: 'Vi viser ikke søkebiten denne delen ligger i.',
+  noteUntiedSection:
+    'Søkebitene i denne dokumentsamlingen er ikke delt etter delene, så vi viser dem ikke her.',
+  pieceNotShown:
+    'Siden har flere søkebiter enn vi viser, så vi vet ikke om denne delen er i en av dem.',
   partsReadWith: 'Delene er lest med',
   noteSection:
     'Nettsider og Word-filer har ingen faste sider. Vi viser innholdet genki leste, ikke det opprinnelige utseendet.',
@@ -78,6 +81,7 @@ export const nbDocumentParts = defineNamespace({
   notInSearch: 'Delen er ikke med i søket, så den har ingen søkebit.',
   pieceOfPart: 'Søkebiten delen ligger i',
   piecesOfPart: 'Delen er delt i {count} søkebiter',
+  piecesOfCut: 'Søkebiter delen ligger i',
   piecesOfTable: 'Tabellen er delt i {count} søkebiter',
   piecesOnPage: 'Søkebiter på side {n}',
   piecesOnPageNote: 'Ikke delt etter delene. Vi vet bare at de er fra samme side.',
@@ -181,7 +185,10 @@ export const enDocumentParts = {
   noteText: 'The file has no fixed pages. We show the content genki read, not the original layout.',
   noteUntiedOther:
     'The search chunks in this collection were not cut from the parts. We show the search chunks on the same page.',
-  pieceNotShown: 'We do not show the search chunk this part is in.',
+  noteUntiedSection:
+    'The search chunks in this collection are not cut by the parts, so we do not show them here.',
+  pieceNotShown:
+    'The page has more search chunks than we show, so we do not know whether this part is in one of them.',
   partsReadWith: 'The parts were read with',
   noteSection:
     'Web pages and Word files have no fixed pages. We show the content genki read, not how it originally looked.',
@@ -217,6 +224,7 @@ export const enDocumentParts = {
   notInSearch: 'The part is not in search, so it has no search chunk.',
   pieceOfPart: 'The search chunk the part is in',
   piecesOfPart: 'The part is cut into {count} search chunks',
+  piecesOfCut: 'Search chunks the part is in',
   piecesOfTable: 'The table is cut into {count} search chunks',
   piecesOnPage: 'Search chunks on page {n}',
   piecesOnPageNote: 'Not cut by the parts. We only know that they are from the same page.',

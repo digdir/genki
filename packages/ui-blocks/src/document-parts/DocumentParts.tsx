@@ -225,7 +225,15 @@ export const DocumentParts = ({
           ]
         : []),
     ...(untied
-      ? [t(cut?.kind === 'page' ? 'documentParts.noteUntied' : 'documentParts.noteUntiedOther')]
+      ? [
+          t(
+            !paged
+              ? 'documentParts.noteUntiedSection'
+              : cut?.kind === 'page'
+                ? 'documentParts.noteUntied'
+                : 'documentParts.noteUntiedOther',
+          ),
+        ]
       : []),
   ];
 
@@ -430,6 +438,7 @@ export const DocumentParts = ({
                 key={chosen.id}
                 data={{ ...known, file: place.file }}
                 selected={chosen}
+                chunksCut={unit?.chunksCut}
                 onGoTo={(to, key) => {
                   setTyped(undefined);
                   setWanted(key);
