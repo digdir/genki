@@ -3,6 +3,7 @@ import { join, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import assistant from '../apps/assistant/vite.config.ts';
+import consoleApp from '../apps/console/vite.config.ts';
 import portal from '../apps/portal/vite.config.ts';
 import { pdfjsAssets, pdfjsFiles } from './vite-pdfjs.ts';
 
@@ -44,6 +45,7 @@ describe('the files pdf.js loads by address', () => {
 
   it.each([
     ['the assistant, which shows Dokumentvisning', assistant],
+    ['the console, which shows a document’s parts', consoleApp],
     ['the portal, which shows a document’s parts', portal],
   ])('are served by %s', (_app, config) => {
     const plugins = (config.plugins ?? []).flat() as { name?: string }[];
@@ -54,7 +56,7 @@ describe('the files pdf.js loads by address', () => {
     const draws = globSync('apps/*/src/**/*.{ts,tsx}', { cwd: repo })
       .filter((file) => /['"]@genai\/ui-blocks\/document-parts['"]/.test(read(file)))
       .map((file) => file.split(sep)[1]);
-    expect(draws).toContain('portal');
+    expect(draws).toEqual(expect.arrayContaining(['console', 'portal']));
     for (const app of new Set(draws)) {
       const { default: config } = (await import(join(repo, `apps/${app}/vite.config.ts`))) as {
         default: { plugins?: unknown[] };

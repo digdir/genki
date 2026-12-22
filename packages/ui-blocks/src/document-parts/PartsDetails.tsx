@@ -135,14 +135,12 @@ const Piece = ({
 interface PartDetailsProps {
   data: DocumentPartsData;
   /** The frame the reader chose, which may be on a page left behind. */
-  selected: Frame & { unit: number; chunks: DocumentPartsChunkItem[] };
-  /** The page has more chunks than were read. */
-  chunksCut: boolean | undefined;
+  selected: Frame & { unit: number; chunks: DocumentPartsChunkItem[]; chunksCut: boolean };
   onGoTo: (unit: number, key: string) => void;
 }
 
 /** What genki stored about a part, and the chunks it is in. */
-export const PartDetails = ({ data, selected, chunksCut, onGoTo }: PartDetailsProps) => {
+export const PartDetails = ({ data, selected, onGoTo }: PartDetailsProps) => {
   const t = useT();
   const f = useFormat();
   const range = useRange();
@@ -174,7 +172,7 @@ export const PartDetails = ({ data, selected, chunksCut, onGoTo }: PartDetailsPr
   const heading =
     chunks.length < 2
       ? t('documentParts.pieceOfPart')
-      : chunksCut
+      : selected.chunksCut
         ? t('documentParts.piecesOfCut')
         : t(first.kind === 'table' ? 'documentParts.piecesOfTable' : 'documentParts.piecesOfPart', {
             count: chunks.length,

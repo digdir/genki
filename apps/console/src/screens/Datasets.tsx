@@ -18,6 +18,7 @@ import { navigate, splitRoute, useAsync, useHashRoute, type AsyncState } from '.
 import { EmptyState, ErrorState, Loading } from '../states';
 import type { ConfigEntry, ConversionState } from '../types';
 import { Flash, formatWhen, PageHeader, TableRegion, useFlash, VisuallyHidden } from '../ui';
+import { DatasetDocuments } from './config/DatasetDocuments';
 import { DatasetSearch, useSearchDrafts, type SearchDrafts } from './config/DatasetSearch';
 import { EngineSwitchSection } from './config/EngineSwitch';
 import { Pipelines } from './config/Pipelines';
@@ -38,6 +39,7 @@ import {
 const tabs = [
   { id: 'overview', label: 'datasets.tabOverview' },
   { id: 'search', label: 'datasets.tabSearch' },
+  { id: 'documents', label: 'datasets.tabDocuments' },
   { id: 'ingestions', label: 'datasets.tabIngestions' },
   { id: 'settings', label: 'datasets.tabSettings' },
   { id: 'engine', label: 'datasets.tabEngine' },
@@ -47,7 +49,7 @@ const tabs = [
 type Tab = (typeof tabs)[number]['id'];
 
 /** What a tenant sees of a platform dataset shared with it, as the catalogue's read-only view did. */
-const readOnlyTabs: readonly Tab[] = ['overview', 'search', 'settings'];
+const readOnlyTabs: readonly Tab[] = ['overview', 'search', 'documents', 'settings'];
 
 const template = { name: '', endpoint: '', residency: 'norway', options: {} };
 
@@ -516,7 +518,11 @@ const Detail = ({
 }) => {
   const t = useT();
   const readOnly = !editableIn(entry, tenant);
-  const shown = readOnly ? tabs.filter((x) => readOnlyTabs.includes(x.id)) : tabs;
+  // Another organisation's dataset gives its documents only through its owner.
+  const opened = Boolean(tenant && ![undefined, 'platform', tenant.id].includes(entry.scope));
+  const shown = (readOnly ? tabs.filter((x) => readOnlyTabs.includes(x.id)) : tabs).filter(
+    (x) => !opened || x.id !== 'documents',
+  );
   const current: Tab = shown.find((x) => x.id === tab)?.id ?? 'overview';
   const scoped = tenant ? { tenant: tenant.id } : {};
   const linkTo = (next: Tab) => hrefOf({ ...scoped, id: entry.id, tab: next });
@@ -559,7 +565,15 @@ const Detail = ({
                 ingestionsHref={readOnly ? undefined : linkTo('ingestions')}
               />
             ) : x.id === 'search' ? (
-              <DatasetSearch api={api} base={datasetBase} entry={entry} drafts={drafts} />
+              <DatasetSearch
+                api={api}
+                base={datasetBase}
+                entry={entry}
+                drafts={drafts}
+                opensDocuments={!opened}
+              />
+            ) : x.id === 'documents' ? (
+              <DatasetDocuments key={datasetBase} api={api} base={datasetBase} />
             ) : x.id === 'ingestions' ? (
               <Pipelines api={api} base={`${datasetBase}/pipelines`} onPaused={onSaved} />
             ) : x.id === 'settings' ? (

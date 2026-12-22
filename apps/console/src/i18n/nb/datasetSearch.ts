@@ -33,7 +33,7 @@ export const datasetSearch = defineNamespace({
   noHits: 'Ingen treff for dette søket.',
   noHitsFiltered: 'Søket ble ikke gjentatt uten filtrene.',
   score: 'Poeng {score}',
-  part: 'Del {position}',
+  piece: 'Søkebit {n}',
   page: 'Side {page}',
   pages: 'Side {page}–{pageEnd}',
   untitled: 'Uten tittel',

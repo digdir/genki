@@ -1,11 +1,12 @@
 import react from '@vitejs/plugin-react';
+import { pdfjsAssets } from '../../scripts/vite-pdfjs';
 import { bffProxy, ownLocalhost } from '../../scripts/vite-bff';
 import { defaultClientConditions, defineConfig } from 'vite';
 import { buildAtlasPage } from '../../scripts/build-atlas';
 import { systemAtlas } from '../../scripts/vite-atlas';
 
 export default defineConfig({
-  plugins: [react(), ownLocalhost('console'), systemAtlas(buildAtlasPage)],
+  plugins: [react(), pdfjsAssets(), ownLocalhost('console'), systemAtlas(buildAtlasPage)],
   resolve: { conditions: ['source', ...defaultClientConditions] },
   server: {
     port: 5174,

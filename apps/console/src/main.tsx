@@ -9,7 +9,17 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { mockEntra, operatorRole } from './auth';
 import { bffLogin } from './bff-login';
+import { reloadOnce } from './reload-once';
 import { setting } from './runtime-config';
+
+window.addEventListener('vite:preloadError', (event) => {
+  // Reading the storage throws where the browser blocks it.
+  const storage = {
+    getItem: (key: string) => window.sessionStorage.getItem(key),
+    setItem: (key: string, value: string) => window.sessionStorage.setItem(key, value),
+  };
+  reloadOnce(import.meta.url, storage, () => window.location.reload())(event);
+});
 
 const useMock = setting('API') === 'mock';
 const language = storedPreference(window.localStorage, 'genai.console.language');

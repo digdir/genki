@@ -1,3 +1,4 @@
+import type { DocumentPartsData, PartsPlace } from '@genai/ui-blocks/document-parts';
 import type { FlagState } from '@genai/contracts/flags';
 import type {
   ColorScheme,
@@ -84,6 +85,8 @@ import type {
   EndpointTestResult,
   KnowledgeEndpoint,
   ConversionState,
+  DatasetDocument,
+  DatasetDocumentsPage,
   DatasetEngine,
   EngineSwitch,
   SwitchEstimate,
@@ -529,7 +532,14 @@ export const createApiClient = ({
       body,
       signal,
       headers = {},
-    }: { body?: unknown; signal?: AbortSignal | undefined; headers?: Record<string, string> } = {},
+      read,
+    }: {
+      body?: unknown;
+      signal?: AbortSignal | undefined;
+      headers?: Record<string, string>;
+      /** Reads an answer that is not JSON. */
+      read?: (response: Response) => Promise<T>;
+    } = {},
   ): Promise<T> => {
     const bearer = token();
     const name = actorName?.();
@@ -550,6 +560,7 @@ export const createApiClient = ({
       const problem = (await response.json().catch(() => undefined)) as Problem | undefined;
       throw new ApiError(response.status, problem);
     }
+    if (read) return read(response);
     const text = await response.text();
     return (text ? JSON.parse(text) : undefined) as T;
   };
@@ -567,7 +578,7 @@ export const createApiClient = ({
   const reasoned = async <T>(
     method: string,
     path: string,
-    options?: Parameters<typeof request>[2],
+    options?: Parameters<typeof request<T>>[2],
   ): Promise<T> => {
     try {
       return await request<T>(method, path, options);
@@ -583,7 +594,7 @@ export const createApiClient = ({
   const call = async <T>(
     method: string,
     path: string,
-    options?: Parameters<typeof request>[2],
+    options?: Parameters<typeof request<T>>[2],
   ): Promise<T> => {
     if (
       method === 'GET' &&
@@ -1276,6 +1287,47 @@ export const createApiClient = ({
     /** Searches a dataset directly, as a service's search does; `base` is the dataset's path. */
     datasetSearch: (base: string, body: DatasetSearchRequest, signal?: AbortSignal) =>
       call<DatasetSearchAnswer>('POST', `${base}/search`, { body, signal }),
+    /** A page of a dataset's documents, by title when `query` is given; never from the cache. */
+    datasetDocuments: (
+      base: string,
+      { limit, offset, query }: { limit: number; offset: number; query: string },
+      signal?: AbortSignal,
+    ) =>
+      reasoned<DatasetDocumentsPage>(
+        'GET',
+        `${base}/documents?limit=${limit}&offset=${offset}${
+          query ? `&query=${encodeURIComponent(query)}` : ''
+        }`,
+        { signal },
+      ),
+    datasetDocument: (base: string, doc: string, signal?: AbortSignal) =>
+      reasoned<DatasetDocument>('GET', `${base}/documents/${encodeURIComponent(doc)}`, { signal }),
+    documentParts: (
+      base: string,
+      doc: string,
+      { file, unit, from }: PartsPlace,
+      signal?: AbortSignal,
+    ) =>
+      reasoned<DocumentPartsData>(
+        'GET',
+        `${base}/documents/${encodeURIComponent(doc)}/parts?file=${file}&unit=${unit}&from=${from}`,
+        { signal },
+      ),
+    /** A document's PDF; a refusal carries why as `reason`, for the view to say. */
+    documentPdf: async (base: string, doc: string, file: number, signal?: AbortSignal) => {
+      try {
+        return await reasoned<Uint8Array<ArrayBuffer>>(
+          'GET',
+          `${base}/documents/${encodeURIComponent(doc)}/file?file=${file}`,
+          { signal, read: async (response) => new Uint8Array(await response.arrayBuffer()) },
+        );
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        const given = (error.problem as { reason?: unknown } | undefined)?.reason;
+        const reason = error.status === 413 ? 'too-large' : given;
+        throw Object.assign(error, reason === undefined ? {} : { reason });
+      }
+    },
     /** `base` is a dataset's path: `/operator/datasets/{id}` or `/tenants/{org}/datasets/{id}`. */
     datasetConversions: (base: string, signal?: AbortSignal) =>
       call<ConversionState>('GET', `${base}/conversions`, { signal }),

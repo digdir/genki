@@ -636,6 +636,33 @@ describe('a chosen part', () => {
     expect(within(panel()).getByText('Søkebiter delen ligger i')).toBeTruthy();
   });
 
+  it('a table chosen on a page with chunks left out is still not counted after a turn', async () => {
+    const table = part(4, 'table', '| 1 |', { chunks: inChunk(4, 5) });
+    const cut = unitOf([table], [chunk(4, [table]), chunk(5, [table])], { chunksCut: true });
+    const load = vi.fn<DocumentPartsProps['load']>(async ({ unit }) => {
+      if (unit === 2) throw new Error('away');
+      return { files: [pdfFile({ units: 2 })], file: 1, unit: cut };
+    });
+    open([], {}, { load });
+    await frame(/^Tabell/);
+    fireEvent.click(screen.getByRole('button', { name: 'Neste' }));
+    expect(await screen.findByText('Vi fikk ikke hentet delene.')).toBeTruthy();
+    expect(within(panel()).queryByText(/delt i 2 søkebiter/)).toBeNull();
+  });
+
+  it('a chosen list tells of the items read later too', async () => {
+    const item = (seq: number) => part(seq, 'list_item', `Punkt ${seq}`, { chunks: inChunk(0) });
+    const load = vi.fn<DocumentPartsProps['load']>(async ({ from }) => ({
+      files: [pdfFile()],
+      file: 1,
+      unit: from ? unitOf([item(2)], [chunk(0)]) : unitOf([item(1)], [chunk(0)], { next: 2 }),
+    }));
+    open([], {}, { load });
+    await frame(/^Liste/);
+    fireEvent.click(screen.getByRole('button', { name: 'Vis flere deler' }));
+    expect(await within(panel()).findByText('list_item (2 deler)')).toBeTruthy();
+  });
+
   it('a web page whose chunks were not cut from the parts says nothing of pages', async () => {
     const chunking = { strategy: { kind: 'page' } };
     const file = { source: 'newest', unitKind: 'section' } as const;

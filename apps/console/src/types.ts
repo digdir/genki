@@ -941,6 +941,29 @@ export interface SwitchEstimate {
   embeddings?: { model: string; dimensions: number }[];
 }
 
+/** A document in a dataset; from a search hit only what the hit says of it. */
+export interface DatasetDocument {
+  id: string;
+  title?: string;
+  url?: string;
+  fields?: Record<string, unknown>;
+  status?: 'indexed' | 'failed' | 'pending';
+  /** The uploaded file it was read from. */
+  original?: { name: string; size: number };
+  chunkCount?: number;
+}
+
+export interface DatasetDocumentsPage {
+  total: number;
+  totalExact: boolean;
+  /** How many the search found, when one was asked for. */
+  found?: number;
+  /** How many the whole dataset has of each; only the indexed are listed. */
+  statusCounts?: { indexed: number | null; failed: number; pending: number };
+  listing: { query: boolean };
+  documents: DatasetDocument[];
+}
+
 /** One hit of a direct dataset search, in rank order. */
 export interface DatasetSearchHit {
   id: string;

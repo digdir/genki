@@ -632,7 +632,7 @@ describe("who reads a document's parts and file", () => {
 
   it("an operator reading an organisation's document gives a reason first", async () => {
     const { get, giveReason, asked } = await boot({ parts: () => stored });
-    const paths = ['/parts', '/file'].map((r) => tenantDoc(datasets.filer.id, 'rapport', r));
+    const paths = ['', '/parts', '/file'].map((r) => tenantDoc(datasets.filer.id, 'rapport', r));
 
     for (const path of paths) {
       const refused = await get(path, 'odd');
@@ -644,7 +644,7 @@ describe("who reads a document's parts and file", () => {
     for (const path of paths) expect((await get(path, 'odd')).status).toBe(200);
   });
 
-  it.each(['/parts', '/file'])(
+  it.each(['', '/parts', '/file'])(
     "an operator's first read of a document that day adds one log line naming it, whichever route reads it: %s",
     async (rest) => {
       const { get, giveReason, log } = await boot({ parts: () => stored });
@@ -661,7 +661,7 @@ describe("who reads a document's parts and file", () => {
     await giveReason(digdir);
     const line = (doc: string) => `content:document:${datasets.filer.id}:${doc}`;
 
-    for (const rest of ['/parts', '/parts?unit=2', '/parts?unit=3', '/file'])
+    for (const rest of ['', '/parts', '/parts?unit=2', '/parts?unit=3', '/file', ''])
       await get(tenantDoc(datasets.filer.id, 'rapport', rest), 'odd');
     expect(await log()).toEqual([line('rapport')]);
 
