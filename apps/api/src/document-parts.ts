@@ -20,6 +20,7 @@ import {
   type PartLayer,
   type PartRegion,
 } from '@genai/port-knowledge';
+import type { Execution, IngestionService, Pipeline } from './ingestion.js';
 
 /** How many of the index's chunks one section holds, where a document is drawn from them. */
 export const chunksPerSection = 20;
@@ -40,17 +41,31 @@ export const withoutPath = (
   return 'file' in rest ? { ...rest, file: nameIn(rest.file) } : rest;
 };
 
-const namesPath = (key: string) => !key.startsWith('folder:') && key.includes('/');
+/** A file's name for a path; a `folder:` id and an address, as a deleted website run has, stay. */
+const folderKey = (key: string) =>
+  key.startsWith('folder:') || key.includes('://') ? key : String(nameIn(key));
+
+/** The kind of source a run read, which its pipeline may have changed since. */
+export const sourceOfRun = async (
+  ingestion: Pick<IngestionService, 'versions'>,
+  scope: string,
+  pipeline: Pipeline | undefined,
+  run: Pick<Execution, 'dataset' | 'pipeline' | 'pipelineVersion'>,
+): Promise<string | undefined> => {
+  if (pipeline && pipeline.version === run.pipelineVersion) return pipeline.spec.source.kind;
+  const versions = await ingestion.versions(scope, run.dataset, run.pipeline);
+  return versions.find((v) => v.version === run.pipelineVersion)?.spec.source.kind;
+};
 
 /** What a folder run says of a file it did not store, which it names by path: only the file's name. */
 export const withoutFolders = <T extends SkippedDocument>(skipped: T[], folder: boolean): T[] =>
-  folder ? skipped.map((s) => ({ ...s, document: String(nameIn(s.document)) })) : skipped;
+  folder ? skipped.map((s) => ({ ...s, document: folderKey(s.document) })) : skipped;
 
 /** A folder run's file by an id that tells no path but keeps two files of one name apart. */
 export const folderFileRow = (key: string): { id: string; title?: string } =>
-  key.startsWith('folder:') ? { id: key } : { id: documentId(key), title: String(nameIn(key)) };
+  folderKey(key) === key ? { id: key } : { id: documentId(key), title: folderKey(key) };
 
-/** A run's report with no folder paths; a run whose pipeline is gone may have been a folder's. */
+/** A run's report with no folder paths; a run of an unknown source may have been a folder's. */
 export const reportWithoutFolders = <
   R extends { failed: string[]; skippedDocuments?: SkippedDocument[] },
 >(
@@ -60,7 +75,7 @@ export const reportWithoutFolders = <
   if (source !== undefined && source !== 'folder') return report;
   return {
     ...report,
-    failed: report.failed.map((key) => (namesPath(key) ? String(nameIn(key)) : key)),
+    failed: report.failed.map(folderKey),
     ...(report.skippedDocuments
       ? { skippedDocuments: withoutFolders(report.skippedDocuments, true) }
       : {}),
@@ -79,7 +94,7 @@ export type PdfSource =
 interface PdfPlace {
   document: DocumentSummary;
   file: Pick<DocumentPartsFile, 'sha256'>;
-  /** The document has only this file, so its record's only PDF can be no other. */
+  /** The document has only this file, so its record's only file can be no other. */
   only: boolean;
   /** The document's upload, when the caller's organisation owns the dataset and keeps the file. */
   upload?: BlobInfo;
@@ -91,20 +106,23 @@ interface PdfPlace {
 const isPdf = (type: string) => /^application\/pdf\s*(?:;|$)/i.test(type);
 
 interface ListedFile {
-  url: string;
+  url?: string;
   sha256?: unknown;
 }
 
 const looksLikePdf = (url: string, mimetype: unknown) =>
   typeof mimetype === 'string' ? isPdf(mimetype) : /\.pdf$/i.test(url.split(/[?#]/)[0] ?? '');
 
-/** The address of the file genki read: by its sha256, or the record's only PDF when none is named. */
+/** The address of the file genki read: by its sha256, or the record's only file when none is named. */
 const recordOf = (document: DocumentSummary, sha256: string | null, only: boolean) => {
   const files = (
     Array.isArray(document.fields.files) ? (document.fields.files as unknown[]) : []
-  ).flatMap((file): ListedFile[] => {
+  ).map((file): ListedFile => {
     const { url, mimetype, sha256: listed } = (file ?? {}) as Record<string, unknown>;
-    return typeof url === 'string' && looksLikePdf(url, mimetype) ? [{ url, sha256: listed }] : [];
+    return {
+      sha256: listed,
+      ...(typeof url === 'string' && looksLikePdf(url, mimetype) ? { url } : {}),
+    };
   });
   const named = sha256 === null ? undefined : files.find((f) => f.sha256 === sha256);
   if (named) return named.url;
@@ -112,7 +130,7 @@ const recordOf = (document: DocumentSummary, sha256: string | null, only: boolea
     if (!files.some((f) => f.url === document.url)) files.push({ url: document.url });
   const [first, ...more] = files;
   const other = typeof first?.sha256 === 'string' && sha256 !== null;
-  return only && first && more.length === 0 && !other ? first.url : undefined;
+  return only && more.length === 0 && !other ? first?.url : undefined;
 };
 
 /** Where a document file's PDF is read from: the organisation's own upload, or the address its record lists. */

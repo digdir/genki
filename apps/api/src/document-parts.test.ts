@@ -34,6 +34,7 @@ import {
 import {
   pdfSource,
   reportWithoutFolders,
+  sourceOfRun,
   withoutPath,
   type DocumentPartsAnswer,
 } from './document-parts.js';
@@ -194,6 +195,8 @@ const boot = async (
     without?: 'documents' | 'range';
     fetch?: typeof fetch;
     ingestion?: DatasetSearchDeps['ingestion'];
+    /** The fields of the document `rapport`, in place of the fixture's. */
+    fields?: Record<string, unknown>;
   } = {},
 ) => {
   let time = new Date('2026-12-22T09:00:00Z');
@@ -241,7 +244,13 @@ const boot = async (
   };
   const writer = engine.writer.connect({ options: {}, timeoutMs: 1000 }, { signal });
   for (const { id } of all)
-    await seedCorpus(writer, { id, filters: fixtureFilters, options: {} } as never, documents);
+    await seedCorpus(
+      writer,
+      { id, filters: fixtureFilters, options: {} } as never,
+      documents.map((d) =>
+        d.id === 'rapport' && options.fields ? { ...d, fields: options.fields } : d,
+      ),
+    );
 
   const items = all.map((d): CatalogItem => ({
     kind: 'dataset',
@@ -686,8 +695,41 @@ describe("a document's PDF", () => {
     expect(source([pdf(own)], 'sha', false)).toEqual(refused);
     expect(source([pdf(own, 'annen')], 'sha')).toEqual(refused);
     expect(source([pdf(own), pdf(`${pdfOrigin}/b.pdf`)], 'sha')).toEqual(refused);
+    const word = { url: `${pdfOrigin}/b.docx`, sha256: 'sha' };
+    expect(source([word, pdf(own)], 'sha')).toEqual(refused);
+    expect(source([{ sha256: 'sha' }, pdf(own)], 'sha')).toEqual(refused);
+    expect(source([word], 'sha')).toEqual(refused);
+    // The document's own address is a second file unless the record lists it.
+    const beside = (url: string) =>
+      pdfSource({
+        document: { id: 'd', url, fields: { files: [pdf(own)] } },
+        file: { sha256: 'sha' },
+        only: true,
+        othersDataset: false,
+        remote,
+      });
+    expect(beside(`${pdfOrigin}/b.pdf`)).toEqual(refused);
+    expect(beside(own)).toEqual(given);
     // The other file counts though genki may not fetch it.
     expect(source([pdf(own), pdf('https://andre.example.com/b.pdf')], null)).toEqual(refused);
+  });
+
+  it("gives a PDF with no sha256 in the record only when it is the document's one file", async () => {
+    const read = (files: number) => ({
+      ...stored,
+      files: stored.files.slice(0, files).map((f) => ({ ...f, sha256: null })),
+    });
+    const fields = { files: [{ url: `${pdfOrigin}/a.pdf`, mimetype: 'application/pdf' }] };
+    for (const [files, status] of [
+      [1, 200],
+      [2, 404],
+    ] as const) {
+      const { get, parts } = await boot({ parts: () => read(files), fields });
+      const answer = await parts(tenantDoc(datasets.filer.id, 'rapport', '/parts'));
+      expect(answer.files[0]?.pdf?.available).toBe(status === 200);
+      const file = await get(tenantDoc(datasets.filer.id, 'rapport', '/file'), 'kari');
+      expect(file.status).toBe(status);
+    }
   });
 
   it('gives no uploaded file that is not a PDF', async () => {
@@ -754,6 +796,7 @@ describe('what a document read never tells', () => {
               },
             },
           ] as never,
+        versions: async () => [],
       },
     });
     const search = (path: string, as: string) =>
@@ -816,6 +859,7 @@ describe('what a document read never tells', () => {
       ingestion: {
         list: async () => [{ id: 'mappe', spec: { source: { kind: 'folder' } } }] as never,
         executions: async () => [run] as never,
+        versions: async () => [],
       },
     });
 
@@ -840,9 +884,23 @@ describe('what a document read never tells', () => {
     };
 
     expect(reportWithoutFolders(report, 'folder')).toEqual(clean);
-    // The pipeline is deleted, and its runs are still listed.
+    // Nobody knows the source: a path goes and an address stays.
     expect(reportWithoutFolders(report, undefined)).toEqual(clean);
     expect(reportWithoutFolders(report, 'postgres')).toBe(report);
+    const website = { failed: ['https://digdir.no/om/'] };
+    expect(reportWithoutFolders(website, undefined)).toEqual(website);
+  });
+
+  it('a run is read by the source it had, also after its pipeline changed or is gone', async () => {
+    const version = (number: number, kind: string) =>
+      ({ version: number, spec: { source: { kind } } }) as never;
+    const ingestion = { versions: async () => [version(1, 'folder'), version(2, 'website')] };
+    const run = (pipelineVersion: number) => ({ dataset: 'd', pipeline: 'p', pipelineVersion });
+
+    expect(await sourceOfRun(ingestion, digdir, version(2, 'website'), run(1))).toBe('folder');
+    expect(await sourceOfRun(ingestion, digdir, version(2, 'website'), run(2))).toBe('website');
+    expect(await sourceOfRun(ingestion, digdir, undefined, run(1))).toBe('folder');
+    expect(await sourceOfRun(ingestion, digdir, undefined, run(9))).toBeUndefined();
   });
 
   it('a blob path is in no answer', async () => {

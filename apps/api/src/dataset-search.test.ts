@@ -858,6 +858,7 @@ describe("listing a dataset's documents", () => {
   });
 
   const lastRun = (report: Record<string, unknown>): DatasetSearchDeps['ingestion'] => ({
+    versions: async () => [],
     list: async () => [{ id: 'filer-pipeline', spec: { source: { kind: 'upload' } } }] as never,
     executions: async () =>
       [
@@ -981,6 +982,7 @@ describe("listing a dataset's documents", () => {
           (pipeline === 'opplasting'
             ? [run('run-1', '2026-11-18T08:00:00Z', ['brev-7'])]
             : [run('run-2', '2026-11-18T09:00:00Z', [])]) as never,
+        versions: async () => [],
       },
     });
 

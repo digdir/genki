@@ -1935,6 +1935,32 @@ describe("reading a document's parts on the knowledge server", () => {
     const pages = await Promise.all([1, 2, 3].map((unit) => read('rekkefolge', unit)));
 
     expect(pages.map(seqs)).toEqual([[0], [2], [1, 3, 4]]);
+
+    const { rows } = await owner.query<{ id: string }>(
+      `select id::text from src_conversions where sha256 = 'kai-rekkefolge'`,
+    );
+    const chunk = {
+      id: 'plass-1',
+      position: 0,
+      text: 'Alt.',
+      conversion: rows[0]?.id as string,
+      seqFrom: 0,
+      seqTo: 4,
+      textStart: 0,
+      textEnd: 90,
+    };
+    await writer().store(kai, generation, {
+      ...pagesDoc('plass', 'kai-rekkefolge'),
+      chunks: [chunk],
+    });
+    const listed = (await read('plass')).unit?.chunks[0]?.parts;
+    expect(listed?.map((p) => [p.seq, p.unit])).toEqual([
+      [0, 1],
+      [1, 3],
+      [2, 2],
+      [3, 3],
+      [4, 3],
+    ]);
   });
 
   it('takes the newest format of stored parts, also when an older one was stored after it', async () => {
@@ -1989,6 +2015,13 @@ describe("reading a document's parts on the knowledge server", () => {
       );
     }
 
+    // Kudos names a stored file by its UUID, and the record says it is a PDF.
+    await writer().store(kai, generation, {
+      ...pagesDoc('kudos', 'kai-enside'),
+      fields: { files: [{ sha256: 'kai-enside', mimetype: 'application/pdf' }] },
+    });
+
+    expect((await read('kudos')).files[0]?.source).toBe('pages');
     expect((await read('brev.docx')).files[0]?.source).toBe('chunks');
     expect((await read('brev.pdf')).files[0]?.source).toBe('pages');
   });
@@ -2000,6 +2033,9 @@ describe("reading a document's parts on the knowledge server", () => {
       ...pagesDoc('sider', 'kai-sider'),
       chunks: [{ id: 'gammel', position: 0, text: 'Fra før.', fileSha256: 'kai-gammel' }],
     });
+    // Attached beside the active one, as during a switch.
+    await writer().promote(kai, earlier);
+    await writer().promote(kai, generation);
 
     const { files } = await read('sider');
 
@@ -2020,6 +2056,17 @@ describe("reading a document's parts on the knowledge server", () => {
     expect(unit?.chunks.map((c) => c.id)).toEqual(['mange-0', 'mange-1']);
     expect(unit?.chunksCut).toBe(true);
     expect((await read('sider')).unit).not.toHaveProperty('chunksCut');
+
+    const short = Array.from({ length: maxDocumentParts + 1 }, (_, position) => ({
+      ...(chunks[0] as (typeof chunks)[number]),
+      id: `korte-${position}`,
+      position,
+      text: 'Kort.',
+    }));
+    await writer().store(kai, generation, { ...pagesDoc('korte', 'kai-tekst'), chunks: short });
+    const cut = (await read('korte')).unit;
+    expect(cut?.chunks).toHaveLength(maxDocumentParts);
+    expect(cut?.chunksCut).toBe(true);
   });
 
   it('gives a PDF read only as plain text as one part a page', async () => {

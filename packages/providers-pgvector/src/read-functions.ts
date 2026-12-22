@@ -533,9 +533,12 @@ const createFunctions = (filtered: FilteredSearch) => [
                  select s.sha256, s.pages, s.converter, s.version, s.derivation, s.derivation_version from src_conversions s
                   where f.conversion is null and p.id is null and s.sha256 = f.sha256 and s.failure is null
                     -- The text of a Word file is stored as one page too, and is read from the chunks.
-                    and (cardinality(s.pages) > 1 or cardinality(s.pages) = 1 and exists (
+                    and (cardinality(s.pages) > 1 or cardinality(s.pages) = 1 and (exists (
                       select 1 from src_files x where x.dataset = %1$s and x.document = %3$L
-                        and x.sha256 = f.sha256 and x.file ~* ''[.]pdf$''))
+                        and x.sha256 = f.sha256 and x.file ~* ''[.]pdf$'')
+                      or exists (select 1 from kn_docs d cross join lateral jsonb_path_query(d.fields, ''$.files[*]'') y
+                        where d.dataset = %1$s and d.generation = %2$s and d.id = %3$L
+                          and y->>''sha256'' = f.sha256 and y->>''mimetype'' ~* ''^application/pdf'')))
                   order by s.created_at desc limit 1) t on true),
            described as (
              select f.n, jsonb_strip_nulls(jsonb_build_object(

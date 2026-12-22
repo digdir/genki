@@ -1,7 +1,7 @@
 import type { SkippedDocument } from '@genai/ingest';
 import type { IndexWriterRouter } from '@genai/port-knowledge';
 import type { CatalogItem } from './catalog-registry.js';
-import { withoutFolders } from './document-parts.js';
+import { sourceOfRun, withoutFolders } from './document-parts.js';
 import { endpointSourceEngine } from './endpoint-source.js';
 import type { Execution, ExecutionStatus, IngestionService, Pipeline } from './ingestion.js';
 
@@ -168,7 +168,8 @@ export const datasetStatus = async (
     updatedAt: lastSucceededAt(perPipeline.flat()) ?? null,
     skipped: withoutFolders(
       last?.report?.skippedDocuments ?? [],
-      ran?.spec.source.kind === 'folder',
+      last?.report?.skippedDocuments !== undefined &&
+        ['folder', undefined].includes(await sourceOfRun(deps.ingestion, item.scope, ran, last)),
     ),
   };
 };

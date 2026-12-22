@@ -1775,6 +1775,43 @@ describe('ingestion pipelines', () => {
     expect((await call(`/tenants/${other}/datasets/sider/pipelines`, 'ola')).status).toBe(404);
   });
 
+  it("names a folder run's skipped file without its folders, in its runs and on the dataset", async () => {
+    const backend = new InMemoryIngestionBackend(() => [
+      { key: 'personal/hemmelig-mappe/notat.docx', text: '' },
+    ]);
+    const { call, platform } = await boot({ ingestion: backend });
+    await call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    await call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: { id: 'sider', name: 'Sider', residency: 'norway', collection: { endpoint: 'sok' } },
+    });
+    const base = `/tenants/${digdir}/datasets/sider`;
+    await call(`${base}/pipelines`, 'kari', { body: pipeline });
+    await call(`${base}/pipelines/nettsider/execute`, 'kari', { body: {} });
+    // Only an operator saves a folder pipeline, so the saved one is read as a folder's here.
+    const { ingestion } = platform;
+    const list = ingestion.list.bind(ingestion);
+    const asFolder = async (...args: Parameters<typeof list>) =>
+      (await list(...args)).map((p) => ({
+        ...p,
+        spec: { ...p.spec, source: { kind: 'folder', path: 'docs' } as never },
+      }));
+    vi.spyOn(ingestion, 'list').mockImplementation(asFolder);
+    vi.spyOn(ingestion, 'get').mockImplementation(async (scope, dataset, id) =>
+      (await asFolder(scope, dataset)).find((p) => p.id === id),
+    );
+
+    const skipped = [{ document: 'notat.docx', reason: 'no_text' }];
+    await vi.waitFor(async () =>
+      expect(
+        await json(await call(`${base}/pipelines/nettsider/executions`, 'kari')),
+      ).toMatchObject({ data: [{ report: { skippedDocuments: skipped } }] }),
+    );
+    expect(await json(await call(base, 'kari'))).toMatchObject({ skipped });
+  });
+
   it('refuses a tenant pipeline whose phrase models are unreleased', async () => {
     const { call, platform } = await boot();
     await platform.catalog.publish({

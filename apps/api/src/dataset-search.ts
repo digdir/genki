@@ -27,6 +27,7 @@ import {
   pdfSource,
   readDocumentParts,
   readsDocuments,
+  sourceOfRun,
   folderFileRow,
   withoutPath,
   type DocumentPartsAnswer,
@@ -80,7 +81,7 @@ export interface DatasetSearchDeps {
   /** Where a listed PDF may be fetched from (ADR 0066); none when absent. */
   remoteFile?: RemoteFileOptions;
   blobs?: Pick<BlobStore, 'list' | 'get'>;
-  ingestion?: Pick<IngestionService, 'list' | 'executions'>;
+  ingestion?: Pick<IngestionService, 'list' | 'executions' | 'versions'>;
   documentCount?(dataset: string): Promise<number | undefined>;
   /** Milliseconds for `tookMs`; tests pass a fixed one. */
   clock?: () => number;
@@ -452,7 +453,7 @@ type DocumentDeps = Pick<
   | 'remoteFile'
 > & {
   blobs?: Pick<BlobStore, 'list' | 'get'>;
-  ingestion?: Pick<IngestionService, 'list' | 'executions'>;
+  ingestion?: Pick<IngestionService, 'list' | 'executions' | 'versions'>;
   documentCount?(dataset: string): Promise<number | undefined>;
 };
 
@@ -586,10 +587,11 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     const ingestion = deps.ingestion;
     const pipelines = await ingestion.list(item.scope, item.id);
     const runs = await Promise.all(
-      pipelines.map(async (p) => ({
-        report: latestOf(await ingestion.executions(item.id, p.id))?.report,
-        folder: p.spec.source.kind === 'folder',
-      })),
+      pipelines.map(async (p) => {
+        const run = latestOf(await ingestion.executions(item.id, p.id));
+        const source = run && (await sourceOfRun(ingestion, item.scope, p, run));
+        return { report: run?.report, folder: source === 'folder' || source === undefined };
+      }),
     );
     const seen = new Map<string, NotIndexed>();
     for (const { report, folder } of runs) {
