@@ -230,11 +230,17 @@ export const datasets = defineNamespace({
   paceLabel: 'Sekunder mellom forespørsler (valgfritt)',
   paceHelp: '1 til 60. Tomt betyr ett i sekundet.',
   paceProblem: 'Skriv et tall fra 1 til 60.',
-  documentTypes: 'Dokumenttyper',
-  noTypeMeansAll: 'Ingen valgt betyr alle typer.',
-  fromYear: 'Fra år',
+  kudosOnlyWidens:
+    'Et utvalg fra Kudos kan bare utvides her. Lag en ny innlesing for et smalere utvalg.',
+  kudosUnlimited: 'Ikke avgrenset: {fields}. En grense her ville gjort utvalget smalere.',
+  keptTypes: 'Typene som leses inn i dag, kan ikke tas bort. Velg flere, eller alle.',
+  allTypes: 'Alle dokumenttyper',
+  documentsNoStart: 'Startdatoen er tom, så eldre dokumenter i listen leses også inn.',
+  dateIncomplete: 'Skriv hele datoen, eller tøm feltet.',
+  lineProblem: 'Linje {line}: {problem}',
   update: 'Oppdater',
   changesNotSaved: 'Endringene ble ikke lagret. {problem}',
+  onlySourceSaved: 'Kilden og innlesingen er lagret, men ikke resten. {problem}',
   saving: 'Lagrer',
   runningLeave: 'Innlesingen pågår. Siden oppdateres av seg selv, og du kan gå fra den.',
   admission:
@@ -695,7 +701,7 @@ export const datasets = defineNamespace({
   alreadyRunning:
     'Dokumentsamlingen leses allerede inn. Vent til innlesingen er ferdig, eller avbryt den.',
   kudosUnbounded:
-    'En innlesing fra Kudos må avgrenses med dokumenttyper eller en startdato, ellers leses hele arkivet inn.',
+    'En innlesing fra Kudos må avgrenses med dokumenttyper, en startdato eller navngitte dokumenter, ellers leses hele arkivet inn.',
   refusedBusy: 'Tjenesten har mye å gjøre akkurat nå. Prøv igjen om litt.',
 });
 

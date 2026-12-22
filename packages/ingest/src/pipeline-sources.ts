@@ -327,6 +327,26 @@ export const sourcePreviewSpec = z.discriminatedUnion('kind', [
 ]);
 export type SourcePreviewSpec = z.infer<typeof sourcePreviewSpec>;
 
+/** The most documents a Kudos slice names one by one. */
+export const kudosDocumentsMax = 1000;
+
+/** The slice of KUDOS a pipeline reads; the portal draws its form from it (ADR 0030, issue 1437). */
+export const kudosSourceSpec = z.strictObject({
+  kind: z.literal('kudos'),
+  profile: z.enum(['prod', 'preprod']).default('prod'),
+  startingPage: z.number().int().positive().default(1),
+  types: z.array(z.string().min(1)).default([]),
+  since: z.iso.date().optional().describe('The first publish date listed'),
+  until: z.iso.date().optional().describe('The last publish date listed'),
+  orgs: z.array(z.string().min(1)).optional(),
+  documents: z
+    .array(z.guid('a KUDOS document is named by its UUID'))
+    .min(1)
+    .max(kudosDocumentsMax, `a Kudos slice names at most ${kudosDocumentsMax} documents`)
+    .optional()
+    .describe('KUDOS UUIDs: the pipeline lists only these documents'),
+});
+
 export const pipelineSpec = z.strictObject({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
@@ -374,21 +394,7 @@ export const pipelineSpec = z.strictObject({
         select: selectNames,
       })
       .superRefine(refuseTwiceNamed),
-    z.strictObject({
-      kind: z.literal('kudos'),
-      profile: z.enum(['prod', 'preprod']).default('prod'),
-      startingPage: z.number().int().positive().default(1),
-      types: z.array(z.string().min(1)).default([]),
-      since: z.iso.date().optional().describe('The first publish date listed'),
-      until: z.iso.date().optional().describe('The last publish date listed'),
-      orgs: z.array(z.string().min(1)).optional(),
-      documents: z
-        .array(z.guid('a KUDOS document is named by its UUID'))
-        .min(1)
-        .max(1000)
-        .optional()
-        .describe('KUDOS UUIDs: the pipeline lists only these documents'),
-    }),
+    kudosSourceSpec,
     z.strictObject({
       kind: z.literal('episerver'),
       path: z.string().min(1),
@@ -459,7 +465,7 @@ export const unboundedKudos = (spec: { source?: unknown }) => {
 };
 
 export const unboundedKudosMessage =
-  'En innlesing fra Kudos må avgrenses med dokumenttyper eller en startdato, ellers leses hele arkivet inn.';
+  'En innlesing fra Kudos må avgrenses med dokumenttyper, en startdato eller navngitte dokumenter, ellers leses hele arkivet inn.';
 
 type KudosSourceSpec = Extract<PipelineSpec['source'], { kind: 'kudos' }>;
 

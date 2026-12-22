@@ -911,7 +911,12 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
             },
             409,
           );
-        if (spec.source.kind === 'kudos' && !spec.source.types.length && !spec.source.since)
+        if (
+          spec.source.kind === 'kudos' &&
+          !spec.source.types.length &&
+          !spec.source.since &&
+          !spec.source.documents?.length
+        )
           return json(
             {
               title: 'Invalid pipeline',

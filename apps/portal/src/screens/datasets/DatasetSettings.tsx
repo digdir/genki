@@ -1,7 +1,6 @@
 import {
   Alert,
   Button,
-  Chip,
   Details,
   DetailsContent,
   DetailsSummary,
@@ -35,9 +34,19 @@ import type {
   TableSource,
 } from '../../api/datasets';
 import { reasonProblem, ReasonField } from '../../components/ReasonField';
-import { kudosDocumentTypes } from '../../data/datasets';
 import { useT, type PlainKey } from '../../i18n';
 import { facetLabel } from './Content';
+import { KudosSlice, useKudosSchema } from './KudosSlice';
+import {
+  editedKudos,
+  kudosFormOf,
+  kudosRefusal,
+  refusalWords,
+  withHalfTyped,
+  withoutProblem,
+  type KudosForm,
+  type KudosProblems,
+} from './kudos-model';
 import { ParquetColumns, tableWords, useColumnLimits } from './ParquetSource';
 import {
   columnProblems,
@@ -77,9 +86,6 @@ import {
   toGlobs,
 } from './live-model';
 
-const years = ['2010', '2015', '2018', '2020', '2022', '2024'];
-const defaultFromYear = '2020';
-
 interface SourceForm {
   name: string;
   description: string;
@@ -88,8 +94,7 @@ interface SourceForm {
   exclude: string;
   /** Seconds between requests to the site, as typed; empty is one a second (issue 1399). */
   pace: string;
-  types: string[];
-  fromYear: string;
+  kudos: KudosForm;
   schedule: Schedule;
   /** Ingestion on: the pipeline's enabled (issue 1436). */
   enabled: boolean;
@@ -110,8 +115,7 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     include: source?.kind === 'website' ? fromGlobs(source.include) : '',
     exclude: source?.kind === 'website' ? fromGlobs(source.exclude) : '',
     pace: source?.kind === 'website' && source.pace !== undefined ? String(source.pace) : '',
-    types: source?.kind === 'kudos' ? source.types : [],
-    fromYear: source?.kind === 'kudos' && source.since ? source.since.slice(0, 4) : defaultFromYear,
+    kudos: kudosFormOf(source?.kind === 'kudos' ? source : undefined),
     parquet: shownFields(
       source?.kind === 'parquet' || source?.kind === 'jsonl' ? source.mapping : undefined,
     ),
@@ -122,16 +126,6 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     filters: declaredFilters(view),
     licence: licenceFormOf(view),
   };
-};
-
-/** A source with no start date lists every year, so the default year is written only when changed. */
-const kudosSourceFrom = (
-  form: SourceForm,
-  current: Extract<PipelineSource, { kind: 'kudos' }>,
-): PipelineSource => {
-  const next: Extract<PipelineSource, { kind: 'kudos' }> = { ...current, types: form.types };
-  if (current.since || form.fromYear !== defaultFromYear) next.since = `${form.fromYear}-01-01`;
-  return next;
 };
 
 /** The pace typed, in seconds; undefined when empty or outside the 1 to 60 the API takes. */
@@ -173,8 +167,25 @@ const sourceFrom = (
     : current.kind === 'website'
       ? websiteSourceFrom(form, current)
       : current.kind === 'kudos'
-        ? kudosSourceFrom(form, current)
+        ? editedKudos(form.kudos, saved.kudos, current)
         : current;
+
+/** The settings the pipeline holds, saved before the dataset's own. */
+const pipelineFields = [
+  'sitemap',
+  'include',
+  'exclude',
+  'pace',
+  'kudos',
+  'parquet',
+  'schedule',
+  'enabled',
+] as const;
+const pipelinePart = (form: SourceForm) =>
+  Object.fromEntries(pipelineFields.map((key) => [key, form[key]])) as Pick<
+    SourceForm,
+    (typeof pipelineFields)[number]
+  >;
 
 const frequencies: [Schedule, PlainKey, PlainKey][] = [
   ['daily', 'datasets.scheduleNightly', 'datasets.scheduleNightlyHelp'],
@@ -266,8 +277,12 @@ export const SourceSettings = ({
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  /** The pipeline was saved before the dataset was refused. */
+  const [partly, setPartly] = useState(false);
+  const [kudosProblems, setKudosProblems] = useState<KudosProblems>({});
   const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
   const source = pipeline?.spec.source;
+  const [kudosSchema, retryKudosSchema] = useKudosSchema(api, source?.kind === 'kudos');
   const parquet = source?.kind === 'parquet' || source?.kind === 'jsonl' ? source : undefined;
   const words = tableWords(t, parquet?.kind === 'jsonl' ? 'jsonl' : 'parquet');
   const limits = useColumnLimits(api);
@@ -335,16 +350,22 @@ export const SourceSettings = ({
     setReason('');
     setTried(false);
     setFailure('');
+    setKudosProblems({});
   };
 
   const save = async () => {
     if (busy) return;
     setTried(true);
+    setFailure('');
+    setPartly(false);
+    const kudos = withHalfTyped(form.kudos, 'kilde-kudos');
+    if (kudos.incomplete.join() !== form.kudos.incomplete.join()) set({ kudos });
     if (
       reasonProblem(reason, t) ||
       nameMissing ||
       descriptionCleared ||
       paceProblem(form.pace) ||
+      kudos.incomplete.length > 0 ||
       Object.keys(licenceProblems(form.licence)).length > 0
     )
       return;
@@ -377,6 +398,7 @@ export const SourceSettings = ({
     setBusy(true);
     setFailure('');
     const why = reason.trim();
+    let pipelineSaved = false;
     try {
       if (parquet && mappingChanged) {
         // The API reads the file again, so a column or key it lacks is named before saving.
@@ -393,6 +415,28 @@ export const SourceSettings = ({
           setFailure(words.missingColumns(checked.missing));
           return;
         }
+      }
+      // The pipeline first: a refused source then leaves the dataset's own settings unsaved too.
+      if (pipeline && source) {
+        // Read again, so a pause or another change made since the form opened is kept.
+        const stored =
+          (await api.datasets.pipelines(tenant, view.id)).find((p) => p.id === pipeline.id) ??
+          pipeline;
+        const spec = {
+          ...stored.spec,
+          name: form.name.trim(),
+          // Kudos fields and a column mapping left alone go back as stored now.
+          source: sourceFrom(
+            form,
+            saved,
+            stored.spec.source.kind === source.kind ? stored.spec.source : source,
+          ),
+          ...(form.schedule !== saved.schedule ? { schedule: form.schedule } : {}),
+          ...(pausable && form.enabled !== saved.enabled ? { enabled: form.enabled } : {}),
+        };
+        if (JSON.stringify(spec) !== JSON.stringify(stored.spec))
+          await api.datasets.savePipeline(tenant, view.id, pipeline.id, spec, why);
+        pipelineSaved = JSON.stringify(pipelinePart(form)) !== JSON.stringify(pipelinePart(saved));
       }
       const scopeChanged = form.searchScope !== saved.searchScope;
       const residencyChanged = form.residency !== saved.residency;
@@ -419,27 +463,18 @@ export const SourceSettings = ({
           },
           why,
         );
-      if (pipeline && source) {
-        // Read again, so a pause or another change made since the form opened is kept.
-        const stored =
-          (await api.datasets.pipelines(tenant, view.id)).find((p) => p.id === pipeline.id) ??
-          pipeline;
-        const spec = {
-          ...stored.spec,
-          name: form.name.trim(),
-          source: sourceFrom(form, saved, source),
-          schedule: form.schedule,
-          ...(pausable && form.enabled !== saved.enabled ? { enabled: form.enabled } : {}),
-        };
-        if (JSON.stringify(spec) !== JSON.stringify(stored.spec))
-          await api.datasets.savePipeline(tenant, view.id, pipeline.id, spec, why);
-      }
       setSaved(form);
       setReason('');
       setTried(false);
       onSaved(tRef.current('datasets.savedAt', { time: fmt.time(new Date()) }));
     } catch (error) {
-      setFailure(failureText(tRef.current, error));
+      const refused = source?.kind === 'kudos' ? kudosRefusal(tRef.current, error, form.kudos) : {};
+      setKudosProblems(refused);
+      setFailure(refusalWords(refused) || failureText(tRef.current, error));
+      if (pipelineSaved) {
+        setSaved((s) => ({ ...s, ...pipelinePart(form) }));
+        setPartly(true);
+      }
     } finally {
       setBusy(false);
     }
@@ -532,43 +567,20 @@ export const SourceSettings = ({
           </>
         ) : null}
         {source?.kind === 'kudos' ? (
-          <>
-            <Fieldset>
-              <Fieldset.Legend>{t('datasets.documentTypes')}</Fieldset.Legend>
-              <Fieldset.Description>{t('datasets.noTypeMeansAll')}</Fieldset.Description>
-              <div className="tag-row">
-                {kudosDocumentTypes.map((type) => (
-                  <Chip.Checkbox
-                    key={type}
-                    checked={form.types.includes(type)}
-                    onChange={() =>
-                      set({
-                        types: form.types.includes(type)
-                          ? form.types.filter((x) => x !== type)
-                          : [...form.types, type],
-                      })
-                    }
-                  >
-                    {type}
-                  </Chip.Checkbox>
-                ))}
-              </div>
-            </Fieldset>
-            <Field className="year-field">
-              <Label htmlFor="kilde-fra-ar">{t('datasets.fromYear')}</Label>
-              <Select
-                id="kilde-fra-ar"
-                value={form.fromYear}
-                onChange={(e) => set({ fromYear: e.target.value })}
-              >
-                {years.map((y) => (
-                  <Select.Option key={y} value={y}>
-                    {y}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Field>
-          </>
+          <KudosSlice
+            schema={kudosSchema}
+            onRetry={retryKudosSchema}
+            id="kilde-kudos"
+            value={form.kudos}
+            saved={saved.kudos}
+            problems={kudosProblems}
+            tried={tried}
+            onChange={(kudos, field) => {
+              set({ kudos });
+              setFailure('');
+              setKudosProblems((x) => withoutProblem(x, field));
+            }}
+          />
         ) : null}
         {parquet ? (
           <div className="stack">
@@ -756,7 +768,9 @@ export const SourceSettings = ({
           <div aria-live="polite">
             {failure ? (
               <Alert data-color="danger" data-size="sm" role="alert">
-                {t('datasets.changesNotSaved', { problem: failure })}
+                {t(partly ? 'datasets.onlySourceSaved' : 'datasets.changesNotSaved', {
+                  problem: failure,
+                })}
               </Alert>
             ) : null}
           </div>

@@ -142,6 +142,18 @@ export interface DatasetDeleteResult {
   kept: { knowledgeRecords: boolean; generations: string[] };
 }
 
+/** A slice of KUDOS; `profile` and `startingPage` are set in JSON only and kept as stored. */
+export interface KudosSource {
+  kind: 'kudos';
+  types: string[];
+  since?: string;
+  until?: string;
+  orgs?: string[];
+  documents?: string[];
+  profile?: 'prod' | 'preprod';
+  startingPage?: number;
+}
+
 export type PipelineSource =
   | {
       kind: 'website';
@@ -153,7 +165,7 @@ export type PipelineSource =
       pace?: number;
     }
   | { kind: 'upload' }
-  | { kind: 'kudos'; types: string[]; since?: string; orgs?: string[] }
+  | KudosSource
   | ParquetSource
   | JsonlSource;
 

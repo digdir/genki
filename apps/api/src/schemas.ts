@@ -34,6 +34,8 @@ import {
   chunkStrategyKinds,
   chunkStrategySchemaLabels,
   chunkStrategySpec,
+  kudosSourceSchemaLabels,
+  kudosSourceSpec,
   parquetMapping,
   parquetMappingSchemaLabels,
 } from '@genai/ingest';
@@ -376,6 +378,13 @@ export const schemaEntries = (sources: SchemaSources): SchemaEntry[] => {
       text('Kolonner i en Parquet-fil', 'Columns of a Parquet file'),
       parquetMapping,
       [parquetMappingSchemaLabels],
+      datasets,
+    ),
+    top(
+      'KudosSource',
+      text('Utvalg fra Kudos', 'Slice of Kudos'),
+      kudosSourceSpec,
+      [kudosSourceSchemaLabels],
       datasets,
     ),
     top('Price', text('Pris', 'Price'), catalogPrice, [priceSchemaLabels], operator),
