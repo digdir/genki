@@ -111,7 +111,32 @@ describe('calls outside a run', () => {
     ]);
   });
 
-  it("keeps the principal's name, email and roles out of the outside-run log", async () => {
+  it('names the person behind a platform principal beside it', async () => {
+    const log = new InMemoryEventLog();
+    const ctx: PortContext = {
+      tenant,
+      principal: {
+        kind: 'agency-system',
+        issuer: 'platform',
+        subject: 'capability-check',
+        tenant,
+        actor: { kind: 'operator', issuer: 'test', subject: 'drift' },
+      },
+      task: 'capability-check',
+      signal: new AbortController().signal,
+      meter: async () => undefined,
+    };
+
+    await embedders(log).open({ kind: 'embedder', id: 'local/small' }, ctx).embed(['hei']);
+
+    const [, call] = await read(log, outsideRunTask(tenant, at));
+    expect(call?.data).toMatchObject({
+      principal: { kind: 'agency-system', id: '["platform","capability-check"]', tenant },
+      actor: { kind: 'operator', id: '["test","drift"]' },
+    });
+  });
+
+  it("keeps the principal's and its actor's name, email and roles out of the outside-run log", async () => {
     const log = new InMemoryEventLog();
     const ctx: PortContext = {
       tenant,
@@ -123,6 +148,14 @@ describe('calls outside a run', () => {
         name: 'Kari Nordmann',
         email: 'kari@example.no',
         roles: ['tenant-admin'],
+        actor: {
+          kind: 'operator',
+          issuer: 'test',
+          subject: 'drift',
+          name: 'Ola Hansen',
+          email: 'ola@example.no',
+          roles: ['platform-admin'],
+        },
       },
       task: 'dataset-search',
       signal: new AbortController().signal,
@@ -131,13 +164,14 @@ describe('calls outside a run', () => {
 
     await embedders(log).open({ kind: 'embedder', id: 'local/small' }, ctx).embed(['hei']);
 
-    const [, call] = await read(log, outsideRunTask(tenant, at));
-    expect((call?.data as { principal?: unknown }).principal).toEqual({
-      kind: 'employee',
-      id: '["test","kari"]',
-      tenant,
-    });
-    expect(JSON.stringify(call)).not.toMatch(/Nordmann|example\.no|tenant-admin/);
+    const events = await read(log, outsideRunTask(tenant, at));
+    expect(events.map((e) => e.type)).toEqual(['kernel.usage', 'kernel.gate.call']);
+    const { principal, actor } = events[1]?.data as { principal?: unknown; actor?: unknown };
+    expect(principal).toEqual({ kind: 'employee', id: '["test","kari"]', tenant });
+    expect(actor).toEqual({ kind: 'operator', id: '["test","drift"]' });
+    expect(JSON.stringify(events)).not.toMatch(
+      /Nordmann|Hansen|example\.no|tenant-admin|platform-admin/,
+    );
   });
 
   it('leaves a call inside a run to the run', async () => {

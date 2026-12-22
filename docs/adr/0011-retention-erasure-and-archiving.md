@@ -1,6 +1,6 @@
 # 0011 Retention, erasure and archiving
 
-Status: accepted, 2026-10-12 (built; amendment accepted with ADR 0040, 2026-10-29, partly built, 2026-10-30; knowledge withdrawals proposed in ADR 0042, 2026-10-29; the outside-run log purged after the audit period, built, 2026-11-03; deleting an archived service keeps its runs, built, 2026-11-20; real answers and saved cases in the studio, built, 2026-11-29; what the model got, by type, in the audit log and the trace, built, 2026-12-08). Proposed 2026-10-06
+Status: accepted, 2026-10-12 (built; amendment accepted with ADR 0040, 2026-10-29, partly built, 2026-10-30; knowledge withdrawals proposed in ADR 0042, 2026-10-29; the outside-run log purged after the audit period, built, 2026-11-03; deleting an archived service keeps its runs, built, 2026-11-20; real answers and saved cases in the studio, built, 2026-11-29; what the model got, by type, in the audit log and the trace, built, 2026-12-08; the caller's id in the outside-run log, built, 2026-12-22). Proposed 2026-10-06
 
 ## Decision
 

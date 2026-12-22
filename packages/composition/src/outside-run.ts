@@ -26,7 +26,11 @@ export const outsideRun = (log: EventLog, now: () => Date = () => new Date()): O
   };
   return {
     audit: (ctx, record) =>
-      append(ctx, 'kernel.gate.call', { ...record, principal: principalRef(ctx.principal) }),
+      append(ctx, 'kernel.gate.call', {
+        ...record,
+        principal: principalRef(ctx.principal),
+        ...(ctx.principal.actor ? { actor: principalRef(ctx.principal.actor) } : {}),
+      }),
     meter: (ctx, usage, model, end) => append(ctx, 'kernel.usage', { usage, model, ...end }),
   };
 };
