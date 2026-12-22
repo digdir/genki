@@ -176,7 +176,8 @@ export const ServiceV3Page = ({
   const opener = useRef<HTMLElement | null>(null);
   const rememberOpener = useCallback(() => {
     const from = document.activeElement;
-    if (!(from instanceof HTMLElement) || from === document.body) return;
+    // The page area (tabIndex -1) can hold focus too, but it opened nothing.
+    if (!(from instanceof HTMLElement) || from.tabIndex < 0) return;
     // A control inside the panel is gone once it closes, so the one that opened it stays.
     if (!document.getElementById(`v3-rail-${routeId}`)?.contains(from)) opener.current = from;
   }, [routeId]);

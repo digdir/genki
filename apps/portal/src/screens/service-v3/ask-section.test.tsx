@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AssistantProposal, AssistantTurn, AssistantTurnRequest } from '../../api/assistant';
 import { renderLive } from '../../test-utils';
@@ -269,6 +269,55 @@ describe('«Spør» on a setup section', () => {
       await within(await rail()).findByText('Om: Modell');
       await closePanel();
       await waitFor(() => expect(document.activeElement).toBe(button));
+    },
+  );
+
+  const launcher = () => screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' });
+
+  it(
+    'focus goes back to the last «Spør» button pressed outside the panel',
+    { timeout: 40000 },
+    async () => {
+      await renderLive('#/services/rapportassistenten/setup', setup([], replyWith()));
+      await openWithKeyboard('Spør om Instruksjoner');
+      const last = await openWithKeyboard('Spør om Modell');
+      await closePanel();
+      await waitFor(() => expect(document.activeElement).toBe(last));
+    },
+  );
+
+  it(
+    'the launcher gets focus when the button that opened the panel is gone',
+    { timeout: 40000 },
+    async () => {
+      await renderLive('#/services/rapportassistenten/setup', setup([], replyWith()));
+      const button = await openWithKeyboard('Spør om Instruksjoner');
+      await rail();
+      act(() => {
+        window.location.hash = '#/services/rapportassistenten/log';
+      });
+      await waitFor(() => expect(button.isConnected).toBe(false), { timeout: 10000 });
+      await closePanel();
+      await waitFor(() => expect(document.activeElement).toBe(launcher()));
+    },
+  );
+
+  it(
+    'the launcher gets focus, not the page area, when a link from another area opened the panel',
+    { timeout: 40000 },
+    async () => {
+      await renderLive('#/log', setup([], replyWith()));
+      const page = await waitFor(() => {
+        const main = document.getElementById('hovedinnhold');
+        expect(main).toBeTruthy();
+        return main;
+      });
+      act(() => {
+        window.location.hash = '#/services/rapportassistenten/setup/try';
+      });
+      await waitFor(() => expect(document.activeElement).toBe(page));
+      await closePanel();
+      await waitFor(() => expect(document.activeElement).toBe(launcher()));
     },
   );
 });
