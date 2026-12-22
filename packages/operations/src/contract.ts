@@ -25,6 +25,7 @@ import { z } from 'zod';
 import { settingNamePattern, type Descriptor, type Step } from './descriptor.js';
 import { recordedBody } from './encoding.js';
 import { describedCall, describedSend, type RecordedRequest } from './executor.js';
+import { evaluate } from './mapping.js';
 import { unwrapped } from './shape.js';
 import { sessionChecks, type SessionFixture } from './session-contract.js';
 import { sessionOfDescriptor } from './session.js';
@@ -600,6 +601,60 @@ const same = (label: string, actual: unknown, expected: unknown) =>
 const outsideShape = (input: unknown) =>
   Array.isArray(input) ? [...input, 42] : { ...(input as object), unrecorded_field: true };
 
+const withListAt = (value: unknown, path: string[], list: unknown[]): unknown => {
+  const [key, ...rest] = path;
+  if (key === undefined) return list;
+  if (Array.isArray(value))
+    return value.map((v, i) => (i === Number(key) ? withListAt(v, rest, list) : v));
+  return isRecord(value) ? { ...value, [key]: withListAt(value[key], rest, list) } : value;
+};
+
+/** Sends each recorded answer again with an item missing, extra or moved; the call must fail. */
+const tamperedAnswersFail = async (
+  descriptor: Descriptor,
+  fixture: OperationFixture,
+): Promise<string[]> => {
+  const recorded = exchangesOf(descriptor, fixture);
+  const problems: string[] = [];
+  for (const step of descriptor.steps)
+    for (const check of step.checks) {
+      const at = recorded.map((e) => e.step).lastIndexOf(step.name);
+      const answer = recorded[at];
+      const source =
+        check.kind === 'same-names' && isRecord(check.actual) ? check.actual.$each : undefined;
+      if (check.kind !== 'same-names' || !answer || typeof source !== 'string') continue;
+      if (!source.startsWith('$response.')) continue;
+      const scope = { response: answer.response.body };
+      const items = evaluate(source, scope);
+      if (!Array.isArray(items) || items.length === 0) continue;
+      const path = source.split('.').slice(1);
+      const namesOf = (list: unknown[]) =>
+        evaluate(check.actual, { response: withListAt(scope.response, path, list) });
+      const reversed = [...items].reverse();
+      const tampered: [string, unknown[]][] = [
+        ['missing', items.slice(0, -1)],
+        ['extra', [...items, items[0]]],
+        ...(check.ordered && !isDeepStrictEqual(namesOf(reversed), namesOf(items))
+          ? [['reordered', reversed] as [string, unknown[]]]
+          : []),
+      ];
+      for (const [how, list] of tampered) {
+        const response = {
+          ...answer.response,
+          body: withListAt(answer.response.body, path, list),
+        };
+        const { outcome } = await run(
+          descriptor,
+          { ...fixture, steps: recorded.map((e, i) => (i === at ? { ...e, response } : e)) },
+          fixture.input,
+        );
+        if (!('error' in outcome))
+          problems.push(`step ${step.name}: the call passed with an answer ${how}`);
+      }
+    }
+  return problems;
+};
+
 const checks: {
   name: string;
   run(descriptor: Descriptor, fixture: OperationFixture): Promise<string[]> | string[];
@@ -675,6 +730,10 @@ const checks: {
         ...left.map((o) => `${o.step}.${o.field} ${o.objectId} was left at the provider`),
       ];
     },
+  },
+  {
+    name: 'a recorded answer that breaks a declared same-names check fails',
+    run: tamperedAnswersFail,
   },
   {
     name: 'only input text reaches a text field on the wire',

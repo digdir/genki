@@ -4,7 +4,7 @@ import { envSecrets, type GateRecord } from '@genai/kernel';
 import { loadDescriptors } from '@genai/operations';
 import { fixturesFor, type OperationFixture } from '@genai/operations/contract';
 import { EmbeddingRouter } from '@genai/port-embedding';
-import { ModelRouter, type DecisionRequest } from '@genai/port-model';
+import { ModelRouter, type DecisionRequest, type ModelError } from '@genai/port-model';
 import { fakeHttp, testContext, type FakeServer } from '@genai/port-model/testing';
 import { openAiChat, openAiEmbeddings } from './index.js';
 
@@ -153,6 +153,46 @@ describe('descriptors against the hand-written adapters', () => {
         adapter.audit[0] as GateRecord,
       );
     });
+
+  const [recorded] = fixturesFor(fixtureDir, 'openai/decide@1').filter((f) => f.name === 'refusal');
+  if (!recorded?.response) throw new Error('no refusal fixture');
+  const recordedBody = recorded.response.body as { answers: { name: string | null }[] };
+  const [first, second] = recordedBody.answers;
+  if (!first || !second) throw new Error('the refusal fixture has two answers');
+  const answering = (answers: unknown[]): OperationFixture => ({
+    ...recorded,
+    response: { status: 200, body: { ...recordedBody, answers } },
+  });
+
+  for (const [what, answers] of [
+    ['missing', [first]],
+    ['extra', [first, second, second]],
+    ['reordered', [second, first]],
+    ['under another name', [first, { ...second, name: 'something_else' }]],
+  ] as const)
+    it(`a decide answer that is ${what} fails on the descriptor path as on the adapter path`, async () => {
+      const attempt = async (described?: string) => {
+        const server = await serve(answering([...answers]));
+        const { ctx, audit, metered } = audited();
+        const error = await deciders(server.url, recorded, described)
+          .decisions()
+          .open({ kind: 'model', id: 'compatible/decider' }, ctx)
+          .decide(recorded.input as DecisionRequest)
+          .catch((e: unknown) => e);
+        return { code: (error as ModelError).code, metered, outcome: audit[0]?.outcome };
+      };
+      const adapter = await attempt();
+      expect(adapter).toMatchObject({ code: 'unavailable', outcome: 'failed' });
+      expect(adapter.metered).toHaveLength(1);
+      expect(await attempt('openai/decide@1')).toEqual(adapter);
+    });
+
+  it('an unnamed refusal answers the question at its position on both paths', async () => {
+    const fixture = answering([first, { ...second, name: null }]);
+    const adapter = await decideOnce(fixture);
+    expect(adapter.result.answers[1]).toEqual({ type: 'refusal', name: null });
+    expect((await decideOnce(fixture, 'openai/decide@1')).result).toEqual(adapter.result);
+  });
 
   it('a built-in implementation serves an API that also has a descriptor', async () => {
     const [fixture] = fixturesFor(fixtureDir, 'openai/decide@1');

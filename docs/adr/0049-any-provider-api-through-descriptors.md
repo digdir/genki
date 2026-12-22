@@ -95,7 +95,7 @@ A `websocket` step is a session. Genki relays it: the frontend connects to Genki
 
 ### 12. Checks
 
-A descriptor may declare `checks` on an answer: `same-names` (every question has one answer), `count` and `one-of`. A failed check fails the call.
+A descriptor may declare `checks` on an answer: `same-names` (every question has one answer, and with `ordered: true` in the order asked, where an unnamed answer counts at its position), `count` and `one-of`. A failed check fails the call, and what the provider billed for it is still metered. `openai/decide@1` declares an ordered `same-names`, as the hand-written adapter checks. `operation@1` sends each recorded answer a `same-names` check reads again with an item missing, extra and, when ordered, moved, and fails the descriptor when the call passes.
 
 ### What building changed
 

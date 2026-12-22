@@ -88,6 +88,22 @@ describe('the operation@1 suite', () => {
       'predicate: only input text reaches a text field on the wire',
     );
   });
+
+  it('a descriptor whose declared answer check lets a tampered answer through fails', async () => {
+    const yaml = readFileSync(join(bundledDescriptorDir, 'openai', 'decide@1.yaml'), 'utf8');
+    const blind = parseDescriptor(
+      yaml.replace('expected: { $each: $input.questions,', 'expected: { $each: $response.answers,'),
+    );
+    const failed = contractFailures(
+      await operationContract(blind, fixturesFor(fixtureDir, blind.id)),
+    );
+    expect(failed).toContainEqual({
+      check: 'choice-and-score: a recorded answer that breaks a declared same-names check fails',
+      problems: ['missing', 'extra', 'reordered'].map(
+        (how) => `step call: the call passed with an answer ${how}`,
+      ),
+    });
+  });
 });
 
 const imageYaml = `

@@ -5,6 +5,7 @@ import {
   type Usage,
 } from '@genai/contracts';
 import {
+  billedFailure,
   encodeBase64,
   isMediaInput,
   mediaInputKind,
@@ -356,17 +357,34 @@ const stringValues = (value: unknown): Record<string, string> =>
     ),
   );
 
-const runChecks = (descriptor: Descriptor, step: Step, scope: Record<string, unknown>) => {
+const runChecks = (
+  descriptor: Descriptor,
+  step: Step,
+  scope: Record<string, unknown>,
+  billed: Usage,
+) => {
   for (const check of step.checks) {
     const fail = (message: string) => {
-      throw new OperationError(undefined, `${descriptor.id} step ${step.name}: ${message}`);
+      throw billedFailure(
+        new OperationError(undefined, `${descriptor.id} step ${step.name}: ${message}`),
+        Object.keys(billed).length > 0 ? billed : undefined,
+      );
     };
     if (check.kind === 'same-names') {
       const expected = evaluate(check.expected, scope);
       const actual = evaluate(check.actual, scope);
-      if (!Array.isArray(expected) || !Array.isArray(actual)) fail('same-names reads two lists');
-      const want = [...(expected as unknown[])].map(String).sort();
-      const got = [...(actual as unknown[])].map(String).sort();
+      if (!Array.isArray(expected) || !Array.isArray(actual))
+        return fail('same-names reads two lists');
+      if (check.ordered) {
+        if (
+          actual.length !== expected.length ||
+          actual.some((name, i) => name !== null && name !== expected[i])
+        )
+          fail('the answers do not match what was asked, one for one and in order');
+        continue;
+      }
+      const want = [...expected].map(String).sort();
+      const got = [...actual].map(String).sort();
       if (JSON.stringify(want) !== JSON.stringify(got))
         fail(`the answer names ${got.join(', ')}, not ${want.join(', ')}`);
     } else if (check.kind === 'count') {
@@ -818,7 +836,7 @@ const finish = async (
   scope: Record<string, unknown>,
   answers: Answered[],
 ) => {
-  for (const answer of answers) runChecks(descriptor, step, { ...scope, ...answer });
+  for (const answer of answers) runChecks(descriptor, step, { ...scope, ...answer }, state.usage);
   const bound: Record<string, unknown> = {};
   for (const [field, spec] of Object.entries(step.bind)) {
     const values = answers.map((answer) => evaluate(spec.from, answer));
@@ -1402,6 +1420,14 @@ export interface DescribedCall {
   inspect?: SendOptions['inspect'];
 }
 
+/** The usage of an answer, or what a failed call's error says was billed, which the gate hands in as its result. */
+const usageRead =
+  <Res>(call: DescribedCall, answered: () => Answer<Res> | undefined) =>
+  (result: Res): Usage | undefined => {
+    const usage = answered()?.usage ?? (result as { usage?: Usage } | undefined)?.usage;
+    return usage && (call.priced ? call.priced(usage) : usage);
+  };
+
 /** The one executor: a descriptor call through the gate, held to the descriptor's own shapes. */
 export const describedCall = async <Res = unknown>(
   call: DescribedCall,
@@ -1411,7 +1437,7 @@ export const describedCall = async <Res = unknown>(
   let answered: Answer<Res> | undefined;
   const payload: GatePayload<Res> = {
     shape: { request: descriptor.input, result: descriptor.output },
-    usage: () => answered && (call.priced ? call.priced(answered.usage) : answered.usage),
+    usage: usageRead(call, () => answered),
     dropped: () => answered?.dropped,
     ...(call.provenance ? { provenance: call.provenance } : {}),
   };
@@ -1441,7 +1467,7 @@ export const describedStreamCall = <Res = unknown>(
   let answered: Answer<Res> | undefined;
   const payload: GatePayload<Res> = {
     shape: { request: descriptor.input, result: descriptor.output },
-    usage: () => answered && (call.priced ? call.priced(answered.usage) : answered.usage),
+    usage: usageRead(call, () => answered),
     dropped: () => answered?.dropped,
     ...(call.provenance ? { provenance: call.provenance } : {}),
   };
