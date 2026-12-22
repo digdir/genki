@@ -3364,7 +3364,112 @@ describe('the whole document in Dokumentvisning, from the host', () => {
       await waitFor(() => expect(document.activeElement).toBe(show));
     });
 
-    it('goes back to the answer and the tool shown before on «Tilbake» after several sources', async () => {
+    it('opens a source clicked in another answer of the thread, and still goes back to the excerpt it started from', async () => {
+      const api = twoDocuments();
+      const load = api.loadThread;
+      api.loadThread = vi.fn(async (...args: Parameters<typeof load>) => {
+        const thread = await load(...args);
+        return {
+          ...thread,
+          turns: [
+            ...(thread?.turns ?? []),
+            {
+              id: 'm2',
+              question: 'Hva mer?',
+              askedAt: 3,
+              answer: {
+                text: 'Noe annet gjelder [1].',
+                status: 'complete' as const,
+                sources: [
+                  {
+                    index: 1,
+                    title: 'Notat 2020',
+                    documentId: '44',
+                    excerpts: [{ chunkId: 'c9', text: 'Notatet sier noe annet.' }],
+                  },
+                ],
+                markers: [{ marker: '1', chunkId: 'c9', documentId: '44' }],
+                created: 4,
+              },
+            },
+          ],
+        };
+      }) as unknown as typeof load;
+      history.replaceState(null, '', '/?t=t-old');
+      draw(withKilder().layout, api, true);
+      await waitFor(() => expect(footnotes()).toHaveLength(3));
+      fireEvent.click(footnotes()[0] as HTMLElement);
+      const show = (
+        await screen.findAllByRole('button', {
+          name: 'Vis i dokumentet, Tildelingsbrev 2022',
+          hidden: true,
+        })
+      )[0] as HTMLElement;
+      show.focus();
+      fireEvent.click(show);
+      await shownDocument('Tildelingsbrev 2022');
+      fireEvent.click(footnotes()[2] as HTMLElement);
+      await shownDocument('Notat 2020');
+      fireEvent.click(screen.getByRole('button', { name: 'Tilbake til kildene' }));
+      await waitFor(() => expect(document.activeElement).toBe(show));
+    });
+
+    it('goes back to the tool shown before, not an empty Dokumentvisning, after a change of thread', async () => {
+      const api = twoDocuments();
+      api.loadThreads = vi.fn(async () => [
+        { id: 't-old', title: 'Tråd A', service: 'ka', updated: 2 },
+        { id: 't-b', title: 'Tråd B', service: 'ka', updated: 1 },
+      ]) as unknown as typeof api.loadThreads;
+      const layout = placeIn(turnOff(withKilder(), 'sources'), 'approach', 'secondary').layout;
+      history.replaceState(null, '', '/?t=t-old');
+      draw(layout, api, true);
+      await waitFor(() => expect(footnotes()).toHaveLength(2));
+      fireEvent.click(tab('Fremgangsmåte'));
+      fireEvent.click(footnotes()[0] as HTMLElement);
+      await shownDocument('Tildelingsbrev 2022');
+      fireEvent.click(screen.getByRole('button', { name: 'Tråder', hidden: true }));
+      fireEvent.click((await screen.findAllByText('Tråd B'))[0] as HTMLElement);
+      await waitFor(() => expect(location.search).toContain('t-b'));
+      await screen.findByText('Ingen dokument er åpnet');
+      await waitFor(() => expect(footnotes()).toHaveLength(2));
+      fireEvent.click(footnotes()[0] as HTMLElement);
+      await shownDocument('Tildelingsbrev 2022');
+      fireEvent.click(footnotes()[1] as HTMLElement);
+      await shownDocument('Årsrapport 2021');
+      fireEvent.click(screen.getByRole('button', { name: 'Tilbake til svaret' }));
+      await waitFor(() => expect(chosen('Fremgangsmåte')).toBe(true));
+    });
+
+    it('goes back to the tool chosen before the reader opened the empty Dokumentvisning tab', async () => {
+      const layout = placeIn(turnOff(withKilder(), 'sources'), 'approach', 'secondary').layout;
+      await openTwo(layout);
+      // The arrows choose each tab they pass, so the reader's own choice is Fremgangsmåte first.
+      fireEvent.click(tab('Dokumentvisning'));
+      fireEvent.click(tab('Fremgangsmåte'));
+      fireEvent.click(tab('Dokumentvisning'));
+      fireEvent.click(footnotes()[0] as HTMLElement);
+      await shownDocument('Tildelingsbrev 2022');
+      fireEvent.click(screen.getByRole('button', { name: 'Tilbake til svaret' }));
+      await waitFor(() => expect(chosen('Fremgangsmåte')).toBe(true));
+    });
+
+    it('unfolds the panel on Dokumentvisning when it was folded with a document open', async () => {
+      await fromKilder(withKilder().layout);
+      fireEvent.click(screen.getByRole('button', { name: 'Skjul kilder og dokumentvisning' }));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Skjul kilder og dokumentvisning' }),
+        ).toBeNull(),
+      );
+      fireEvent.click(footnotes()[1] as HTMLElement);
+      expect(
+        await screen.findByRole('button', { name: 'Skjul kilder og dokumentvisning' }),
+      ).toBeTruthy();
+      await shownDocument('Årsrapport 2021');
+      expect(chosen('Dokumentvisning')).toBe(true);
+    });
+
+    it('goes back to the last footnote followed and the tool shown before on «Tilbake» after several sources', async () => {
       const layout = placeIn(turnOff(withKilder(), 'sources'), 'approach', 'secondary').layout;
       await openTwo(layout);
       fireEvent.click(tab('Fremgangsmåte'));
@@ -3374,6 +3479,8 @@ describe('the whole document in Dokumentvisning, from the host', () => {
       await shownDocument('Årsrapport 2021');
       fireEvent.click(screen.getByRole('button', { name: 'Tilbake til svaret' }));
       await waitFor(() => expect(chosen('Fremgangsmåte')).toBe(true));
+      // The way back to the answer is the last footnote followed, not the first.
+      await focusIsOn(footnotes()[1] as HTMLElement);
     });
   });
 

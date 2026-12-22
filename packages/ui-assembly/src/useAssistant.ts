@@ -259,7 +259,7 @@ export interface OpenDocument {
   turnId: string;
   target: SourceTarget;
   returnTo: DocumentViewReturn;
-  /** The secondary panel's tool before it opened, shown again on the way back. */
+  /** The secondary panel's last tool other than Dokumentvisning, shown again on the way back. */
   toolBefore: string | undefined;
 }
 
@@ -1064,6 +1064,11 @@ export const useAssistant = ({
   const lastFollowed = useRef<ConversationTarget>(undefined);
   const [tool, setTool] = useState<string>();
   const [openDoc, setOpenDoc] = useState<OpenDocument>();
+  // A change of thread closes the document but leaves its tool chosen, empty: no way back.
+  const otherTool = useRef<string>(undefined);
+  useEffect(() => {
+    if (tool !== 'document-view') otherTool.current = tool;
+  }, [tool]);
   // What had the focus when a document was opened from Kilder, to have it again on the way back.
   const opener = useRef<HTMLElement>(undefined);
   const [refocus, setRefocus] = useState<{ element: HTMLElement }>();
@@ -2153,14 +2158,14 @@ export const useAssistant = ({
     [documentAnswer, footnotes],
   );
 
-  /** Opens a document in its zone; from the answer in place of another, the first way back is kept. */
+  /** Opens a document in its zone; one clicked in the answer over another keeps its way back. */
   const openDocument = (turnId: string, target: SourceTarget, returnTo: DocumentViewReturn) => {
     if (openDoc && documentShows && returnTo === 'answer') {
       setOpenDoc({ ...openDoc, turnId, target: { ...target } });
     } else {
       const focused = document.activeElement;
       opener.current = focused instanceof HTMLElement ? focused : undefined;
-      setOpenDoc({ turnId, target: { ...target }, returnTo, toolBefore: tool });
+      setOpenDoc({ turnId, target: { ...target }, returnTo, toolBefore: otherTool.current });
     }
     if (documentZone === 'secondary') {
       setTool('document-view');
