@@ -63,7 +63,13 @@ import {
   jsonlUpload,
   type JsonlAccess,
 } from './jsonl.js';
-import { metadataHash, PageGone, type ListedDocument, type Listing } from './document-records.js';
+import {
+  metadataHash,
+  PageGone,
+  type ListedDocument,
+  type ListedFile,
+  type Listing,
+} from './document-records.js';
 import type { IngestSource, SkippedDocument } from './pipeline.js';
 import {
   folderDocumentId,
@@ -1280,6 +1286,24 @@ const sameFile = (file: DocumentFile, sha256: string): DocumentFile => {
   return file;
 };
 
+/** This many pages in a row that time out or answer 5xx while listed are an outage: the listing fails. */
+export const unansweredPagesInARow = 5;
+
+const timeoutCodes = new Set([
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'ETIMEDOUT',
+]);
+
+/** Whether a page's fetch timed out or was answered with a 5xx. */
+const pageUnanswered = (error: unknown) => {
+  if (error instanceof HttpStatusError) return error.status >= 500;
+  if (!(error instanceof Error)) return false;
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  return error.name === 'TimeoutError' || (typeof code === 'string' && timeoutCodes.has(code));
+};
+
 /** The most one Parquet row's record may hold; a larger row is skipped as too_large. */
 export const parquetRecordMaxBytes = 1024 * 1024;
 
@@ -1368,6 +1392,9 @@ export const knowledgeListingOf = async (
     return listingOf(
       'crawled',
       async function* () {
+        let answered = false;
+        let unanswered: unknown[] = [];
+        let dated = false;
         for (const entry of await crawl()) {
           // The meta, labels and select lists are part of what a page is read with: a new list
           // reads every page again.
@@ -1377,23 +1404,45 @@ export const knowledgeListingOf = async (
             ...pageFieldRules(source),
           };
           // A page without lastmod has nothing to compare by until it is downloaded.
-          const files = entry.lastmod
+          if (entry.lastmod) dated = true;
+          const files: ListedFile[] = entry.lastmod
             ? []
             : [
                 await fetchBody(entry).then(
-                  (body) => ({
-                    name: entry.loc,
-                    sha256: sha256Of(body.bytes),
-                    ...(converts(entry.loc) ? { converts: true } : {}),
-                  }),
+                  (body) => {
+                    answered = true;
+                    unanswered = [];
+                    return {
+                      name: entry.loc,
+                      sha256: sha256Of(body.bytes),
+                      ...(converts(entry.loc) ? { converts: true } : {}),
+                    };
+                  },
                   (error: unknown) => {
-                    if (error instanceof PageGone) return { name: entry.loc };
-                    throw error;
+                    if (error instanceof PageGone) {
+                      answered = true;
+                      unanswered = [];
+                      return { name: entry.loc };
+                    }
+                    if (signal.aborted || !pageUnanswered(error)) throw error;
+                    unanswered.push(error);
+                    if (unanswered.length >= unansweredPagesInARow) throw error;
+                    // Without a hash its index job fetches it again, and fails only this document.
+                    return { name: entry.loc };
                   },
                 ),
               ];
-          yield { id: urlToDoc(entry).id, record: { ...entry }, metadata, files };
+          const unread = files.some((file) => !file.sha256);
+          yield {
+            id: urlToDoc(entry).id,
+            record: { ...entry },
+            metadata,
+            files,
+            ...(unread ? { unread } : {}),
+          };
         }
+        // A small site can be down with fewer pages than the limit; one with a lastmod page is not judged.
+        if (!dated && !answered && unanswered.length > 1) throw unanswered.at(-1);
       },
       (record) =>
         firstDocument(
