@@ -289,7 +289,7 @@ A bigger feature ships turned off and is switched on per organisation or person 
 
 Model provider APIs and catalog options are documented in [providers.md](providers.md).
 
-Vendor SDKs live only in `packages/providers-*`, and only composition roots may import those providers. The `vendor-sdks-only-in-providers` and `vendor-providers-only-in-composition` rules in `eslint.config.js` enforce both (`npm run lint`).
+Vendor SDKs live only in `packages/providers-*`, but for the one browser file that draws PDFs with pdf.js ([ADR 0095](adr/0095-a-cited-pdf-page-is-drawn-in-the-browser.md)), and only composition roots may import those providers. The `vendor-sdks-only-in-providers` and `vendor-providers-only-in-composition` rules in `eslint.config.js` enforce both (`npm run lint`).
 
 The `checks/replace-every-escape` rule in `eslint.config.js` fails on `.replace` whose first argument is one wildcard or escape character (`*`, `?`, `\`, `'`, `"`, `<`, `>`, `&` or a backtick) as a string, a plain template or a regular expression without `/g`: it changes only the first match, which is how an escaping bug slips in. Use `replaceAll` or a `/g` regular expression.
 

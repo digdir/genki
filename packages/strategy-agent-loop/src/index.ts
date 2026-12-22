@@ -34,6 +34,7 @@ import { inferQueryIntent, queryVocabulary, type QueryVocabulary } from './inten
 import { ContextLedger, contextPolicies } from './context-ledger.js';
 import { declineNote } from './decline-note.js';
 import { parallelRetrieval } from './parallel-fetches.js';
+import { placeExcerpts } from './place-excerpts.js';
 import {
   maxPlanNudges,
   planNote,
@@ -200,6 +201,7 @@ export * from './execution.js';
 export * from './intent.js';
 export * from './parallel-fetches.js';
 export * from './phases.js';
+export * from './place-excerpts.js';
 export * from './output-caps.js';
 export * from './plan-coverage.js';
 export * from './prompts.js';
@@ -2532,7 +2534,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       smallTalk !== undefined &&
       (await smallTalk);
     clearTimeout(runTimer);
-    const published = publishedChunks.map(sourceRecord);
+    const published = await placeExcerpts(publishedChunks.map(sourceRecord), {
+      readParts: searchable?.readParts?.bind(searchable),
+      read: workspace.partsRead,
+      signal: ctx.signal,
+    });
     yield {
       type: 'kernel.notice',
       data: {

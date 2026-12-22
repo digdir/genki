@@ -1,4 +1,5 @@
 import { Button, Card, Chip, Heading, Paragraph, Textfield } from '@digdir/designsystemet-react';
+import { useFormat } from '@genai/i18n/react';
 import { ArrowLeftIcon } from '@navikt/aksel-icons';
 import {
   useEffect,
@@ -10,8 +11,10 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { CitedPages } from './CitedPages.js';
+import { citedPlaces } from './cited-boxes.js';
 import { useT } from './i18n.js';
-import { PdfView } from './PdfView.js';
+import { PdfView, useSmallScreen } from './PdfView.js';
 import { ToolResultView } from './ToolResultView.js';
 import { Markdown, visibleText, type MarkdownHighlight } from '../markdown/Markdown.js';
 import { citedRange } from '../sources/citedRange.js';
@@ -240,6 +243,8 @@ export const DocumentView = ({
   className,
 }: DocumentViewProps) => {
   const t = useT();
+  const f = useFormat();
+  const smallScreen = useSmallScreen();
   const excerptName = useExcerptName();
   const pageText = usePageText();
   const titleId = useId();
@@ -254,6 +259,9 @@ export const DocumentView = ({
   const [jumped, setJumped] = useState<{ under: SourceTarget | undefined; to: SourceTarget }>();
   const [landing, setLanding] = useState<{ chunkId: string | undefined }>();
   const [said, setSaid] = useState('');
+  // The cited pages last drawn, or that could not be, and the target whose whole PDF is shown.
+  const [drawing, setDrawing] = useState<{ key: string; state: 'ready' | 'failed' }>();
+  const [wholeFor, setWholeFor] = useState<SourceTarget>();
   // The question being written, for the document it was written about.
   const [draft, setDraft] = useState({ document: '', question: '', sent: '' });
   const [jumpsRow, setJumpsRow] = useState<HTMLElement | null>(null);
@@ -283,7 +291,7 @@ export const DocumentView = ({
   // Kilder and the chips name only the excerpt: then its first footnote's words are marked.
   const quote =
     shown?.quote ??
-    (marked === undefined
+    (marked === undefined || shown?.quote === null
       ? undefined
       : pairing?.uses
           .get(marked)
@@ -302,14 +310,29 @@ export const DocumentView = ({
       : undefined;
   // The PDF opens at the shown excerpt's page, only when the host says the file is that excerpt's.
   const pageExcerpt = marked ? passages.find((p) => p.chunkId === marked) : undefined;
-  const framed =
-    pdf &&
-    pdf.source !== undefined &&
+  const fileExcerpt =
+    pdf?.source !== undefined &&
     pageExcerpt?.page !== undefined &&
     pageExcerpt.url !== undefined &&
     sameFile(pageExcerpt.url, pdf.source)
-      ? `${pdf.url.split('#', 1)[0]}#page=${pageExcerpt.page}${pdfSearch(pageExcerpt, quote)}`
-      : pdf?.url;
+      ? pageExcerpt
+      : undefined;
+  const pdfUrl = pdf?.url.split('#', 1)[0];
+  // Its cited part is drawn with a box, where the excerpt knows its place on the page.
+  const places = useMemo(
+    () => (smallScreen ? undefined : citedPlaces(fileExcerpt, quote)),
+    [smallScreen, fileExcerpt, quote],
+  );
+  const drawKey = places
+    ? `${pdfUrl}\n${fileExcerpt?.chunkId}\n${places.pages.map((p) => p.page).join(',')}`
+    : '';
+  const drawState = drawing?.key === drawKey ? drawing.state : undefined;
+  const cited = places && drawState !== 'failed' ? places : undefined;
+  const whole = cited !== undefined && wholeFor !== undefined && wholeFor === shown;
+  // The whole PDF opens where the first box is, which may be a later page than the excerpt's first.
+  const framed = fileExcerpt
+    ? `${pdfUrl}#page=${cited?.pages[0]?.page ?? fileExcerpt.page}${pdfSearch(fileExcerpt, quote)}`
+    : pdf?.url;
   // A file the view cannot show is as none: the excerpts, and a line saying so.
   const fileMissed = fileState !== undefined && !fileLoading && !pdf;
 
@@ -352,10 +375,13 @@ export const DocumentView = ({
       fitRoom(jumpsRow);
       const passage = landing.chunkId ? passageRefs.current.get(landing.chunkId) : undefined;
       // On the title, the block's top is shown too, so the way back stays in sight.
-      (passage ?? rootRef.current)?.scrollIntoView?.({
-        behavior: prefersStill() ? 'auto' : 'smooth',
-        block: 'start',
-      });
+      const place = passage ?? rootRef.current;
+      // A page already drawn has scrolled to its box, which the top would push out of a low window.
+      if (drawState !== 'ready')
+        place?.scrollIntoView?.({
+          behavior: prefersStill() ? 'auto' : 'smooth',
+          block: 'start',
+        });
       (passage ?? headRef.current)?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(id);
@@ -506,7 +532,42 @@ export const DocumentView = ({
               {t('documentView.fileLoading')}
             </Paragraph>
           ) : pdf && framed ? (
-            <PdfView url={framed} title={documentTitle} />
+            <>
+              {cited && drawState === 'ready' ? (
+                <div className="uib-document-view-cited-head">
+                  <Paragraph data-size="sm" className="uib-document-view-cited-where">
+                    {whole
+                      ? t('documentView.wholePdf')
+                      : cited.pages.length > 1
+                        ? t('documentView.sheets', {
+                            pages: f.list(cited.pages.map((p) => String(p.page))),
+                          })
+                        : t('documentView.sheet', { page: cited.pages[0]?.page ?? '' })}
+                  </Paragraph>
+                  <Button
+                    variant="secondary"
+                    data-size="sm"
+                    onClick={() => setWholeFor(whole ? undefined : shown)}
+                  >
+                    {t(whole ? 'documentView.showCited' : 'documentView.showWholePdf')}
+                  </Button>
+                </div>
+              ) : null}
+              {cited && pdfUrl ? (
+                <CitedPages
+                  key={drawKey}
+                  url={pdfUrl}
+                  title={documentTitle}
+                  places={cited}
+                  target={shown}
+                  hidden={whole}
+                  onReady={() => setDrawing({ key: drawKey, state: 'ready' })}
+                  onFail={() => setDrawing({ key: drawKey, state: 'failed' })}
+                  onGone={() => setDrawing((d) => (d?.state === 'ready' ? undefined : d))}
+                />
+              ) : null}
+              {whole || !cited ? <PdfView url={framed} title={documentTitle} /> : null}
+            </>
           ) : (
             <>
               {fileMissed ? (

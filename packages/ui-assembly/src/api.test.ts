@@ -1132,6 +1132,20 @@ describe('a source from the wire', () => {
     expect(excerpts.map((excerpt) => 'heading' in excerpt)).toEqual([true, false, false]);
   });
 
+  it('keeps the boxes of an excerpt with a page, live and stored alike', () => {
+    const region = { page: 12, box: [0.1, 0.2, 0.9, 0.3], start: 0, end: 5 };
+    const { excerpts } = sourceFromWire({
+      title: 'Evaluering',
+      document_id: 'kudos:d1',
+      excerpts: [
+        { chunk_id: 'c1', text: 'Først.', page: 12, regions: [region, { page: 12 }] },
+        { chunk_id: 'c2', text: 'Så.', regions: [region] },
+        { chunk_id: 'c3', text: 'Eldre svar.', page: 14 },
+      ],
+    });
+    expect(excerpts.map((e) => e.regions)).toEqual([[region], undefined, undefined]);
+  });
+
   it("keeps an excerpt's page, the page it ends on and its link to that page", () => {
     const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';
     const { excerpts } = sourceFromWire({

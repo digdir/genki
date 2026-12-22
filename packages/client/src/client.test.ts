@@ -468,6 +468,37 @@ describe('@genai/client requests', () => {
     ]);
   });
 
+  it('the client keeps the boxes of an excerpt, and drops a malformed one', async () => {
+    const region = { page: 6, box: [0.1, 0.2, 0.9, 0.3], start: 0, end: 11 };
+    const regions = [region, { ...region, box: [0.1, 0.2] }, { ...region, page: 0 }, 'x'];
+    const { fetchFn } = recording(() =>
+      Response.json({
+        id: 'c',
+        choices: [{ message: { content: 'Se [1].' } }],
+        sources: [
+          {
+            index: 1,
+            title: 'Sykepenger',
+            excerpts: [
+              { chunk_id: 'c1', text: 'Sammendrag.', page: 6, regions },
+              { chunk_id: 'c2', text: 'Risiko.', page: 9, regions: 'x' },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.sources[0]?.excerpts).toEqual([
+      { chunkId: 'c1', text: 'Sammendrag.', page: 6, regions: [region] },
+      { chunkId: 'c2', text: 'Risiko.', page: 9 },
+    ]);
+  });
+
   it('the client keeps an excerpt url that opens its element and has no page', async () => {
     const page = 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj';
     const { fetchFn } = recording(() =>

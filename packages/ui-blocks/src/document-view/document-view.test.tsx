@@ -1326,6 +1326,8 @@ describe('the document view styles', () => {
       ),
     ].map((match) => `${match[1]} ${match[2]}`);
     expect([...new Set(pinned)].sort()).toEqual([
+      '--genai-document-view-box-border-color accent',
+      '--genai-document-view-box-tint accent',
       '--genai-document-view-cited-background accent',
       '--genai-document-view-cited-color accent',
       '--genai-document-view-cited-underline-color accent',
@@ -1336,6 +1338,8 @@ describe('the document view styles', () => {
       '--genai-document-view-jump-number-background accent',
       '--genai-document-view-jump-number-color accent',
       '--genai-document-view-note-color neutral',
+      '--genai-document-view-pages-background neutral',
+      '--genai-document-view-pages-color neutral',
       '--genai-document-view-passage-current-background accent',
       '--genai-document-view-passage-current-border-color accent',
       '--genai-document-view-passage-current-marker-color accent',
@@ -1360,6 +1364,12 @@ describe('the document view styles', () => {
     expect(cited).toMatch(
       /text-decoration-thickness: var\(\s?--genai-document-view-cited-underline-width,\s?var\(--ds-border-width-focus\)\s?\)/,
     );
+  });
+
+  it('mark the cited place on the page with a ring and a tint, so not by colour alone', () => {
+    const box = css.match(/\.uib-document-view-box \{([^}]*)\}/)?.[1] ?? '';
+    expect(box).toMatch(/outline: var\(--genai-document-view-box-border-width/);
+    expect(box).toMatch(/background: color-mix\(/);
   });
 
   it('keep «Utdrag i svaret» in reach while the document scrolls, and what is scrolled to clear of it', () => {

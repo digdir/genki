@@ -62,11 +62,12 @@ const declaredFor = (selector: string) =>
 
 const authorChosenRadius = '--genai-declarative-look-radius';
 
-// Designsystemet's sm, for what sits in a line of text or draws a value: the highlighter's marks and a chart's bars.
+// Designsystemet's sm, for what sits in a line of text or draws a value: marks and a chart's bars.
 const small = [
   '--genai-sources-mark-border-radius',
   '--genai-sources-cited-border-radius',
   '--genai-document-view-cited-border-radius',
+  '--genai-document-view-box-border-radius',
   '--genai-conversation-mark-border-radius',
   '--genai-figure-bar-border-radius',
 ].map((name) => `var(${name}, var(--ds-border-radius-sm))`);

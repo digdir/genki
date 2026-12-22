@@ -1,3 +1,5 @@
+import type { ExcerptRegion } from '@genai/contracts';
+
 /** An excerpt as the frontend contract sends it, and what a host knows beyond it. */
 export interface SourceExcerpt {
   chunkId: string;
@@ -10,6 +12,8 @@ export interface SourceExcerpt {
   pageEnd?: number | undefined;
   /** A «Les side N» link is drawn only when this opens that page, `#page=N`. */
   url?: string | undefined;
+  /** Where its text is on its PDF's pages; Dokumentvisning draws the cited part's box (ADR 0095). */
+  regions?: readonly ExcerptRegion[] | undefined;
   textUnavailable?: boolean | undefined;
   textLoading?: boolean | undefined;
 }
@@ -57,6 +61,6 @@ export interface SourceTarget {
   chunkId?: string | undefined;
   documentId?: string | undefined;
   index?: number | undefined;
-  /** The words the footnote rests on, marked in the excerpt it opens. */
-  quote?: TextQuote | undefined;
+  /** The words the footnote rests on, marked in its excerpt; null when only another one's has any. */
+  quote?: TextQuote | null | undefined;
 }

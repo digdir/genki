@@ -1,3 +1,4 @@
+import type { PlacedPart, PlacedParts } from '@genai/contracts';
 import type { Citation, CitationIndex, CitationQuotes, CitationValidation } from './citations.js';
 import type { QueryIntent } from './intent.js';
 import type { EvidencePlan, ReadSignal } from './read-signals.js';
@@ -115,7 +116,7 @@ export const maxAroundChars = 20_000;
 
 /** The body parts around a hit in reading order, with the labels of the units they cover. */
 export interface PartsAround {
-  parts: { seq: number; text: string; regions: { unit: number }[] }[];
+  parts: ({ seq: number } & PlacedPart)[];
   /**
    * `kind` is the unit's kind (ADR 0055): only a `page` unit, or one whose kind is not given, names a
    * page a citation can show. A section, a Word file's or a web page's, is cited by its heading.
@@ -313,6 +314,8 @@ export class Workspace {
   readonly reads: ReadEntry[] = [];
   readonly seen = new Set<string>();
   readonly chunks = new Map<string, Chunk>();
+  /** The parts a read around a hit stored as the hit's excerpt, by its chunk id (ADR 0095). */
+  readonly partsRead = new Map<string, PlacedParts>();
   queries: string[] = [];
   readCharsUsed = 0;
   contextDocs: Chunk[] = [];

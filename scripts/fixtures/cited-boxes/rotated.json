@@ -1,0 +1,132 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.10.0",
+  "name": "rotated",
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/groups/0"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [
+    {
+      "self_ref": "#/groups/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/0"
+        },
+        {
+          "$ref": "#/texts/1"
+        },
+        {
+          "$ref": "#/texts/2"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "form_area"
+    }
+  ],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/groups/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72.0,
+            "t": 481.616,
+            "r": 270.08400000000006,
+            "b": 470.516,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [0, 38]
+        }
+      ],
+      "orig": "Organisasjon og ledelse i direktoratet",
+      "text": "Organisasjon og ledelse i direktoratet"
+    },
+    {
+      "self_ref": "#/texts/1",
+      "parent": {
+        "$ref": "#/groups/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72.00000000000001,
+            "t": 421.616,
+            "r": 395.54400000000044,
+            "b": 396.51599999999996,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [0, 108]
+        }
+      ],
+      "orig": "Ved utgangen av 2023 hadde direktoratet 838 ansatte fordelt mellom kontorene i Oslo, Trondheim og Stavanger.",
+      "text": "Ved utgangen av 2023 hadde direktoratet 838 ansatte fordelt mellom kontorene i Oslo, Trondheim og Stavanger."
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/groups/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72.00000000000001,
+            "t": 321.616,
+            "r": 388.16400000000027,
+            "b": 296.516,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [0, 109]
+        }
+      ],
+      "orig": "Ledergruppen besto av sju avdelinger og en stab, som hver rapporterer til toppledelsen gjennom hele perioden.",
+      "text": "Ledergruppen besto av sju avdelinger og en stab, som hver rapporterer til toppledelsen gjennom hele perioden."
+    }
+  ],
+  "pictures": [],
+  "tables": [],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {
+    "1": {
+      "size": {
+        "width": 842.0,
+        "height": 595.0
+      },
+      "page_no": 1
+    }
+  }
+}

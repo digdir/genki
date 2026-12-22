@@ -7,7 +7,7 @@ This file is enough to start. [REVIEW.md](REVIEW.md) is what every pull request 
 ## Where things are
 
 - `apps/api`: the platform API. `apps/portal`, `apps/console`: its frontends. `apps/assistant`: the hosted assistant. `apps/worker`: durable jobs.
-- `packages/kernel` and `packages/port-*`: contracts only. `packages/providers-*`: the only place a vendor SDK is imported. `packages/composition`: wires them.
+- `packages/kernel` and `packages/port-*`: contracts only. `packages/providers-*`: the only place a vendor SDK is imported, but for the one browser file that draws PDFs with pdf.js (ADR 0095). `packages/composition`: wires them.
 - `packages/definitions`: the service definition schema. `packages/i18n` and each app's `src/i18n`: user-facing text, bokmål and English.
 - `docs/adr`: decisions. `docs/security`: what genki protects. `docs/architecture/modules`: the module atlas. `docs/components`: the component pages.
 
@@ -37,7 +37,7 @@ If you hand your changes to a maintainer who finishes and ships them, you can tu
 - **ADR index.** A record's status lives only in its `Status:` line. Change that line and run `npm run adr:index`; never edit the table in `docs/adr/README.md`. `npm run adr:check`, in verify and CI, fails while the table is not what the records give.
 - **Atlas.** A new module or cross-package import updates `docs/architecture/modules/*.yaml`; verify checks that the atlas builds (`npm run atlas:build -- --check`). The built `system-atlas.html` is git-ignored: `npm run atlas:build` writes it to open locally.
 - **Docs say only what the code does.** Change the doc or ADR in the same pull request, with an honest status.
-- **Dependencies earn their place** ([ADR 0076](docs/adr/0076-dependencies-earn-their-place.md)). Before adding a package, use Node 24 and the browser, or write the sliver you need as a small tested function. Keep libraries for parsing untrusted input, crypto, protocols and our core frameworks; vendor SDKs only in `packages/providers-*`. A pull request that adds one says why.
+- **Dependencies earn their place** ([ADR 0076](docs/adr/0076-dependencies-earn-their-place.md)). Before adding a package, use Node 24 and the browser, or write the sliver you need as a small tested function. Keep libraries for parsing untrusted input, crypto, protocols and our core frameworks; vendor SDKs only in `packages/providers-*` (but for the file ADR 0095 names). A pull request that adds one says why.
 - **English in code,** bokmål and English for users, through the i18n catalogues. No em-dashes in copy or docs (`npm run comments:check` fails on one a change adds to `docs/` or an i18n catalogue).
 
 ## Before you build

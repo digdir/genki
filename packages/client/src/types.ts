@@ -33,6 +33,16 @@ export interface Service {
   inputFields?: InputFieldInfo[];
 }
 
+/** Where a part of an excerpt is on a page of its PDF. */
+export interface ExcerptRegion {
+  page: number;
+  /** `[x0, y0, x1, y1]` as fractions of the page from its top left. */
+  box: [number, number, number, number];
+  /** The part's span of the excerpt's text, in code points, end exclusive. */
+  start: number;
+  end: number;
+}
+
 export interface Excerpt {
   chunkId: string;
   text: string;
@@ -43,6 +53,8 @@ export interface Excerpt {
   page?: number;
   pageEnd?: number;
   url?: string;
+  /** Its boxes on its PDF's pages, when the index knows them. */
+  regions?: ExcerptRegion[];
   markers?: string[];
 }
 

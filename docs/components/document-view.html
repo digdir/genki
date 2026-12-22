@@ -94,6 +94,18 @@
                 «Les avsnittet», as in <a href="sources.html">Sources</a>.
               </li>
               <li>
+                <strong>The cited place on its page, beta</strong>: when the excerpt knows its
+                places (<code>regions</code>, ADR 0095) and the file is its own, the PDF opens on
+                the cited page, drawn by genki with pdf.js, with a ring and a tint round the
+                paragraph that holds the footnote's words, scrolled to once. A footnote that names
+                no words marks every paragraph of the excerpt, page by page, unless the answer also
+                cites that excerpt with words under the same number. Over it stand «Side 5» and «Vis
+                hele PDF-en», which opens the browser's own viewer below at the same page; the same
+                button then says «Vis sitert sted». Where there is no place, not even for the cited
+                words alone, the page cannot be drawn, or the screen is a phone's, the view is the
+                next variant as it was.
+              </li>
+              <li>
                 <strong>The whole document, beta</strong>: a PDF the host fetches, in the browser's
                 own viewer in place of the excerpts, as tall as the view has room for, under the
                 same head, «Les dokumentet på Kudos» and «Spør om dette dokumentet». It opens at the
@@ -197,6 +209,9 @@
                 (<code>file</code>, on by default) is on. The file itself is drawn by
                 <code>PdfView</code> (<code>url</code>, <code>title</code>), a block of its own that
                 frames the PDF, or links to it on a small screen or where the browser has no viewer.
+                <code>CitedPages</code> draws the cited pages. The app that shows it serves pdf.js's
+                own files, with <code>pdfjsAssets()</code> from <code>scripts/vite-pdfjs.ts</code>
+                in its Vite config; without them the browser's viewer is shown.
                 <code>createGenkiApi</code>'s <code>documentFile</code> finds it through
                 <code>GET /api/datasets/{id}/documents/{doc}/file</code> (ADR 0066).
               </li>
@@ -332,12 +347,57 @@
                   <td>the document's corners</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-document-view-box-border-color</code></td>
+                  <td><code>--ds-color-accent-base-default</code></td>
+                  <td>the ring round the cited place on the page (beta)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-box-border-radius</code></td>
+                  <td><code>--ds-border-radius-sm</code></td>
+                  <td>the ring's corners (beta)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-box-border-width</code></td>
+                  <td><code>--ds-border-width-focus</code></td>
+                  <td>the ring's width (beta)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-box-offset</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>from the words to the ring (beta)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-box-scroll-margin</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>from the edge of a low window to the ring scrolled into it (beta)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-box-tint</code></td>
+                  <td><code>--ds-color-accent-base-default</code></td>
+                  <td>the tint in the ring, at 16 % (beta)</td>
+                </tr>
+                <tr>
                   <td><code>--genai-document-view-button-radius</code></td>
                   <td><code>--ds-border-radius-xl</code></td>
                   <td>
                     the corners of the back button («Tilbake til svaret» or «Tilbake til kildene»)
                     and «Spør»
                   </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-cited-head-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>between «Side 5» and «Vis hele PDF-en» (beta)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-cited-pages-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>between the line on what is marked and the pages (beta)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-cited-where-font-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>«Side 5» (beta)</td>
                 </tr>
                 <tr>
                   <td><code>--genai-document-view-empty-color</code></td>
@@ -555,6 +615,26 @@
                   <td>«side N»</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-document-view-pages-background</code></td>
+                  <td><code>--ds-color-neutral-surface-hover</code></td>
+                  <td>round the drawn pages (beta)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-pages-color</code></td>
+                  <td><code>--ds-color-neutral-text-default</code></td>
+                  <td>«Side 6» over a drawn page (beta)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-pages-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>between two drawn pages (beta)</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-document-view-pages-padding</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>round the drawn pages (beta)</td>
+                </tr>
+                <tr>
                   <td><code>--genai-document-view-passage-background</code></td>
                   <td><code>--ds-color-surface-default</code></td>
                   <td>each excerpt</td>
@@ -745,6 +825,10 @@
                 so a phone gets a link.
               </li>
               <li>
+                A box round every paragraph of an excerpt did not say which one the answer rests on.
+                Only the paragraph with the footnote's words is marked when the footnote names some.
+              </li>
+              <li>
                 A target that names only the document cites no excerpt, so none is marked: marking
                 the first would read as the answer citing it.
               </li>
@@ -773,9 +857,8 @@
                 field.
               </li>
               <li>
-                The PDF page itself, with the cited passage's box drawn on it, needs the parts'
-                boxes sent with each excerpt and a page genki draws (ADR 0055); the browser's own
-                viewer cannot draw over its page.
+                A PDF a person uploaded has no address an excerpt can name, so its cited place has
+                no box yet.
               </li>
               <li>
                 A source from an MCP, OpenAPI or A2A connection carries no address of its own, so it

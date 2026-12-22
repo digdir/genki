@@ -8,7 +8,8 @@ import {
   type ToolResult,
   type ToolSource,
 } from '@genai/port-tools';
-import { notices, run, steps } from './harness.test-utils.js';
+import { chunk, notices, run, steps, stubRetrieval } from './harness.test-utils.js';
+import type { FlowRetrieval } from './services.js';
 import { checkFlow } from './validate.js';
 import { builtinBlocks } from './builtins.js';
 
@@ -149,6 +150,40 @@ describe('the tool block', () => {
       },
       { chunkId: 'saker:7', title: 'Sak 7', url: 'https://saker.example/7', text: 'Sak sju.' },
     ]);
+  });
+
+  it('a cited excerpt of a step flow carries its boxes, and a flow whose engine has none answers as before', async () => {
+    const box: [number, number, number, number] = [0.1, 0.2, 0.9, 0.3];
+    const cited = chunk('c1', { page: 4, fileUrl: 'https://kudos.dfo.no/f1.pdf' });
+    const flow = steps('flyt', [
+      { id: 'sok', block: 'retrieve@1', input: { query: 'funn' }, params: { plan: false } },
+      { id: 'svar', block: 'answer@1', input: { text: 'Svar.', chunks: '{{sok.chunks}}' } },
+    ]);
+    const regionsWith = async (readParts?: FlowRetrieval['readParts']) => {
+      const stub = stubRetrieval([cited]);
+      const factory = () => ({
+        ...stub.factory(undefined, {}),
+        ...(readParts ? { readParts } : {}),
+      });
+      const { result } = await run({
+        flows: [flow],
+        entry: 'flyt@1',
+        retrieval: { ...stub, factory },
+      });
+      const part = (result as Part[]).find((p) => p.mime === 'application/vnd.genai.sources+json');
+      return (part?.body as { json: { sources: { regions?: unknown }[] } }).json.sources.map(
+        (s) => s.regions,
+      );
+    };
+
+    const text = 'Tekst for c1.';
+    const parts = [{ seq: 0, text, start: 7, regions: [{ unit: 4, box, start: 7, end: 20 }] }];
+    const units = [{ unit: 4, label: null, kind: 'page' }];
+    expect(await regionsWith(async () => ({ parts, units, cut: false }))).toEqual([
+      [{ page: 4, box, start: 0, end: 13 }],
+    ]);
+    expect(await regionsWith()).toEqual([undefined]);
+    expect(await regionsWith(async () => Promise.reject(new Error('down')))).toEqual([undefined]);
   });
 
   it('refuses a tool the service has not been granted', async () => {
