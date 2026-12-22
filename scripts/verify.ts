@@ -1,25 +1,42 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { availableParallelism, loadavg, tmpdir } from 'node:os';
+import { availableParallelism, constants, loadavg, tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseNameStatus, scopeOf, type Change, type Scope } from './ci-scope.ts';
 import { npmCommand, pinnedNode, repoRoot } from './setup.ts';
+import { firstVariable, ownTests } from './verify-first.ts';
+import {
+  contentHash,
+  type HashOf,
+  loadedDirVariable,
+  loadsOf,
+  type LoadRecord,
+  readRuns,
+  recordPath,
+  recordRun,
+  skipVariable,
+  testsToSkip,
+} from './verify-loaded.ts';
 
 export interface Step {
   name: string;
   command: string;
   args: string[];
   display: string;
+  /** A shorter command that reruns the step on its own, when the display is long or unquoted. */
+  rerun?: string;
 }
 
 // What `git rev-parse --local-env-vars` lists; git sets some of them for a hook.
@@ -177,7 +194,9 @@ export const fileReadingTests = (root: string): string[] =>
     .filter((path) => testRoots.test(path) && existsSync(join(root, path)))
     .filter((path) => readsFromDisk.test(readFileSync(join(root, path), 'utf8')));
 
-export const rerunsEverything = /(^|\/)(package\.json|(vitest|vite)\.config\.[cm]?[jt]s)$/;
+// The lockfile changes what node_modules holds, and vitest.config.ts loads the sequencer.
+export const rerunsEverything =
+  /(^|\/)(package\.json|package-lock\.json|(vitest|vite)\.config\.[cm]?[jt]s)$|^scripts\/verify-sequencer\.ts$/;
 
 const startsBicep = /\[\s*['"]bicep['"]/;
 const listsDirectories = /\b(readdirSync|readdir|globSync)\(/;
@@ -249,17 +268,111 @@ const importedNames = (source: string) =>
 const pathCall =
   '(?<![.\\w])(?:join|resolve|readFileSync|readFile|readdirSync|readdir|globSync|existsSync)';
 
-// A path built from an imported name (not the root) reads a place the source does not name.
-const readsImportedPath = (source: string) =>
+// The imported names (not the root) a path is built from: each reads a place the source does not name.
+const importedPathNames = (source: string) =>
   importedNames(source)
     .filter((name) => name !== 'repoRoot')
-    .some((name) => new RegExp(`${pathCall}\\([^;\\n]*?\\b${name}\\b`).test(source));
+    .filter((name) => new RegExp(`${pathCall}\\([^;\\n]*?\\b${name}\\b`).test(source));
 
-const placeBicep = (path: string, source: string): DiskTest => {
-  if (listsDirectories.test(source)) return { path };
+/** The module an import leads to from a file, `library` for an outside package, or `missing`. */
+export type Resolve = (from: string, specifier: string) => string | 'library' | 'missing';
+
+/** Follows imported path names to the module that defines them; without it such a test always runs. */
+export interface Imports {
+  resolve: Resolve;
+  read: (path: string) => string | undefined;
+}
+
+const escaped = (name: string) => name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+
+const importSpecifier = (source: string, name: string): string | undefined => {
+  for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
+    const names = (match[1] ?? '').split(',').map((part) =>
+      part
+        .trim()
+        .split(/\s+as\s+/)
+        .pop(),
+    );
+    if (names.includes(name)) return match[2];
+  }
+  return undefined;
+};
+
+// The module that defines an exported name, through `export { name } from` and `export * from`.
+const definingModule = (
+  path: string,
+  name: string,
+  imports: Imports,
+  depth = 0,
+): string | undefined => {
+  const source = imports.read(path);
+  if (source === undefined || depth > 5) return undefined;
+  const local = new RegExp(`export\\s+(?:const|let|function|class)\\s+${escaped(name)}\\b`);
+  if (local.test(source)) return path;
+  for (const match of source.matchAll(/export\s*(\*|\{[^}]*\})\s*from\s*['"]([^'"]+)['"]/g)) {
+    const list = match[1] ?? '';
+    const named =
+      list === '*' ||
+      list
+        .slice(1, -1)
+        .split(',')
+        .some(
+          (part) =>
+            part
+              .trim()
+              .split(/\s+as\s+/)
+              .pop() === name,
+        );
+    if (!named) continue;
+    const next = imports.resolve(path, match[2] ?? '');
+    if (next === 'library' || next === 'missing') continue;
+    const found = definingModule(next, name, imports, depth + 1);
+    if (found) return found;
+  }
+  return undefined;
+};
+
+// Every directory listing names the directory it lists, as `readdirSync(join(root, 'infra/env'))`.
+const listsOnlyNamedDirectories = (source: string) =>
+  [...source.matchAll(new RegExp(`${listsDirectories.source}([^;\\n]*)`, 'g'))].every((match) =>
+    new RegExp(namedDirectory.source).test(match[2] ?? ''),
+  );
+
+const placeBicep = (path: string, source: string, rootFiles: string[]): DiskTest => {
+  if (listsDirectories.test(source) && !listsOnlyNamedDirectories(source)) return { path };
   const named = [...source.matchAll(namedDirectory)].map((match) => match[1] ?? '');
+  const files = new Set(rootFiles);
+  const namedFiles = [...source.matchAll(quoted)]
+    .map((match) => match[2] ?? '')
+    .filter((literal) => files.has(literal));
   const own = path.split('/')[0] ?? '';
-  return { path, reads: [...new Set(['infra', '.github', own, ...named])].sort() };
+  return { path, reads: [...new Set(['infra', '.github', own, ...named, ...namedFiles])].sort() };
+};
+
+// A path imported from another module reads what that module names; a library names no place here.
+const importedReads = (
+  path: string,
+  source: string,
+  topLevel: string[],
+  rootFiles: string[],
+  imports: Imports | undefined,
+  depth: number,
+): string[] | undefined => {
+  const reads: string[] = [];
+  for (const name of importedPathNames(source)) {
+    const specifier = importSpecifier(source, name);
+    if (!imports || !specifier) return undefined;
+    const module = imports.resolve(path, specifier);
+    if (module === 'library') continue;
+    if (module === 'missing' || depth > 2) return undefined;
+    const defining = definingModule(module, name, imports);
+    const definition = defining === undefined ? undefined : imports.read(defining);
+    if (defining === undefined || definition === undefined) return undefined;
+    const placed = placeTest(defining, definition, topLevel, rootFiles, imports, depth + 1);
+    if (!placed.reads) return undefined;
+    reads.push(...placed.reads);
+  }
+  return reads;
 };
 
 // A test reads its own app, package or example (or its top-level directory) and the folders it names.
@@ -268,9 +381,12 @@ export const placeTest = (
   source: string,
   topLevel: string[],
   rootFiles: string[] = [],
+  imports?: Imports,
+  depth = 0,
 ): DiskTest => {
-  if (startsBicep.test(source)) return placeBicep(path, source);
-  if (readsImportedPath(source)) return { path };
+  if (startsBicep.test(source)) return placeBicep(path, source, rootFiles);
+  const imported = importedReads(path, source, topLevel, rootFiles, imports, depth);
+  if (!imported) return { path };
   const top = new Set(topLevel);
   const files = new Set(rootFiles);
   const named = [...source.matchAll(quoted)].map((match) =>
@@ -279,7 +395,55 @@ export const placeTest = (
   if (named.includes(unplaced)) return { path };
   const own = folderOf(path.split('/'), new Set([...top, path.split('/')[0] ?? '']));
   const reads = named.filter((folder): folder is string => typeof folder === 'string');
-  return { path, reads: [...new Set([own ?? '', ...reads])].filter(Boolean).sort() };
+  return { path, reads: [...new Set([own ?? '', ...reads, ...imported])].filter(Boolean).sort() };
+};
+
+const sourceExtensions = ['', '.ts', '.tsx', '/index.ts', '/index.tsx'];
+
+// The repository's own modules: relative paths and the workspace packages, through their `source` export.
+export const repoImports = (root: string): Imports => {
+  const packages = new Map<string, { dir: string; exports: Record<string, unknown> }>();
+  for (const manifest of git(root, [
+    'ls-files',
+    '--',
+    'packages/*/package.json',
+    'apps/*/package.json',
+  ]).split('\n')) {
+    if (!manifest) continue;
+    const parsed = JSON.parse(readFileSync(join(root, manifest), 'utf8')) as {
+      name?: string;
+      exports?: Record<string, unknown>;
+    };
+    if (parsed.name)
+      packages.set(parsed.name, { dir: posix.dirname(manifest), exports: parsed.exports ?? {} });
+  }
+  const existing = (path: string) => {
+    const bare = path.replace(/\.js$/, '');
+    for (const candidate of [path, ...sourceExtensions.map((ext) => `${bare}${ext}`)])
+      if (existsSync(join(root, candidate)) && statSync(join(root, candidate)).isFile())
+        return candidate;
+    return undefined;
+  };
+  const resolveImport: Resolve = (from, specifier) => {
+    if (specifier.startsWith('.'))
+      return existing(posix.normalize(posix.join(posix.dirname(from), specifier))) ?? 'missing';
+    const name = specifier
+      .split('/')
+      .slice(0, specifier.startsWith('@') ? 2 : 1)
+      .join('/');
+    const found = packages.get(name);
+    if (!found) return 'library';
+    const entry = found.exports[`.${specifier.slice(name.length)}`];
+    const source =
+      typeof entry === 'object' && entry !== null && 'source' in entry ? entry.source : undefined;
+    if (typeof source !== 'string') return 'missing';
+    return existing(posix.join(found.dir, source)) ?? 'missing';
+  };
+  return {
+    resolve: resolveImport,
+    read: (path) =>
+      existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : undefined,
+  };
 };
 
 const topLevelDirectories = (root: string) =>
@@ -295,13 +459,14 @@ const topLevelFiles = (root: string) => {
 export const diskTests = (root: string): DiskTest[] => {
   const topLevel = topLevelDirectories(root);
   const rootFiles = topLevelFiles(root);
+  const imports = repoImports(root);
   return git(root, ['ls-files', '-z', '--', '*.test.ts', '*.test.tsx'])
     .split('\0')
     .filter((path) => testRoots.test(path) && existsSync(join(root, path)))
     .flatMap((path) => {
       const source = readFileSync(join(root, path), 'utf8');
       return readsFromDisk.test(source) || startsBicep.test(source)
-        ? [placeTest(path, source, topLevel, rootFiles)]
+        ? [placeTest(path, source, topLevel, rootFiles, imports)]
         : [];
     });
 };
@@ -319,6 +484,54 @@ export const diskTestsToRun = (tests: DiskTest[], changed: string[], all: boolea
         changed.some((path) => reads.some((dir) => path === dir || path.startsWith(`${dir}/`))),
     )
     .map(({ path }) => path);
+
+// A new file can match a test's import.meta.glob though no file it loaded changed.
+export const testsLeftOut = (
+  record: LoadRecord | undefined,
+  plan: { changedPaths: string[]; addedPaths: string[]; fileReadingTests: string[]; all: boolean },
+  hashOf: HashOf,
+  globs: (path: string) => boolean,
+): string[] => {
+  if (!record || plan.all || runsEveryDiskTest(plan.changedPaths)) return [];
+  const globbing = plan.addedPaths.length
+    ? Object.keys(record.tests).filter((test) => loadsOf(record, test).some(globs))
+    : [];
+  return testsToSkip(
+    record,
+    { changed: plan.changedPaths, keep: [...plan.fileReadingTests, ...globbing] },
+    hashOf,
+  );
+};
+
+const globsFiles = (root: string) => (path: string) => {
+  try {
+    return readFileSync(join(root, path), 'utf8').includes('import.meta.glob');
+  } catch {
+    return false;
+  }
+};
+
+const readRecord = (path: string): LoadRecord | undefined => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as LoadRecord;
+  } catch {
+    return undefined;
+  }
+};
+
+const writeRecord = (path: string, record: LoadRecord) => {
+  mkdirSync(join(path, '..'), { recursive: true });
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(record));
+  renameSync(temporary, path);
+};
+
+const memo = (hashOf: HashOf): HashOf => {
+  const known = new Map<string, string>();
+  return (path) => known.get(path) ?? known.set(path, hashOf(path)).get(path) ?? '';
+};
+
+const withRerun = (rerun: string, step: Step): Step => ({ ...step, rerun });
 
 const npmStep = (name: string, args: string[]): Step => {
   const npm = npmCommand(args);
@@ -343,7 +556,31 @@ export interface Plan {
   changedPaths?: string[];
   fileReadingTests: string[];
   maxWorkers: number;
+  /** With `--all`: every check over the whole repository. */
+  all?: boolean;
 }
+
+// A change to these can reformat files the change does not hold.
+const formatsEverything =
+  /(^|\/)(package\.json|package-lock\.json|\.prettierrc[^/]*|\.prettierignore|\.editorconfig)$/;
+const formatFileLimit = 100;
+
+// CI checks every file, so main is formatted; a change can only break the format of the files it holds.
+export const formatStep = (changedFiles: string[], all = false): Step => {
+  const whole = ['run', 'format:check', '--', '--cache', '--cache-strategy', 'content'];
+  const everything =
+    all ||
+    changedFiles.length === 0 ||
+    changedFiles.length > formatFileLimit ||
+    changedFiles.some((path) => formatsEverything.test(path));
+  if (everything) return npmStep('format', whole);
+  const own = ['--check', '--cache', '--cache-strategy', 'content', '--ignore-unknown'];
+  // Straight to prettier: the format:check script names `.`, which would check every file as well.
+  return withRerun(
+    `npx prettier ${[...own, ...changedFiles].join(' ')}`,
+    npmStep('format', ['exec', '--', 'prettier', ...own, ...changedFiles]),
+  );
+};
 
 export const touchesAdrs = (paths: string[]) =>
   paths.some(
@@ -355,9 +592,9 @@ export const touchesAdrs = (paths: string[]) =>
       /\.test\.tsx?$/.test(path),
   );
 
-// Fewer workers under load, so overlapping verify runs time out less.
+// Fewer workers under load, so overlapping verify runs time out less; a quarter of the cores at least.
 export const vitestWorkers = (load: number, cores: number) =>
-  Math.max(1, Math.min(cores - 1, Math.floor(cores - load)));
+  Math.max(1, Math.min(cores - 1, Math.max(Math.ceil(cores / 4), Math.floor(cores - load))));
 
 // Windows always reports a load average of 0, so take three quarters of the cores as busy there.
 export const testLoad = (platform: NodeJS.Platform, cores: number, measured: number) =>
@@ -411,25 +648,33 @@ const ignoring = (patterns: string[]) =>
   patterns.flatMap((pattern) => ['--ignore-pattern', pattern]);
 
 export const lintSteps = (): Step[] => [
-  npmStep('lint', [
-    'exec',
-    '--',
-    'eslint',
-    '--cache',
-    '--cache-strategy',
-    'content',
-    '--cache-location',
-    'node_modules/.cache/eslint/',
-    ...ignoring(cachedLintIgnores),
-    '.',
-  ]),
-  npmStep('lint type-aware', [
-    'exec',
-    '--',
-    'eslint',
-    ...ignoring(typeAwareLint.ignores),
-    ...typeAwareLint.files,
-  ]),
+  withRerun(
+    'npm run lint',
+    npmStep('lint', [
+      'exec',
+      '--',
+      'eslint',
+      '--cache',
+      '--cache-strategy',
+      'content',
+      '--cache-location',
+      'node_modules/.cache/eslint/',
+      ...ignoring(cachedLintIgnores),
+      '.',
+    ]),
+  ),
+  withRerun(
+    ['npx eslint', ...ignoring(typeAwareLint.ignores), ...typeAwareLint.files]
+      .map((arg) => (arg.includes('*') ? `'${arg}'` : arg))
+      .join(' '),
+    npmStep('lint type-aware', [
+      'exec',
+      '--',
+      'eslint',
+      ...ignoring(typeAwareLint.ignores),
+      ...typeAwareLint.files,
+    ]),
+  ),
 ];
 
 export const verifySteps = ({
@@ -441,7 +686,7 @@ export const verifySteps = ({
   ...rest
 }: Plan): Step[] => {
   const steps: Step[] = [
-    npmStep('format', ['run', 'format:check', '--', '--cache', '--cache-strategy', 'content']),
+    formatStep(changedFiles, rest.all),
     npmStep('api changes', ['run', 'api:changes:check']),
     npmStep('component changes', ['run', 'components:changes:check']),
     npmStep('comments', ['run', 'comments:check', '--', base]),
@@ -465,6 +710,7 @@ export const verifySteps = ({
         'related',
         '--run',
         '--passWithNoTests',
+        '--bail=1',
         `--maxWorkers=${rest.maxWorkers}`,
         '--reporter=default',
         `--reporter=${testReporter}`,
@@ -478,8 +724,10 @@ export const verifySteps = ({
 };
 
 export interface TestReport {
-  files: { file: string; errors: string[] }[];
+  files: { file: string; errors: string[]; tests?: { name: string; error: string }[] }[];
   unhandled: string[];
+  /** Test files that skipped a test: what they load is only part of what they can load. */
+  skipped?: string[];
 }
 
 const timedOut = /^(Test|Hook) timed out in \d+ms/;
@@ -533,9 +781,24 @@ const readReport = (path: string): TestReport | undefined => {
 
 export type Spawn = (step: Step, env?: NodeJS.ProcessEnv) => boolean;
 
+const withoutBail = (step: Step): Step => ({
+  ...step,
+  args: step.args.filter((arg) => arg !== '--bail=1'),
+  display: step.display.replace(' --bail=1', ''),
+});
+
+// The run bails at the first failed test; when that was only a timeout, the files it skipped still need a run.
 export const runTests = (report: string, step: Step, spawn: Spawn): Settled => {
-  rmSync(report, { force: true });
-  if (spawn(step, { ...process.env, GENKI_VERIFY_REPORT: report })) return { passedOnRerun: [] };
+  const once = (run: Step) => {
+    rmSync(report, { force: true });
+    return spawn(run, { ...process.env, GENKI_VERIFY_REPORT: report });
+  };
+  if (once(step)) return { passedOnRerun: [] };
+  const first = readReport(report);
+  const verdict = timedOutFiles(first);
+  if ('fail' in verdict || !step.args.includes('--bail=1'))
+    return settleTests(first, (file) => spawn(rerunStep(file)));
+  if (once(withoutBail(step))) return { passedOnRerun: verdict.rerun };
   return settleTests(readReport(report), (file) => spawn(rerunStep(file)));
 };
 
@@ -595,18 +858,203 @@ const fail = (message: string): never => {
   process.exit(1);
 };
 
-const rerunHint = (step: Step) =>
-  step.display.length > 200
-    ? `Rerun the command printed after "> ${step.name}:" above.`
-    : `Rerun it with: ${step.display}`;
-
 const spawnStep = (root: string, step: Step, env = process.env) => {
   console.log(`\n> ${step.name}: ${step.display}`);
   return spawnSync(step.command, step.args, { cwd: root, stdio: 'inherit', env }).status === 0;
 };
 
-const run = (root: string, step: Step) => {
-  if (!spawnStep(root, step)) fail(`${step.name}. ${rerunHint(step)}`);
+/** The static steps run side by side, the type check first as the slowest; the tests only after them. */
+export const phases = (steps: Step[], secrets?: Step) => {
+  const sideBySide = steps.filter((step) => step.name !== 'tests');
+  const typecheck = sideBySide.filter((step) => step.name === 'typecheck');
+  return {
+    sideBySide: [
+      ...typecheck,
+      ...sideBySide.filter((step) => step.name !== 'typecheck'),
+      ...(secrets ? [secrets] : []),
+    ],
+    tests: steps.find((step) => step.name === 'tests'),
+  };
+};
+
+// Most static steps are one short node process each: one per core but one, at least half the cores under load.
+export const staticBudget = (load: number, cores: number) =>
+  Math.max(Math.ceil(cores / 2), vitestWorkers(load, cores));
+
+export type StartStep = (step: Step) => {
+  done: Promise<{ ok: boolean; output: string }>;
+  stop: () => void;
+};
+
+export interface StepResult {
+  step: Step;
+  ok: boolean;
+  seconds: number;
+  output: string;
+}
+
+export interface SideBySide {
+  results: StepResult[];
+  failed?: StepResult;
+  /** The steps stopped or never started because another one failed. */
+  stopped: Step[];
+}
+
+// Runs at most `budget` steps at once, in order; the first failure stops the rest.
+export const runSideBySide = (
+  steps: Step[],
+  budget: number,
+  start: StartStep,
+  onDone: (result: StepResult) => void = () => {},
+  now: () => number = () => performance.now(),
+): Promise<SideBySide> =>
+  new Promise((resolve) => {
+    const queue = [...steps];
+    const running = new Map<Step, () => void>();
+    const results: StepResult[] = [];
+    let failed: StepResult | undefined;
+    const next = () => {
+      while (!failed && running.size < budget && queue.length) {
+        const step = queue.shift() as Step;
+        const began = now();
+        const started = start(step);
+        running.set(step, started.stop);
+        void started.done.then(({ ok, output }) => {
+          if (!running.delete(step) || failed) return;
+          const result = { step, ok, seconds: (now() - began) / 1000, output };
+          results.push(result);
+          onDone(result);
+          if (!ok) {
+            failed = result;
+            const stopped = [...running.keys(), ...queue];
+            for (const stop of running.values()) stop();
+            running.clear();
+            resolve({ results, failed, stopped });
+            return;
+          }
+          next();
+          if (!running.size && !queue.length) resolve({ results, stopped: [] });
+        });
+      }
+    };
+    if (!steps.length) resolve({ results, stopped: [] });
+    next();
+  });
+
+const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+const errorLine = /error|\[warn\]|✖|✗|\bfail|leaks found|^(File|Finding):/i;
+const shownLines = 5;
+
+export const rerunCommand = (step: Step, report?: TestReport) => {
+  if (step.name === 'tests' && report?.files.length)
+    return `npx vitest run ${report.files.map(({ file }) => file).join(' ')}`;
+  const command = step.rerun ?? step.display;
+  return command.length > 200 ? `the command printed after "> ${step.name}:" above` : command;
+};
+
+const firstOf = (message: string) => (message.split('\n')[0] ?? '').trim();
+
+// What failed: each failed test with its first assertion line, or the step's error lines.
+const failedLines = (output: string, report?: TestReport): string[] => {
+  if (report)
+    return [
+      ...report.files.flatMap(({ file, errors, tests }) =>
+        tests?.length
+          ? tests.map(({ name, error }) => `${file} > ${name}: ${firstOf(error)}`)
+          : [`${file}: ${firstOf(errors[0] ?? 'failed without an error')}`],
+      ),
+      ...report.unhandled.map((error) => `unhandled: ${firstOf(error)}`),
+    ];
+  const lines: string[] = [];
+  let heading = '';
+  for (const raw of output.replace(ansi, '').split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    // eslint names the file once, on an unindented line above its indented errors.
+    if (!/^\s/.test(raw) && !errorLine.test(line)) heading = line;
+    if (!errorLine.test(line) || line.startsWith('>')) continue;
+    if (/^\s/.test(raw) && heading && !lines.includes(heading)) lines.push(heading);
+    lines.push(line);
+  }
+  return lines;
+};
+
+export const failureSummary = ({
+  step,
+  seconds,
+  output = '',
+  report,
+}: {
+  step: Step;
+  seconds: number;
+  output?: string;
+  report?: TestReport;
+}) => {
+  const lines = failedLines(output, report);
+  const more = lines.length - shownLines;
+  return [
+    `verify failed at ${step.name} after ${seconds.toFixed(1)} s`,
+    ...lines.slice(0, shownLines).map((line) => `  ${line}`),
+    ...(more > 0 ? [`  (${more} more above)`] : []),
+    `Rerun only this step: ${rerunCommand(step, report)}`,
+  ].join('\n');
+};
+
+/** The stop of every step still running, so a signal to verify stops them too. */
+export const running = new Set<() => void>();
+
+// Each step's output is held and printed whole when it ends, so steps side by side do not interleave.
+
+export const startStep =
+  (root: string): StartStep =>
+  (step) => {
+    const child = spawn(step.command, step.args, {
+      cwd: root,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+      env: process.stdout.isTTY ? { ...process.env, FORCE_COLOR: '1' } : process.env,
+    });
+    const chunks: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk));
+    const done = new Promise<{ ok: boolean; output: string }>((resolve) => {
+      child.on('error', (error) =>
+        resolve({ ok: false, output: `${Buffer.concat(chunks).toString()}${error.message}` }),
+      );
+      child.on('close', (code) =>
+        resolve({ ok: code === 0, output: Buffer.concat(chunks).toString() }),
+      );
+    });
+    // The whole process group, since npm starts the real command as a child of its own.
+    const stop = () => {
+      if (child.exitCode !== null || child.pid === undefined) return;
+      if (process.platform === 'win32')
+        spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+      else
+        try {
+          process.kill(-child.pid, 'SIGTERM');
+        } catch {
+          child.kill('SIGTERM');
+        }
+    };
+    running.add(stop);
+    void done.then(() => running.delete(stop));
+    return { done, stop };
+  };
+
+// Steps run in their own process group, so Ctrl-C reaches verify alone; it stops them before it exits.
+export const stopOnSignals = () => {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+    process.on(signal, () => {
+      for (const stop of running) stop();
+      process.exit(128 + (constants.signals[signal] ?? 0));
+    });
+};
+
+const printResult = ({ step, ok, seconds, output }: StepResult) => {
+  console.log(`\n> ${step.name}: ${step.display}`);
+  if (output.trim()) process.stdout.write(output.endsWith('\n') ? output : `${output}\n`);
+  console.log(`${ok ? 'passed' : 'FAILED'}: ${step.name} in ${seconds.toFixed(1)} s`);
 };
 
 export interface Options {
@@ -627,7 +1075,14 @@ export const parseOptions = (argv: string[]): Options => {
 
 const everything: Scope = { static: true, tests: 'all', size: true, image: true };
 
-const main = () => {
+const failWith = (summary: string): never => {
+  console.error(`\n${summary}`);
+  process.exit(1);
+};
+
+const main = async () => {
+  const began = performance.now();
+  const elapsed = () => (performance.now() - began) / 1000;
   const root = repoRoot;
   const { staticOnly, all, ...options } = parseOptions(process.argv.slice(2));
   const base =
@@ -671,30 +1126,84 @@ const main = () => {
     changedPaths,
     fileReadingTests: diskTestsRun,
     maxWorkers: vitestWorkers(0, cores),
+    all,
   };
+  let secrets: Step | undefined;
+  if (!staticOnly && hasCommand('gitleaks')) secrets = gitleaksStep(`${base}..HEAD`);
+  else if (!staticOnly) console.warn(`\n${gitleaksMissing}`);
+  const { sideBySide, tests } = phases(verifySteps(plan), secrets);
+  const loadName = process.platform === 'win32' ? 'assumed load' : 'load';
+  // Read before verify adds its own: the 1-minute average after the static steps still counts them.
+  const load = testLoad(process.platform, cores, loadavg()[0] ?? 0);
+  const budget = staticBudget(load, cores);
+  console.log(
+    `\n${sideBySide.length} static step(s), at most ${budget} at once (${loadName} ${load.toFixed(1)} on ${cores} cores); the first failure stops the rest.`,
+  );
+  stopOnSignals();
+  const outcome = await runSideBySide(sideBySide, budget, startStep(root), printResult);
+  if (outcome.failed) {
+    if (outcome.stopped.length)
+      console.log(
+        `\nStopped after the first failure: ${outcome.stopped.map((s) => s.name).join(', ')}`,
+      );
+    failWith(
+      failureSummary({
+        step: outcome.failed.step,
+        seconds: elapsed(),
+        output: outcome.failed.output,
+      }),
+    );
+  }
+  console.log(`\nstatic steps passed at ${elapsed().toFixed(1)} s`);
+
   const passedOnRerun: string[] = [];
-  for (const planned of verifySteps(plan)) {
-    if (planned.name !== 'tests') {
-      run(root, planned);
-      continue;
-    }
-    // The load right before the tests, after the static steps, is what they run under.
-    const load = testLoad(process.platform, cores, loadavg()[0] ?? 0);
-    const loadName = process.platform === 'win32' ? 'assumed load' : 'load';
+  if (tests) {
     const workers = testWorkers(process.env[workersVariable], load, cores, loadName);
     const step =
-      verifySteps({ ...plan, maxWorkers: workers.count }).find((s) => s.name === 'tests') ??
-      planned;
+      verifySteps({ ...plan, maxWorkers: workers.count }).find((s) => s.name === 'tests') ?? tests;
     console.log(`\n${[workers.note, workers.line].filter(Boolean).join('\n')}`);
-    const settled = runTests(reportPath(root), step, (s, env) => spawnStep(root, s, env));
-    if ('fail' in settled) fail(`tests. ${settled.fail}. ${rerunHint(step)}`);
-    else passedOnRerun.push(...settled.passedOnRerun);
+    const report = reportPath(root);
+    process.env[firstVariable] = ownTests(changedFiles)
+      .filter((path) => existsSync(join(root, path)))
+      .join('\n');
+    const record = recordPath(root);
+    const hashOf = memo(contentHash(root));
+    const before = readRecord(record);
+    const addedPaths = changes
+      .filter(({ status }) => status === 'A' || status === 'R' || status === 'C')
+      .map(({ path }) => path);
+    const leftOut = testsLeftOut(
+      before,
+      { ...plan, changedPaths, addedPaths, all: Boolean(all) },
+      hashOf,
+      globsFiles(root),
+    );
+    const runDir = mkdtempSync(join(tmpdir(), 'genki-verify-loaded-'));
+    writeFileSync(join(runDir, 'skip.txt'), leftOut.join('\n'));
+    process.env[skipVariable] = join(runDir, 'skip.txt');
+    process.env[loadedDirVariable] = runDir;
+    if (leftOut.length)
+      console.log(
+        `\n${leftOut.length} test file(s) left out: when they last passed, they loaded none of the changed files (CI runs them; delete node_modules/.cache/genki-verify to run them).`,
+      );
+    const settled = runTests(report, step, (s, env) => spawnStep(root, s, env));
+    // A run that bailed may have stopped a file part way, so only a passed run renews the record.
+    if ('fail' in settled) {
+      const failed = (readReport(report)?.files ?? []).map(({ file }) => file);
+      writeRecord(record, recordRun(before, [], new Set(failed), hashOf));
+    } else {
+      const partial = new Set(readReport(report)?.skipped ?? []);
+      writeRecord(record, recordRun(before, readRuns(runDir, root), partial, hashOf));
+    }
+    rmSync(runDir, { recursive: true, force: true });
+    if ('fail' in settled) {
+      console.error(`\ntests: ${settled.fail}`);
+      failWith(failureSummary({ step, seconds: elapsed(), report: readReport(report) }));
+    } else passedOnRerun.push(...settled.passedOnRerun);
+    console.log(`\ntests passed at ${elapsed().toFixed(1)} s`);
   }
 
   if (staticOnly) return;
-
-  if (hasCommand('gitleaks')) run(root, gitleaksStep(`${base}..HEAD`));
-  else console.warn(`\n${gitleaksMissing}`);
 
   const untracked = untrackedFiles(root);
   if (untracked.length)
@@ -706,7 +1215,7 @@ const main = () => {
   writeStamp(root, tree, stampBase(options, base));
   const note = rerunNote(passedOnRerun);
   if (note) console.log(`\n${note}`);
-  console.log(`\nverify green ${tree}`);
+  console.log(`\nverify green ${tree} in ${elapsed().toFixed(1)} s`);
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

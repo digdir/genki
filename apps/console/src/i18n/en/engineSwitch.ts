@@ -24,6 +24,7 @@ export const engineSwitch = {
   stateRolledBack: 'Rolled back',
   stateCancelled: 'Cancelled',
   progress: '{percent} % ({documents} documents)',
+  progressAlready: '{percent} % ({documents} of {total} documents, {already} were already in)',
   generation: 'Generation {generation}',
   failedDocuments: {
     one: '{count} document could not be read in',

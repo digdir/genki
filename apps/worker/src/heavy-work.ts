@@ -645,7 +645,9 @@ export const nothingSearchableMessage =
  * a run, and neither is one that had nothing to index.
  */
 const nothingSearchable = async (deps: HeavyDeps, run: IngestionExecution, generation: string) => {
-  const indexed = (run.report?.new ?? 0) + (run.report?.changed ?? 0) + (run.report?.skipped ?? 0);
+  const report = run.report;
+  const indexed =
+    (report?.new ?? 0) + (report?.changed ?? 0) + (report?.pending ?? 0) + (report?.skipped ?? 0);
   return (
     indexed > 0 && (run.report?.stored ?? 0) === 0 && (await deps.server.chunks(generation)) === 0
   );

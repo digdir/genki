@@ -60,6 +60,7 @@ const plan = (docs: ListedDocument[]): RunPlan => ({
   writes: docs.map((l) => ({ kind: 'new' as const, listed: l, metadataHash: `m-${l.id}` })),
   process: docs.map((l) => l.id),
   counts: { new: docs.length, changed: 0, deleted: 0, unchanged: 0 },
+  sent: docs.length,
 });
 
 /** The document as the pipeline wrote it before org numbers were stored. */

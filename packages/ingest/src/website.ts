@@ -148,23 +148,33 @@ const validatedFetchTarget = async (url: string, policy: FetchPolicy, resolve: H
   try {
     parsed = new URL(url);
   } catch {
-    throw new Error(`Invalid website fetch URL: ${url}`);
+    throw new WebsiteFetchFailed(`Invalid website fetch URL: ${url}`, 'invalid_url');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
-    throw new Error(`Website fetch URL must use HTTP or HTTPS: ${url}`);
+    throw new WebsiteFetchFailed(`Website fetch URL must use HTTP or HTTPS: ${url}`, 'not_http');
   const host = parsed.hostname
     .toLowerCase()
     .replace(/\.$/, '')
     .replace(/^\[|\]$/g, '');
   if (!host || parsed.username || parsed.password)
-    throw new Error(`Website fetch URL has an invalid authority: ${url}`);
+    throw new WebsiteFetchFailed(
+      `Website fetch URL has an invalid authority: ${url}`,
+      'invalid_authority',
+    );
   if (policy.allowedHosts.size > 0 && !policy.allowedHosts.has(host))
-    throw new Error(`Website fetch host is not allowed: ${host}`);
+    throw new WebsiteFetchFailed(`Website fetch host is not allowed: ${host}`, 'host_not_allowed');
   const addresses = isIP(host) ? [host] : await resolve(host);
   if (addresses.length === 0)
-    throw new Error(`Website fetch host resolved to no addresses: ${host}`);
+    throw new WebsiteFetchFailed(
+      `Website fetch host resolved to no addresses: ${host}`,
+      'no_addresses',
+    );
   const blocked = addresses.find(blockedAddress);
-  if (blocked) throw new Error(`Website fetch resolved to a private or reserved address: ${host}`);
+  if (blocked)
+    throw new WebsiteFetchFailed(
+      `Website fetch resolved to a private or reserved address: ${host}`,
+      'private_address',
+    );
   return { parsed, addresses: [...addresses] };
 };
 
@@ -177,6 +187,10 @@ const mitigationOf = (value: string | null) =>
 
 export class HttpStatusError extends Error {
   override readonly name = 'HttpStatusError';
+  /** `http_<status>`, which a failed knowledge job stores in place of the message (issue 552). */
+  readonly code: string;
+  /** The host that answered, never the URL's path; set when the URL is known. */
+  readonly host?: string;
   constructor(
     readonly status: number,
     message: string,
@@ -184,6 +198,35 @@ export class HttpStatusError extends Error {
     readonly retryAfter?: string,
     /** A 403's `cf-mitigated` header, such as `challenge`: whether Cloudflare refused it. */
     readonly mitigated?: string,
+    url?: string,
+  ) {
+    super(message);
+    this.code = `http_${status}`;
+    const host = url && URL.canParse(url) ? new URL(url).host : undefined;
+    if (host) this.host = host;
+  }
+}
+
+/** Why a website fetch or sitemap was refused, as a code a failed job stores (issue 552). */
+export type WebsiteFetchCode =
+  | 'invalid_url'
+  | 'not_http'
+  | 'invalid_authority'
+  | 'host_not_allowed'
+  | 'no_addresses'
+  | 'private_address'
+  | 'too_many_redirects'
+  | 'redirect_without_location'
+  | 'sitemap_too_deep'
+  | 'too_many_sitemaps'
+  | 'too_many_entries';
+
+/** A website fetch genki refused or gave up on, with a code; its message keeps the URL. */
+export class WebsiteFetchFailed extends Error {
+  override readonly name = 'WebsiteFetchFailed';
+  constructor(
+    message: string,
+    readonly code: WebsiteFetchCode,
   ) {
     super(message);
   }
@@ -309,9 +352,16 @@ export const guardedFetchStream = async (
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         await response.body?.cancel();
         if (redirects >= policy.maxRedirects)
-          throw new Error(`Too many redirects while fetching ${url}`);
+          throw new WebsiteFetchFailed(
+            `Too many redirects while fetching ${url}`,
+            'too_many_redirects',
+          );
         const location = response.headers.get('location');
-        if (!location) throw new Error(`Redirect without a location from ${current}`);
+        if (!location)
+          throw new WebsiteFetchFailed(
+            `Redirect without a location from ${current}`,
+            'redirect_without_location',
+          );
         current = new URL(location, current).toString();
         continue;
       }
@@ -324,6 +374,7 @@ export const guardedFetchStream = async (
           `Website answered HTTP ${response.status} for ${current}`,
           response.headers.get('retry-after') ?? undefined,
           mitigated,
+          current,
         );
         if (!options.pace) throw refusal;
         if (refusal.status === 429 || refusal.status === 503) {
@@ -479,10 +530,16 @@ export const crawlSitemap = async (
   const out: SitemapEntry[] = [];
   const walk = async (current: string, depth: number): Promise<void> => {
     if (depth > policy.maxSitemapDepth)
-      throw new Error(`Sitemap nesting exceeds depth limit at ${current}`);
+      throw new WebsiteFetchFailed(
+        `Sitemap nesting exceeds depth limit at ${current}`,
+        'sitemap_too_deep',
+      );
     if (visited.has(current)) return;
     if (visited.size >= policy.maxSitemaps)
-      throw new Error(`Sitemap has more than ${policy.maxSitemaps} sitemaps`);
+      throw new WebsiteFetchFailed(
+        `Sitemap has more than ${policy.maxSitemaps} sitemaps`,
+        'too_many_sitemaps',
+      );
     visited.add(current);
     const xml = await guardedFetchText(current, policy, policy.maxSitemapBytes, options).catch(
       (error: unknown) => {
@@ -507,7 +564,10 @@ export const crawlSitemap = async (
       if (!entry.loc.endsWith('.md') && options.includeHtml !== true) continue;
       if (options.keep && !options.keep(entry)) continue;
       if (out.length >= policy.maxSitemapEntries)
-        throw new Error(`Sitemap has more than ${policy.maxSitemapEntries} entries`);
+        throw new WebsiteFetchFailed(
+          `Sitemap has more than ${policy.maxSitemapEntries} entries`,
+          'too_many_entries',
+        );
       out.push(entry);
     }
   };

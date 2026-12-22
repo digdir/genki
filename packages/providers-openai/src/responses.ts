@@ -1,7 +1,12 @@
 import {
+  billedFailure,
+  byKind,
+  ProviderAbortError,
   imageDataUrl,
   ModelError,
   shape,
+  unknownFields,
+  type KnownFields,
   type ChatChunk,
   type ChatRequest,
   type ChatResult,
@@ -189,13 +194,160 @@ export const responsesParams = (
   };
 };
 
-export const responsesResult = (response: Response): ChatResult => {
+const outputText: KnownFields = byKind('type', {
+  output_text: { text: true, annotations: true, logprobs: true },
+  refusal: { refusal: true },
+});
+
+/** A Response's documented fields (the SDK's types) and the output kinds it reads; others count as dropped. */
+const responseFields: KnownFields = {
+  ...Object.fromEntries(
+    [
+      'id',
+      'access_programs',
+      'output_text',
+      'created_at',
+      'error',
+      'incomplete_details',
+      'instructions',
+      'metadata',
+      'model',
+      'object',
+      'parallel_tool_calls',
+      'temperature',
+      'tool_choice',
+      'tools',
+      'top_p',
+      'background',
+      'completed_at',
+      'conversation',
+      'image',
+      'input_transformations',
+      'max_output_tokens',
+      'max_tool_calls',
+      'moderation',
+      'previous_response_id',
+      'prompt',
+      'prompt_cache_diagnostics',
+      'prompt_cache_key',
+      'prompt_cache_options',
+      'prompt_cache_retention',
+      'reasoning',
+      'safety_identifier',
+      'service_tier',
+      'status',
+      'text',
+      'tool_usage',
+      'top_logprobs',
+      'truncation',
+      'user',
+      // A live answer also echoes these, though the SDK's types leave them out; Azure adds content_filters.
+      'store',
+      'frequency_penalty',
+      'presence_penalty',
+      'content_filters',
+    ].map((key) => [key, true as const]),
+  ),
+  usage: {
+    input_tokens: true,
+    input_tokens_details: true,
+    output_tokens: true,
+    output_tokens_details: true,
+    total_tokens: true,
+  },
+  output: [
+    byKind('type', {
+      message: { id: true, role: true, status: true, phase: true, content: [outputText] },
+      reasoning: {
+        id: true,
+        summary: [{ type: true, text: true }],
+        content: true,
+        encrypted_content: true,
+        status: true,
+      },
+      function_call: {
+        id: true,
+        call_id: true,
+        name: true,
+        arguments: true,
+        status: true,
+        async: true,
+        caller: true,
+        namespace: true,
+      },
+    }),
+  ],
+};
+
+const envelope = { type: true, sequence_number: true } as const;
+
+/** Stream events of a known type, with their documented fields; an `error` event fails the call uncounted. */
+const eventFields: Record<string, KnownFields> = {
+  'response.created': { ...envelope, response: true },
+  'response.in_progress': { ...envelope, response: true },
+  'response.output_text.delta': {
+    ...envelope,
+    item_id: true,
+    output_index: true,
+    content_index: true,
+    delta: true,
+    logprobs: true,
+    obfuscation: true,
+  },
+  'response.output_item.added': { ...envelope, output_index: true, item: true },
+  'response.output_item.done': { ...envelope, output_index: true, item: true },
+  'response.function_call_arguments.delta': {
+    ...envelope,
+    item_id: true,
+    output_index: true,
+    delta: true,
+    obfuscation: true,
+  },
+  'response.function_call_arguments.done': {
+    ...envelope,
+    item_id: true,
+    output_index: true,
+    arguments: true,
+  },
+  'response.completed': { ...envelope, response: true },
+  'response.incomplete': { ...envelope, response: true },
+  'response.failed': { ...envelope, response: true },
+};
+
+const usageOf = (response: Response): ChatResult['usage'] => ({
+  inputTokens: response.usage?.input_tokens ?? 0,
+  outputTokens: response.usage?.output_tokens ?? 0,
+  ...(response.usage?.input_tokens_details?.cached_tokens
+    ? { cachedInputTokens: response.usage.input_tokens_details.cached_tokens }
+    : {}),
+  requests: 1,
+});
+
+/** Runs `read` on an answer, marking any error it throws with the usage the answer says was billed. */
+const billedAnswer = <T>(response: Response, read: () => T): T => {
+  try {
+    return read();
+  } catch (error) {
+    throw billedFailure(
+      error instanceof ModelError
+        ? error
+        : new ModelError('unavailable', error instanceof Error ? error.message : String(error)),
+      response.usage ? usageOf(response) : undefined,
+    );
+  }
+};
+
+export const responsesResult = (response: Response, extra = 0): ChatResult =>
+  billedAnswer(response, () => readResult(response, extra));
+
+const readResult = (response: Response, extra: number): ChatResult => {
   if (response.error || response.status === 'failed') {
     throw new ModelError(
       String(response.error?.code) === 'content_filter' ? 'content_filtered' : 'unavailable',
       response.error?.message ?? 'the response failed',
     );
   }
+  const dropped = extra + unknownFields(response, responseFields);
   const output = response.output;
   const toolCalls = output.flatMap((item) =>
     item.type === 'function_call'
@@ -229,15 +381,9 @@ export const responsesResult = (response: Response): ChatResult => {
             : toolCalls.length
               ? 'tool_calls'
               : 'stop',
-    usage: {
-      inputTokens: response.usage?.input_tokens ?? 0,
-      outputTokens: response.usage?.output_tokens ?? 0,
-      ...(response.usage?.input_tokens_details?.cached_tokens
-        ? { cachedInputTokens: response.usage.input_tokens_details.cached_tokens }
-        : {}),
-      requests: 1,
-    },
+    usage: usageOf(response),
     servedModel: response.model,
+    ...(dropped ? { dropped } : {}),
     ...(reasoning.length || output.some((item) => item.type === 'message' && item.phase != null)
       ? { continuation: { api: 'openai-responses', output: replayOutput(output) } }
       : {}),
@@ -250,44 +396,67 @@ export async function* responsesStream(
   const output = new Map<number, ResponseOutputItem>();
   let content = '';
   let terminal: Response | undefined;
-  for await (const event of stream) {
-    if (event.type === 'response.output_text.delta') {
-      content += event.delta;
-      yield { kind: 'delta', text: event.delta };
-    } else if (
-      event.type === 'response.output_item.added' ||
-      event.type === 'response.output_item.done'
-    ) {
-      output.set(event.output_index, event.item);
-    } else if (event.type === 'response.function_call_arguments.delta') {
-      const call = output.get(event.output_index);
-      if (call?.type === 'function_call') call.arguments += event.delta;
-    } else if (event.type === 'response.function_call_arguments.done') {
-      const call = output.get(event.output_index);
-      if (call?.type === 'function_call') call.arguments = event.arguments;
-    } else if (
-      event.type === 'response.completed' ||
-      event.type === 'response.incomplete' ||
-      event.type === 'response.failed'
-    ) {
-      terminal = event.response;
-    } else if (event.type === 'error') {
-      throw new ModelError(
-        event.code === 'content_filter' ? 'content_filtered' : 'unavailable',
-        event.message,
-      );
+  let extra = 0;
+  try {
+    for await (const event of stream) {
+      const fields = Object.hasOwn(eventFields, event.type) ? eventFields[event.type] : undefined;
+      if (fields) extra += unknownFields(event, fields);
+      if (event.type === 'response.output_text.delta') {
+        content += event.delta;
+        yield { kind: 'delta', text: event.delta };
+      } else if (
+        event.type === 'response.output_item.added' ||
+        event.type === 'response.output_item.done'
+      ) {
+        output.set(event.output_index, event.item);
+      } else if (event.type === 'response.function_call_arguments.delta') {
+        const call = output.get(event.output_index);
+        if (call?.type === 'function_call') call.arguments += event.delta;
+      } else if (event.type === 'response.function_call_arguments.done') {
+        const call = output.get(event.output_index);
+        if (call?.type === 'function_call') call.arguments = event.arguments;
+      } else if (
+        event.type === 'response.completed' ||
+        event.type === 'response.incomplete' ||
+        event.type === 'response.failed'
+      ) {
+        terminal = event.response;
+      } else if (event.type === 'error') {
+        throw new ModelError(
+          event.code === 'content_filter' ? 'content_filtered' : 'unavailable',
+          event.message,
+        );
+      }
     }
+  } catch (error) {
+    // A stream that breaks after its final answer still carries what that answer billed.
+    if (!terminal?.usage) throw error;
+    throw billedFailure(
+      error instanceof ModelError
+        ? error
+        : error instanceof ProviderAbortError
+          ? new ModelError('cancelled', 'the request was cancelled')
+          : new ModelError('unavailable', error instanceof Error ? error.message : String(error)),
+      usageOf(terminal),
+    );
   }
   if (!terminal) throw new ModelError('unavailable', 'the response stream ended without a result');
-  const result = responsesResult({
-    ...terminal,
-    output: terminal.output.length
-      ? terminal.output
-      : [...output.entries()].sort(([a], [b]) => a - b).map(([, item]) => item),
+  const ended = terminal;
+  const result = billedAnswer(ended, () => {
+    const read = readResult(
+      {
+        ...ended,
+        output: ended.output.length
+          ? ended.output
+          : [...output.entries()].sort(([a], [b]) => a - b).map(([, item]) => item),
+      },
+      extra,
+    );
+    if (read.content && !read.content.startsWith(content))
+      throw new ModelError('unavailable', 'the response stream text was inconsistent');
+    return read;
   });
   if (result.content && result.content !== content) {
-    if (!result.content.startsWith(content))
-      throw new ModelError('unavailable', 'the response stream text was inconsistent');
     yield { kind: 'delta', text: result.content.slice(content.length) };
     content = result.content;
   }

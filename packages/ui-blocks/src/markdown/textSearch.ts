@@ -32,7 +32,9 @@ const fold = (text: string) =>
   text
     .replace(DOTTED_CAPITAL_I, 'i')
     .toLocaleLowerCase('nb')
-    .replace(raisedChar, (char) => PLAIN[RAISED.indexOf(char)] ?? char);
+    .replace(raisedChar, (char) => PLAIN[RAISED.indexOf(char)] ?? char)
+    // A figure's no-break spaces, which a keyboard types as spaces.
+    .replace(/[\u00a0\u202f]/g, ' ');
 
 /** Every match in reading order. Matches never overlap. */
 export const findHits = (items: readonly SearchableItem[], query: string): SearchHit[] => {

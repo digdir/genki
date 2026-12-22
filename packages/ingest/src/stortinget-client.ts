@@ -69,6 +69,8 @@ export const stortingetClient = (options: StortingetClientOptions): StortingetCl
         response.status,
         `data.stortinget.no answered HTTP ${response.status} for ${path}`,
         response.status === 429 ? String(stortingetRetryWaitMs / 1000) : undefined,
+        undefined,
+        url,
       );
       if (response.status === 429) {
         // Held first, so the other caller waits too, even when this call gives up.

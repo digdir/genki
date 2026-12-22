@@ -1035,6 +1035,22 @@ describe("listing a dataset's documents", () => {
     expect(answer.statusCounts).toMatchObject({ pending: 0 });
   });
 
+  it("lists no uploaded JSONL file among a dataset's originals: it is a table, not a document", async () => {
+    const blobs = new InMemoryBlobStore();
+    const prefix = uploadPrefix(`${digdir}/filer`, digdir);
+    await blobs.put(
+      { tenant: digdir, path: `${prefix}ki-tiltak.jsonl` },
+      new Uint8Array(4),
+      'application/jsonl',
+    );
+    const { app } = await boot({ blobs });
+
+    const answer = await page(app, documentsPath('filer', digdir, '?status=pending'));
+
+    expect(answer.documents).toEqual([]);
+    expect(answer.statusCounts).toMatchObject({ pending: 0 });
+  });
+
   it('counts each status over the whole dataset, whatever page or status is listed', async () => {
     const { app } = await boot({
       ingestion: lastRun({ failed: ['brev-7'] }),

@@ -60,6 +60,8 @@ export interface ListedDocument {
   /** What the metadata hash covers: the record without what changes when nothing does. */
   metadata: Record<string, unknown>;
   files: ListedFile[];
+  /** Its listing could not read the page, so its index job runs even when nothing else changed. */
+  unread?: boolean;
   /** Ids the source gave the document before it renumbered (ADR 0042); a citation resolves through them. */
   earlierIds?: string[];
 }
@@ -100,6 +102,8 @@ export interface RunCounts {
   unchanged: number;
   /** Changed records a run that may write new records only kept as they are (issue 1656). */
   held?: number;
+  /** Seen records their generation lacks, sent to index again, as an earlier delivery's pages. */
+  pending?: number;
 }
 
 export interface RunPlan {
@@ -107,6 +111,8 @@ export interface RunPlan {
   /** Ids of records whose index job the run sends, after the writes. */
   process: string[];
   counts: RunCounts;
+  /** Index jobs the whole run has sent with this plan, its `process` included (issue 592). */
+  sent: number;
 }
 
 /** The transaction a run's record changes commit in, so their index jobs commit with them. */
@@ -172,10 +178,7 @@ export interface FieldRefresh {
 export interface DocumentRecords {
   /** The records a pipeline owns in a dataset, with the change each holds in the generation. */
   owned(dataset: string, pipeline: string, generation: string): Promise<OwnedRecord[]>;
-  /**
-   * Writes a run's record changes in one transaction, each content change with the next number in
-   * the dataset's change sequence, and sends an index job for each record to process in it.
-   */
+  /** Writes one plan's changes and their index jobs in one transaction (ADR 0042). */
   apply(
     input: { dataset: string; pipeline: string; generation: string; plan: RunPlan },
     send: (record: string, transaction: RecordTransaction) => Promise<unknown>,

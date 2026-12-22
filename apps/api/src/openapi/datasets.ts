@@ -31,6 +31,7 @@ import {
 import { applyBody, proposeBody, revertBody, verifyBody } from '../dataset-enrichment.js';
 import { switchStates } from '../engine-switches.js';
 import { changeReason, Problem, problemContent } from '../http.js';
+import { previewRowsDefault, previewRowsMax, sourcePreviewSpec } from '@genai/ingest';
 import { pipelineSpec } from '../ingestion.js';
 import { engineCapabilities } from '../knowledge-endpoints.js';
 import { withContentReasons } from './content-reason.js';
@@ -256,6 +257,7 @@ const DatasetWithStatus = Dataset.extend({
     'folder',
     'database',
     'parquet',
+    'jsonl',
     'episerver',
     'cellar',
     'stortinget',
@@ -376,7 +378,7 @@ const DatasetDeleteResult = z
 
 const PipelineSpec = pipelineSpec.extend({}).openapi('IngestionPipelineSpec', {
   description:
-    "Parquet sources accept url (one file), urls with a stable table name, huggingface with dataset and file, or dataset, table and files (a glob or list), or upload with the name of a .parquet file uploaded to the pipeline's own dataset (document ids from upload://{tenant}/{dataset}/{name}, so a file uploaded again under the same name updates its documents; a missing file fails the run). An upload pipeline leaves .parquet files out. On a dataset on the knowledge database, a run lists each row as a document whose record keeps the mapped row, indexes only new and changed rows, and deletes a row after two complete listings without it; a row over 1 MiB is skipped as too_large and a listing over 256 MiB fails. Such a run reports document counts only, not report.source.uploads or report.source.lookups. Shards are sorted and downloaded sequentially. mapping.maxRows caps rows across the table before filtering; maxBytes caps each file on disk (default 1 GiB, maximum 20 GiB), never above the platform ceiling. Pages and row groups have decompression limits. Duplicate row ids in sharded tables or any shard failure fail the run without promotion. Single-file document ids stay unchanged. mapping.lookups (at most 3) join fields from another Parquet file on a key: file (same Hugging Face dataset and revision), url or upload (a .parquet file uploaded to the same dataset), key (lookup column), on (source column) and fields (columns, optionally renamed with as). Each lookup file is read once per run, before the first shard; a row without a matching key gets no joined fields, the run report counts matches and misses, and a key repeated with different values, more than maxRows rows or more than maxMemoryBytes fails the run; the lookups of one mapping may set at most 256 MiB of maxMemoryBytes together. Document ids do not change.",
+    "Parquet sources accept url (one file), urls with a stable table name, huggingface with dataset and file, or dataset, table and files (a glob or list), or upload with the name of a .parquet file uploaded to the pipeline's own dataset (document ids from upload://{tenant}/{dataset}/{name}, so a file uploaded again under the same name updates its documents; a missing file fails the run). An upload pipeline leaves .parquet files out. On a dataset on the knowledge database, a run lists each row as a document whose record keeps the mapped row, indexes only new and changed rows, and deletes a row after two complete listings without it; a row over 1 MiB is skipped as too_large and a listing over 256 MiB fails. Such a run reports document counts only, not report.source.uploads or report.source.lookups. Shards are sorted and downloaded sequentially. mapping.maxRows caps rows across the table before filtering; maxBytes caps each file on disk (default 1 GiB, maximum 20 GiB), never above the platform ceiling. Pages and row groups have decompression limits. Duplicate row ids in sharded tables or any shard failure fail the run without promotion. Single-file document ids stay unchanged. mapping.lookups (at most 3) join fields from another Parquet file on a key: file (same Hugging Face dataset and revision), url or upload (a .parquet file uploaded to the same dataset), key (lookup column), on (source column) and fields (columns, optionally renamed with as). Each lookup file is read once per run, before the first shard; a row without a matching key gets no joined fields, the run report counts matches and misses, and a key repeated with different values, more than maxRows rows or more than maxMemoryBytes fails the run; the lookups of one mapping may set at most 256 MiB of maxMemoryBytes together. Document ids do not change. JSONL sources take exactly one of url (https) and upload (a .jsonl file uploaded to the pipeline's own dataset) and the same mapping without lookups, each line one object mapped by its top-level keys; one bad line or a mapped key no line has fails the whole file before any line is stored. An upload pipeline leaves .jsonl files out too.",
 });
 const Pipeline = z
   .object({
@@ -500,6 +502,23 @@ const Execution = z
           .int()
           .optional()
           .describe('Documents the listing found unchanged, which the run leaves as they are'),
+        sent: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            'A run on the knowledge database: documents it sent index jobs for, set once the listing ends',
+          ),
+        checked: z
+          .number()
+          .int()
+          .optional()
+          .describe('Crawled pages an index job re-checked and found unchanged'),
+        removed: z
+          .number()
+          .int()
+          .optional()
+          .describe('Deleted documents an index job removed from the generation'),
         chunks: z
           .number()
           .int()
@@ -573,6 +592,62 @@ const PipelineEstimate = z
     }),
   })
   .openapi('IngestionPipelineEstimate');
+
+const SourcePreviewInput = z
+  .object({
+    source: sourcePreviewSpec,
+    rows: z
+      .number()
+      .int()
+      .min(1)
+      .max(previewRowsMax)
+      .default(previewRowsDefault)
+      .describe('How many of the first rows to read'),
+  })
+  .openapi('SourcePreviewInput', {
+    description:
+      'A file source as a pipeline names it, with the mapping left out or given to try. Lookups, filter and constants are kept as given; the preview reads no lookup file.',
+  });
+const SourcePreview = z
+  .object({
+    file: z.string().describe("The first file's origin, as a document's id is made from it"),
+    files: z.number().int().describe('How many files the source reads; the rest are not read'),
+    columns: z
+      .array(z.object({ name: z.string(), type: z.string() }))
+      .describe("The first file's top-level columns, with the types its footer gives"),
+    rowCount: z.number().int().optional().describe('The rows the first file declares'),
+    rows: z
+      .array(z.record(z.string(), z.unknown()))
+      .describe('The first rows, every column, with long text cut short'),
+    missing: z.array(z.string()).describe('The columns the mapping names that the file lacks'),
+    documents: z
+      .array(
+        z.object({
+          sourceId: z.string(),
+          title: z.string(),
+          markdown: z.string(),
+          url: z.string().optional(),
+          fields: z.record(z.string(), z.unknown()),
+          skip: z.enum(['no_text', 'too_large']).optional(),
+        }),
+      )
+      .describe(
+        'The first rows as the documents they become, after the filter; empty without a mapping or with a missing column',
+      ),
+    refused: z
+      .array(z.object({ line: z.number().int(), reason: z.string() }))
+      .optional()
+      .describe(
+        "A JSONL file's lines a run would refuse, among the first 1000, by number and why; never the line itself",
+      ),
+    sampled: z
+      .boolean()
+      .optional()
+      .describe(
+        'A JSONL preview stopped at line 1000 before the end of the file, so missing may name a key a later line has; a run checks every line',
+      ),
+  })
+  .openapi('SourcePreview');
 
 const CapabilitySummary = z.object({
   supported: z.array(z.enum(engineCapabilities)),
@@ -695,6 +770,11 @@ const EngineSwitch = z
       percent: z.number(),
       documents: z.number().int(),
       total: z.number().int().optional(),
+      already: z
+        .number()
+        .int()
+        .optional()
+        .describe('Listed documents the generation already held, so its runs sent them no job'),
     }),
     attempt: z.number().int(),
     startedAt: z.string(),
@@ -1269,6 +1349,18 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
         200: json(PipelineEstimate, 'Estimate'),
         ...guarded(base, 'manage-datasets'),
         409: either('This source cannot be estimated'),
+      },
+    }),
+    createRoute({
+      method: 'post',
+      path: `${base.path}/datasets/{dataset}/source-preview`,
+      summary: `Read a file source's columns and first rows before saving it, through the same egress guard and byte caps as a run; an upload is read only from this dataset (${who(base, 'manage-datasets')})`,
+      request: { params: params(), body: body(SourcePreviewInput) },
+      responses: {
+        200: json(SourcePreview, 'Columns, first rows and documents'),
+        ...guarded(base, 'manage-datasets'),
+        409: either('This platform cannot read file sources'),
+        422: either('Invalid source, or the source could not be read, and why'),
       },
     }),
     createRoute({
@@ -1848,7 +1940,7 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'post',
       path: '/tenants/{tenant}/datasets/{id}/uploads',
       summary:
-        'Upload files (PDF, Word, text, Markdown, HTML, and Parquet for a parquet pipeline) to a dataset (needs manage-datasets, audited when a file is stored)',
+        'Upload files (PDF, Word, text, Markdown, HTML, and Parquet or JSONL for a parquet or jsonl pipeline) to a dataset (needs manage-datasets, audited when a file is stored)',
       request: {
         params,
         headers: reasonHeader,
@@ -1898,6 +1990,7 @@ const uploadRoutes: RouteConfig[] = (() => {
               'text/markdown',
               'text/html',
               'application/vnd.apache.parquet',
+              'application/jsonl',
               'application/octet-stream',
             ].map((type) => [type, { schema: z.string().openapi({ format: 'binary' }) }]),
           ),

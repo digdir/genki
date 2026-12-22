@@ -14,6 +14,8 @@ import {
   type SkipReason,
   type SkippedDocument,
   type SourceEstimate,
+  type SourcePreview,
+  type SourcePreviewSpec,
 } from '@genai/ingest';
 import { admissionRunsOutAt, nextRun, parseCron } from '@genai/jobs';
 import { z } from 'zod';
@@ -78,6 +80,11 @@ export interface IngestionReport {
   unchanged?: number;
   /** Changed records an inexact listing kept as they were (issue 1656). */
   held?: number;
+  /** Documents the run sends index jobs for; left out by a run from before issue 592. */
+  sent?: number;
+  /** Crawled pages an index job re-checked, and deleted documents it removed: done (issue 592). */
+  checked?: number;
+  removed?: number;
   /** Whether the listing passed every check exactly, or only within its source's cap (issue 1656). */
   listing?: 'exact' | 'inexact';
   /** Set when the build that attaches the run's standalone generation went as a `knowledge.build` job. */
@@ -100,6 +107,13 @@ export interface IngestionBackend {
   unavailableFor?(target: IngestionTarget, pipeline?: Pipeline): string | undefined;
   run(job: IngestionJob, signal: AbortSignal): Promise<IngestionReport>;
   estimate?(pipeline: Pipeline): Promise<SourceEstimate | undefined>;
+  /** Reads a file source's columns and first rows before a pipeline is saved, or undefined when off (issue 1441). */
+  preview?(
+    source: SourcePreviewSpec,
+    scope: { tenant: string; dataset: string },
+    rows: number,
+    signal: AbortSignal,
+  ): Promise<SourcePreview | undefined>;
 }
 
 export interface BackendStatus {
@@ -1192,6 +1206,18 @@ export class IngestionService {
 
   estimate(pipeline: Pipeline) {
     return this.options.backend.estimate?.(pipeline) ?? Promise.resolve(undefined);
+  }
+
+  /** A file source's columns and first rows, or undefined when the backend cannot read files. */
+  preview(
+    source: SourcePreviewSpec,
+    scope: { tenant: string; dataset: string },
+    rows: number,
+    signal: AbortSignal,
+  ) {
+    return (
+      this.options.backend.preview?.(source, scope, rows, signal) ?? Promise.resolve(undefined)
+    );
   }
 
   executions(dataset: string, pipeline: string) {

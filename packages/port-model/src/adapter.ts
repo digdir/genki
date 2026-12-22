@@ -106,7 +106,13 @@ export const describedError = (
     : errorFromStatus(status, message, undefined, body);
 };
 
-export { authenticatedFetch, authHeaders, shape, type Credential } from '@genai/kernel';
+export {
+  authenticatedFetch,
+  authHeaders,
+  billedFailure,
+  shape,
+  type Credential,
+} from '@genai/kernel';
 
 export interface DiscoveredDeployment {
   deployment: string;
@@ -123,7 +129,8 @@ export interface DiscoveredDeployment {
 export interface DiscoverySource {
   kind: string;
   family?: string;
+  /** Sends every request through `endpoint.fetch` when given, the connection's egress guard. */
   list(
-    endpoint: Pick<EndpointConfig, 'baseURL' | 'credential' | 'timeoutMs'>,
+    endpoint: Pick<EndpointConfig, 'baseURL' | 'credential' | 'timeoutMs' | 'fetch'>,
   ): Promise<DiscoveredDeployment[]>;
 }

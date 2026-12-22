@@ -102,6 +102,10 @@ export const setupIngestion = async (
       ...(input.ingestWorkingDirectory ? { workingDirectory: input.ingestWorkingDirectory } : {}),
       ...(input.ingestParquetMaxBytes ? { maxBytes: input.ingestParquetMaxBytes } : {}),
     },
+    jsonl: {
+      ...(input.ingestWorkingDirectory ? { workingDirectory: input.ingestWorkingDirectory } : {}),
+      ...(input.ingestParquetMaxBytes ? { maxBytes: input.ingestParquetMaxBytes } : {}),
+    },
     database: {
       reader: postgresRowReader({
         resolveHost: (host, allowed) => databaseGuard.address(host, allowed),

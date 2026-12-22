@@ -15,6 +15,7 @@ import {
   type Credential,
   type FederatedTokens,
   type Gate,
+  type GatePort,
   type GateTarget,
   type ObjectLedger,
   type ProviderObjectRecord,
@@ -242,10 +243,10 @@ export const otherPortKinds: readonly string[] = ['embed', 'rerank'];
 export const servesModelPort = (model: { operations: readonly string[] }) =>
   model.operations.some((kind) => !otherPortKinds.includes(kind));
 
-const kindPorts: Readonly<Record<string, string>> = { chat: 'model', decide: 'decision' };
+const kindPorts: Readonly<Record<string, GatePort>> = { chat: 'model', decide: 'decision' };
 
 /** The kernel port a call of this kind goes through, named by the kind alone. */
-export const portOfKind = (kind: string) => kindPorts[kind] ?? 'operation';
+export const portOfKind = (kind: string): GatePort => kindPorts[kind] ?? 'operation';
 
 const needed = (request: ChatRequest): Capability[] => [
   ...(request.tools?.length ? (['tools'] as const) : []),
@@ -580,6 +581,9 @@ export class ModelRouter implements PortProvider<ModelPort> {
       baseURL,
       credential: this.#credentials.get(from) as Credential,
       timeoutMs: this.options.timeoutMs ?? 15_000,
+      fetch: this.#gate.egress(from, {
+        tenantHeader: this.#catalog.endpoints[from]?.gateway === true,
+      }),
     });
   }
 
@@ -975,8 +979,11 @@ export class ModelRouter implements PortProvider<ModelPort> {
     };
     const failure = (error: unknown) => {
       if (error instanceof ModelError) return error;
-      if (ctx.signal.aborted) return new ModelError('cancelled', 'the request was cancelled');
-      return new ModelError('unavailable', error instanceof Error ? error.message : String(error));
+      const wrapped = ctx.signal.aborted
+        ? new ModelError('cancelled', 'the request was cancelled')
+        : new ModelError('unavailable', error instanceof Error ? error.message : String(error));
+      wrapped.cause = error;
+      return wrapped;
     };
     const served = { id: model.id, endpoint: model.endpoint, deployment: model.deployment };
     const operations = Object.keys(model.apis);
@@ -1212,6 +1219,8 @@ export class ModelRouter implements PortProvider<ModelPort> {
     const observe = (result: ChatResult): ChatResult => {
       const { droppedParameters, ...rest } = result;
       if (droppedParameters?.length) void this.#observe(model.id, droppedParameters);
+      // The gate has recorded the count; the caller gets the answer alone.
+      delete rest.dropped;
       return rest;
     };
     const bounded = (input: ChatRequest): ChatRequest => {

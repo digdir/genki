@@ -7,10 +7,17 @@ export const FilePicker = ({
   id,
   label,
   onFiles,
+  accept = uploadAccept,
+  multiple = true,
+  hint,
 }: {
   id: string;
   label?: string;
   onFiles: (files: File[]) => void;
+  /** The file types the dialog offers; documents by default. */
+  accept?: string;
+  multiple?: boolean;
+  hint?: string;
 }) => {
   const t = useT();
   const [over, setOver] = useState(false);
@@ -36,8 +43,8 @@ export const FilePicker = ({
       <input
         id={id}
         type="file"
-        multiple
-        accept={uploadAccept}
+        multiple={multiple}
+        accept={accept}
         aria-describedby={`${id}-hjelp`}
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
@@ -46,7 +53,7 @@ export const FilePicker = ({
         }}
       />
       <span id={`${id}-hjelp`} className="meta">
-        {t('datasets.dropHelp')}
+        {hint ?? t('datasets.dropHelp')}
       </span>
     </div>
   );

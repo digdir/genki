@@ -109,7 +109,7 @@ Keep every checkbox of the template, the `npm run check` one under How it was te
 
 ## Screenshots
 
-For a visible UI change you exercised in the browser, add collapsed sections after More background, in the order under What and why. Default to two or three stills, before and after. Record a video only when stills cannot carry it: several steps, a drag or reorder, a transition.
+Every PR with a visible UI change must attach screenshots in collapsed sections after More background, in the order under What and why, so reviewers can see the change without running the app locally. Default to two or three stills, before and after. Record a video only when stills cannot carry it: several steps, a drag or reorder, a transition.
 
 Above each still and each video, a bold label and two to four short bullets say what it shows and what to look at, so a reviewer knows before opening it. For a still, name what differs from before. For a video, one bullet per step, in the order they happen.
 

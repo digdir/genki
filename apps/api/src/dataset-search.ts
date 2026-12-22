@@ -1,7 +1,7 @@
 import type { Principal } from '@genai/contracts';
 import { KernelError, type PortContext } from '@genai/kernel';
 import { mayUseModels, withModelAdmission } from '@genai/composition';
-import { isParquetUpload, uploadDocumentId, uploadPrefix } from '@genai/ingest';
+import { isTableUpload, uploadDocumentId, uploadPrefix } from '@genai/ingest';
 import type { BlobStore } from '@genai/port-blob';
 import {
   capabilitiesOf,
@@ -496,9 +496,9 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     if (item.scope !== tenant || !deps.blobs) return new Map<string, OriginalFile>();
     const prefix = uploadPrefix(item.id, tenant);
     return new Map(
-      // An uploaded Parquet file is a table a parquet pipeline reads, never a document of its own.
+      // An uploaded Parquet or JSONL file is a table its pipeline reads, never a document of its own.
       (await deps.blobs.list(tenant, prefix))
-        .filter((b) => !isParquetUpload(b.path))
+        .filter((b) => !isTableUpload(b.path))
         .map((b) => [
           uploadDocumentId(tenant, b.path),
           { name: b.path.slice(prefix.length), size: b.size, type: b.contentType },

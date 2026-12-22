@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bundledDescriptorDir, descriptorRegistry, parseDescriptor } from '@genai/operations';
-import { createGate, envSecrets } from '@genai/kernel';
+import { billedFailure, createGate, envSecrets, type GateRecord } from '@genai/kernel';
 import { EmbeddingRouter, parseEmbedders, type Residency } from './index.js';
 import { fakeEmbedder, fakeEmbeddingAdapter, fakeVector, testContext } from './testing.js';
 
@@ -218,7 +218,7 @@ describe('embedding router', () => {
     );
   });
 
-  it('a vector of the wrong length fails', async () => {
+  it('a vector of the wrong length fails, and the usage the provider billed for it is still metered', async () => {
     const short = fakeEmbeddingAdapter(undefined, (_, texts) => ({
       vectors: texts.map((t) => fakeVector(t, 8)),
       usage: { inputTokens: 1 },
@@ -236,7 +236,39 @@ describe('embedding router', () => {
     await expect(setup({}, missing).router.open(ref, ctx).embed(['a'])).rejects.toMatchObject({
       code: 'invalid_response',
     });
-    expect(metered).toEqual([]);
+    expect(metered.map((m) => m.usage)).toEqual([
+      { inputTokens: 1, requests: 1 },
+      { inputTokens: 1, requests: 1 },
+    ]);
+  });
+
+  it("an adapter's plain error marked with what the provider billed is still metered", async () => {
+    const billing = fakeEmbeddingAdapter(undefined, () => {
+      throw billedFailure(new Error('the answer broke'), { inputTokens: 3 });
+    });
+    const { ctx, metered } = testContext();
+
+    await expect(setup({}, billing).router.open(ref, ctx).embed(['a'])).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(metered.map((m) => m.usage)).toEqual([{ inputTokens: 3, requests: 1 }]);
+  });
+
+  it("an adapter's dropped response fields are recorded on the call, as a described call's are", async () => {
+    const extra = fakeEmbeddingAdapter(undefined, (model, texts) => ({
+      vectors: texts.map((t) => fakeVector(t, model.dimensions)),
+      usage: { inputTokens: 1 },
+      dropped: 2,
+    }));
+    const { ctx } = testContext();
+    const audit: GateRecord[] = [];
+
+    const result = await setup({}, extra)
+      .router.open(ref, { ...ctx, audit: async (record) => void audit.push(record) })
+      .embed(['a']);
+
+    expect(audit).toMatchObject([{ outcome: 'ok', dropped: 2 }]);
+    expect(result).not.toHaveProperty('dropped');
   });
 
   it('meters input tokens to the caller', async () => {

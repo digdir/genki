@@ -894,6 +894,84 @@ describe('switching a dataset into the knowledge database', () => {
     expect(ready.progress).toMatchObject({ percent: 100, documents: 3, total: 3 });
   });
 
+  it('a finished fill counts its re-checked and removed documents as done, as its running progress does', async () => {
+    const booted = await boot();
+    await folderDataset(booted, 'ferdig');
+    const opened = await started(booted, 'ferdig');
+    await booted.worker.end(runOf(booted.worker, opened.id), 'succeeded', {
+      unchanged: 900,
+      deleted: 100,
+      sent: 1_000,
+      stored: 100,
+      checked: 800,
+      removed: 100,
+    } as Partial<IngestionReport>);
+    const ready = await followed(booted, 'ferdig', opened.sid);
+    expect(ready.progress).toMatchObject({ percent: 100, documents: 1_000, total: 1_000 });
+  });
+
+  it("an engine switch's progress counts only documents its run sends jobs for", async () => {
+    const booted = await boot();
+    await folderDataset(booted, 'igjen');
+    const opened = await started(booted, 'igjen');
+    const run = runOf(booted.worker, opened.id);
+    const running = async (report: Partial<IngestionReport> & { sent?: number }) => {
+      const found = (await booted.worker.executions.get(run?.id ?? '')) as Execution;
+      await booted.worker.executions.save({
+        ...found,
+        report: { stored: 0, skipped: 0, failed: [], ...report },
+      });
+      await booted.module.follow();
+      return (await view(booted, 'igjen', opened.sid)).progress;
+    };
+    const listed = { new: 3_000, unchanged: 39_103 };
+    expect(await running({ ...listed, sent: 3_000, stored: 300, skipped: 70 })).toEqual({
+      percent: 12,
+      documents: 370,
+      total: 3_000,
+      already: 39_103,
+    });
+    // A redelivered listing can miss a job that ended as it started, so done never shows past sent.
+    expect(await running({ ...listed, sent: 3_000, stored: 3_010 })).toMatchObject({
+      percent: 99,
+      documents: 3_000,
+      total: 3_000,
+    });
+    // A run from before the count keeps counting over everything it listed.
+    expect(await running({ ...listed, stored: 21_000 })).toEqual({
+      percent: 49,
+      documents: 21_000,
+      total: 42_103,
+    });
+  });
+
+  it("an engine switch's progress counts re-checked and removed documents as done", async () => {
+    const booted = await boot();
+    await folderDataset(booted, 'sjekket');
+    const opened = await started(booted, 'sjekket');
+    const run = runOf(booted.worker, opened.id);
+    const found = (await booted.worker.executions.get(run?.id ?? '')) as Execution;
+    await booted.worker.executions.save({
+      ...found,
+      report: {
+        stored: 100,
+        skipped: 0,
+        failed: [],
+        unchanged: 900,
+        deleted: 100,
+        sent: 1_000,
+        checked: 800,
+        removed: 100,
+      } as IngestionReport,
+    });
+    await booted.module.follow();
+    expect((await view(booted, 'sjekket', opened.sid)).progress).toMatchObject({
+      percent: 99,
+      documents: 1_000,
+      total: 1_000,
+    });
+  });
+
   it("an admitted login in lockdown starts a switch's runs", async () => {
     const booted = await boot({ lockdown: true, as: 'entra' });
     await folderDataset(booted, 'laast');

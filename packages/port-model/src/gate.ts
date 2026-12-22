@@ -13,6 +13,7 @@ import { ModelError, type ChatResult, type ModelPort } from './port.js';
 
 export const chatPayload = (continuations: readonly Shape[] = []): GatePayload<ChatResult> => ({
   shape: chatShape(continuations),
+  dropped: (result) => result.dropped,
   end: (result) => ({
     finishReason: result.finishReason,
     ...(result.stopDetail?.category ? { refusalCategory: result.stopDetail.category } : {}),
@@ -48,7 +49,7 @@ export const gatedModel = (
 ): ModelPort => {
   const info = port.info();
   const target = {
-    port: 'model',
+    port: 'model' as const,
     operation: 'chat',
     model: { kind: 'model', id: info.id },
     residency: info.residency,
@@ -71,7 +72,7 @@ export const gatedDecision = (
 ): DecisionPort => {
   const info = port.info();
   const target = {
-    port: 'decision',
+    port: 'decision' as const,
     operation: 'decide',
     model: { kind: 'model', id: info.id },
     residency: info.residency,

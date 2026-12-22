@@ -223,8 +223,14 @@ export interface ParquetFile {
   byteLength: number;
   slice(start: number, end?: number): ArrayBuffer | Promise<ArrayBuffer>;
 }
+/** A file's footer: its top-level columns with their types, and how many rows it declares. */
+export interface ParquetFooter {
+  columns: { name: string; type: string }[];
+  rows: number;
+}
 export interface ParquetReader {
   columns(bytes: Uint8Array | ParquetFile): Promise<string[]>;
+  footer?(bytes: Uint8Array | ParquetFile): Promise<ParquetFooter>;
   rows(
     bytes: Uint8Array | ParquetFile,
     columns: string[],
@@ -271,6 +277,9 @@ const plain = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(plain).filter((v) => v !== null && v !== undefined);
   return value;
 };
+
+/** A cell as plain JSON: a big integer as a number or text, a date as ISO text. */
+export const plainParquetValue = (value: unknown) => plain(value);
 
 const textOf = (value: unknown): string => {
   const v = plain(value);
@@ -384,6 +393,8 @@ export interface ParquetSourceOptions {
   lookups?: () => Promise<ParquetLookupTable[]>;
   /** More facts for the run report, such as which uploaded files the run read. */
   summary?: () => Record<string, unknown>;
+  /** The file format the rows came from; a JSONL file is mapped as a Parquet table is. */
+  kind?: 'parquet' | 'jsonl';
 }
 
 export interface ParquetLookupReport {
@@ -406,6 +417,8 @@ export interface ParquetDocumentRecord {
   /** Metadata, joined and constant fields, and `lastmod` and `year` when mapped. */
   fields: Record<string, unknown>;
   skip?: 'no_text' | 'too_large';
+  /** Set for a row of a JSONL file; a record without it is a Parquet row. */
+  format?: 'jsonl';
 }
 
 /** The document an index job or a run writes from one mapped row. */
@@ -427,7 +440,7 @@ export const parquetDocument = (record: ParquetDocumentRecord): SourceDocument =
       title: record.title,
       path: name,
       url: record.url || null,
-      type: 'parquet',
+      type: record.format ?? 'parquet',
       source_origin: record.origin,
       source_id: record.sourceId,
       total_chunks: chunks.length,
@@ -515,11 +528,12 @@ export const parquetSource = (options: ParquetSourceOptions): ParquetIngestSourc
           ...(year === undefined ? {} : { year }),
         },
         ...(body === '' ? { skip: 'no_text' as const } : {}),
+        ...(options.kind === 'jsonl' ? { format: 'jsonl' as const } : {}),
       };
     }
   };
   return {
-    kind: 'parquet',
+    kind: options.kind ?? 'parquet',
     phraseRows: 'pipeline',
     ...(options.mapping.lookups?.length || options.summary
       ? {

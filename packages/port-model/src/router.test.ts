@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { textPart, type Principal } from '@genai/contracts';
-import { createGate, createKernel, envSecrets, InMemoryProviderObjects } from '@genai/kernel';
+import {
+  billedFailure,
+  createGate,
+  createKernel,
+  envSecrets,
+  InMemoryProviderObjects,
+} from '@genai/kernel';
 import {
   bundledDescriptorDir,
   descriptorRegistry,
@@ -804,6 +810,44 @@ describe('model discovery', () => {
     ]);
   });
 
+  it("lists models through the connection's egress guard, so a listing outside the allowed hosts is refused", async () => {
+    const reached: string[] = [];
+    const guarded: string[] = [];
+    const egress =
+      (endpoint: string): typeof fetch =>
+      async (input) => {
+        guarded.push(endpoint);
+        const url = new URL(String(input));
+        if (url.host !== 'allowed.example') throw new Error(`egress refused ${url.host}`);
+        reached.push(url.href);
+        return Response.json({ data: [] });
+      };
+    const source = {
+      kind: 'stub-listing',
+      list: async (endpoint: { baseURL: string; fetch?: typeof fetch }) => {
+        const send = endpoint.fetch ?? (() => Promise.reject(new Error('no egress fetch')));
+        const response = await send(`${endpoint.baseURL}/models`);
+        return ((await response.json()) as { data: [] }).data;
+      },
+    };
+    const router = new ModelRouter({
+      catalog: discoveringCatalog,
+      adapters: [recording('proto-a').adapter, recording('proto-b').adapter],
+      secrets: envSecrets({ KEY_A: 'k' }),
+      sources: [source],
+      gate: createGate({ tier: 'test', egress }),
+    });
+
+    const result = await router.refresh();
+
+    expect(guarded).toEqual(['one']);
+    expect(reached).toEqual([]);
+    expect(result.failed).toEqual([
+      { endpoint: 'one', error: 'egress refused a.example' },
+      { endpoint: 'two', error: 'egress refused a.example' },
+    ]);
+  });
+
   it('routes a discovered model to its endpoint with the deployment name', async () => {
     const { router, b } = setup();
     await router.refresh();
@@ -978,6 +1022,24 @@ describe('reloading the catalog', () => {
 });
 
 describe('model calls through the gate', () => {
+  it("an adapter's plain error marked with what the provider billed is still metered", async () => {
+    const billing = recording('proto-a', async () => {
+      throw billedFailure(new Error('the answer broke'), { inputTokens: 3, requests: 1 });
+    });
+    const router = new ModelRouter({
+      catalog,
+      adapters: [billing.adapter, recording('proto-b').adapter],
+      secrets: envSecrets({ KEY_A: 'key-from-env' }),
+      tokenProviders: { entra: async () => 'entra-token' },
+    });
+    const { ctx, metered } = testContext();
+
+    await expect(open(router, 'a/small', ctx).chat({ messages: [] })).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(metered.map((m) => m.usage)).toEqual([{ inputTokens: 3, requests: 1 }]);
+  });
+
   it('a payload with an image is refused before it leaves', async () => {
     const { router, a } = setup();
     const image = [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }];

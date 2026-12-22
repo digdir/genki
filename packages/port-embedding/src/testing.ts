@@ -2,8 +2,8 @@ import { hasher } from '@genai/crypto-policy/node';
 import type { Ref, Usage } from '@genai/contracts';
 import type { PortContext } from '@genai/kernel';
 import { z } from 'zod';
-import type { EmbeddingAdapter, EmbeddingModelConfig } from './adapter.js';
-import type { EmbedderInfo, EmbeddingPort, EmbedResult, Residency } from './port.js';
+import type { AdapterEmbedResult, EmbeddingAdapter, EmbeddingModelConfig } from './adapter.js';
+import type { EmbedderInfo, EmbeddingPort, Residency } from './port.js';
 
 export const fakeVector = (text: string, dimensions: number): number[] => {
   const values: number[] = [];
@@ -59,7 +59,10 @@ export const fakeEmbeddingApi = 'fake/embeddings@1';
 
 export const fakeEmbeddingAdapter = (
   api = fakeEmbeddingApi,
-  respond: (model: EmbeddingModelConfig, texts: string[]) => EmbedResult = (model, texts) => ({
+  respond: (model: EmbeddingModelConfig, texts: string[]) => AdapterEmbedResult = (
+    model,
+    texts,
+  ) => ({
     vectors: texts.map((t) => fakeVector(t, model.dimensions)),
     usage: { inputTokens: texts.reduce((n, t) => n + tokens(t), 0) },
   }),

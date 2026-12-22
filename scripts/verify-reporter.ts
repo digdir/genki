@@ -20,11 +20,21 @@ export const reportOf = (
           return result.state === 'failed' ? result.errors : [];
         }),
       ].map(messageOf),
+      tests: [...module.children.allTests()].flatMap((test) => {
+        const result = test.result();
+        const error = result.state === 'failed' ? result.errors?.[0] : undefined;
+        return error ? [{ name: test.fullName, error: messageOf(error) }] : [];
+      }),
       failed: module.state() === 'failed',
     }))
     .filter(({ errors, failed }) => failed || errors.length > 0)
-    .map(({ file, errors }) => ({ file, errors })),
+    .map(({ file, errors, tests }) => ({ file, errors, ...(tests.length ? { tests } : {}) })),
   unhandled: unhandled.map(messageOf),
+  skipped: modules
+    .filter((module) =>
+      [...module.children.allTests()].some((test) => test.result().state === 'skipped'),
+    )
+    .map((module) => module.relativeModuleId),
 });
 
 export default class VerifyReporter implements Reporter {

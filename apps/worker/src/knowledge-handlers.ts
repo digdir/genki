@@ -101,6 +101,8 @@ import {
   admissionRefusal,
   admittedConversion,
   admittedWork,
+  causeCodes,
+  deepestCause,
   KnowledgeJobFailed,
   type AdmissionDeps,
   type KnowledgeJob,
@@ -230,6 +232,9 @@ const listingScope = (run: IngestionExecution, platformTenant: string): Knowledg
   dataset: run.dataset,
   owner: executionScope(run.dataset),
 });
+
+/** A run's report keys for documents its index jobs are done with, as its switch counts them. */
+const indexedKeys = ['stored', 'skipped', 'failedDocuments', 'checked', 'removed'] as const;
 
 /** What a copy records as its chunking: the chunks are its engine's, cut by no setting here. */
 const copiedChunking = { copied: true };
@@ -434,44 +439,6 @@ export const knowledgePoolSizeOf = (concurrency: number) => Math.max(10, 2 * con
 
 /** The convert queue as the handlers send to it; its expiry is set where the queues are installed. */
 const convertQueue = knowledgeConvertQueue(defaultMarkerTimeoutMs);
-
-/**
- * A code a library gives an error, such as `UND_ERR_CONNECT_TIMEOUT` or pg's SQLSTATE `57014`: one
- * word, never a sentence.
- */
-const codeShape = /^\w[\w.-]{0,63}$/;
-const codeOf = (code: unknown) =>
-  typeof code === 'number' && Number.isFinite(code)
-    ? String(code)
-    : typeof code === 'string' && codeShape.test(code)
-      ? code
-      : undefined;
-const deepestCause = 5;
-
-/**
- * An error's code, or its name, and then each cause's code, as `TypeError ← UND_ERR_CONNECT_TIMEOUT`:
- * undici's `fetch failed` keeps the reason in its cause (issue 867). Never a message, which can name
- * a host, a path or a file, and never a code that is not one word.
- */
-const causeCodes = (error: unknown) => {
-  const codes: string[] = [];
-  let level: unknown = error;
-  for (
-    let depth = 0;
-    depth < deepestCause && typeof level === 'object' && level !== null;
-    depth++
-  ) {
-    // A DOMException's numeric code (23 for TimeoutError) says less than its name.
-    const own =
-      (level instanceof DOMException ? level.name : codeOf((level as { code?: unknown }).code)) ??
-      (depth === 0 && level instanceof Error && codeShape.test(level.name)
-        ? level.name
-        : undefined);
-    if (own) codes.push(own);
-    level = (level as { cause?: unknown }).cause;
-  }
-  return codes.length > 0 ? codes.join(' ← ') : 'Error';
-};
 
 /** The detail of a `DoclingFailed` the error is or was caused by, as deep as `causeCodes` looks. */
 const doclingDetailOf = (error: unknown) => {
@@ -749,6 +716,8 @@ export const knowledgeWork = (
               ]),
             )
           : {};
+      // An earlier delivery's indexed documents are unchanged to this one, yet were sent (issue 592).
+      const indexed = indexedKeys.reduce((n, k) => n + (run.report?.[k] ?? 0), 0);
       await ingestListing({
         records: deps.records,
         listing,
@@ -762,11 +731,14 @@ export const knowledgeWork = (
             {
               ...plan.counts,
               held: plan.counts.held ?? 0,
+              // The documents the run sends jobs for, which its switch's progress counts (issue 592).
+              sent: plan.sent + indexed,
               listing: listing.complete() ? 'exact' : 'inexact',
               ...skips(),
             },
             'set',
           ),
+        cancelled,
         send: sendRecord(run, job.data.tenant, generation, chunking, kept),
       });
     },
@@ -1022,6 +994,9 @@ export const knowledgeWork = (
             deps.progress?.stored(run.id, chunks);
           }
           if (outcome === 'skipped') await deps.runs.report(run.id, { skipped: 1 }, 'add');
+          // Done too, so an engine switch's progress reaches the documents its run sent (issue 592).
+          if (outcome === 'checked') await deps.runs.report(run.id, { checked: 1 }, 'add');
+          if (outcome === 'deleted') await deps.runs.report(run.id, { removed: 1 }, 'add');
           if (outcome === 'waiting') jobProgress?.waiting();
         } finally {
           jobProgress?.ended();

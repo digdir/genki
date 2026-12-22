@@ -62,6 +62,15 @@ describe('index writer router', () => {
     expect(() => writers.open('finnes/ikke', { signal })).toThrow(/no dataset/);
   });
 
+  it('holds a dataset by id or alias, also one whose engine has no writer', () => {
+    expect(['digdir/veiledere', 'veiledere', 'nav/fjern'].map((id) => writers.has(id))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(writers.has('finnes/ikke')).toBe(false);
+  });
+
   it('lets an adapter supply default dataset options', () => {
     expect(engine.adapter.defaults?.({ filters: {}, options: {} })).toMatchObject({
       profiles: { content: { mode: 'text' }, 'doc-title': { mode: 'text' } },

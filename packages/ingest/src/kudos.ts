@@ -114,6 +114,21 @@ export class KudosPageFailed extends Error {
   }
 }
 
+/** A Kudos HTTP error that keeps its status and host, never the URL's path, to store (issue 552). */
+export class KudosHttpError extends Error {
+  override readonly name = 'KudosHttpError';
+  readonly code: string;
+  readonly host: string;
+  constructor(
+    readonly status: number,
+    url: string,
+  ) {
+    super(`Kudos answered HTTP ${status} for ${url}`);
+    this.code = `http_${status}`;
+    this.host = new URL(url).host;
+  }
+}
+
 /** KUDOS has no document with this UUID (HTTP 404). */
 export class KudosNotFound extends Error {
   override readonly name = 'KudosNotFound';
@@ -168,7 +183,7 @@ export const kudosClient = (options: KudosClientOptions) => {
           await response.body?.cancel();
           throw new KudosNotFound(`Kudos has no document at ${url}`);
         }
-        if (!response.ok) throw new Error(`Kudos answered HTTP ${response.status} for ${url}`);
+        if (!response.ok) throw new KudosHttpError(response.status, url);
         return (await response.json()) as T;
       } catch (error) {
         if (error instanceof KudosNotFound) throw error;
@@ -529,21 +544,42 @@ export const citationPdfUrl = (html: string) => {
 /** Bytes that are not the file KUDOS lists: another size or sha256, or no sha256 to check them by. */
 export class KudosFileMismatch extends Error {
   override readonly name = 'KudosFileMismatch';
+  constructor(
+    message: string,
+    /** `no_sha256`, `size_mismatch` or `sha256_mismatch`, which a failed job stores (issue 552). */
+    readonly code: 'no_sha256' | 'size_mismatch' | 'sha256_mismatch',
+  ) {
+    super(message);
+  }
+}
+
+/** A Kudos landing page whose PDF could not be had, by a code a failed job stores (issue 552). */
+export class KudosFileUnusable extends Error {
+  override readonly name = 'KudosFileUnusable';
+  constructor(
+    message: string,
+    readonly code: 'citation_pdf_url_unreadable' | 'not_a_pdf',
+  ) {
+    super(message);
+  }
 }
 
 export const verifyKudosFile = (file: KudosFile, bytes: Uint8Array, source: string) => {
   if (!file.sha256)
     throw new KudosFileMismatch(
       `Refusing unverified bytes from ${file.url} (${source}): the file entry has no sha256`,
+      'no_sha256',
     );
   if (file.size !== undefined && file.size !== null && Number(file.size) !== bytes.length)
     throw new KudosFileMismatch(
       `The file from ${file.url} (${source}) is ${bytes.length} bytes, but Kudos lists ${file.size}`,
+      'size_mismatch',
     );
   const actual = createHash('sha256').update(bytes).digest('hex');
   if (actual !== file.sha256)
     throw new KudosFileMismatch(
       `The file from ${file.url} (${source}) does not match the sha256 Kudos lists`,
+      'sha256_mismatch',
     );
   return bytes;
 };
@@ -586,8 +622,9 @@ export const fetchKudosFile = async (
   const hop = citationPdfUrl(html);
   if (!hop) {
     if (html.includes('citation_pdf_url'))
-      throw new Error(
+      throw new KudosFileUnusable(
         `The landing page ${file.url} declares citation_pdf_url, but it could not be extracted`,
+        'citation_pdf_url_unreadable',
       );
     throw new FileUnreachable(
       `The indexed url ${file.url} served a landing page with no citation_pdf_url`,
@@ -595,7 +632,8 @@ export const fetchKudosFile = async (
   }
   const pdfUrl = new URL(hop, url).toString();
   const hopped = await get(pdfUrl);
-  if (!isPdf(hopped)) throw new Error(`citation_pdf_url ${hop} did not yield a PDF`);
+  if (!isPdf(hopped))
+    throw new KudosFileUnusable(`citation_pdf_url ${hop} did not yield a PDF`, 'not_a_pdf');
   return {
     bytes: verifyKudosFile(file, hopped, 'citation_pdf_url'),
     url: pdfUrl,

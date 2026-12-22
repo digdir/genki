@@ -137,6 +137,42 @@ export const documentViewLook = {
       default: 'color.accent.base-default',
     },
     '--genai-document-view-passage-current-marker-width': { type: 'size', default: 'size.1' },
+    '--genai-document-view-passage-current-border-color': {
+      type: 'borderColor',
+      default: 'color.accent.border-strong',
+    },
+    '--genai-document-view-passage-current-border-width': {
+      type: 'borderWidth',
+      default: 'border-width.default',
+    },
+    '--genai-document-view-selected-color': {
+      type: 'textColor',
+      default: 'color.accent.text-default',
+    },
+    '--genai-document-view-selected-font-weight': {
+      type: 'fontWeight',
+      default: 'font-weight.medium',
+    },
+    '--genai-document-view-cited-background': {
+      type: 'surfaceColor',
+      default: 'color.accent.surface-active',
+    },
+    '--genai-document-view-cited-border-radius': { type: 'radius', default: 'radius.sm' },
+    '--genai-document-view-cited-color': {
+      type: 'textColor',
+      default: 'color.accent.text-default',
+    },
+    '--genai-document-view-cited-padding-block': { type: 'fixed', default: '0.0625rem' },
+    '--genai-document-view-cited-padding-inline': { type: 'fixed', default: '0.125rem' },
+    '--genai-document-view-cited-underline-color': {
+      type: 'borderColor',
+      default: 'color.accent.border-strong',
+    },
+    '--genai-document-view-cited-underline-width': {
+      type: 'borderWidth',
+      default: 'border-width.focus',
+    },
+    '--genai-document-view-cited-underline-offset': { type: 'fixed', default: '0.2em' },
     '--genai-document-view-passage-gap': { type: 'size', default: 'size.2' },
     '--genai-document-view-passage-padding': { type: 'fixed', default: 'var(--_passage-padding)' },
     '--genai-document-view-passage-scroll-margin': {
@@ -185,6 +221,8 @@ export const documentViewLook = {
     'documentView.jumpsHereTool': [],
     'documentView.opened': ['title'],
     'documentView.openedSource': ['title'],
+    'documentView.selected': [],
+    'documentView.selectedCited': [],
     'documentView.backToSources': [],
     'documentView.askLabel': [],
     'documentView.askLabelSource': [],

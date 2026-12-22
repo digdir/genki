@@ -62,7 +62,7 @@ const configFor = (app: string) => {
 const block = (conf: string, location: string) =>
   new RegExp(`location ${location} \\{([^}]*)\\}`).exec(conf)?.[1] ?? '';
 // The test writes the files under a folder of its own in place of /tmp/genki.
-const includes = (name: string) => new RegExp(`include \\S+/${name.replace('.', '\\.')};`);
+const includes = (name: string) => new RegExp(`include \\S+/${name.replaceAll('.', '\\.')};`);
 
 const frameSrc = (headers: string) => /frame-src ([^;]*);/.exec(headers)?.[1];
 

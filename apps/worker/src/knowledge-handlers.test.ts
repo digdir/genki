@@ -62,6 +62,7 @@ import { stopPostgres } from '@genai/providers-postgres/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { knowledgeWork } from './knowledge-handlers.js';
+import { givingWayWhileStarting } from './starting-give-way.js';
 import { runProgress, type RunProgress } from './run-progress.js';
 
 const ORG = '991825827';
@@ -189,6 +190,10 @@ const scenario = async (
     listed?: { progress: string | undefined }[];
     /** While it holds, the listing comes back as an inexact CELLAR listing does: new records only. */
     inexact?: { now: boolean };
+    /** Called as the listing gives each document. */
+    onListed?: () => Promise<void>;
+    /** While it holds, the worker is still starting: its catalog is not read yet (issue 583). */
+    starting?: { now: boolean };
   } = {},
 ) => {
   datasets += 1;
@@ -215,6 +220,11 @@ const scenario = async (
   const sentTo: { queue: string; data: Record<string, string>; startAfter?: Date }[] = [];
   const sentAgain: { queue: string; data: Record<string, string>; startAfter: Date }[] = [];
   const failing = { load: false };
+  // As main.ts's runtimeFor: the catalog cannot be read while the worker starts.
+  const stillStarting = () => {
+    if (extra.starting?.now)
+      throw new Error('the worker is still starting, so it cannot read the catalog yet');
+  };
   const records = knowledgeRecordsOf(writer());
   const work = knowledgeWork({
     records: {
@@ -250,11 +260,16 @@ const scenario = async (
     },
     runs: runRecords,
     pipeline: async () => spec,
-    dataset: (id) => (id === dataset.id ? dataset : undefined),
-    switchDataset: async (run) =>
-      run.dataset === dataset.id && run.engineSwitch === 'docs:1' && extra.switched
+    dataset: (id) => {
+      stillStarting();
+      return id === dataset.id ? dataset : undefined;
+    },
+    switchDataset: async (run) => {
+      stillStarting();
+      return run.dataset === dataset.id && run.engineSwitch === 'docs:1' && extra.switched
         ? { ...dataset, ...extra.switched }
-        : undefined,
+        : undefined;
+    },
     switchChunking: async (run) =>
       run.dataset === dataset.id && run.engineSwitch === 'docs:1'
         ? extra.switchChunking
@@ -279,6 +294,16 @@ const scenario = async (
         ...listing,
         ...(inexact
           ? { complete: () => !inexact.now && listing.complete(), newOnly: () => inexact.now }
+          : {}),
+        ...(extra.onListed
+          ? {
+              documents: async function* () {
+                for await (const doc of listing.documents()) {
+                  await extra.onListed?.();
+                  yield doc;
+                }
+              },
+            }
           : {}),
         load: async (record) => {
           if (failing.load) throw new Error('the file share went away');
@@ -560,6 +585,40 @@ describe('knowledge.ingest and knowledge.index', () => {
     expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['A']);
   }, 60_000);
 
+  it('a run reports how many documents it sends jobs for', async () => {
+    const s = await scenario();
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    await s.file('b.md', '# B\n\nInnhold i b.');
+    const first = await runOnce(s);
+    expect(await reportOf(first.run)).toMatchObject({ new: 2, sent: 2 });
+    await s.file('c.md', '# C\n\nInnhold i c.');
+    const again = await runOnce(s);
+    expect(await reportOf(again.run)).toMatchObject({ new: 1, unchanged: 2, sent: 1 });
+  }, 60_000);
+
+  it('a redelivered ingest job counts the documents its first delivery indexed as sent', async () => {
+    const s = await scenario();
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    await s.file('b.md', '# B\n\nInnhold i b.');
+    const run = await startRun(s.dataset.id);
+    const ingest = handler(s.work.platform, knowledgeIngestQueue.name);
+    const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
+    await ingest(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    for (const data of s.sent) await index(job(knowledgeIndexQueue.name, data));
+    // The first delivery stopped before it reported its counts, as a deploy stops a long listing.
+    await platform.pool.query(
+      `update ingestion_executions
+          set report = report - 'new' - 'changed' - 'deleted' - 'unchanged' - 'held' - 'sent'
+        where id = $1`,
+      [run],
+    );
+    await s.file('c.md', '# C\n\nInnhold i c.');
+    const before = s.sent.length;
+    await ingest(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    for (const data of s.sent.slice(before)) await index(job(knowledgeIndexQueue.name, data));
+    expect(await reportOf(run)).toMatchObject({ new: 1, unchanged: 2, sent: 3, stored: 3 });
+  }, 60_000);
+
   it('records in the run report whether its listing was exact', async () => {
     const inexact = { now: false };
     const s = await scenario({}, undefined, { inexact });
@@ -684,6 +743,165 @@ describe('knowledge.ingest and knowledge.index', () => {
       s.dataset.id,
     ]);
     expect(rows).toHaveLength(1);
+  }, 60_000);
+  it('a timeout while listing one page without lastmod fails that document and the run continues', async () => {
+    const url = (name: string) => `https://www.example.no/${name}.md`;
+    const s = await scenario(
+      { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' },
+      {
+        hosts: unpaced(),
+        web: {
+          resolve: async () => ['93.184.216.34'],
+          fetch: (async (asked: string | URL | Request) => {
+            if (String(asked) === url('treg'))
+              throw new DOMException('The operation timed out.', 'TimeoutError');
+            return new Response(
+              String(asked).endsWith('sitemap.xml')
+                ? `<urlset>${['a', 'treg', 'b'].map((n) => `<url><loc>${url(n)}</loc></url>`).join('')}</urlset>`
+                : '# Side\n\nInnhold.',
+            );
+          }) as typeof fetch,
+        },
+      },
+    );
+    const run = await startRun(s.dataset.id);
+    await handler(
+      s.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    expect(s.sent).toHaveLength(3);
+    const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
+    const ended = await Promise.allSettled(
+      s.sent.map((data) => index(job(knowledgeIndexQueue.name, data))),
+    );
+    expect(ended.filter((e) => e.status === 'rejected')).toHaveLength(1);
+    expect(await reportOf(run)).toMatchObject({ new: 3, stored: 2 });
+    expect(await docsIn(s.generation)).toHaveLength(2);
+    const { rows } = await admin.query<{ state: string; reason: string }>(
+      `select state, reason from src_documents where number = any($1::bigint[]) and state = 'failed'`,
+      [s.sent.map((data) => data.record)],
+    );
+    expect(rows).toEqual([{ state: 'failed', reason: 'TimeoutError' }]);
+  }, 60_000);
+
+  describe('a page without lastmod that did not answer while listed, then answered its index job', () => {
+    type Answer = () => Response;
+    const answers: Answer = () => new Response('# Side\n\nInnhold.');
+    const timesOut: Answer = () => {
+      throw new DOMException('The operation timed out.', 'TimeoutError');
+    };
+    const siteWith = async () => {
+      const site = { answer: timesOut };
+      const s = await scenario(
+        { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' },
+        {
+          hosts: unpaced(),
+          web: {
+            resolve: async () => ['93.184.216.34'],
+            fetch: (async (asked: string | URL | Request) =>
+              String(asked).endsWith('sitemap.xml')
+                ? new Response(
+                    '<urlset><url><loc>https://www.example.no/treg.md</loc></url></urlset>',
+                  )
+                : site.answer()) as typeof fetch,
+          },
+        },
+      );
+      const runWith = async (listed: Answer, indexed: Answer) => {
+        site.answer = listed;
+        const { run, sent } = await ingestOnly(s);
+        site.answer = indexed;
+        const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
+        const jobs = await Promise.allSettled(
+          sent.map((data) => index(job(knowledgeIndexQueue.name, data))),
+        );
+        const report = await reportOf(run);
+        const record = await runRecords.find(run);
+        if (record)
+          await runRecords.end(record, { status: 'succeeded' }, new Date().toISOString(), {
+            expiredError: 'expired',
+          });
+        return { jobs, report };
+      };
+      expect((await runWith(timesOut, answers)).report).toMatchObject({ new: 1, stored: 1 });
+      return { s, runWith };
+    };
+
+    it('fails again in the next run when it times out both times', async () => {
+      const { s, runWith } = await siteWith();
+      const { jobs } = await runWith(timesOut, timesOut);
+      expect(jobs).toEqual([
+        { status: 'rejected', reason: expect.objectContaining({ name: 'TimeoutError' }) },
+      ]);
+      expect(await docsIn(s.generation)).toHaveLength(1);
+    }, 60_000);
+
+    it('keeps its stored version when only its job answers, until a listing reads it', async () => {
+      const { s, runWith } = await siteWith();
+      const newer: Answer = () => new Response('# Side\n\nNytt innhold.');
+      expect((await runWith(timesOut, newer)).report).toMatchObject({ unchanged: 1, checked: 1 });
+      expect((await chunkTexts(s.generation)).join(' ')).not.toContain('Nytt innhold.');
+      expect((await runWith(newer, newer)).report).toMatchObject({ changed: 1, stored: 1 });
+      expect((await chunkTexts(s.generation)).join(' ')).toContain('Nytt innhold.');
+    }, 60_000);
+
+    it('is written again from what its job fetched when the listing before read it', async () => {
+      const { s, runWith } = await siteWith();
+      const newer: Answer = () => new Response('# Side\n\nNytt innhold.');
+      await runWith(answers, answers);
+      expect((await runWith(timesOut, newer)).report).toMatchObject({ changed: 1, stored: 1 });
+      expect((await chunkTexts(s.generation)).join(' ')).toContain('Nytt innhold.');
+    }, 60_000);
+
+    it('is deleted after a 404 in each of the next two runs', async () => {
+      const { s, runWith } = await siteWith();
+      const gone: Answer = () => new Response('', { status: 404 });
+      expect((await runWith(gone, gone)).report).toMatchObject({ skipped: 1 });
+      expect(await docsIn(s.generation)).toHaveLength(1);
+      expect((await runWith(gone, gone)).report).toMatchObject({ removed: 1 });
+      expect(await docsIn(s.generation)).toEqual([]);
+    }, 60_000);
+  });
+
+  it('an index job reports a re-checked page and a removed document as done', async () => {
+    const pages: Record<string, string> = {
+      'https://www.example.no/sitemap.xml':
+        '<urlset><url><loc>https://www.example.no/side.md</loc><lastmod>2026-10-30</lastmod></url></urlset>',
+      'https://www.example.no/side.md': '# Side\n\nInnhold.',
+    };
+    const s = await scenario(
+      { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' },
+      {
+        hosts: unpaced(),
+        web: {
+          resolve: async () => ['93.184.216.34'],
+          fetch: (async (url: string | URL | Request) => {
+            const body = pages[String(url)];
+            return body === undefined ? new Response('', { status: 404 }) : new Response(body);
+          }) as typeof fetch,
+        },
+      },
+    );
+    await runOnce(s);
+    const record = s.sent[0] as Record<string, string>;
+    const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
+    // A 404 counts once per run, so each index job runs in a run of its own.
+    const indexIn = async () => {
+      const run = await startRun(s.dataset.id);
+      await index(job(knowledgeIndexQueue.name, { ...record, run }));
+      const report = await reportOf(run);
+      const ended = await runRecords.find(run);
+      if (ended)
+        await runRecords.end(ended, { status: 'succeeded' }, new Date().toISOString(), {
+          expiredError: 'expired',
+        });
+      return report;
+    };
+    expect(await indexIn()).toMatchObject({ checked: 1 });
+    delete pages['https://www.example.no/side.md'];
+    expect(await indexIn()).toMatchObject({ skipped: 1 });
+    expect(await indexIn()).toMatchObject({ removed: 1 });
+    expect(await docsIn(s.generation)).toEqual([]);
   }, 60_000);
   it('a failed index job keeps what its generation held and leaves the data version below its change', async () => {
     const s = await scenario();
@@ -900,6 +1118,29 @@ describe('knowledge.ingest and knowledge.index', () => {
     expect(ownerPrepares).toEqual([]);
   }, 60_000);
 
+  it('a run cancelled while its ingest job lists writes no records', async () => {
+    let run = '';
+    const cancelling = await scenario({}, undefined, {
+      onListed: async () => {
+        await platform.pool.query(
+          `update ingestion_executions set cancel_requested_at = $2, cancelled_by = 'test' where id = $1`,
+          [run, new Date().toISOString()],
+        );
+      },
+    });
+    await cancelling.file('a.md', '# A\n\nInnhold i a.');
+    run = await startRun(cancelling.dataset.id);
+    await handler(
+      cancelling.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    expect(cancelling.sent).toEqual([]);
+    const { rows } = await admin.query(`select 1 from src_documents where dataset = $1`, [
+      cancelling.dataset.id,
+    ]);
+    expect(rows).toEqual([]);
+  }, 60_000);
+
   it('the first ingest job prepares a generation that does not exist yet', async () => {
     // A dataset just published on the knowledge database: its catalog generation is not made yet.
     const fresh = await scenario({}, undefined, { unprepared: true });
@@ -937,6 +1178,64 @@ describe('knowledge.ingest and knowledge.index', () => {
     });
     expect((await docsIn(target)).map((d) => d.title)).toEqual(['B']);
     expect(switched.sent.slice(before).every((d) => d.generation === target)).toBe(true);
+  }, 60_000);
+});
+
+describe('a worker still starting', () => {
+  it('a knowledge job taken while the worker is still starting is tried again, not dead-lettered', async () => {
+    const starting = { now: false };
+    const now = new Date('2026-11-15T06:57:32Z');
+    const s = await scenario({}, undefined, {
+      starting,
+      unprepared: true,
+      switched: { embedding: { model: 'fake/embed', dimensions: 3 }, options: {} },
+      heavy: { threshold: 100_000, window: '01:00-06:00', now },
+    });
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    const target = `g-20261115-s${String(datasets).padStart(5, '0')}`;
+    const run = await startRun(s.dataset.id, { generation: target, engineSwitch: 'docs:1' });
+    await handler(
+      s.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    const data = s.sent[0] as Record<string, string>;
+    const sentAgain: { queue: string; key?: string; startAfter: Date }[] = [];
+    const work = [...s.work.knowledge, ...s.work.heavy].map((entry) =>
+      givingWayWhileStarting(entry, {
+        starting: () => starting.now,
+        queue: {
+          sendAgain: async (queue, _job, options) =>
+            void sentAgain.push({
+              queue: queue.name,
+              ...(options.key === undefined ? {} : { key: options.key }),
+              startAfter: options.startAfter,
+            }),
+        },
+        now: () => now,
+      }),
+    );
+    starting.now = true;
+    // Unwrapped, the job reads the catalog and fails, using a retry, as on 15 November.
+    await expect(
+      handler(s.work.knowledge, knowledgeIndexQueue.name)(job(knowledgeIndexQueue.name, data)),
+    ).rejects.toThrow(/still starting/);
+    for (const queue of [knowledgeIndexQueue, knowledgeFillQueue])
+      await expect(
+        handler(work, queue.name)({ ...job(queue.name, data), key: `${target}#${data.record}` }),
+      ).resolves.toBeUndefined();
+    expect(sentAgain).toEqual(
+      [knowledgeIndexQueue, knowledgeFillQueue].map((queue) => ({
+        queue: queue.name,
+        key: `${target}#${data.record}`,
+        startAfter: new Date(now.getTime() + 30_000),
+      })),
+    );
+    expect(await docsIn(target)).toHaveLength(0);
+    expect(await reportOf(run)).toMatchObject({ failed: [] });
+
+    starting.now = false;
+    await handler(work, knowledgeIndexQueue.name)(job(knowledgeIndexQueue.name, data));
+    expect(await docsIn(target)).toHaveLength(1);
   }, 60_000);
 });
 

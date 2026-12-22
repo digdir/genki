@@ -49,7 +49,6 @@ import { type KudosRateLimiter } from './kudos-rate.js';
 import type { DeclaredPhraseArchive } from './phrases.js';
 import {
   huggingFaceSource,
-  isParquetUpload,
   parquetDocument,
   parquetMapping,
   parquetTableName,
@@ -57,7 +56,20 @@ import {
   type ParquetDocumentRecord,
   type ParquetIngestSource,
 } from './parquet.js';
-import { metadataHash, PageGone, type ListedDocument, type Listing } from './document-records.js';
+import {
+  isTableUpload,
+  jsonlPreviewOf,
+  jsonlSourceOf,
+  jsonlUpload,
+  type JsonlAccess,
+} from './jsonl.js';
+import {
+  metadataHash,
+  PageGone,
+  type ListedDocument,
+  type ListedFile,
+  type Listing,
+} from './document-records.js';
 import type { IngestSource, SkippedDocument } from './pipeline.js';
 import {
   folderDocumentId,
@@ -219,6 +231,102 @@ const pageFieldRules = (source: PageFieldSource) => ({
   ...(source.select ? { select: source.select } : {}),
 });
 
+// Where a Parquet table is read from; a pipeline adds its mapping, a preview may leave it out.
+const parquetLocationFields = {
+  kind: z.literal('parquet'),
+  url: z.url({ protocol: /^https$/ }).optional(),
+  huggingface: huggingFaceSource.optional(),
+  urls: z
+    .array(z.url({ protocol: /^https$/ }))
+    .min(1)
+    .max(1000)
+    .optional(),
+  upload: parquetUpload.optional(),
+  table: parquetTableName.optional(),
+  maxBytes: z
+    .number()
+    .int()
+    .min(1024)
+    .max(20 * 1024 * 1024 * 1024)
+    .default(1024 * 1024 * 1024)
+    .describe('Disk byte cap per shard, up to the platform ceiling; shards download sequentially'),
+};
+
+type ParquetLocationShape = {
+  url?: string | undefined;
+  urls?: string[] | undefined;
+  huggingface?: unknown;
+  upload?: unknown;
+  table?: string | undefined;
+};
+const oneParquetLocation = (s: ParquetLocationShape) =>
+  [s.url, s.urls, s.huggingface, s.upload].filter((v) => v !== undefined).length === 1;
+const oneParquetLocationIssue = {
+  message: 'a Parquet source needs exactly one of url, urls, huggingface and upload',
+  path: ['url'],
+};
+const parquetTableIssue = {
+  message: 'table is required exactly when urls is set',
+  path: ['table'],
+};
+const tableWithUrls = (s: ParquetLocationShape) =>
+  s.urls ? s.table !== undefined : s.table === undefined;
+
+const parquetSourceSpec = z
+  .strictObject({ ...parquetLocationFields, mapping: parquetMapping })
+  .refine(oneParquetLocation, oneParquetLocationIssue)
+  .refine(tableWithUrls, parquetTableIssue)
+  .refine((s) => s.huggingface !== undefined || s.mapping.lookups.every((l) => !l.file), {
+    message: 'a lookup file needs a huggingface source; use url otherwise',
+    path: ['mapping', 'lookups'],
+  });
+
+/** A Parquet source to preview: where it is read from, and the mapping to try when there is one. */
+export const parquetPreviewSpec = z
+  .strictObject({ ...parquetLocationFields, mapping: parquetMapping.optional() })
+  .refine(oneParquetLocation, oneParquetLocationIssue)
+  .refine(tableWithUrls, parquetTableIssue);
+export type ParquetPreviewSpec = z.infer<typeof parquetPreviewSpec>;
+
+// Where a JSONL file is read from; a pipeline adds its mapping, a preview may leave it out.
+const jsonlLocationFields = {
+  kind: z.literal('jsonl'),
+  url: z
+    .url({ protocol: /^https$/ })
+    .optional()
+    .describe('An https URL of the .jsonl file, read through the egress guard'),
+  upload: jsonlUpload.optional(),
+  maxBytes: z
+    .number()
+    .int()
+    .min(1024)
+    .max(20 * 1024 * 1024 * 1024)
+    .default(1024 * 1024 * 1024)
+    .describe('Disk byte cap for the downloaded file, up to the platform ceiling'),
+};
+const jsonlMapping = parquetMapping.describe(
+  'JSON keys mapped to document fields, as a Parquet mapping maps columns',
+);
+const oneJsonlLocation = (s: { url?: string | undefined; upload?: unknown }) =>
+  [s.url, s.upload].filter((v) => v !== undefined).length === 1;
+const oneJsonlLocationIssue = {
+  message: 'a JSONL source needs exactly one of url and upload',
+  path: ['url'],
+};
+
+/** A JSONL source to preview: where it is read from, and the mapping to try when there is one. */
+export const jsonlPreviewSpec = z
+  .strictObject({ ...jsonlLocationFields, mapping: jsonlMapping.optional() })
+  .refine(oneJsonlLocation, oneJsonlLocationIssue);
+export type JsonlPreviewSpec = z.infer<typeof jsonlPreviewSpec>;
+
+/** The sources the portal can preview before saving; another file kind adds its own here. */
+export const sourcePreviewSpec = z.discriminatedUnion('kind', [
+  parquetPreviewSpec,
+  jsonlPreviewSpec,
+]);
+export type SourcePreviewSpec = z.infer<typeof sourcePreviewSpec>;
+
 export const pipelineSpec = z.strictObject({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
@@ -290,42 +398,12 @@ export const pipelineSpec = z.strictObject({
       limit: z.number().int().positive().optional(),
       baseUrl: z.url().optional(),
     }),
+    parquetSourceSpec,
     z
-      .strictObject({
-        kind: z.literal('parquet'),
-        url: z.url({ protocol: /^https$/ }).optional(),
-        huggingface: huggingFaceSource.optional(),
-        urls: z
-          .array(z.url({ protocol: /^https$/ }))
-          .min(1)
-          .max(1000)
-          .optional(),
-        upload: parquetUpload.optional(),
-        table: parquetTableName.optional(),
-        mapping: parquetMapping,
-        maxBytes: z
-          .number()
-          .int()
-          .min(1024)
-          .max(20 * 1024 * 1024 * 1024)
-          .default(1024 * 1024 * 1024)
-          .describe(
-            'Disk byte cap per shard, up to the platform ceiling; shards download sequentially',
-          ),
-      })
-      .refine(
-        (s) => [s.url, s.urls, s.huggingface, s.upload].filter((v) => v !== undefined).length === 1,
-        {
-          message: 'a Parquet source needs exactly one of url, urls, huggingface and upload',
-          path: ['url'],
-        },
-      )
-      .refine((s) => (s.urls ? s.table !== undefined : s.table === undefined), {
-        message: 'table is required exactly when urls is set',
-        path: ['table'],
-      })
-      .refine((s) => s.huggingface !== undefined || s.mapping.lookups.every((l) => !l.file), {
-        message: 'a lookup file needs a huggingface source; use url otherwise',
+      .strictObject({ ...jsonlLocationFields, mapping: jsonlMapping })
+      .refine(oneJsonlLocation, oneJsonlLocationIssue)
+      .refine((s) => s.mapping.lookups.length === 0, {
+        message: 'a JSONL source takes no lookups',
         path: ['mapping', 'lookups'],
       }),
     z.strictObject({
@@ -360,6 +438,8 @@ export const pipelineSpec = z.strictObject({
 export type PipelineSpec = z.infer<typeof pipelineSpec>;
 
 export type ParquetSourceSpec = Extract<PipelineSpec['source'], { kind: 'parquet' }>;
+
+export type JsonlSourceSpec = Extract<PipelineSpec['source'], { kind: 'jsonl' }>;
 
 type DatabaseSpec = Extract<PipelineSpec['source'], { kind: 'database' }>;
 
@@ -478,6 +558,45 @@ export interface SourceScope {
   dataset: string;
 }
 
+/** One column of a previewed file, with the type its own schema gives. */
+export interface PreviewColumn {
+  name: string;
+  type: string;
+}
+
+/** A row as the document it becomes, cut short for a preview. */
+export interface PreviewDocument {
+  sourceId: string;
+  title: string;
+  markdown: string;
+  url?: string;
+  fields: Record<string, unknown>;
+  skip?: 'no_text' | 'too_large';
+}
+
+/** What a file source holds, read before a pipeline is saved: its columns, first rows and documents. */
+export interface SourcePreview {
+  /** The file the columns and rows come from, as a document's origin names it. */
+  file: string;
+  /** How many files the source reads; the columns and rows are from the first. */
+  files: number;
+  columns: PreviewColumn[];
+  /** The rows the first file declares, when its format says. */
+  rowCount?: number;
+  rows: Record<string, unknown>[];
+  /** The columns the mapping names that the file lacks. */
+  missing: string[];
+  /** The first rows as documents, when a mapping was given and the file has all its columns. */
+  documents: PreviewDocument[];
+  /** A JSONL file's lines a run would refuse, among those read, by number and why. */
+  refused?: { line: number; reason: string }[];
+  /** A JSONL preview stopped before the file's end, so `missing` may name a key later lines have. */
+  sampled?: boolean;
+}
+
+export const previewRowsDefault = 5;
+export const previewRowsMax = 20;
+
 /** Builds the source of a Parquet pipeline; the platform passes its reader and download limits in. */
 export interface ParquetSources {
   source(
@@ -485,7 +604,32 @@ export interface ParquetSources {
     web: GuardedFetchOptions,
     scope: SourceScope,
   ): ParquetIngestSource | Promise<ParquetIngestSource>;
+  /** Reads a source's columns and first rows, through the same guard and limits as a run. */
+  preview?(
+    spec: ParquetPreviewSpec,
+    web: GuardedFetchOptions,
+    scope: SourceScope,
+    rows: number,
+  ): Promise<SourcePreview>;
 }
+
+/** A JSONL source reads its upload from the run's own dataset, and downloads through the guard. */
+const jsonlOf = (
+  source: JsonlSourceSpec,
+  options: IngestSourceOptions,
+  scope: SourceScope,
+  signal: AbortSignal,
+) =>
+  jsonlSourceOf(source, {
+    web: { ...options.web, signal },
+    ...(options.jsonl ? { access: options.jsonl } : {}),
+    uploads: {
+      tenant: scope.tenant,
+      dataset: scope.dataset,
+      prefix: uploadPrefix(scope.dataset, scope.tenant),
+      ...(options.uploads ? { blobs: options.uploads } : {}),
+    },
+  });
 
 /** Whether a Parquet source reads an upload; a pipeline stored before lookups has no `lookups`. */
 export const readsParquetUpload = (source: ParquetSourceSpec) =>
@@ -500,6 +644,8 @@ export interface IngestSourceOptions {
   kudos?: KudosAccess;
   database?: DatabaseAccess;
   parquet?: ParquetSources;
+  /** Where a JSONL download is kept while it is read, and the platform's byte ceiling. */
+  jsonl?: JsonlAccess;
   /** CELLAR's pacer and clock; by default the process's pacer and the day in Oslo (issue 1376). */
   cellar?: CellarAccess;
   /** stortinget@1's copy, and Stortinget's request and pacer (issue 1322). */
@@ -727,6 +873,8 @@ export const sourceProblem = (spec: PipelineSpec, options: IngestSourceOptions) 
     return 'Parquet sources are turned off on this platform';
   if (spec.source.kind === 'parquet' && readsParquetUpload(spec.source) && !options.uploads)
     return 'uploads are turned off on this platform';
+  if (spec.source.kind === 'jsonl' && spec.source.upload && !options.uploads)
+    return 'uploads are turned off on this platform';
   if (spec.source.kind === 'folder' || spec.source.kind === 'episerver') {
     if (!options.folderRoot) return 'folder sources are turned off on this platform';
     if (!inside(options.folderRoot, spec.source.path))
@@ -921,6 +1069,43 @@ export const cellarOnKnowledgeOnly =
 export const stortingetOnKnowledgeOnly =
   'a stortinget source fills only a dataset on the knowledge database';
 
+/** Reads what a file source holds before it is saved, by the kind's own reader, or undefined when turned off. */
+export const previewSource = async (
+  spec: SourcePreviewSpec,
+  options: IngestSourceOptions,
+  scope: SourceScope,
+  signal?: AbortSignal,
+  rows = previewRowsDefault,
+): Promise<SourcePreview | undefined> => {
+  const count = Math.max(1, Math.min(previewRowsMax, rows));
+  if (spec.kind === 'jsonl') {
+    if (spec.upload && !options.uploads) return undefined;
+    return jsonlPreviewOf(
+      spec,
+      {
+        web: { ...options.web, ...(signal ? { signal } : {}) },
+        ...(options.jsonl ? { access: options.jsonl } : {}),
+        uploads: {
+          tenant: scope.tenant,
+          dataset: scope.dataset,
+          prefix: uploadPrefix(scope.dataset, scope.tenant),
+          ...(options.uploads ? { blobs: options.uploads } : {}),
+        },
+      },
+      count,
+    );
+  }
+  // Undefined is "this platform cannot read it", which a caller answers as a conflict, not a bad file.
+  if (!options.parquet?.preview) return undefined;
+  if (spec.upload && !options.uploads) return undefined;
+  return options.parquet.preview(
+    spec,
+    { ...options.web, ...(signal ? { signal } : {}) },
+    scope,
+    count,
+  );
+};
+
 /** Lists the pipeline's source and returns it as an ingest source that fetches each document. */
 export const sourceOf = async (
   spec: PipelineSpec,
@@ -999,6 +1184,7 @@ export const sourceOf = async (
     if (!options.parquet) throw new Error('Parquet sources are turned off on this platform');
     return options.parquet.source(source, { ...options.web, signal }, scope);
   }
+  if (source.kind === 'jsonl') return jsonlOf(source, options, scope, signal);
   if (source.kind === 'episerver') {
     const root = inside(options.folderRoot ?? '', source.path);
     if (!options.folderRoot || !root) throw new Error('the export file is not allowed');
@@ -1029,6 +1215,7 @@ export const knowledgeSourceKinds = [
   'website',
   'kudos',
   'parquet',
+  'jsonl',
   'cellar',
   'stortinget',
 ] as const;
@@ -1099,6 +1286,24 @@ const sameFile = (file: DocumentFile, sha256: string): DocumentFile => {
   return file;
 };
 
+/** This many pages in a row that time out or answer 5xx while listed are an outage: the listing fails. */
+export const unansweredPagesInARow = 5;
+
+const timeoutCodes = new Set([
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'ETIMEDOUT',
+]);
+
+/** Whether a page's fetch timed out or was answered with a 5xx. */
+const pageUnanswered = (error: unknown) => {
+  if (error instanceof HttpStatusError) return error.status >= 500;
+  if (!(error instanceof Error)) return false;
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  return error.name === 'TimeoutError' || (typeof code === 'string' && timeoutCodes.has(code));
+};
+
 /** The most one Parquet row's record may hold; a larger row is skipped as too_large. */
 export const parquetRecordMaxBytes = 1024 * 1024;
 
@@ -1117,6 +1322,7 @@ const parquetRecordKept = (row: ParquetDocumentRecord) => {
     markdown: '',
     fields: {},
     skip: 'too_large',
+    ...(row.format ? { format: row.format } : {}),
   };
   return { record: { ...record }, bytes: Buffer.byteLength(JSON.stringify(record)) };
 };
@@ -1186,6 +1392,9 @@ export const knowledgeListingOf = async (
     return listingOf(
       'crawled',
       async function* () {
+        let answered = false;
+        let unanswered: unknown[] = [];
+        let dated = false;
         for (const entry of await crawl()) {
           // The meta, labels and select lists are part of what a page is read with: a new list
           // reads every page again.
@@ -1195,23 +1404,45 @@ export const knowledgeListingOf = async (
             ...pageFieldRules(source),
           };
           // A page without lastmod has nothing to compare by until it is downloaded.
-          const files = entry.lastmod
+          if (entry.lastmod) dated = true;
+          const files: ListedFile[] = entry.lastmod
             ? []
             : [
                 await fetchBody(entry).then(
-                  (body) => ({
-                    name: entry.loc,
-                    sha256: sha256Of(body.bytes),
-                    ...(converts(entry.loc) ? { converts: true } : {}),
-                  }),
+                  (body) => {
+                    answered = true;
+                    unanswered = [];
+                    return {
+                      name: entry.loc,
+                      sha256: sha256Of(body.bytes),
+                      ...(converts(entry.loc) ? { converts: true } : {}),
+                    };
+                  },
                   (error: unknown) => {
-                    if (error instanceof PageGone) return { name: entry.loc };
-                    throw error;
+                    if (error instanceof PageGone) {
+                      answered = true;
+                      unanswered = [];
+                      return { name: entry.loc };
+                    }
+                    if (signal.aborted || !pageUnanswered(error)) throw error;
+                    unanswered.push(error);
+                    if (unanswered.length >= unansweredPagesInARow) throw error;
+                    // Without a hash its index job fetches it again, and fails only this document.
+                    return { name: entry.loc };
                   },
                 ),
               ];
-          yield { id: urlToDoc(entry).id, record: { ...entry }, metadata, files };
+          const unread = files.some((file) => !file.sha256);
+          yield {
+            id: urlToDoc(entry).id,
+            record: { ...entry },
+            metadata,
+            files,
+            ...(unread ? { unread } : {}),
+          };
         }
+        // A small site can be down with fewer pages than the limit; one with a lastmod page is not judged.
+        if (!dated && !answered && unanswered.length > 1) throw unanswered.at(-1);
       },
       (record) =>
         firstDocument(
@@ -1290,9 +1521,14 @@ export const knowledgeListingOf = async (
       },
     );
   }
-  if (source.kind === 'parquet') {
-    if (!options.parquet) throw new Error('Parquet sources are turned off on this platform');
-    const table = await options.parquet.source(source, { ...options.web, signal }, scope);
+  if (source.kind === 'parquet' || source.kind === 'jsonl') {
+    let table: ParquetIngestSource;
+    if (source.kind === 'jsonl') table = jsonlOf(source, options, scope, signal);
+    else {
+      if (!options.parquet) throw new Error('Parquet sources are turned off on this platform');
+      table = await options.parquet.source(source, { ...options.web, signal }, scope);
+    }
+    const what = source.kind === 'jsonl' ? 'JSONL' : 'Parquet';
     return listingOf(
       'listed',
       async function* () {
@@ -1302,7 +1538,7 @@ export const knowledgeListingOf = async (
           bytes += kept.bytes;
           if (bytes > parquetListingMaxBytes)
             throw new Error(
-              `the Parquet listing holds more than ${parquetListingMaxBytes} bytes of records`,
+              `the ${what} listing holds more than ${parquetListingMaxBytes} bytes of records`,
             );
           // The hash covers the whole mapped row, so a changed text or field is indexed again.
           yield {
@@ -1325,7 +1561,7 @@ export const knowledgeListingOf = async (
       async function* () {
         for (const info of await uploads.list(scope.tenant, prefix)) {
           const name = info.path.slice(prefix.length);
-          if (isParquetUpload(name)) continue;
+          if (isTableUpload(name)) continue;
           yield {
             id: uploadDocumentId(scope.tenant, info.path),
             record: { ...info },

@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Principal, Usage } from '@genai/contracts';
 import {
+  billedFailure,
+  billedUsageOf,
   createGate,
   createKernel,
   GateError,
   InMemoryEventLog,
   type GateChunk,
+  type GatePort,
   type GatePayload,
   type GateRecord,
   type GateTarget,
@@ -91,7 +94,7 @@ const contextFor = (setup: GateLaneSetup, metered: Usage[], audit: GateRecord[])
 
 const targetFor = (
   setup: GateLaneSetup,
-  port: string,
+  port: GatePort,
   operation: string,
   admission: GateTarget['admission'],
 ): GateTarget => ({
@@ -105,12 +108,14 @@ const targetFor = (
   ...(setup.sharedWith ? { tenants: setup.sharedWith } : {}),
   ...(setup.routerResidency ? { routerResidency: setup.routerResidency } : {}),
   ...(setup.requestResidency ? { requestResidency: setup.requestResidency } : {}),
+  maturity: setup.maturity ?? 'production',
+  processorRecord: setup.processorRecorded ?? true,
 });
 
 type Answer = Record<string, unknown>;
 
 const lane = <Req>(
-  port: string,
+  port: GatePort,
   operation: string,
   admission: GateTarget['admission'],
   payload: GatePayload<Answer>,
@@ -123,7 +128,21 @@ const lane = <Req>(
   operation,
   admission,
   tenant,
-  has: { enabled: true, sharing: true, routerResidency: true, requestResidency: true },
+  endpoint: 'fake',
+  synthetic: false,
+  has: {
+    enabled: true,
+    sharing: true,
+    routerResidency: true,
+    requestResidency: true,
+    maturity: true,
+    processorRecord: true,
+    mediaInput: false,
+    mediaOutput: false,
+    egress: false,
+    text: true,
+    countsDropped: true,
+  },
   answersWithText: text !== undefined,
   refusalOf: (error) => (error instanceof GateError ? error.refusal : undefined),
   open: (setup) => {
@@ -133,6 +152,7 @@ const lane = <Req>(
     const gate = createGate({
       admits: () => setup.admitted ?? true,
       quota: async () => (setup.quotaExhausted ? 'the monthly token quota is used up' : undefined),
+      ...(setup.tier ? { tier: setup.tier } : {}),
     });
     const send = (r: Req) => {
       upstream.push(...sent(r));
@@ -141,6 +161,7 @@ const lane = <Req>(
     };
     return {
       upstream,
+      egress: [],
       metered,
       audit,
       call: async (input, extra = {}) => {
@@ -729,5 +750,169 @@ describe('the gate outside a run', () => {
     await fetch('https://gateway.example/v1/chat', smuggled);
 
     expect(arrived).toEqual(['123456789', null]);
+  });
+});
+
+describe('usage the provider billed for', () => {
+  const wrongDimensions = () => {
+    throw new Error('the answer has the wrong dimensions');
+  };
+  const failsCheck: GatePayload<Answer> = { ...laneEmbed, check: wrongDimensions };
+
+  it('a call whose answer fails its check after the provider billed still meters its usage', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        failsCheck,
+        ['hei'],
+        async () => ({ vectors: [[0.1]] }),
+      ),
+    ).rejects.toThrow('the answer has the wrong dimensions');
+    expect(metered).toEqual([{ inputTokens: 2, requests: 1 }]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 2, requests: 1 } }]);
+  });
+
+  it('a call whose answer is outside its shape still meters the usage the provider billed', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        laneEmbed,
+        ['hei'],
+        async () => ({ vectors: [['x']] }),
+      ),
+    ).rejects.toThrow();
+    expect(metered).toEqual([{ inputTokens: 2, requests: 1 }]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 2, requests: 1 } }]);
+  });
+
+  it('usage that is not counts of what was billed is not metered when the answer is outside its shape', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        { ...laneEmbed, usage: () => ({ inputTokens: -1, outputTokens: Number.NaN }) },
+        ['hei'],
+        async () => ({ vectors: [['x']] }),
+      ),
+    ).rejects.toThrow();
+    expect(metered).toEqual([]);
+    expect(audit).toEqual([expect.objectContaining({ outcome: 'failed' })]);
+    expect(audit[0]).not.toHaveProperty('usage');
+  });
+
+  it('an answer outside its shape whose usage cannot be read is recorded as failed, with no usage', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    const readsUsage = (r: Answer) => ({
+      inputTokens: (r.usage as { inputTokens: number }).inputTokens,
+    });
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        { ...laneEmbed, usage: readsUsage },
+        ['hei'],
+        async () => ({ vectors: [['x']] }),
+      ),
+    ).rejects.not.toBeInstanceOf(TypeError);
+    expect(metered).toEqual([]);
+    expect(audit).toEqual([expect.objectContaining({ outcome: 'failed' })]);
+    expect(audit[0]).not.toHaveProperty('usage');
+  });
+
+  it('a stream whose answer fails its check after the provider billed still meters its usage', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    const chunks = createGate().stream(
+      contextFor({}, metered, audit),
+      targetFor({}, 'model', 'chat', 'admitted'),
+      { ...laneChat, check: wrongDimensions },
+      { messages: ['hei'] },
+      async function* () {
+        yield { kind: 'done' as const, result: { content: 'svar' } };
+      },
+    );
+    await expect(
+      (async () => {
+        for await (const _chunk of chunks) void _chunk;
+      })(),
+    ).rejects.toThrow('the answer has the wrong dimensions');
+    expect(metered).toEqual([{ inputTokens: 2, requests: 1 }]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 2, requests: 1 } }]);
+  });
+});
+
+describe('a call that fails after the provider billed', () => {
+  it('a call whose adapter fails after the provider billed meters the usage the error carries', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        { ...laneEmbed, usage: (result) => (result as { usage?: Usage }).usage },
+        ['hei'],
+        async () => {
+          throw billedFailure(new Error('the answer has no data'), { inputTokens: 7 });
+        },
+      ),
+    ).rejects.toThrow('the answer has no data');
+    expect(metered).toEqual([{ inputTokens: 7 }]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 7 } }]);
+  });
+
+  it('a stream that fails after the provider billed meters the usage the error carries', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    const chunks = createGate().stream(
+      contextFor({}, metered, audit),
+      targetFor({}, 'model', 'chat', 'admitted'),
+      { ...laneChat, usage: (result) => (result as { usage?: Usage }).usage },
+      { messages: ['hei'] },
+      async function* () {
+        yield { kind: 'delta' as const, text: 'sv' };
+        throw billedFailure(new Error('the stream broke'), { inputTokens: 12, outputTokens: 1 });
+      },
+    );
+    await expect(
+      (async () => {
+        for await (const _chunk of chunks) void _chunk;
+      })(),
+    ).rejects.toThrow('the stream broke');
+    expect(metered).toEqual([{ inputTokens: 12, outputTokens: 1 }]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 12 } }]);
+  });
+
+  it('the billed usage is found on the cause of an error that wraps it', () => {
+    const inner = billedFailure(new Error('inner'), { inputTokens: 3 });
+    expect(billedUsageOf(new Error('outer', { cause: inner }))).toEqual({ inputTokens: 3 });
+    expect(billedUsageOf(new Error('unbilled'))).toBeUndefined();
+  });
+
+  it('an error that carries no counts meters nothing', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        { ...laneEmbed, usage: (result) => (result as { usage?: Usage }).usage },
+        ['hei'],
+        async () => {
+          throw billedFailure(new Error('odd'), { inputTokens: -1 });
+        },
+      ),
+    ).rejects.toThrow('odd');
+    expect(metered).toEqual([]);
+    expect(audit).toEqual([expect.objectContaining({ outcome: 'failed' })]);
+    expect(audit[0]).not.toHaveProperty('usage');
   });
 });
