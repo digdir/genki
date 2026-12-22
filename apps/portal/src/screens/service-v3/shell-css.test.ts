@@ -53,4 +53,8 @@ describe('the service page shell', () => {
     expect(name).toMatch(/hyphens: auto;/);
     expect(name).toMatch(/hyphenate-limit-chars: 15 6 6;/);
   });
+
+  it('wraps the links under Instruksjoner, so Oppsett is no wider than a phone', () => {
+    expect(block(sheets.setup, '.v3-setup-instr-actions {')).toMatch(/flex-wrap: wrap;/);
+  });
 });

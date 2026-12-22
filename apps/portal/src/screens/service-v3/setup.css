@@ -157,6 +157,7 @@ textarea.v3-setup-instr {
 
 .v3-setup-instr-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
 }
