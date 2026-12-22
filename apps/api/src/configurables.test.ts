@@ -1,8 +1,9 @@
 import { LEGACY_KEY_ISSUER } from '@genai/identity';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { textPart, type Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
+import { SourceRefused } from '@genai/ingest';
 import { envSecrets } from '@genai/kernel';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
@@ -1693,6 +1694,42 @@ describe('ingestion pipelines', () => {
       (await call(readmit, 'nokkel', { body: {}, reason: 'Fyllingen tar lenger tid' })).status,
     ).toBe(403);
     expect(admitted).toEqual([]);
+  });
+
+  it("lists a failed run's error in the language the request names", async () => {
+    const error =
+      'the source refused the listing, and sending the run back gets the same answer: JSONL line 2 is not valid JSON';
+    class Refusing extends InMemoryIngestionBackend {
+      override run(): ReturnType<InMemoryIngestionBackend['run']> {
+        return Promise.reject(new SourceRefused('JSONL line 2 is not valid JSON'));
+      }
+    }
+    const { app, call } = await boot({ ingestion: new Refusing() });
+    await call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    await call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: { id: 'sider', name: 'Sider', residency: 'norway', collection: { endpoint: 'sok' } },
+    });
+    const base = `/tenants/${digdir}/datasets/sider/pipelines`;
+    await call(base, 'kari', { body: pipeline });
+    await call(`${base}/nettsider/execute`, 'kari', { body: {} });
+    const errorIn = async (language?: string) => {
+      const response = await app.request(`${base}/nettsider/executions`, {
+        headers: {
+          authorization: 'Bearer kari',
+          ...(language ? { 'accept-language': language } : {}),
+        },
+      });
+      return (await json<{ data: { error?: string }[] }>(response)).data[0]?.error;
+    };
+
+    await vi.waitFor(async () => expect(await errorIn()).toBe(error));
+    expect(await errorIn('en')).toBe(error);
+    expect(await errorIn('nb')).toBe(
+      'kilden avviste innlesingen, og å sende kjøringen tilbake gir samme svar: JSONL-linje 2 er ikke gyldig JSON',
+    );
   });
 
   it('runs a pipeline on the pluggable backend and records the execution', async () => {

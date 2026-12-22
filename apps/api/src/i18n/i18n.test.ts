@@ -11,7 +11,15 @@ import {
   stepSoundProblem,
 } from '@genai/contracts';
 import { researchLimitReached, researchOff } from '../research-turns.js';
-import { en, localeMiddleware, nb, requestLocale, t, translateMessage } from './index.js';
+import {
+  en,
+  localeMiddleware,
+  nb,
+  requestLocale,
+  t,
+  translateMessage,
+  translateRunError,
+} from './index.js';
 
 const app = new Hono();
 app.use('*', localeMiddleware);
@@ -115,6 +123,61 @@ describe('API languages', () => {
     expect(translateMessage('a JSONL source takes no lookups', 'nb')).toBe(
       'en JSONL-kilde tar ingen oppslag',
     );
+  });
+
+  it('shows a refused listing and the refusal inside it in the same language, both ways', () => {
+    // The worker's sourceRefusedMessage around a source's own message, word for word.
+    const english =
+      'the source refused the listing, and sending the run back gets the same answer: JSONL line 2 is not valid JSON';
+    const bokmal =
+      'kilden avviste innlesingen, og å sende kjøringen tilbake gir samme svar: JSONL-linje 2 er ikke gyldig JSON';
+    expect(translateRunError(english, 'nb')).toBe(bokmal);
+    expect(translateRunError(bokmal, 'en')).toBe(english);
+    expect(translateRunError(english, 'en')).toBe(english);
+  });
+
+  it.each([
+    [
+      'Website answered HTTP 404 for https://www.example.no/sitemap.xml',
+      'Nettstedet svarte med HTTP 404 for https://www.example.no/sitemap.xml',
+    ],
+    ['Sitemap has more than 5 sitemaps', 'Nettstedskartet viser til mer enn 5 nettstedskart'],
+    [
+      '10 documents failed to import; stopping the run',
+      'kjøringen stoppet fordi for mange dokumenter feilet: 10',
+    ],
+    [
+      'www.example.no refused 10 requests in a row (HTTP 403, cf-mitigated: challenge)',
+      'www.example.no avviste 10 forespørsler på rad (HTTP 403, cf-mitigated: challenge)',
+    ],
+    [
+      'opensearch index for dataset digdir/sider needs vectors, but no embedding model is configured',
+      'opensearch-indeksen for dokumentsamlingen digdir/sider trenger vektorer, men ingen vektormodell er satt opp',
+    ],
+    [
+      'opensearch index for dataset digdir/sider expects 1024 dimensions, but embedder e5 returns 768',
+      'opensearch-indeksen for dokumentsamlingen digdir/sider venter 1024 dimensjoner, men vektormodellen e5 gir 768',
+    ],
+    ['fetch failed', 'fikk ikke kontakt med serveren'],
+    [
+      'the source refused the listing, and sending the run back gets the same answer: the uploaded Parquet file is not in the dataset',
+      'kilden avviste innlesingen, og å sende kjøringen tilbake gir samme svar: den opplastede Parquet-filen finnes ikke i datasettet',
+    ],
+    [
+      'the source refused the listing, and sending the run back gets the same answer: CELLAR refused the query works at offset 0, HTTP 400',
+      'kilden avviste innlesingen, og å sende kjøringen tilbake gir samme svar: CELLAR avviste spørringen works fra posisjon 0, HTTP 400',
+    ],
+    [
+      'CELLAR refused the query works at offset 0, HTTP 400: Virtuoso 37000',
+      'CELLAR avviste spørringen works fra posisjon 0, HTTP 400: Virtuoso 37000',
+    ],
+  ])('shows the run error "%s" in bokmål on a bokmål screen', (english, bokmal) => {
+    expect(translateRunError(english, 'nb')).toBe(bokmal);
+    expect(translateRunError(bokmal, 'en')).toBe(english);
+  });
+
+  it('leaves a run error it has no entry for as it is, never half-translated', () => {
+    expect(translateRunError('embedding failed', 'nb')).toBe('embedding failed');
   });
 
   it('shows every refusal of a demo scene or page in bokmål on bokmål screens', () => {

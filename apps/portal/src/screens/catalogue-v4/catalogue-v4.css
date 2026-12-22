@@ -427,6 +427,14 @@
   grid-template-columns: minmax(160px, 35%) 1fr;
 }
 
+.c4-run-with-why > td {
+  border-bottom: 0;
+}
+
+.c4-run-why {
+  overflow-wrap: anywhere;
+}
+
 .c4-adv-toggle {
   margin-inline-start: calc(-1 * var(--ds-size-3));
 }

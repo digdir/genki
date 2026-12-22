@@ -386,6 +386,55 @@ export const knowledgeErrors = defineNamespace({
     'dokumentsamlingen {dataset} byttes til en annen søkemotor ({engineSwitch}); innlesingene kjører igjen når byttet er klart, tatt i bruk eller avsluttet',
   generationNotBuilt:
     'generasjonen {generation} ble ikke bygget: byggejobben sluttet uten å koble den til; prøv byttet på nytt',
+  ingestionLocked: 'miljøet er låst: bare klienter fra konfigurasjonen kan kjøre innlesing her',
+  deleteHold: 'dokumentsamlingen {dataset} blir slettet; innlesingene kjører ikke',
+  staleRun: 'plattformen startet på nytt mens kjøringen pågikk',
+  sourceRefused:
+    'kilden avviste innlesingen, og å sende kjøringen tilbake gir samme svar: {message}',
+  listingFailed:
+    'kilden kunne ikke listes, heller ikke etter nye forsøk; send kjøringen tilbake når kilden svarer',
+  hostBlocked:
+    'nettstedet avviste mange forespørsler på rad (HTTP 403 eller 429), så kjøringen stoppet og beholder dokumentene den skulle erstatte; kjør den igjen når nettstedet slipper genki inn',
+  failureBudget:
+    'for mange dokumenter feilet ({failed}); kjøringen stoppet og beholder dokumentene den skulle erstatte',
+  runNotAdmitted:
+    'kjøringen ble ikke sluppet inn, så jobbene dens henter, konverterer og vektoriserer ingenting',
+  admissionRanOut:
+    'kjøringen ble sluppet inn for mer enn {admissionHours} timer siden, og i et låst miljø henter, konverterer og vektoriserer jobbene dens da ingenting; start den på nytt',
+  queuedRunExpired:
+    'kjøringen ventet mer enn {admissionHours} timer etter at den ble sluppet inn, og i et låst miljø feiler den da uten å starte; start den på nytt',
+  cellarRefused:
+    'CELLAR avviste spørringen {query} fra posisjon {offset}, HTTP {status}: {message}',
+  cellarRefusedBare: 'CELLAR avviste spørringen {query} fra posisjon {offset}, HTTP {status}',
+  fetchFailed: 'fikk ikke kontakt med serveren',
+  websiteStatus: 'Nettstedet svarte med HTTP {status} for {url}',
+  sitemapTooDeep: 'Nettstedskartet har for mange nivåer ved {url}',
+  sitemapTooMany: 'Nettstedskartet viser til mer enn {max} nettstedskart',
+  sitemapTooLarge: 'Nettstedskartet {url} er større enn grensen på {maxBytes} byte',
+  sitemapEntries: 'Nettstedskartet har mer enn {max} oppføringer',
+  hostRefused: '{host} avviste {refusals} forespørsler på rad (HTTP {status})',
+  importFailures: 'kjøringen stoppet fordi for mange dokumenter feilet: {failed}',
+  uploadsOff: 'opplasting er slått av i denne plattformen',
+  jsonlNetwork: 'JSONL-filen kunne ikke hentes (nettverksfeil)',
+  stortingetStatus: 'data.stortinget.no svarte med HTTP {status} for {path}',
+  stortingetNotJson: 'data.stortinget.no svarte på {path} med noe som ikke er JSON',
+  kudosPage:
+    'side {page} i Kudos-listen {profile} kunne ikke leses, heller ikke etter nye forsøk; kjøringen stoppet, og indeksen som er i bruk, beholdes',
+  kudosStatus: 'Kudos svarte med HTTP {status} for {url}',
+  passwordNotOwn:
+    'passordet til databasen må være en hemmelighet hos virksomheten som eier dokumentsamlingen',
+  passwordNotSet: 'passordet til databasen er ikke satt for {host}',
+  passwordNotInVault: 'passordet til databasen finnes ikke i hvelvet',
+  kudosProfile: 'KUDOS-profilen {name} er ikke satt opp i denne plattformen',
+  folderNotAllowed: 'mappen er ikke tillatt',
+  parquetOff: 'Parquet-kilder er slått av i denne plattformen',
+  exportNotAllowed: 'eksportfilen er ikke tillatt',
+  kudosConverter: 'KUDOS-kilder trenger en dokumentkonverterer',
+  sourceGone: '{what} finnes ikke lenger i kilden',
+  indexNeedsVectors:
+    '{engine}-indeksen for dokumentsamlingen {dataset} trenger vektorer, men ingen vektormodell er satt opp',
+  indexDimensions:
+    '{engine}-indeksen for dokumentsamlingen {dataset} venter {expected} dimensjoner, men vektormodellen {embedder} gir {actual}',
   nothingSearchable:
     'innlesingen skrev ingenting som er søkbart: alle dokumentene den leste ble hoppet over eller feilet',
 });

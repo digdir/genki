@@ -171,7 +171,7 @@ export class CellarQueryRefused extends SourceRefused {
   /** The query part, its offset and CELLAR's public message: safe for the failed-job log to print. */
   readonly detail: string;
   constructor(query: string, offset: number, status: number, message: string) {
-    const detail = `${query} at offset ${offset}, HTTP ${status}: ${message}`;
+    const detail = `${query} at offset ${offset}, HTTP ${status}${message && `: ${message}`}`;
     super(`CELLAR refused the query ${detail}`);
     this.detail = detail;
     this.code = /\bError ([A-Z]{2}\d{3})\b/.exec(message)?.[1] ?? `HTTP ${status}`;

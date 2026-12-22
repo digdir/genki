@@ -57,7 +57,7 @@ import { rightRefused, seesUsage, type Right } from './rights.js';
 import type { GateRegistry, GuardrailRuleRegistry, ScopedResult } from './scoped-registry.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { negotiate } from '@genai/i18n';
-import { t, translateMessage } from './i18n/index.js';
+import { t, translateMessage, translateRunError } from './i18n/index.js';
 import type { DatasetReader } from './dataset-readers.js';
 import { sendDatasetDrop } from './dataset-delete.js';
 import { licenceLabel } from './dataset-licences.js';
@@ -1618,9 +1618,13 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
         deps.ingestion.admission(run),
       );
       const names = await namesOf(runs.map((run) => run.startedBy));
-      const executions = runs.map((run) =>
-        names.has(run.startedBy) ? { ...run, startedByName: names.get(run.startedBy) } : run,
-      );
+      // A run's error in the language the request names, as the pipelines list's reasons are.
+      const locale = negotiate(c.req.header('accept-language'));
+      const executions = runs.map((run) => ({
+        ...run,
+        ...(run.error && locale ? { error: translateRunError(run.error, locale) } : {}),
+        ...(names.has(run.startedBy) ? { startedByName: names.get(run.startedBy) } : {}),
+      }));
       return c.json({
         data: seesUsage(guard.principal, guard.scope)
           ? executions

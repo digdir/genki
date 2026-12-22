@@ -77,6 +77,29 @@ const toBokmal = createRetranslator(en, { nb }, 'nb');
 export const translateMessage = (text: string, locale: Locale) =>
   (locale === 'en' ? toEnglish(text) : toBokmal(text)) ?? text;
 
+// Only the run errors' own entries: a short template such as `{search} failed` half-translates others.
+const runErrorsToEnglish = createRetranslator(
+  { knowledgeErrors: nb.knowledgeErrors },
+  { en: { knowledgeErrors: en.knowledgeErrors } },
+  'en',
+);
+const runErrorsToBokmal = createRetranslator(
+  { knowledgeErrors: en.knowledgeErrors },
+  { nb: { knowledgeErrors: nb.knowledgeErrors } },
+  'nb',
+);
+
+/** A failed run's error; a source's refusal wraps the source's own message, so both are translated. */
+export const translateRunError = (text: string, locale: Locale): string => {
+  const { sourceRefused } = (locale === 'en' ? nb : en).knowledgeErrors;
+  const lead = sourceRefused.replace('{message}', '');
+  if (text.startsWith(lead))
+    return translators[locale]('knowledgeErrors.sourceRefused', {
+      message: translateRunError(text.slice(lead.length), locale),
+    });
+  return (locale === 'en' ? runErrorsToEnglish(text) : runErrorsToBokmal(text)) ?? text;
+};
+
 interface ErrorBody {
   title?: unknown;
   detail?: unknown;

@@ -179,10 +179,14 @@ export const Run = ({
             </div>
           </dl>
           {running ? <p className="meta">{t('datasets.runningSelfUpdates')}</p> : null}
-          {run.status === 'failed' ? (
-            <div className="run-error fatal">
-              <strong>{t('datasets.ingestionFailed')}</strong>
-              <p className="why">{t('datasets.nothingChanged')}</p>
+          {run.status === 'failed' || (run.status === 'cancelled' && run.error) ? (
+            <div className={run.status === 'failed' ? 'run-error fatal' : 'run-error'}>
+              {run.status === 'failed' ? (
+                <>
+                  <strong>{t('datasets.ingestionFailed')}</strong>
+                  <p className="why">{t('datasets.nothingChanged')}</p>
+                </>
+              ) : null}
               {run.error ? (
                 <span className="code">
                   {t('datasets.technicalMessage', { message: run.error })}

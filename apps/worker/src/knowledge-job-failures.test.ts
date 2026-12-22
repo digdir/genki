@@ -359,6 +359,14 @@ describe('the reason a knowledge job failed (issue 1486)', () => {
     });
   });
 
+  it('a refusal caused by an HTTP answer still logs its status', () => {
+    const cause = new HttpStatusError(403, 'refused');
+    expect(failureFields(index, new SourceRefused('refused', { cause }))).toMatchObject({
+      reason: 'http_status',
+      status: 403,
+    });
+  });
+
   it('a CELLAR query refusal logs the reason cellar_query_refused', () => {
     const refused = new CellarQueryRefused('cellar:subjects:REG', 0, 400, 'Error SP030: bad');
     expect(failureFields(index, refused)).toMatchObject({ reason: 'cellar_query_refused' });

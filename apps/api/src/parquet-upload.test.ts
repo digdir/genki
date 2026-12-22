@@ -325,9 +325,10 @@ describe('a Parquet source read from an uploaded file', () => {
     const state = await setup({ maxBytes: 100 });
     await state.upload('innspill.parquet', 'shard-a');
 
-    await expect(state.backend.run(uploadJob(), signal())).rejects.toThrow(
-      'the uploaded Parquet file is larger than 100 bytes',
-    );
+    await expect(state.backend.run(uploadJob(), signal())).rejects.toMatchObject({
+      sourceRefusal: true,
+      message: 'the uploaded Parquet file is larger than 100 bytes',
+    });
     expect(await readdir(state.root)).toEqual([]);
   });
 
