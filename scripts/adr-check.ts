@@ -4,6 +4,7 @@ import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { indexPath, isAdr, renderIndex } from './adr-index.ts';
+import { regularFile } from './comment-check.ts';
 
 export const adrDir = 'docs/adr';
 export const baselinePath = `${adrDir}/verified-by-baseline.txt`;
@@ -254,6 +255,84 @@ export const checkAdrs = (adrs: string[], files: Files, change: Change): string[
   return errors;
 };
 
+// Smaller edits to a file an ADR names rarely make the ADR stale.
+export const minLines = 30;
+
+// The named files edited most often in the four weeks before 2026-11-24, and one very wide folder.
+export const ignoredPaths = new Set([
+  'apps/api/src/admin.ts',
+  'apps/api/src/building-blocks.test.ts',
+  'apps/api/src/composition.test.ts',
+  'apps/api/src/composition.ts',
+  'apps/api/src/ingestion.ts',
+  'apps/api/src/main.ts',
+  'apps/api/src/operation-governance.test.ts',
+  'apps/api/src/playground.test.ts',
+  'apps/api/src/playground.ts',
+  'apps/api/src/quality.test.ts',
+  'apps/api/src/rights.ts',
+  'apps/api/src/service-eval.ts',
+  'apps/portal/src/screens/buildingblocks.test.tsx',
+  'apps/portal/src/screens/quality/live-quality.test.tsx',
+  'apps/portal/src/screens/services/live-builder.test.tsx',
+  'apps/portal/src/shell.test.tsx',
+  'apps/worker/src/knowledge-conversions.test.ts',
+  'apps/worker/src/knowledge-handlers.ts',
+  'apps/worker/src/main.ts',
+  'infra/env/test.bicepparam',
+  'infra/main.bicep',
+  'infra/modules/containerapps.bicep',
+  'packages/adapter-openai/src/app.ts',
+  'packages/composition/src/catalog-registry.ts',
+  'packages/composition/src/runtime.ts',
+  'packages/definitions/src/definitions.test.ts',
+  'packages/jobs/src/knowledge-queues.ts',
+  'packages/kernel/src/gate.ts',
+  'packages/port-model/src/catalog.ts',
+  'packages/port-model/src/router.test.ts',
+  'packages/providers-postgres/src/schema.ts',
+  'packages/strategy-agent-loop/src/index.ts',
+  'packages/strategy-agent-loop/src/tools.ts',
+  'packages/ui-assembly/src/Assistant.tsx',
+  'packages/ui-assembly/src/api.test.ts',
+  'packages/ui-assembly/src/assistant.test.tsx',
+  'scripts/',
+]);
+
+const codeFolder = /^(apps|packages|infra|scripts|docker|\.github)\//;
+const prose = /\.(md|html)$/;
+const pathInBackticks = /`([\w.@-]+(?:\/[\w.@-]+)*\/?)(?::\d+(?:-\d+)?)?`/g;
+
+const namedPaths = (source: string) =>
+  [...source.matchAll(pathInBackticks)]
+    .map((match) => match[1] ?? '')
+    .filter((path) => path.includes('/') && !ignoredPaths.has(path));
+
+/** Each ADR that names a path the change edits and is not itself changed; `changed` counts lines. */
+export const leftAlone = (adrs: Record<string, string>, changed: Map<string, number>): string[] => {
+  const code = [...changed]
+    .filter(([path, count]) => count >= minLines && codeFolder.test(path) && !prose.test(path))
+    .map(([path]) => path);
+  return Object.entries(adrs).flatMap(([name, source]) => {
+    const status = statusOf(source);
+    if (changed.has(`${adrDir}/${name}`) || status === 'superseded' || status === 'withdrawn')
+      return [];
+    const named = namedPaths(source);
+    const files = new Set(named);
+    const folders = named.filter((path) => path.endsWith('/'));
+    const hits = code.filter(
+      (path) =>
+        !ignoredPaths.has(path) &&
+        (files.has(path) || folders.some((folder) => path.startsWith(folder))),
+    );
+    if (!hits.length) return [];
+    const more = hits.length > 3 ? ` and ${hits.length - 3} more` : '';
+    return [
+      `${adrDir}/${name} names ${hits.slice(0, 3).join(', ')}${more}, changed here; update the ADR, or say in the PR why it still holds`,
+    ];
+  });
+};
+
 const git = (root: string, args: string[]) =>
   execFileSync('git', ['-c', 'core.quotepath=off', ...args], {
     cwd: root,
@@ -292,10 +371,35 @@ export const checkRepo = (root: string, base: string, head?: string): string[] =
   );
 };
 
+/** `leftAlone` for the change since `base`; a deleted or moved path counts whatever its length. */
+export const leftAloneInRepo = (root: string, base: string, head?: string): string[] => {
+  const diff = (...args: string[]) =>
+    lines(git(root, ['diff', '--no-renames', ...args, base, ...(head ? [head] : [])]));
+  const changed = new Map<string, number>();
+  for (const line of diff('--numstat')) {
+    const [added, deleted, ...path] = line.split('\t');
+    changed.set(path.join('\t'), (Number(added) || 0) + (Number(deleted) || 0));
+  }
+  for (const path of diff('--name-only', '--diff-filter=D')) changed.set(path, Infinity);
+  if (!head)
+    for (const path of lines(git(root, ['ls-files', '--others', '--exclude-standard']))) {
+      if (!regularFile(join(root, path))) continue;
+      const text = readFileSync(join(root, path), 'utf8');
+      // As numstat counts: blank lines too, and none in a binary file.
+      changed.set(path, text.includes('\0') ? 0 : text.replace(/\n$/, '').split('\n').length);
+    }
+  const adrs = lines(git(root, ['ls-files', '--', adrDir]))
+    .filter((path) => isAdr(posix.basename(path)) && existsSync(join(root, path)))
+    .map((path) => [posix.basename(path), readFileSync(join(root, path), 'utf8')]);
+  return leftAlone(Object.fromEntries(adrs), changed);
+};
+
 const main = () => {
   const args = process.argv.slice(2);
   const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
   const base = args[0] ?? git(root, ['merge-base', 'origin/main', 'HEAD']).trim();
+  // A report, not a failure: it does not change the exit code.
+  for (const note of leftAloneInRepo(root, base, args[1])) console.log(`note: ${note}`);
   const errors = checkRepo(root, base, args[1]);
   for (const error of errors) console.error(error);
   if (errors.length) process.exit(1);

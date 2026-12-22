@@ -278,7 +278,7 @@ const git = (root: string, args: string[]) =>
     maxBuffer: 1 << 28,
   });
 
-const regularFile = (path: string) => {
+export const regularFile = (path: string) => {
   try {
     return lstatSync(path).isFile();
   } catch {

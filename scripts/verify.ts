@@ -553,7 +553,6 @@ export interface Plan {
   base: string;
   staticOnly: boolean;
   changedFiles: string[];
-  changedPaths?: string[];
   fileReadingTests: string[];
   maxWorkers: number;
   /** With `--all`: every check over the whole repository. */
@@ -581,16 +580,6 @@ export const formatStep = (changedFiles: string[], all = false): Step => {
     npmStep('format', ['exec', '--', 'prettier', ...own, ...changedFiles]),
   );
 };
-
-export const touchesAdrs = (paths: string[]) =>
-  paths.some(
-    (path) =>
-      path.startsWith('docs/adr/') ||
-      path.endsWith('.md') ||
-      path === 'scripts/adr-check.ts' ||
-      path === 'scripts/adr-index.ts' ||
-      /\.test\.tsx?$/.test(path),
-  );
 
 // Fewer workers under load, so overlapping verify runs time out less; a quarter of the cores at least.
 export const vitestWorkers = (load: number, cores: number) =>
@@ -677,22 +666,14 @@ export const lintSteps = (): Step[] => [
   ),
 ];
 
-export const verifySteps = ({
-  scope,
-  base,
-  staticOnly,
-  changedFiles,
-  changedPaths,
-  ...rest
-}: Plan): Step[] => {
+export const verifySteps = ({ scope, base, staticOnly, changedFiles, ...rest }: Plan): Step[] => {
   const steps: Step[] = [
     formatStep(changedFiles, rest.all),
     npmStep('api changes', ['run', 'api:changes:check']),
     npmStep('component changes', ['run', 'components:changes:check']),
     npmStep('comments', ['run', 'comments:check', '--', base]),
+    npmStep('adr', ['run', 'adr:check', '--', base]),
   ];
-  if (touchesAdrs(changedPaths ?? changedFiles))
-    steps.push(npmStep('adr', ['run', 'adr:check', '--', base]));
   if (scope.static)
     steps.push(
       ...lintSteps(),
@@ -1123,7 +1104,6 @@ const main = async () => {
     base,
     staticOnly,
     changedFiles,
-    changedPaths,
     fileReadingTests: diskTestsRun,
     maxWorkers: vitestWorkers(0, cores),
     all,

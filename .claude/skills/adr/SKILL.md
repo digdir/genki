@@ -82,6 +82,10 @@ Extra `##` sections may sit between Decision and Why when one part needs room, a
 - Docs that describe the behaviour, usually `docs/development.md`, `docs/frontend-contract.md` or `docs/api/*`, so they do not contradict the record.
 - The PR text names the ADR under "What and why".
 
+## When the check names a record you left alone
+
+`npm run adr:check` prints `note: docs/adr/NNNN-... names <file>, changed here` when a change deletes, moves or edits (at least 30 lines added and removed together) a file a record names and leaves the record as it was. Read what the record says about that file. If it no longer holds, update it in the same change; if it does, say why in the PR text. So the check can find a record later, write the files it depends on as whole paths in backticks. Files on the ignore list in `scripts/adr-check.ts` never give a note, so check records about those by hand.
+
 ## Checking statuses
 
 When asked to check the records rather than write one, change nothing unless asked. For each record:

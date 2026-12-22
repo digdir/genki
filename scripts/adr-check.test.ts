@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,9 @@ import {
   checkAdrs,
   checkRepo,
   hasTitle,
+  leftAlone,
+  leftAloneInRepo,
+  minLines,
   testTitles,
   verifiedBy,
   type Files,
@@ -265,6 +268,68 @@ describe('reading test titles', () => {
   });
 });
 
+describe('ADRs a change leaves alone', () => {
+  const file = 'packages/ingest/src/pipeline-sources.ts';
+  const report = (body: string, changed: Record<string, number>, status = 'accepted') =>
+    leftAlone({ '0001-a.md': adr('0001', status, body) }, new Map(Object.entries(changed)));
+
+  it('reports an ADR that names a changed file and is not itself changed', () => {
+    expect(report(`Sources are read in \`${file}\`.`, { [file]: minLines })).toEqual([
+      `docs/adr/0001-a.md names ${file}, changed here; update the ADR, or say in the PR why it still holds`,
+    ]);
+  });
+
+  it('stays silent when the ADR is changed too', () => {
+    expect(report(`\`${file}\``, { [file]: 500, 'docs/adr/0001-a.md': 1 })).toEqual([]);
+  });
+
+  it('stays silent on a common file in the ignore list', () => {
+    const common = 'apps/api/src/composition.ts';
+    expect(report(`\`${common}\``, { [common]: 500 })).toEqual([]);
+  });
+
+  it('stays silent on a change smaller than the minimum', () => {
+    expect(report(`\`${file}\``, { [file]: minLines - 1 })).toEqual([]);
+  });
+
+  it('reads the Status line, a line number after a path and the Verified by tests', () => {
+    const test = 'packages/ingest/src/a.test.ts';
+    expect(report('', { [file]: 50 }, `accepted (built in \`${file}:12\`)`)[0]).toContain(file);
+    expect(report(verified(`- Reads: \`${test}\` "reads"`), { [test]: 50 })[0]).toContain(test);
+  });
+
+  it('matches files under a folder written with a slash at the end, and no other part of a path', () => {
+    expect(report('`packages/ingest/`', { [file]: 50 })[0]).toContain(file);
+    expect(report('`packages/ingest`', { [file]: 50 })).toEqual([]);
+    expect(report('`pipeline-sources.ts`', { [file]: 50 })).toEqual([]);
+    expect(report('`scripts/`', { 'scripts/a.ts': 50 })).toEqual([]);
+  });
+
+  it('reports YAML and JSON an ADR names, as it does code', () => {
+    for (const path of ['apps/parity/scope.json', 'packages/eval/testsets/a.yaml'])
+      expect(report(`\`${path}\``, { [path]: 50 })[0]).toContain(path);
+  });
+
+  it('stays silent on docs and on records that no longer hold', () => {
+    expect(
+      report('`docs/runbook.md` `infra/README.md`', {
+        'docs/runbook.md': 50,
+        'infra/README.md': 50,
+      }),
+    ).toEqual([]);
+    expect(report(`\`${file}\``, { [file]: 50 }, 'superseded')).toEqual([]);
+    expect(report(`\`${file}\``, { [file]: 50 }, 'withdrawn')).toEqual([]);
+  });
+
+  it('names the first three files and counts the rest', () => {
+    const paths = ['a', 'b', 'c', 'd', 'e'].map((name) => `apps/x/${name}.ts`);
+    const body = paths.map((path) => `\`${path}\``).join(' ');
+    expect(report(body, Object.fromEntries(paths.map((path) => [path, 50])))[0]).toContain(
+      'names apps/x/a.ts, apps/x/b.ts, apps/x/c.ts and 2 more, changed here',
+    );
+  });
+});
+
 describe('the check on a repository', () => {
   let dir: string | undefined;
   afterEach(() => {
@@ -295,5 +360,75 @@ describe('the check on a repository', () => {
       'docs/adr/0001-a.md: accepted and changed here, so it needs ## Verified by',
       `${baselinePath}: the baseline may only shrink, and 0002-b.md was added`,
     ]);
+  });
+
+  const repoWith = (body: string, files: Record<string, string>) => {
+    dir = mkdtempSync(join(tmpdir(), 'genki-adr-'));
+    const root = dir;
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    const write = (path: string, text: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    };
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'test');
+    write('docs/adr/0001-a.md', adr('0001', 'proposed', body));
+    for (const [path, text] of Object.entries(files)) write(path, text);
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    return { root, git, write, base: git('rev-parse', 'HEAD') };
+  };
+
+  it('reports a moved file under its old path however short it is, committed or not', () => {
+    const { root, git, base } = repoWith('`apps/x/old.ts`', { 'apps/x/old.ts': 'one line\n' });
+    git('mv', 'apps/x/old.ts', 'apps/x/new.ts');
+    const expected = [expect.stringContaining('0001-a.md names apps/x/old.ts, changed here')];
+    expect(leftAloneInRepo(root, base)).toEqual(expected);
+    git('commit', '-q', '-m', 'move');
+    expect(leftAloneInRepo(root, base, 'HEAD')).toEqual(expected);
+  });
+
+  it('counts a new file git does not track yet, as it does once committed', () => {
+    const { root, git, write, base } = repoWith('`apps/x/`', { 'apps/x/a.ts': 'a\n' });
+    write('apps/x/new.ts', 'line\n\n'.repeat(minLines / 2));
+    const expected = [expect.stringContaining('0001-a.md names apps/x/new.ts, changed here')];
+    expect(leftAloneInRepo(root, base)).toEqual(expected);
+    git('add', '.');
+    git('commit', '-q', '-m', 'add');
+    expect(leftAloneInRepo(root, base, 'HEAD')).toEqual(expected);
+  });
+
+  it('passes over untracked links, nested repositories and binary files', () => {
+    const { root, git, write, base } = repoWith('`apps/x/`', { 'apps/x/a.ts': 'a\n' });
+    symlinkSync('nowhere', join(root, 'apps/x/dangling.ts'));
+    write('apps/x/binary.ts', `\0${'line\n'.repeat(minLines)}`);
+    git('init', '-q', 'apps/x/nested');
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.com',
+        'commit',
+        '-q',
+        '--allow-empty',
+        '-m',
+        'n',
+      ],
+      { cwd: join(root, 'apps/x/nested') },
+    );
+    expect(leftAloneInRepo(root, base)).toEqual([]);
+  });
+
+  it('prints an ADR left alone as a note and still passes', () => {
+    const { root, git, base } = repoWith('`apps/x/old.ts`', { 'apps/x/old.ts': 'one line\n' });
+    git('rm', '-q', 'apps/x/old.ts');
+    const script = join(import.meta.dirname, 'adr-check.ts');
+    const run = spawnSync(process.execPath, [script, base], { cwd: root, encoding: 'utf8' });
+    expect(run.stdout).toContain('note: docs/adr/0001-a.md names apps/x/old.ts, changed here');
+    expect(run.status).toBe(0);
   });
 });
