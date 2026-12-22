@@ -22,10 +22,7 @@ import { draftChannels } from './channels';
 import { useDatasetFilters } from './datasetFilters';
 import { draftLayoutOf, draftStart, startTemplate, storedLayout } from './layoutStore';
 
-/**
- * A design element's options on the service page's Avansert, which «Valg for …» held under its
- * switch in Utforming, written into the draft's layout (and for Samtale its definition) as there.
- */
+/** A design element's options under Avansert, written into the draft's layout, and for Samtale its definition. */
 export const BlockSettings = ({
   id,
   api,
