@@ -784,6 +784,68 @@ describe('knowledge.ingest and knowledge.index', () => {
     expect(rows).toEqual([{ state: 'failed', reason: 'TimeoutError' }]);
   }, 60_000);
 
+  describe('a page without lastmod that did not answer while listed, then answered its index job', () => {
+    type Answer = () => Response;
+    const answers: Answer = () => new Response('# Side\n\nInnhold.');
+    const timesOut: Answer = () => {
+      throw new DOMException('The operation timed out.', 'TimeoutError');
+    };
+    const siteWith = async () => {
+      const site = { answer: timesOut };
+      const s = await scenario(
+        { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' },
+        {
+          hosts: unpaced(),
+          web: {
+            resolve: async () => ['93.184.216.34'],
+            fetch: (async (asked: string | URL | Request) =>
+              String(asked).endsWith('sitemap.xml')
+                ? new Response(
+                    '<urlset><url><loc>https://www.example.no/treg.md</loc></url></urlset>',
+                  )
+                : site.answer()) as typeof fetch,
+          },
+        },
+      );
+      const runWith = async (listed: Answer, indexed: Answer) => {
+        site.answer = listed;
+        const { run, sent } = await ingestOnly(s);
+        site.answer = indexed;
+        const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
+        const jobs = await Promise.allSettled(
+          sent.map((data) => index(job(knowledgeIndexQueue.name, data))),
+        );
+        const report = await reportOf(run);
+        const record = await runRecords.find(run);
+        if (record)
+          await runRecords.end(record, { status: 'succeeded' }, new Date().toISOString(), {
+            expiredError: 'expired',
+          });
+        return { jobs, report };
+      };
+      expect((await runWith(timesOut, answers)).report).toMatchObject({ new: 1, stored: 1 });
+      return { s, runWith };
+    };
+
+    it('fails again in the next run when it times out both times', async () => {
+      const { s, runWith } = await siteWith();
+      const { jobs } = await runWith(timesOut, timesOut);
+      expect(jobs).toEqual([
+        { status: 'rejected', reason: expect.objectContaining({ name: 'TimeoutError' }) },
+      ]);
+      expect(await docsIn(s.generation)).toHaveLength(1);
+    }, 60_000);
+
+    it('is deleted after a 404 in each of the next two runs', async () => {
+      const { s, runWith } = await siteWith();
+      const gone: Answer = () => new Response('', { status: 404 });
+      expect((await runWith(gone, gone)).report).toMatchObject({ skipped: 1 });
+      expect(await docsIn(s.generation)).toHaveLength(1);
+      expect((await runWith(gone, gone)).report).toMatchObject({ removed: 1 });
+      expect(await docsIn(s.generation)).toEqual([]);
+    }, 60_000);
+  });
+
   it('an index job reports a re-checked page and a removed document as done', async () => {
     const pages: Record<string, string> = {
       'https://www.example.no/sitemap.xml':

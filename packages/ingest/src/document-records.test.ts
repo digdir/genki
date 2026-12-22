@@ -65,6 +65,17 @@ describe('planRun', () => {
     expect(plan.counts.unchanged).toBe(1);
   });
 
+  it('an unchanged page its listing could not read is processed again, and counts as unchanged', () => {
+    const files = [{ name: 'a.md' }];
+    const plan = planRun([{ ...listed('a'), files, unread: true }], [owned('a', { files })], {
+      complete: true,
+      deletes: 'crawled',
+    });
+    expect(plan.writes).toEqual([{ kind: 'seen', id: 'a' }]);
+    expect(plan.process).toEqual(['a']);
+    expect(plan.counts).toMatchObject({ changed: 0, unchanged: 1 });
+  });
+
   it('an incomplete listing deletes nothing', () => {
     const plan = planRun([listed('a')], [owned('a'), owned('b', { missing: 5 })], {
       complete: false,

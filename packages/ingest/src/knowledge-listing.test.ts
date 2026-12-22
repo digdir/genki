@@ -519,7 +519,16 @@ describe('a page without lastmod that does not answer while it is listed', () =>
     (code: number): Answer =>
     () =>
       new Response('', { status: code });
-  const listingWith = (pages: Record<string, Answer>, stop: AbortSignal = signal) =>
+  const refused: Answer = () => {
+    throw new TypeError('fetch failed', {
+      cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }),
+    });
+  };
+  const listingWith = (
+    pages: Record<string, Answer>,
+    stop: AbortSignal = signal,
+    dated: string[] = [],
+  ) =>
     knowledgeListingOf(
       spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
       {
@@ -529,7 +538,14 @@ describe('a page without lastmod that does not answer while it is listed', () =>
           fetch: (async (url: string | URL | Request) => {
             const name = /([^/]+)\.md$/.exec(String(url))?.[1];
             if (name === undefined)
-              return new Response(sitemap(Object.keys(pages).map((n) => ({ loc: page(n) }))));
+              return new Response(
+                sitemap(
+                  Object.keys(pages).map((n) => ({
+                    loc: page(n),
+                    ...(dated.includes(n) ? { lastmod: '2026-10-30' } : {}),
+                  })),
+                ),
+              );
             return (pages[name] ?? status(404))();
           }) as typeof fetch,
         },
@@ -563,12 +579,15 @@ describe('a page without lastmod that does not answer while it is listed', () =>
     expect(listing.complete()).toBe(false);
   });
 
-  it('an answer between failed pages starts the count again', async () => {
+  it.each([
+    ['an answer', answers],
+    ['a 404', status(404)],
+  ])('%s between failed pages starts the count again', async (_, between) => {
     const down = (prefix: string) =>
       Object.fromEntries(
         Array.from({ length: unansweredPagesInARow - 1 }, (_, i) => [`${prefix}${i}`, timesOut]),
       );
-    const pages = { ...down('x'), borte: status(404), ...down('y') };
+    const pages = { ...down('x'), mellom: between, ...down('y') };
     expect(await all(await listingWith(pages))).toHaveLength(Object.keys(pages).length);
   });
 
@@ -576,6 +595,21 @@ describe('a page without lastmod that does not answer while it is listed', () =>
     await expect(all(await listingWith({ a: timesOut, b: timesOut }))).rejects.toThrow(
       'The operation timed out.',
     );
+  });
+
+  it('a small site that also lists pages with lastmod goes on when every downloaded page fails', async () => {
+    const pages = { a: answers, x: timesOut, y: timesOut };
+    const docs = await all(await listingWith(pages, signal, ['a']));
+    expect(docs.map((d) => d.files)).toEqual([[], [{ name: page('x') }], [{ name: page('y') }]]);
+  });
+
+  it.each([
+    ['a 403', status(403)],
+    ['a refused connection', refused],
+  ])('any other error, such as %s, still fails the listing', async (_, fails) => {
+    const listing = await listingWith({ a: answers, b: fails, c: answers });
+    await expect(all(listing)).rejects.toThrow();
+    expect(listing.complete()).toBe(false);
   });
 
   it('a job stopped while a page is fetched ends the listing', async () => {

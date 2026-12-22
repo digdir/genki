@@ -63,7 +63,13 @@ import {
   jsonlUpload,
   type JsonlAccess,
 } from './jsonl.js';
-import { metadataHash, PageGone, type ListedDocument, type Listing } from './document-records.js';
+import {
+  metadataHash,
+  PageGone,
+  type ListedDocument,
+  type ListedFile,
+  type Listing,
+} from './document-records.js';
 import type { IngestSource, SkippedDocument } from './pipeline.js';
 import {
   folderDocumentId,
@@ -1388,6 +1394,7 @@ export const knowledgeListingOf = async (
       async function* () {
         let answered = false;
         let unanswered: unknown[] = [];
+        let dated = false;
         for (const entry of await crawl()) {
           // The meta, labels and select lists are part of what a page is read with: a new list
           // reads every page again.
@@ -1397,7 +1404,8 @@ export const knowledgeListingOf = async (
             ...pageFieldRules(source),
           };
           // A page without lastmod has nothing to compare by until it is downloaded.
-          const files = entry.lastmod
+          if (entry.lastmod) dated = true;
+          const files: ListedFile[] = entry.lastmod
             ? []
             : [
                 await fetchBody(entry).then(
@@ -1424,10 +1432,17 @@ export const knowledgeListingOf = async (
                   },
                 ),
               ];
-          yield { id: urlToDoc(entry).id, record: { ...entry }, metadata, files };
+          const unread = files.some((file) => !file.sha256);
+          yield {
+            id: urlToDoc(entry).id,
+            record: { ...entry },
+            metadata,
+            files,
+            ...(unread ? { unread } : {}),
+          };
         }
-        // A small site can be down with fewer pages than the limit.
-        if (!answered && unanswered.length > 1) throw unanswered.at(-1);
+        // A small site can be down with fewer pages than the limit; one with a lastmod page is not judged.
+        if (!dated && !answered && unanswered.length > 1) throw unanswered.at(-1);
       },
       (record) =>
         firstDocument(
