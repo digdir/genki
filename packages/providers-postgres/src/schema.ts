@@ -117,11 +117,13 @@ const definerFunctions = [
   'pending_knowledge_job_requests()',
   'apply_knowledge_job_request(text, text)',
   'end_job_ingestion_execution(text, text, text, jsonb, text)',
+  'end_job_ingestion_execution(text, text, text, jsonb, text, text)',
   'start_queued_job_ingestion_execution(text, text, text, text, text)',
   'start_replacement_job_ingestion_execution(text, text, text)',
   'report_job_ingestion_execution(text, jsonb, boolean)',
   'stop_job_ingestion_execution_at_budget(text, text)',
   'stop_blocked_job_ingestion_execution(text, text)',
+  'brake_job_ingestion_execution(text, jsonb, text, text)',
   'find_api_key_policy(text)',
   'store_usage_bucket(text, timestamptz, boolean, jsonb)',
   'usage_open_starts(text)',
@@ -1171,11 +1173,20 @@ const migrations: string[] = [
      where status = 'running' and runs_as_jobs and replaces is null and push is null`,
   `create unique index if not exists ingestion_executions_one_replacement
      on ingestion_executions (dataset, pipeline) where status = 'running' and replaces is not null`,
+  // Who approved a run the change brake stopped, and a deleted pipeline's removal run (issue 249).
+  `alter table ingestion_executions
+     add column if not exists approved_at text collate "C",
+     add column if not exists approved_by text,
+     add column if not exists removes boolean`,
   `create or replace function refuse_worker_admission() returns trigger
      language plpgsql as $$ begin
        if current_user = '${workerRole}' and (
-            (tg_op = 'INSERT' and new.admitted_at is not null)
-         or (tg_op = 'UPDATE' and new.admitted_at is distinct from old.admitted_at)) then
+            (tg_op = 'INSERT' and (new.admitted_at is not null or new.approved_at is not null
+                                   or new.approved_by is not null or new.removes is not null))
+         or (tg_op = 'UPDATE' and (new.admitted_at is distinct from old.admitted_at
+                                   or new.approved_at is distinct from old.approved_at
+                                   or new.approved_by is distinct from old.approved_by
+                                   or new.removes is distinct from old.removes))) then
          raise exception 'only the API admits an ingestion run' using errcode = 'insufficient_privilege';
        end if;
        return new;
@@ -1335,6 +1346,18 @@ const migrations: string[] = [
                            where r.run = p_id and r.applied_at is null)
         returning *;
      end $$`,
+  // Ends a run only while its approval is as the caller read it; an old worker calls the one above.
+  `create or replace function end_job_ingestion_execution(
+       p_id text, p_status text, p_ended_at text, p_report jsonb, p_error text, p_approved_at text)
+     returns setof ingestion_executions
+     language plpgsql volatile security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       perform 1 from ingestion_executions
+         where id = p_id and approved_at is not distinct from p_approved_at for update;
+       if not found then return; end if;
+       return query select * from end_job_ingestion_execution(p_id, p_status, p_ended_at, p_report, p_error);
+     end $$`,
   // A running run's counts as its jobs report them: set (a listing's) or added to (a document's).
   `create or replace function report_job_ingestion_execution(p_id text, p_report jsonb, p_add boolean)
      returns void
@@ -1370,6 +1393,29 @@ const migrations: string[] = [
        perform require_platform_access();
        update ingestion_executions set cancel_requested_at = p_at, cancelled_by = 'host-blocked'
         where id = p_id and runs_as_jobs and status = 'running' and cancel_requested_at is null;
+     end $$`,
+  // A run its change brake stopped waits, in the place of an earlier waiting run of its pipeline (issue 249).
+  `create or replace function brake_job_ingestion_execution(p_id text, p_report jsonb, p_at text, p_replaced text)
+     returns setof ingestion_executions
+     language plpgsql volatile security definer set search_path = public
+     as $$
+     declare stopped ingestion_executions;
+     begin
+       perform require_platform_access();
+       select * into stopped from ingestion_executions
+        where id = p_id and runs_as_jobs and status = 'running'
+          and approved_at is null and cancel_requested_at is null for update;
+       if not found then return; end if;
+       update ingestion_executions
+          set status = 'cancelled', cancel_requested_at = p_at, ended_at = p_at,
+              cancelled_by = 'later-run', error = p_replaced
+        where dataset = stopped.dataset and pipeline = stopped.pipeline and runs_as_jobs
+          and status = 'waiting' and removes is null;
+       return query update ingestion_executions
+          set status = 'waiting',
+              report = '{"stored": 0, "skipped": 0, "failed": []}'::jsonb || p_report
+        where id = p_id
+        returning *;
      end $$`,
   `create or replace function start_queued_job_ingestion_execution(
        p_dataset text, p_pipeline text, p_admitted_after text, p_now text, p_expired text)

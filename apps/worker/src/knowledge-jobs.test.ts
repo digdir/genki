@@ -23,6 +23,7 @@ import {
   ingestSender,
   pushSender,
   ingestStillEndingMessage,
+  laterRunMessage,
   LocalKeyWrapper,
   PostgresJobRunRecords,
   PostgresJobRuns,
@@ -267,6 +268,16 @@ describe('the worker and the knowledge queues', () => {
         new Date().toISOString(),
       ]),
     ).rejects.toThrow(/only the API admits/);
+    // Nor can it approve a run its change brake stopped, or make it one that removes documents.
+    for (const set of [
+      `approved_at = '2026-12-01T00:00:00Z'`,
+      `approved_by = 'x'`,
+      'removes = true',
+    ])
+      await expect(
+        asWorker(`update ingestion_executions set ${set} where id = $1`, [id]),
+        set,
+      ).rejects.toThrow(/only the API admits/);
     expect(
       (await asWorker(`update ingestion_executions set error = 'checked' where id = $1`, [id]))
         .rowCount,
@@ -457,6 +468,65 @@ describe('the worker and the knowledge queues', () => {
     expect(await run(queued)).toMatchObject({ status: 'running' });
     expect(await platformStates(queued)).toEqual(['created']);
     expect(await run(waiting)).toMatchObject({ status: 'waiting' });
+  });
+
+  const rules = { expiredError: 'expired' };
+  const brakeNow = async (id: string) => {
+    const found = await records.find(id);
+    if (!found) throw new Error('no run');
+    const stopped = await records.brake(found, { changed: 60 }, new Date().toISOString(), rules);
+    // Its ingest job completes after the handler that stopped it.
+    await api.pool.query(`delete from pgboss.job where data ->> 'run' = $1`, [id]);
+    return stopped;
+  };
+
+  it('a run stopped at the change brake releases its pipeline to the queued run', async () => {
+    const at = pipeline();
+    const stopped = await start(at);
+    const queued = await start(at);
+    expect(await brakeNow(stopped.id)).toBe(true);
+    expect(await run(stopped.id)).toMatchObject({ status: 'waiting', report: { changed: 60 } });
+    await reconcile();
+    expect(await run(queued.id)).toMatchObject({ status: 'running' });
+    expect(await run(stopped.id)).toMatchObject({ status: 'waiting' });
+  });
+
+  it("a later run that stops at the change brake takes the place of its pipeline's waiting one", async () => {
+    const at = pipeline();
+    const elsewhere = await start(pipeline());
+    await brakeNow(elsewhere.id);
+    const first = await start(at);
+    await brakeNow(first.id);
+    const second = await start(at);
+    await brakeNow(second.id);
+    expect(await run(first.id)).toMatchObject({ status: 'cancelled', error: laterRunMessage });
+    expect(await run(second.id)).toMatchObject({ status: 'waiting' });
+    expect(await run(elsewhere.id)).toMatchObject({ status: 'waiting' });
+  });
+
+  it('an approved run is not stopped again, nor ended by a reconciler that read it before', async () => {
+    const at = pipeline();
+    const started = await start(at);
+    await brakeNow(started.id);
+    const approved = await apiRuns.approve({
+      ...at,
+      execution: started.id,
+      by: 'employee:test:siri',
+      at: new Date().toISOString(),
+    });
+    if (!approved.ok) throw new Error(approved.message);
+    expect(
+      await records.end(started, { status: 'succeeded' }, new Date().toISOString(), rules),
+    ).toEqual({});
+    expect(await records.brake(approved.value, {}, new Date().toISOString(), rules)).toBe(false);
+    expect(await run(started.id)).toMatchObject({ status: 'running' });
+    const { ended } = await records.end(
+      approved.value,
+      { status: 'succeeded' },
+      new Date().toISOString(),
+      rules,
+    );
+    expect(ended).toMatchObject({ id: started.id, status: 'succeeded' });
   });
 
   it('a run whose last handler died is ended by the reconciler', async () => {

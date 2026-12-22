@@ -155,6 +155,8 @@ const scenario = async (
     catalogEmbedding?: DatasetConfig['embedding'];
     embedded?: string[];
     bound?: () => void;
+    /** The pipeline's last saved version; as the API leaves it, deleted for a removal run. */
+    latestPipeline?: () => { version: number; deleted: boolean };
     /** `knowledge.heavyThreshold` and `knowledge.nightWindow` as the worker reads them. */
     heavy?: {
       threshold: number;
@@ -259,7 +261,10 @@ const scenario = async (
       ...(extra.heavy?.givingWay ? { givingWay: extra.heavy.givingWay } : {}),
     },
     runs: runRecords,
-    pipeline: async () => spec,
+    // As main.ts: a removal run names its pipeline's deleted version, which has no source.
+    pipeline: async (run) => (run.removes ? undefined : spec),
+    latestPipeline: async (run) =>
+      extra.latestPipeline?.() ?? { version: run.pipelineVersion, deleted: run.removes === true },
     dataset: (id) => {
       stillStarting();
       return id === dataset.id ? dataset : undefined;
@@ -359,13 +364,18 @@ const scenario = async (
 
 const startRun = async (
   dataset: string,
-  names: { generation?: string; engineSwitch?: string; pipeline?: string } = {},
+  names: {
+    generation?: string;
+    engineSwitch?: string;
+    pipeline?: string;
+    removes?: true;
+  } = {},
 ) => {
   const id = crypto.randomUUID();
   await platform.pool.query(
     `insert into ingestion_executions (id, scope, dataset, pipeline, pipeline_version, backend,
-       status, started_by, started_at, runs_as_jobs, admitted_at, generation, engine_switch)
-     values ($1, $2, $3, $7, 1, 'index-writer', 'running', 'test', $4, true, $4, $5, $6)`,
+       status, started_by, started_at, runs_as_jobs, admitted_at, generation, engine_switch, removes)
+     values ($1, $2, $3, $7, 1, 'index-writer', 'running', 'test', $4, true, $4, $5, $6, $8)`,
     [
       id,
       ORG,
@@ -374,6 +384,7 @@ const startRun = async (
       names.generation ?? null,
       names.engineSwitch ?? null,
       names.pipeline ?? 'docs',
+      names.removes ?? null,
     ],
   );
   return id;
@@ -1179,6 +1190,161 @@ describe('knowledge.ingest and knowledge.index', () => {
     expect((await docsIn(target)).map((d) => d.title)).toEqual(['B']);
     expect(switched.sent.slice(before).every((d) => d.generation === target)).toBe(true);
   }, 60_000);
+});
+
+describe('the change brake', () => {
+  const files = async (s: Awaited<ReturnType<typeof scenario>>, count: number, text: string) => {
+    for (let i = 0; i < count; i += 1) await s.file(`f-${i}.md`, `# F${i}\n\n${text} ${i}.`);
+  };
+  const statusOf = async (run: string) => (await runRecords.find(run))?.status;
+  const approve = (s: Awaited<ReturnType<typeof scenario>>, run: string) =>
+    new PostgresJobRuns(platform.runtimePool, { send: async () => 'job' }).approve({
+      dataset: s.dataset.id,
+      pipeline: 'docs',
+      execution: run,
+      by: 'employee:test:kari',
+      at: new Date().toISOString(),
+    });
+
+  it("a run that would change more than 5 % and more than 50 of its pipeline's documents stops for approval and releases its pipeline", async () => {
+    const s = await scenario();
+    await files(s, 51, 'Første');
+    expect((await runOnce(s)).sent).toHaveLength(51);
+    const before = await versions(s.dataset.id, s.generation);
+
+    await files(s, 51, 'Andre');
+    const large = await ingestOnly(s);
+    expect(large.sent).toEqual([]);
+    expect(await statusOf(large.run)).toBe('waiting');
+    expect(await reportOf(large.run)).toMatchObject({ new: 0, changed: 51, deleted: 0 });
+    expect(await versions(s.dataset.id, s.generation)).toEqual(before);
+    // Its pipeline is free: another run becomes the open one, which one_open allows only then.
+    expect(await statusOf(await startRun(s.dataset.id))).toBe('running');
+  }, 90_000);
+
+  it('an approved run lists again and goes on', async () => {
+    const s = await scenario();
+    await files(s, 51, 'Første');
+    await runOnce(s);
+    await files(s, 51, 'Andre');
+    const { run } = await ingestOnly(s);
+    // Changed after the run stopped: the approved run reads the source again, not what it read before.
+    await s.file('f-0.md', '# F0\n\nTredje 0.');
+    expect(await approve(s, run)).toMatchObject({ ok: true, value: { status: 'running' } });
+    const before = s.sent.length;
+    await handler(
+      s.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    for (const data of s.sent.slice(before))
+      await handler(
+        s.work.knowledge,
+        knowledgeIndexQueue.name,
+      )(job(knowledgeIndexQueue.name, data));
+    expect(await reportOf(run)).toMatchObject({ changed: 51, stored: 51 });
+    const texts = (await chunkTexts(s.generation)).join(' ');
+    expect(texts).toContain('Tredje 0.');
+    expect(texts).not.toContain('Første');
+  }, 90_000);
+
+  it("a pipeline's first run in a dataset is not stopped, also after one that failed part way", async () => {
+    const s = await scenario();
+    await files(s, 1, 'Første');
+    const part = await ingestOnly(s);
+    await platform.pool.query(`update ingestion_executions set status = 'failed' where id = $1`, [
+      part.run,
+    ]);
+    await files(s, 60, 'Første');
+    const first = await ingestOnly(s);
+    expect(await statusOf(first.run)).toBe('running');
+    expect(first.sent.length).toBeGreaterThan(50);
+  }, 90_000);
+
+  it("an engine switch's own run is not stopped: a person starts and activates the switch", async () => {
+    const s = await scenario({}, undefined, { switched: {} });
+    await files(s, 51, 'Første');
+    await runOnce(s);
+    await files(s, 51, 'Andre');
+    const run = await startRun(s.dataset.id, { generation: s.generation, engineSwitch: 'docs:1' });
+    await handler(
+      s.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    expect(await statusOf(run)).toBe('running');
+  }, 90_000);
+
+  it('deleting a pipeline deletes the documents only it owns, through the change brake', async () => {
+    const s = await scenario();
+    await files(s, 52, 'Første');
+    await runOnce(s);
+    await admin.query(
+      `update src_documents set owners = owners || array['other']
+        where dataset = $1 and number = (select min(number) from src_documents where dataset = $1)`,
+      [s.dataset.id],
+    );
+    const run = await startRun(s.dataset.id, { removes: true });
+    const ingest = () =>
+      handler(
+        s.work.platform,
+        knowledgeIngestQueue.name,
+      )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    await ingest();
+    expect(await statusOf(run)).toBe('waiting');
+    expect(await reportOf(run)).toMatchObject({ deleted: 51 });
+    expect(await docsIn(s.generation)).toHaveLength(52);
+
+    await approve(s, run);
+    const before = s.sent.length;
+    await ingest();
+    for (const data of s.sent.slice(before))
+      await handler(
+        s.work.knowledge,
+        knowledgeIndexQueue.name,
+      )(job(knowledgeIndexQueue.name, data));
+    expect(await docsIn(s.generation)).toHaveLength(1);
+    const { rows } = await admin.query(`select owners from src_documents where dataset = $1`, [
+      s.dataset.id,
+    ]);
+    expect(rows).toEqual([{ owners: ['other'] }]);
+    expect(await reportOf(run)).toMatchObject({ deleted: 51, removed: 51 });
+  }, 90_000);
+
+  it('a removal deletes nothing until its deleted version is saved, nor once its pipeline is saved again', async () => {
+    let latest = { version: 0, deleted: false };
+    const s = await scenario({}, undefined, { latestPipeline: () => latest });
+    await files(s, 2, 'Første');
+    await runOnce(s);
+    const run = await startRun(s.dataset.id, { removes: true });
+    const ingest = () =>
+      handler(
+        s.work.platform,
+        knowledgeIngestQueue.name,
+      )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    const states = async () =>
+      (
+        await admin.query<{ state: string }>(`select state from src_documents where dataset = $1`, [
+          s.dataset.id,
+        ])
+      ).rows.map((r) => r.state);
+    const before = await states();
+    await expect(ingest()).rejects.toThrow(/not saved yet/);
+    latest = { version: 2, deleted: false };
+    await expect(ingest()).rejects.toThrow(/saved again/);
+    expect(await states()).toEqual(before);
+    latest = { version: 1, deleted: true };
+    await ingest();
+    expect(await states()).toEqual(['deleted', 'deleted']);
+  }, 90_000);
+
+  it('a small removal needs no approval, and the pipeline saved again after it has a first run', async () => {
+    const s = await scenario();
+    await files(s, 2, 'Første');
+    await runOnce(s);
+    await runOnce(s, { removes: true });
+    expect(await docsIn(s.generation)).toEqual([]);
+    await files(s, 60, 'Første');
+    expect((await runOnce(s)).sent).toHaveLength(60);
+  }, 90_000);
 });
 
 describe('a worker still starting', () => {

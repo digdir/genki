@@ -119,6 +119,13 @@ const fakeWorker = () => {
       await executions.save(admitted);
       return { ok: true, value: admitted };
     },
+    approve: async (input) => {
+      const run = await executions.get(input.execution);
+      if (run?.status !== 'waiting') return { ok: false, message: 'only a run that waits' };
+      const approved: Execution = { ...run, status: 'running', approvedAt: input.at };
+      await executions.save(approved);
+      return { ok: true, value: approved };
+    },
   };
   const end = async (
     run: Execution | undefined,
@@ -807,6 +814,62 @@ describe('switching a dataset into the knowledge database', () => {
     expect((await execute()).status).toBe(202);
     await booted.call(`${base('holdt')}/engine-switches/${opened.sid}/activate`, { body: {} });
     expect((await execute()).status).toBe(409);
+  });
+
+  it('an engine switch holds every pipeline of its dataset', async () => {
+    const booted = await boot();
+    await folderDataset(booted, 'holdt-godkjenning');
+    const at = `${base('holdt-godkjenning')}/pipelines/filer`;
+    // A run its change brake stopped before the switch began.
+    await booted.worker.executions.save({
+      id: 'stoppet',
+      dataset: `${digdir}/holdt-godkjenning`,
+      pipeline: 'filer',
+      pipelineVersion: 1,
+      backend: 'knowledge-jobs',
+      status: 'waiting',
+      startedBy: 'test',
+      startedAt: new Date().toISOString(),
+      runsAsJobs: true,
+    });
+    const opened = await started(booted, 'holdt-godkjenning');
+    for (const [path, init] of [
+      [`${at}/execute`, { body: {} }],
+      [`${at}/executions/stoppet/approve`, { body: {} }],
+      [at, { method: 'DELETE' }],
+    ] as const) {
+      const held = await booted.call(path, init);
+      expect(held.status, path).toBe(409);
+      expect(JSON.stringify(await held.json()), path).toContain(opened.id);
+    }
+    expect((await booted.worker.executions.get('stoppet'))?.status).toBe('waiting');
+  });
+
+  it('a switch out of the knowledge database holds every pipeline of its dataset too', async () => {
+    const entries = new InMemoryConfigEntryStore();
+    const booted = await boot({ entries });
+    await folderDataset(booted, 'ut-av-basen');
+    const dataset = `${digdir}/ut-av-basen`;
+    await entries.append({
+      kind: 'engine-switch',
+      scope: digdir,
+      id: `${dataset}:ut`,
+      version: 1,
+      spec: { dataset, from: 'knowledge-pg', to: 'lokal', state: 'running', cleanup: [] },
+      deleted: false,
+      by: 'test',
+      reason: 'Test',
+      at: new Date().toISOString(),
+    });
+    const at = `${base('ut-av-basen')}/pipelines/filer`;
+    for (const [path, init] of [
+      [`${at}/execute`, { body: {} }],
+      [at, { method: 'DELETE' }],
+    ] as const) {
+      const held = await booted.call(path, init);
+      expect(held.status, path).toBe(409);
+      expect(JSON.stringify(await held.json()), path).toContain(`${dataset}:ut`);
+    }
   });
 
   it("a switch's own runs are not held by it", async () => {

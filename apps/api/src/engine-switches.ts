@@ -61,7 +61,7 @@ export type SwitchState = (typeof switchStates)[number];
 export type SwitchMethod = 'copy' | 'reingest';
 
 const openStates: SwitchState[] = ['running', 'failed', 'comparing', 'ready', 'activating'];
-/** A switch into the knowledge database holds its dataset's other runs while its own are open. */
+/** A switch into or out of the knowledge database holds its dataset's other runs while its own are open. */
 const holdingStates: SwitchState[] = ['running', 'activating'];
 const jobStates: SwitchState[] = ['running', 'comparing'];
 
@@ -1844,7 +1844,8 @@ export const createEngineSwitchesModule =
           !entry.deleted &&
           spec.dataset === dataset &&
           holdingStates.includes(spec.state) &&
-          intoKnowledge(spec)
+          // Into it or out of it (ADR 0042); runs between two other engines stay in the API.
+          (intoKnowledge(spec) || onKnowledge(spec.from))
         )
           return entry.id;
       }

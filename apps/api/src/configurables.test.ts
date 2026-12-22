@@ -1556,6 +1556,7 @@ describe('ingestion pipelines', () => {
         return { ok: true, value: reopened };
       },
       readmit: async () => ({ ok: false, message: 'not here' }),
+      approve: async () => ({ ok: false, message: 'not here' }),
     };
     const { call, admin } = await boot({
       ingestion: new InMemoryIngestionBackend(),
@@ -1624,6 +1625,13 @@ describe('ingestion pipelines', () => {
         runs.set(run.id, again);
         return { ok: true, value: again };
       },
+      approve: async (input) => {
+        const run = runs.get(input.execution);
+        if (run?.status !== 'waiting') return { ok: false, message: 'only a run that waits' };
+        const again: Execution = { ...run, status: 'running', approvedBy: input.by };
+        runs.set(run.id, again);
+        return { ok: true, value: again };
+      },
     };
     const { call, admin } = await boot({
       ingestion: new InMemoryIngestionBackend(),
@@ -1649,7 +1657,11 @@ describe('ingestion pipelines', () => {
       await call(`${base}/nettsider/execute`, 'erik', { body: {} }),
     );
     const readmit = `${base}/nettsider/executions/${started.id}/readmit`;
-    return { call, admin, admitted, started, readmit };
+    const stop = () => {
+      const run = runs.get(started.id);
+      if (run) runs.set(run.id, { ...run, status: 'waiting' });
+    };
+    return { call, admin, admitted, started, readmit, stop };
   };
 
   it('admitting a run again is audited with who and why', async () => {
@@ -1675,6 +1687,26 @@ describe('ingestion pipelines', () => {
     ]);
   });
 
+  it("only a dataset manager in the dataset's organisation can approve, and the approval is audited", async () => {
+    const { call, admin, started, stop } = await readmitSetup();
+    stop();
+    const approve = `/tenants/${digdir}/datasets/sider/pipelines/nettsider/executions/${started.id}/approve`;
+    const reason = 'Kilden er ryddet, endringene er ventet';
+
+    // Someone from another organisation is not told the dataset exists.
+    expect((await call(approve, 'ola', { body: {}, reason })).status).toBe(404);
+    for (const who of ['siri', 'nokkel'])
+      expect((await call(approve, who, { body: {}, reason })).status, who).toBe(403);
+    expect((await call(approve, 'erik', { body: {}, reason: null })).status).toBe(400);
+    const approved = await call(approve, 'erik', { body: {}, reason });
+    expect(approved.status).toBe(200);
+    expect(await json(approved)).toMatchObject({ id: started.id, status: 'running' });
+    expect(
+      (await admin.audit(digdir)).filter((entry) => entry.action === 'platform.pipeline.approve'),
+    ).toEqual([expect.objectContaining({ reason, actor: expect.stringContaining('erik') })]);
+    expect((await call(approve, 'erik', { body: {}, reason })).status).toBe(409);
+  });
+
   it('a key not granted the dataset cannot cancel its run or send it back', async () => {
     const { call, started } = await readmitSetup();
     const run = `/tenants/${digdir}/datasets/sider/pipelines/nettsider/executions/${started.id}`;
@@ -1685,6 +1717,16 @@ describe('ingestion pipelines', () => {
           .status,
         action,
       ).toBe(403);
+  });
+
+  it('a key not granted the dataset cannot delete its pipeline', async () => {
+    const { call } = await readmitSetup();
+    const at = `/tenants/${digdir}/datasets/sider/pipelines/nettsider`;
+
+    expect(
+      (await call(at, 'nokkel', { method: 'DELETE', reason: 'Kilden er avviklet nå' })).status,
+    ).toBe(403);
+    expect((await call(at, 'erik')).status).toBe(200);
   });
 
   it('a key not granted the dataset cannot admit its run again', async () => {

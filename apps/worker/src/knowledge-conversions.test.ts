@@ -355,6 +355,7 @@ const scenario = async (options: ScenarioOptions = {}) => {
     },
     runs: runRecords,
     pipeline: async () => spec,
+    latestPipeline: async (run) => ({ version: run.pipelineVersion, deleted: false }),
     dataset: (id) => (id === dataset.id ? dataset : undefined),
     listingOf: async (pipeline: PipelineSpec, scope, s, c) => {
       const listing = await knowledgeListingOf(

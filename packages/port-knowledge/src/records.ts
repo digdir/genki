@@ -81,6 +81,8 @@ export interface OwnedRecord {
   appliedAt?: string;
   /** Owned by an engine switch's copy, not by this pipeline: a run that lists it takes it over (#366). */
   copied?: boolean;
+  /** Another pipeline owns the record too, so this one's removal only gives up its ownership. */
+  shared?: boolean;
 }
 
 /**
@@ -93,7 +95,9 @@ export type RecordWrite =
   /** A listed record with no change; `earlierIds` replaces its earlier ids without a new change. */
   | { kind: 'seen'; id: string; earlierIds?: string[] }
   | { kind: 'missing'; id: string }
-  | { kind: 'delete'; id: string; read?: number };
+  | { kind: 'delete'; id: string; read?: number }
+  /** The pipeline gives up a record another pipeline owns too; the document stays as it is. */
+  | { kind: 'release'; id: string };
 
 export interface RunCounts {
   new: number;

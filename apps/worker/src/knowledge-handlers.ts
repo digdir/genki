@@ -19,6 +19,7 @@ import {
   ingestListing,
   markStep,
   pushRecord,
+  removeOwned,
   doclingParts,
   filePartsOf,
   htmlPartsMaxBytes,
@@ -34,6 +35,7 @@ import {
   type DocumentConverter,
   throttledEmbedder,
   EmbeddingPauses,
+  type ChangeBrake,
   type ChunkDocumentConfig,
   type CopyListing,
   type DocumentFile,
@@ -97,13 +99,18 @@ import { seedWork } from './conversion-seed.js';
 import { nativeOutputEntry, type NativeOutputStore } from '@genai/port-blob';
 import type { PortContext } from '@genai/kernel';
 import type { DatasetConfig } from '@genai/port-knowledge';
-import { executionScope, type IngestionExecution } from '@genai/providers-postgres';
+import {
+  executionScope,
+  type IngestionExecution,
+  type QueuedRunRules,
+} from '@genai/providers-postgres';
 import {
   admissionRefusal,
   admittedConversion,
   admittedWork,
   causeCodes,
   KnowledgeJobFailed,
+  queuedRunRules,
   type AdmissionDeps,
   type KnowledgeJob,
 } from './knowledge-jobs.js';
@@ -167,9 +174,22 @@ export interface KnowledgeHandlerDeps {
   runs: {
     /** Sets a run's listing counts and words, or adds numbers to them; only 'set' takes a word. */
     report(id: string, counts: Record<string, number | string>, mode: 'set' | 'add'): Promise<void>;
+    /** Stops a run at its change brake, to wait for approval, and releases its pipeline. */
+    brake(
+      run: IngestionExecution,
+      counts: Record<string, number>,
+      at: string,
+      rules: QueuedRunRules,
+    ): Promise<boolean>;
+    /** The pipeline's last ended runs, newest first, push runs left out. */
+    ended(run: { dataset: string; pipeline: string }, limit: number): Promise<IngestionExecution[]>;
   };
   /** The pipeline's spec at the version the run was started with. */
   pipeline(run: IngestionExecution): Promise<unknown>;
+  /** The last saved version of the run's pipeline: a removal deletes only while it is deleted. */
+  latestPipeline(
+    run: IngestionExecution,
+  ): Promise<{ version: number; deleted: boolean } | undefined>;
   /** The dataset as the catalog names it now, with its active generation. */
   dataset(id: string, signal: AbortSignal): DatasetConfig | undefined;
   /**
@@ -687,6 +707,27 @@ export const knowledgeWork = (
           )) || waiting;
       return waiting ? undefined : index();
     };
+  /** Ended runs read to tell a pipeline's first run from one whose earlier runs all failed. */
+  const firstRunHistory = 100;
+  /** A run's change brake; none once approved, nor for a switch's run, which a person starts and activates. */
+  const brakeOf = async (run: IngestionExecution): Promise<ChangeBrake | undefined> => {
+    if (run.approvedAt || run.engineSwitch) return undefined;
+    const ended = await deps.runs.ended(run, firstRunHistory);
+    const last = ended.find((r) => r.status === 'succeeded' && !r.replaces);
+    return {
+      first: last ? last.removes === true : ended.length < firstRunHistory,
+      stop: async (counts) => {
+        const now = deps.admission.now?.() ?? new Date();
+        await deps.runs.brake(
+          run,
+          { ...counts },
+          now.toISOString(),
+          queuedRunRules(now, deps.admission.lockdown),
+        );
+        deps.log?.('knowledge run stopped at the change brake', { run: run.id, ...counts });
+      },
+    };
+  };
   const ingest = admittedWork(
     knowledgeIngestQueue,
     async ({ job, run, cancelled }) => {
@@ -696,6 +737,36 @@ export const knowledgeWork = (
       // A switch's generation, or a new dataset's, is made by the first ingest job that writes it.
       // A cancelled run makes nothing: its generation may already be dropped.
       if (await cancelled()) return;
+      const brake = await brakeOf(run);
+      if (run.removes) {
+        // The API commits the run before it saves the deleted version, which may still be refused.
+        const latest = await deps.latestPipeline(run);
+        if (!latest || latest.version < run.pipelineVersion)
+          throw new Error(`the deletion of pipeline ${run.pipeline} is not saved yet`);
+        if (!latest.deleted)
+          throw new Error(`pipeline ${run.pipeline} is saved again, so its documents stay`);
+        const removed = run.report?.removed ?? 0;
+        await removeOwned({
+          records: deps.records,
+          dataset: run.dataset,
+          pipeline: run.pipeline,
+          generation,
+          ...(brake ? { brake } : {}),
+          onPlan: (plan) =>
+            deps.runs.report(run.id, { ...plan.counts, sent: plan.sent + removed }, 'set'),
+          cancelled,
+          // A deletion converts nothing, so its index job is sent at once.
+          send: async (record, transaction) => {
+            await deps.conversions?.clear(transaction, run.dataset, record);
+            return deps.knowledge.send(
+              knowledgeIndexQueue,
+              { run: run.id, tenant: job.data.tenant, generation, record },
+              { key: knowledgeKeys.index(generation, record), transaction },
+            );
+          },
+        });
+        return;
+      }
       if (deps.prepare && !(await deps.generationExists?.(generation)))
         await deps.prepare(dataset, generation);
       const { listing, chunking } = await listingFor(
@@ -739,6 +810,7 @@ export const knowledgeWork = (
             'set',
           ),
         cancelled,
+        ...(brake ? { brake } : {}),
         send: sendRecord(run, job.data.tenant, generation, chunking, kept),
       });
     },
@@ -834,6 +906,28 @@ export const knowledgeWork = (
             key: knowledgeKeys.fill(job.data.generation, job.data.record),
             startAfter: heavyWorkStart(deps.heavy.window(), now),
           });
+          return;
+        }
+        // VACUUM holds the generation: give way, and keep every retry.
+        const giveWay = async () => {
+          void deps.heavy.givingWay?.(job.data.generation).catch(() => undefined);
+          await deps.knowledge.sendAgain(queue, job, {
+            key: knowledgeKeys.index(job.data.generation, job.data.record),
+            startAfter: new Date(now.getTime() + givingWayMs),
+          });
+        };
+        // A removal run's pipeline is deleted, so there is no source to open; it only deletes.
+        if (run.removes) {
+          const record = await deps.records.find(job.data.record);
+          // Written again by another pipeline since, so its document stays.
+          if (record?.dataset !== run.dataset || record.state !== 'deleted') return;
+          try {
+            await deps.records.remove(record, job.data.generation);
+          } catch (error) {
+            if (!(error instanceof GenerationBusy)) throw error;
+            return giveWay();
+          }
+          await deps.runs.report(run.id, { removed: 1 }, 'add');
           return;
         }
         // From here the job counts as active in the run's progress line.
@@ -975,13 +1069,7 @@ export const knowledgeWork = (
             });
           } catch (error) {
             if (!(error instanceof GenerationBusy)) throw error;
-            // VACUUM holds the generation: give way, and keep every retry.
-            void deps.heavy.givingWay?.(job.data.generation).catch(() => undefined);
-            await deps.knowledge.sendAgain(queue, job, {
-              key: knowledgeKeys.index(job.data.generation, job.data.record),
-              startAfter: new Date(now.getTime() + givingWayMs),
-            });
-            return;
+            return giveWay();
           }
           if (outcome === 'stored') {
             // The files chunked from each parts derivation, as `parts.<derivation>` (issue 635),
@@ -1695,6 +1783,8 @@ export const replacementRuns =
     if (
       ended.replaces ||
       ended.push ||
+      // A removal run has nothing left to convert.
+      ended.removes ||
       ended.status === 'cancelled' ||
       ended.pipeline === copyOwner
     )

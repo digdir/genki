@@ -289,6 +289,7 @@ export const changes = defineNamespace({
   onboardingDecide: 'avgjorde oppstartsforespørselen',
   onboardingRequest: 'sendte en oppstartsforespørsel',
   pipelineCancel: 'avbrøt innlesingen',
+  pipelineApprove: 'godkjente innlesingen',
   jobsRedrive: 'sendte innlesingens feilede jobber tilbake',
   knowledgeFields: 'fylte nye felt på dokumentene i dokumentsamlingen',
   jobsReadmit: 'slapp innlesingen inn igjen',

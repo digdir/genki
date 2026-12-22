@@ -18,10 +18,10 @@ const local = join(import.meta.dirname, '..', 'config', 'local');
 const yaml = (file: string) => parseYaml(readFileSync(join(local, file), 'utf8')) as unknown;
 const signal = new AbortController().signal;
 
-const service = () =>
+const service = (executions = new InMemoryExecutionStore()) =>
   new IngestionService({
     store: new InMemoryConfigEntryStore(),
-    executions: new InMemoryExecutionStore(),
+    executions,
     backend: new InMemoryIngestionBackend(() => []),
   });
 
@@ -131,6 +131,47 @@ describe('pipeline seeds', () => {
       reason: 'Pause',
     });
   };
+
+  const deletedByHand = async (ingestion: IngestionService) => {
+    await seedPipelines(ingestion, [seed('GenKI Docs')]);
+    await ingestion.remove({
+      scope: platformScope,
+      dataset: 'digdir/genki-docs',
+      id: 'genki-docs',
+      by: 'operator:test:kari',
+      reason: 'Avviklet',
+    });
+  };
+
+  it('a seeded pipeline a person deleted with its documents stays deleted when the API starts again', async () => {
+    const executions = new InMemoryExecutionStore();
+    const ingestion = service(executions);
+    await deletedByHand(ingestion);
+    await executions.save({
+      id: 'removal',
+      dataset: 'digdir/genki-docs',
+      pipeline: 'genki-docs',
+      pipelineVersion: 2,
+      backend: 'knowledge-jobs',
+      status: 'succeeded',
+      startedBy: 'operator:test:kari',
+      startedAt: '2026-12-01T10:00:00.000Z',
+      runsAsJobs: true,
+      removes: true,
+    });
+    expect(await seedPipelines(ingestion, [seed('GenKI Docs')])).toEqual([
+      { dataset: 'digdir/genki-docs', id: 'genki-docs', state: 'kept' },
+    ]);
+    expect(await ingestion.get(platformScope, 'digdir/genki-docs', 'genki-docs')).toBeUndefined();
+  });
+
+  it('a seeded pipeline a person deleted without a removal run is seeded again, as before', async () => {
+    const ingestion = service();
+    await deletedByHand(ingestion);
+    expect(await seedPipelines(ingestion, [seed('GenKI Docs')])).toMatchObject([
+      { state: 'created' },
+    ]);
+  });
 
   it('a seed updates a platform pipeline that differs only in enabled, and keeps the stored enabled', async () => {
     const ingestion = service();

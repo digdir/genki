@@ -53,6 +53,7 @@ export const audit = {
   actionPipelineSave: 'Saved ingestion',
   actionPipelineDelete: 'Deleted ingestion',
   actionPipelineExecute: 'Started ingestion',
+  actionPipelineApprove: 'Approved ingestion',
   actionProposalCreate: 'Submitted proposal',
   actionProposalDecide: 'Decided on proposal',
   actionProposalStatus: 'Changed status of proposal',

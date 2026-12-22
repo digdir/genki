@@ -390,6 +390,29 @@ export const knowledgeErrors = {
   enrichmentUncounted: 'Model use cannot be counted, so no questions are proposed',
   jobRunQueuedExists:
     'a run of {dataset}/{pipeline} already waits for the open one; wait for it or cancel it',
+  jobRunNotApproved:
+    'only a run that waits for approval after its change brake stopped it can be approved',
+  jobRunLaterStopped:
+    'a later run of the pipeline stopped at the change brake too; approve that one instead',
+  jobRunRemovalOpen:
+    'the documents of {dataset}/{pipeline} are being removed; approve or cancel its removal run first',
+  removalHold:
+    'the documents of the deleted pipeline {pipeline} are being removed from {dataset}; approve or cancel its run {execution} first',
+  approvePipelineDeleted:
+    'the pipeline is deleted, so its run cannot be approved; cancel the run instead',
+  approvePipelineExists:
+    'the pipeline exists, so the run that removes its documents cannot be approved; cancel the run instead',
+  approveSourceChanged:
+    'the pipeline reads another source than when the run started, so its run cannot be approved; cancel it and start a new one',
+  sendBackPipelineDeleted:
+    'the pipeline is deleted, so its run cannot be sent back: it would list its documents again',
+  sendBackPipelineExists:
+    'the pipeline exists, so the run that removes its documents cannot be sent back',
+  jobRunRemovedSince:
+    'this run of {dataset}/{pipeline} is from before its documents were removed; start a new run instead',
+  jobRunPushOpen:
+    'files of {dataset}/{pipeline} are being stored; wait for that run or cancel it before you delete the pipeline',
+  notApproveRun: 'not allowed to approve this run',
   jobRunNotSentBack: 'only an ended run that runs as jobs can be sent back',
   jobRunOpen:
     '{dataset}/{pipeline} has an open run; wait for it or cancel it before sending this one back',

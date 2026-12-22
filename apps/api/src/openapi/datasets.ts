@@ -578,6 +578,15 @@ const Execution = z
       .describe(
         'A replacement run: the run whose end started it, to convert its text-layer or short files again',
       ),
+    approvedAt: z
+      .string()
+      .optional()
+      .describe('When a run that waited because it would change many documents was approved'),
+    approvedBy: z.string().optional().describe('Who approved it'),
+    removes: z
+      .literal(true)
+      .optional()
+      .describe("The run that deletes a deleted pipeline's documents; it lists no source"),
     push: z
       .literal(true)
       .optional()
@@ -1349,13 +1358,27 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
     createRoute({
       method: 'delete',
       path: `${root}/{id}`,
-      summary: `Remove an ingestion pipeline (${who(base, 'manage-datasets')}, audited)`,
+      summary: `Remove an ingestion pipeline and, on the knowledge database, start the run that deletes the documents only it owns (${who(base, 'manage-datasets')}, audited)`,
       request: { params: params({ id }), headers: reasonHeader },
       responses: {
-        200: audited(z.object({ deleted: z.string() }), 'Removed'),
+        200: audited(
+          z.object({
+            deleted: z.string(),
+            execution: z
+              .string()
+              .optional()
+              .describe(
+                "The run that deletes the pipeline's documents; it waits for approval when they are more than 50. Left out when the pipeline never ran on the knowledge database",
+              ),
+          }),
+          'Removed',
+        ),
         400: either('Missing reason'),
         ...guarded(base, 'manage-datasets'),
         404: either('No such dataset or pipeline'),
+        409: either(
+          'A run of the pipeline is queued, files pushed to it are being stored, or an engine switch or a delete holds the dataset',
+        ),
       },
     }),
     createRoute({
@@ -1418,6 +1441,24 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
     }),
     createRoute({
       method: 'post',
+      path: `${root}/{id}/executions/{execution}/approve`,
+      summary: `Approve a run that waits because it would change more than 5 % and more than 50 of its pipeline's documents; it lists the source again and goes on, admitted from now (${who(base, 'manage-datasets')}, audited, locked in lockdown for others than trusted logins)`,
+      request: {
+        params: params({ id, execution: param('a1b2c3') }),
+        headers: reasonHeader,
+      },
+      responses: {
+        200: audited(Execution, 'The run, running, or queued behind an open run of its pipeline'),
+        400: either('Missing reason'),
+        ...guarded(base, 'manage-datasets'),
+        404: either('No such dataset'),
+        409: either(
+          'The run does not wait for approval, another run of the pipeline is queued, its pipeline is deleted or reads another source, or an engine switch or a delete holds the dataset',
+        ),
+      },
+    }),
+    createRoute({
+      method: 'post',
       path: `${root}/{id}/executions/{execution}/redrive`,
       summary: `Send the dead letters of a run that runs as knowledge jobs back, and reopen the run, admitted from now; the worker sends them back within a minute (${who(base, 'manage-datasets')}, audited, locked in lockdown for others than trusted logins)`,
       request: {
@@ -1430,7 +1471,7 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
         ...guarded(base, 'manage-datasets'),
         404: either('No such dataset'),
         409: either(
-          'The pipeline has another open run, or the run wrote to a generation its switch discarded',
+          'The pipeline has another open run, the run is from before its pipeline was deleted, the pipeline of a removal run exists again, or the run wrote to a generation its switch discarded',
         ),
       },
     }),

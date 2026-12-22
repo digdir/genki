@@ -162,6 +162,9 @@ export const reconcileKnowledgeRuns = async (deps: ReconcilerDeps): Promise<Reco
     let open = 0;
     for (const server of deps.servers) open += await server.open(run.id);
     if (open > 0) continue;
+    // Stopped at its change brake since it was read, or approved since: it is not ending.
+    const now = await deps.records.find(run.id);
+    if (now?.status === 'waiting' || now?.approvedAt !== run.approvedAt) continue;
     // A push run writes beside the open run and ends without its build or VACUUM (issue 250).
     const finished = deps.finishing && !stopping.push ? await deps.finishing(stopping) : true;
     if (finished === false) continue;

@@ -52,6 +52,7 @@ export const audit = defineNamespace({
   actionPipelineSave: 'Lagret innlesing',
   actionPipelineDelete: 'Slettet innlesing',
   actionPipelineExecute: 'Startet innlesing',
+  actionPipelineApprove: 'Godkjente innlesing',
   actionProposalCreate: 'Sendte forslag',
   actionProposalDecide: 'Avgjorde forslag',
   actionProposalStatus: 'Endret status på forslag',

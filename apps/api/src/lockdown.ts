@@ -98,6 +98,9 @@ export const ingestionRoutes = new Set([
   'POST /operator/datasets/:dataset/pipelines/:id/execute',
   'POST /tenants/:tenant/datasets/:dataset/pipelines/:id/executions/:execution/redrive',
   'POST /operator/datasets/:dataset/pipelines/:id/executions/:execution/redrive',
+  // An approved run lists its source again, then fetches, converts and embeds (ADR 0042).
+  'POST /tenants/:tenant/datasets/:dataset/pipelines/:id/executions/:execution/approve',
+  'POST /operator/datasets/:dataset/pipelines/:id/executions/:execution/approve',
   // Admitting a run again lets its jobs fetch, convert and embed for another 24 hours (ADR 0033).
   'POST /tenants/:tenant/datasets/:dataset/pipelines/:id/executions/:execution/readmit',
   'POST /operator/datasets/:dataset/pipelines/:id/executions/:execution/readmit',

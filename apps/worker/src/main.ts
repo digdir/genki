@@ -602,6 +602,14 @@ const knowledgeHandlers =
               `${run.dataset}#${run.pipeline}`,
             )
           ).find((entry) => entry.version === run.pipelineVersion && !entry.deleted)?.spec,
+        latestPipeline: async (run) =>
+          (
+            await db.configEntries.history(
+              'ingestion-pipeline',
+              executionScope(run.dataset),
+              `${run.dataset}#${run.pipeline}`,
+            )
+          ).at(-1),
         deletedFromCatalog: async (dataset) =>
           (await db.configEntries.history('dataset', executionScope(dataset), dataset)).at(-1)
             ?.deleted === true,
