@@ -87,6 +87,9 @@ export const DatasetDocuments = ({ api, base }: { api: ApiClient; base: string }
       ),
     [api, base, asked],
   );
+  // The last page stays while the next is read, so the reader keeps their place.
+  const [last, setLast] = useState<DatasetDocumentsPage>();
+  if (state.status === 'ready' && state.data !== last) setLast(state.data);
   const unsupported =
     state.status === 'error' &&
     state.error instanceof ApiError &&
@@ -101,7 +104,7 @@ export const DatasetDocuments = ({ api, base }: { api: ApiClient; base: string }
     event.preventDefault();
     setAsked({ query: typed.trim(), page: 1 });
   };
-  const answer = state.status === 'ready' ? state.data : undefined;
+  const answer = state.status === 'ready' ? state.data : last;
   return (
     <div className="stack">
       {answer && !answer.listing.query ? null : (
@@ -114,16 +117,16 @@ export const DatasetDocuments = ({ api, base }: { api: ApiClient; base: string }
           <Button type="submit">{t('datasets.searchDocuments')}</Button>
         </form>
       )}
-      {state.status === 'loading' ? (
-        <Loading label={t('datasets.documentsLoading')} shape="table" onRetry={retry} />
-      ) : state.status === 'error' ? (
+      {state.status === 'error' ? (
         <ErrorState error={state.error} onRetry={retry} />
-      ) : state.data.documents.length === 0 ? (
+      ) : !answer ? (
+        <Loading label={t('datasets.documentsLoading')} shape="table" onRetry={retry} />
+      ) : answer.documents.length === 0 ? (
         <EmptyState title={t('datasets.noDocuments')} />
       ) : (
-        <>
+        <div className="stack" aria-busy={state.status === 'loading'}>
           <Paragraph data-size="sm" className="meta" role="status">
-            {t('datasets.documentCount', { count: state.data.found ?? state.data.total })}
+            {t('datasets.documentCount', { count: answer.found ?? answer.total })}
           </Paragraph>
           <TableRegion label={t('datasets.tabDocuments')}>
             <table className="ds-table">
@@ -135,7 +138,7 @@ export const DatasetDocuments = ({ api, base }: { api: ApiClient; base: string }
                 </tr>
               </thead>
               <tbody>
-                {state.data.documents.map((doc) => (
+                {answer.documents.map((doc) => (
                   <tr key={doc.id}>
                     <th scope="row" className="row-head">
                       {doc.title ?? doc.id}
@@ -151,10 +154,10 @@ export const DatasetDocuments = ({ api, base }: { api: ApiClient; base: string }
           </TableRegion>
           <Pages
             page={asked.page}
-            answer={state.data}
+            answer={answer}
             onPage={(page) => setAsked({ ...asked, page })}
           />
-        </>
+        </div>
       )}
     </div>
   );

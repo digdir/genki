@@ -146,6 +146,26 @@ describe('a dataset’s documents in the console', () => {
     expect(calls.filter((call) => call.includes('/documents?'))).toHaveLength(3);
   });
 
+  it('keeps the list and the focus in place while the next page is read', async () => {
+    kudosAt('documents');
+    const { api } = platform(
+      platformRoutes({
+        [listAt('limit=20&offset=0')]: () => [200, listOf([letter(1)], { total: 41 })],
+      }),
+    );
+    const read = api.datasetDocuments;
+    api.datasetDocuments = (base, asked, signal) =>
+      asked.offset ? new Promise(() => {}) : read(base, asked, signal);
+    render(<Datasets api={api} />);
+    const next = await screen.findByRole('button', { name: 'Neste' });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() =>
+      expect(screen.getByText('Tildelingsbrev 1').closest('[aria-busy="true"]')).toBeTruthy(),
+    );
+    expect(document.activeElement).toBe(next);
+  });
+
   it('opens a document from the list, and closing it gives focus back', async () => {
     kudosAt('documents');
     const { api } = platform(

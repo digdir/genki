@@ -563,7 +563,7 @@ const Detail = ({
             ) : x.id === 'search' ? (
               <DatasetSearch api={api} base={datasetBase} entry={entry} drafts={drafts} />
             ) : x.id === 'documents' ? (
-              <DatasetDocuments api={api} base={datasetBase} />
+              <DatasetDocuments key={datasetBase} api={api} base={datasetBase} />
             ) : x.id === 'ingestions' ? (
               <Pipelines api={api} base={`${datasetBase}/pipelines`} onPaused={onSaved} />
             ) : x.id === 'settings' ? (
