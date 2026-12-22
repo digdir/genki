@@ -228,6 +228,11 @@ export interface Execution {
    * pipeline's open run. It is not that open run, and is not the dataset's latest run.
    */
   push?: true;
+  /** When and by whom a run its change brake stopped was approved (ADR 0042). */
+  approvedAt?: string;
+  approvedBy?: string;
+  /** The removal run of a deleted pipeline: it lists nothing and deletes the pipeline's documents. */
+  removes?: true;
 }
 
 export type JobRunResult =
@@ -249,6 +254,8 @@ export interface JobRunStore {
     admittedAt: string;
     generation?: string;
     engineSwitch?: string;
+    /** The removal run of a deleted pipeline; it cancels the pipeline's waiting runs. */
+    removes?: true;
   }): Promise<JobRunResult>;
   cancel(input: {
     dataset: string;
@@ -269,6 +276,14 @@ export interface JobRunStore {
     dataset: string;
     pipeline?: string;
     execution: string;
+    at: string;
+  }): Promise<JobRunResult>;
+  /** Approves a run its change brake stopped, which lists again, admitted from `at` (ADR 0042). */
+  approve(input: {
+    dataset: string;
+    pipeline: string;
+    execution: string;
+    by: string;
     at: string;
   }): Promise<JobRunResult>;
   /**
@@ -414,6 +429,15 @@ export const staleRunMessage = 'the platform restarted while the run was going';
 
 export const switchHoldMessage = (dataset: string, engineSwitch: string) =>
   `the dataset ${dataset} is being switched to another search engine (${engineSwitch}); its pipelines run again once the switch is ready, active or ended`;
+
+export const removalHoldMessage = (dataset: string, pipeline: string, execution: string) =>
+  `the documents of the deleted pipeline ${pipeline} are being removed from ${dataset}; approve or cancel its run ${execution} first`;
+
+export const approveDeletedMessage =
+  'the pipeline is deleted, so its run cannot be approved; cancel the run instead';
+
+export const approveRemovalMessage =
+  'the pipeline exists, so the run that removes its documents cannot be approved; cancel the run instead';
 
 export const deleteHoldMessage = (dataset: string) =>
   `the dataset ${dataset} is being deleted; its pipelines do not run`;
@@ -812,6 +836,12 @@ export class IngestionService {
           .map((e) => e.id.slice(input.dataset.length + 1))
           .join(', ')}`,
       };
+    const removing = await this.#removal(input.scope, input.dataset);
+    if (removing)
+      return {
+        path: 'id',
+        message: removalHoldMessage(input.dataset, removing.pipeline, removing.id),
+      };
     // The last version saved, deleted or not: the generation keeps the chunking of the pipeline's first run.
     const previous = (
       await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
@@ -829,28 +859,129 @@ export class IngestionService {
     return undefined;
   }
 
+  /** The dataset's open removal run: until it ends, its documents are still the deleted pipeline's. */
+  async #removal(scope: string, dataset: string) {
+    const open = new Set(['queued', 'running', 'waiting']);
+    for (const pipeline of await this.pipelineIdsEver(scope, dataset)) {
+      const run = (await this.executions(dataset, pipeline)).find(
+        (r) => r.removes && open.has(r.status),
+      );
+      if (run) return run;
+    }
+    return undefined;
+  }
+
+  /**
+   * Deletes a pipeline and, on the knowledge database, its documents (ADR 0042): a pipeline that has
+   * had runs gets a removal run, which stops at the change brake like any run. Refused as a run
+   * start is, since that run writes.
+   */
+  async removeWithDocuments(input: {
+    scope: string;
+    dataset: string;
+    id: string;
+    by: string;
+    reason: string;
+    principal?: Principal;
+  }): Promise<
+    | { ok: true; value: Pipeline; run?: Execution }
+    | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean }
+  > {
+    const jobs = this.options.jobs;
+    // Also a dataset being filled into the knowledge database, whose own engine runs no jobs yet.
+    const holder = await this.#held(input.dataset);
+    if (holder)
+      return {
+        ok: false,
+        conflict: true,
+        errors: [{ path: 'dataset', message: switchHoldMessage(input.dataset, holder) }],
+      };
+    const current = await this.get(input.scope, input.dataset, input.id);
+    if (
+      !jobs?.runsAsJobs(input.dataset) ||
+      !current ||
+      !(await this.executions(input.dataset, input.id)).some((run) => run.runsAsJobs)
+    )
+      return this.remove(input);
+    const refused = await this.#startRefusal(
+      input.dataset,
+      input.principal,
+      `${input.dataset}/${input.id} was not deleted by ${input.by}`,
+    );
+    if (refused) return refused;
+    const now = this.#now();
+    // Started before the deletion is saved: a deletion without its run would leave the documents
+    // with no pipeline, while a run without its deletion is cancelled below. It names the deleted
+    // version, which a worker from before removal runs finds no source in, so it lists nothing back.
+    const started = await jobs.runs.start({
+      id: this.options.newId?.() ?? crypto.randomUUID(),
+      dataset: input.dataset,
+      pipeline: input.id,
+      pipelineVersion: current.version + 1,
+      backend: 'knowledge-jobs',
+      startedBy: input.by,
+      startedAt: now,
+      admittedAt: now,
+      removes: true,
+    });
+    if (!started.ok)
+      return {
+        ok: false,
+        ...(started.conflict ? { conflict: true } : {}),
+        errors: [{ path: 'pipeline', message: started.message }],
+      };
+    const cancel = () =>
+      jobs.runs.cancel({
+        dataset: input.dataset,
+        execution: started.value.id,
+        by: input.by,
+        at: this.#now(),
+      });
+    try {
+      const removed = await this.remove({ ...input, ifVersion: current.version });
+      if (removed.ok) return { ...removed, run: started.value };
+      await cancel();
+      return removed;
+    } catch (error) {
+      await cancel();
+      throw error;
+    }
+  }
+
   async remove(input: {
     scope: string;
     dataset: string;
     id: string;
     by: string;
     reason: string;
+    ifVersion?: number;
   }): Promise<PipelineResult> {
     return this.#serial(async () => {
       const current = await this.get(input.scope, input.dataset, input.id);
       if (!current)
         return { ok: false, errors: [{ path: 'id', message: `no pipeline ${input.id}` }] };
-      const saved = await appendVersion(this.options.store, {
-        kind,
-        scope: input.scope,
-        id: `${input.dataset}#${input.id}`,
-        spec: current.spec,
-        deleted: true,
-        by: input.by,
-        reason: input.reason,
-        at: this.#now(),
-      });
-      return { ok: true, value: toPipeline(saved) };
+      try {
+        const saved = await appendVersion(this.options.store, {
+          kind,
+          scope: input.scope,
+          id: `${input.dataset}#${input.id}`,
+          spec: current.spec,
+          deleted: true,
+          by: input.by,
+          reason: input.reason,
+          at: this.#now(),
+          ...(input.ifVersion !== undefined ? { ifVersion: input.ifVersion } : {}),
+        });
+        return { ok: true, value: toPipeline(saved) };
+      } catch (error) {
+        if (error instanceof VersionConflict)
+          return {
+            ok: false,
+            conflict: true,
+            errors: [{ path: 'if-match', message: error.message }],
+          };
+        throw error;
+      }
     });
   }
 
@@ -1184,6 +1315,52 @@ export class IngestionService {
     return admitted.ok
       ? { ok: true, value: this.admission(admitted.value) }
       : { ok: false, errors: [{ path: 'execution', message: admitted.message }] };
+  }
+
+  /**
+   * Approves a run its change brake stopped (ADR 0042): refused as a run start is, and unless the
+   * pipeline is as the run needs it, since a deleted pipeline's documents must not come back.
+   */
+  async approve(input: {
+    scope: string;
+    dataset: string;
+    pipeline: string;
+    execution: string;
+    by: string;
+    principal?: Principal;
+  }): Promise<
+    | { ok: true; value: Execution }
+    | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean }
+  > {
+    const refused = await this.#startRefusal(
+      input.dataset,
+      input.principal,
+      `approving ${input.execution} by ${input.by} was refused`,
+    );
+    if (refused) return refused;
+    const conflict = (message: string) => ({
+      ok: false as const,
+      conflict: true,
+      errors: [{ path: 'execution', message }],
+    });
+    const jobs = this.options.jobs;
+    if (!jobs) return conflict('runs on the knowledge database need the job queue');
+    const run = await this.options.executions.get(input.execution);
+    if (run?.dataset === input.dataset && run.pipeline === input.pipeline) {
+      const exists = (await this.get(input.scope, input.dataset, input.pipeline)) !== undefined;
+      if (run.removes ? exists : !exists)
+        return conflict(run.removes ? approveRemovalMessage : approveDeletedMessage);
+    }
+    const approved = await jobs.runs.approve({
+      dataset: input.dataset,
+      pipeline: input.pipeline,
+      execution: input.execution,
+      by: input.by,
+      at: this.#now(),
+    });
+    return approved.ok
+      ? { ok: true, value: this.admission(approved.value) }
+      : conflict(approved.message);
   }
 
   /** In lockdown, an open run that runs as jobs, and is not being cancelled, says when its admission runs out (ADR 0033). */

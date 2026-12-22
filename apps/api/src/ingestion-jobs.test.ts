@@ -307,6 +307,189 @@ describe('ingestion runs as jobs', () => {
     expect(await ingestJobs(fired?.id ?? '')).toEqual([]);
   });
 
+  /** As the worker leaves a run its change brake stopped: waiting, its ingest job done. */
+  const brake = async (id: string) => {
+    await db.pool.query(
+      `update ingestion_executions set status = 'waiting', report = '{"changed": 60}' where id = $1`,
+      [id],
+    );
+    await db.pool.query(`delete from pgboss.job where data ->> 'run' = $1`, [id]);
+  };
+  const approval = (dataset: string, execution: string) => ({
+    scope: tenant,
+    dataset,
+    pipeline: 'kudos',
+    execution,
+    by: 'employee:test:siri',
+  });
+
+  it('an approval while a run is queued is refused', async () => {
+    const { save, start, service, dataset } = boot();
+    const pipeline = await save();
+    const stopped = await start(pipeline);
+    if (!stopped.ok) throw new Error('the run should start');
+    await brake(stopped.value.id);
+    await start(pipeline);
+    const queued = await start(pipeline);
+    expect(queued).toMatchObject({ value: { status: 'queued' } });
+    expect(await service.approve(approval(dataset, stopped.value.id))).toMatchObject({
+      ok: false,
+      conflict: true,
+      errors: [{ message: expect.stringMatching(/already waits for the open one/) }],
+    });
+    expect(await recordOf(stopped.value.id)).toMatchObject({ status: 'waiting' });
+  });
+
+  it('approving admits a run again from that moment', async () => {
+    const clock = { now: new Date('2026-12-01T10:00:00Z') };
+    const { save, start, service, dataset } = boot({ clock });
+    const started = await start(await save());
+    if (!started.ok) throw new Error('the run should start');
+    await brake(started.value.id);
+    clock.now = new Date('2026-12-04T10:00:00Z');
+    const approved = await service.approve(approval(dataset, started.value.id));
+    expect(approved).toMatchObject({
+      ok: true,
+      value: {
+        status: 'running',
+        admittedAt: '2026-12-04T10:00:00.000Z',
+        approvedAt: '2026-12-04T10:00:00.000Z',
+        approvedBy: 'employee:test:siri',
+      },
+    });
+    // It lists again, so the counts it stopped with are gone and its ingest job is sent.
+    expect(approved.ok && approved.value.report).toBeUndefined();
+    expect(await ingestJobs(started.value.id)).toHaveLength(1);
+    expect(await service.approve(approval(dataset, started.value.id))).toMatchObject({
+      ok: false,
+      conflict: true,
+      errors: [{ message: expect.stringMatching(/waits for approval/) }],
+    });
+  });
+
+  it('a run approved while its pipeline has an open run is queued behind it', async () => {
+    const { save, start, service, dataset } = boot();
+    const pipeline = await save();
+    const stopped = await start(pipeline);
+    if (!stopped.ok) throw new Error('the run should start');
+    await brake(stopped.value.id);
+    await start(pipeline);
+    expect(await service.approve(approval(dataset, stopped.value.id))).toMatchObject({
+      ok: true,
+      value: { status: 'queued' },
+    });
+    expect(await ingestJobs(stopped.value.id)).toEqual([]);
+  });
+
+  const removal = (dataset: string) => ({
+    scope: tenant,
+    dataset,
+    id: 'kudos',
+    by: 'employee:test:siri',
+    reason: 'Kilden er avviklet',
+  });
+
+  it('deleting a pipeline that has had runs starts its removal run, and one that never ran starts none', async () => {
+    const { save, start, service, dataset, succeeded } = boot();
+    const pipeline = await save();
+    await succeeded(pipeline);
+    const stopped = await start(pipeline);
+    if (!stopped.ok) throw new Error('the run should start');
+    await brake(stopped.value.id);
+
+    const removed = await service.removeWithDocuments(removal(dataset));
+    expect(removed).toMatchObject({ ok: true, run: { status: 'running', removes: true } });
+    if (!removed.ok || !removed.run) throw new Error('no removal run');
+    expect(await ingestJobs(removed.run.id)).toHaveLength(1);
+    expect(await service.get(tenant, dataset, 'kudos')).toBeUndefined();
+    // What the deleted pipeline had waiting would bring its documents back.
+    expect(await recordOf(stopped.value.id)).toMatchObject({ status: 'cancelled' });
+
+    const unused = boot();
+    await unused.save();
+    const gone = await unused.service.removeWithDocuments(removal(unused.dataset));
+    expect(gone.ok && gone.run).toBeUndefined();
+    expect(gone.ok).toBe(true);
+  });
+
+  it('while a removal run is open its pipeline starts no run and no pipeline is saved in the dataset', async () => {
+    const { save, start, service, dataset, succeeded } = boot();
+    const pipeline = await save();
+    await succeeded(pipeline);
+    const removed = await service.removeWithDocuments(removal(dataset));
+    if (!removed.ok || !removed.run) throw new Error('no removal run');
+    expect(await start(pipeline)).toMatchObject({ ok: false, conflict: true });
+    await expect(save()).rejects.toThrow(/being removed/);
+    await brake(removed.run.id);
+    await expect(save()).rejects.toThrow(/being removed/);
+    await service.cancel({ dataset, execution: removed.run.id, by: 'employee:test:siri' });
+    await expect(save()).resolves.toMatchObject({ id: 'kudos' });
+  });
+
+  it('a pipeline whose next run is queued is not deleted until that run is cancelled', async () => {
+    const { save, start, service, dataset } = boot();
+    const pipeline = await save();
+    await start(pipeline);
+    await start(pipeline);
+    expect(await service.removeWithDocuments(removal(dataset))).toMatchObject({
+      ok: false,
+      conflict: true,
+    });
+    expect(await service.get(tenant, dataset, 'kudos')).toMatchObject({ id: 'kudos' });
+  });
+
+  it('a stopped run of a deleted pipeline is not approved, and a removal only once its pipeline is deleted', async () => {
+    const { save, start, service, dataset, succeeded } = boot();
+    const pipeline = await save();
+    await succeeded(pipeline);
+    const running = await start(pipeline);
+    if (!running.ok) throw new Error('the run should start');
+    const removed = await service.removeWithDocuments(removal(dataset));
+    if (!removed.ok || !removed.run) throw new Error('no removal run');
+    expect(removed.run.status).toBe('queued');
+    await brake(running.value.id);
+    expect(await service.approve(approval(dataset, running.value.id))).toMatchObject({
+      ok: false,
+      conflict: true,
+      errors: [{ message: expect.stringMatching(/pipeline is deleted/) }],
+    });
+    await brake(removed.run.id);
+    expect(await service.approve(approval(dataset, removed.run.id))).toMatchObject({
+      ok: true,
+      value: { removes: true, status: 'running' },
+    });
+  });
+
+  it('disabling a pipeline starts no removal and keeps its documents', async () => {
+    const { save, service, dataset, succeeded } = boot();
+    const pipeline = await save();
+    await succeeded(pipeline);
+    await service.save({
+      scope: tenant,
+      dataset,
+      id: 'kudos',
+      spec: { ...pipeline.spec, enabled: false },
+      by: 'kari',
+      reason: 'Pause',
+    });
+    expect((await service.executions(dataset, 'kudos')).some((run) => run.removes)).toBe(false);
+  });
+
+  it('approving a run is refused in lockdown', async () => {
+    const locked = { now: false };
+    const { save, start, service, dataset } = boot({ admits: () => !locked.now });
+    const started = await start(await save());
+    if (!started.ok) throw new Error('the run should start');
+    await brake(started.value.id);
+    locked.now = true;
+    expect(await service.approve(approval(dataset, started.value.id))).toMatchObject({
+      ok: false,
+      errors: [{ message: expect.stringMatching(/locked/) }],
+    });
+    expect(await service.removeWithDocuments(removal(dataset))).toMatchObject({ ok: false });
+    expect(await recordOf(started.value.id)).toMatchObject({ status: 'waiting' });
+  });
+
   it('a scheduled run in lockdown sends no job and is recorded as failed', async () => {
     const clock = { now: new Date('2026-10-07T10:00:00Z') };
     const { save, service } = boot({ clock, admits: () => false });

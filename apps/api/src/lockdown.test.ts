@@ -631,6 +631,8 @@ describe('lockdown', () => {
     `/tenants/${digdir}/datasets/sider/engine-switches/1/activate`,
     `/tenants/${digdir}/datasets/sider/engine-switches/1/readmit`,
     `/tenants/${digdir}/datasets/sider/pipelines/nettsider/executions/a1/readmit`,
+    `/tenants/${digdir}/datasets/sider/pipelines/nettsider/executions/a1/approve`,
+    `/operator/datasets/sider/pipelines/nettsider/executions/a1/approve`,
     `/operator/datasets/sider/engine-switches`,
     `/operator/datasets/sider/engine-switches/1/activate`,
     `/operator/datasets/sider/engine-switches/1/readmit`,

@@ -181,6 +181,14 @@ const writeRecord = async (
 ) => {
   const { dataset, pipeline } = input;
   if (write.kind === 'seen' || write.kind === 'missing') return;
+  if (write.kind === 'release') {
+    await client.query(
+      `update src_documents set owners = array_remove(owners, $3)
+        where dataset = $1 and id = $2 and cardinality(owners) > 1`,
+      [dataset, write.id, pipeline],
+    );
+    return;
+  }
   const id = write.kind === 'delete' ? write.id : write.listed.id;
   if (await changedSinceRead(client, input, id, write.read)) return;
   if (write.kind === 'delete') {
@@ -264,12 +272,14 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
       applied_at: Date | null;
       files: { name: string; sha256: string | null }[];
       copied: boolean;
+      shared: boolean;
     }>(
       `select d.number::text, d.id, d.metadata_hash, d.state, d.missing, d.change::text,
               a.change::text as applied, a.applied_at,
               coalesce((select jsonb_agg(jsonb_build_object('name', f.file, 'sha256', f.sha256) order by f.file)
                           from src_files f where f.dataset = d.dataset and f.document = d.id), '[]') as files,
-              not ($2 = any(d.owners)) as copied
+              not ($2 = any(d.owners)) as copied,
+              $2 = any(d.owners) and cardinality(d.owners) > 1 as shared
          from src_documents d
          left join kn_applied a on a.generation = $3 and a.id = d.id
         where d.dataset = $1
@@ -291,6 +301,7 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
       ...(r.applied === null ? {} : { applied: Number(r.applied) }),
       ...(r.applied_at === null ? {} : { appliedAt: r.applied_at.toISOString() }),
       ...(r.copied ? { copied: true } : {}),
+      ...(r.shared ? { shared: true } : {}),
     }));
   },
 

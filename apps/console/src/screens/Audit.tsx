@@ -63,6 +63,7 @@ export const actionKey: Record<string, PlainKey> = {
   'platform.pipeline.save': 'audit.actionPipelineSave',
   'platform.pipeline.delete': 'audit.actionPipelineDelete',
   'platform.pipeline.execute': 'audit.actionPipelineExecute',
+  'platform.pipeline.approve': 'audit.actionPipelineApprove',
   'platform.proposal.create': 'audit.actionProposalCreate',
   'platform.proposal.decide': 'audit.actionProposalDecide',
   'platform.proposal.status': 'audit.actionProposalStatus',

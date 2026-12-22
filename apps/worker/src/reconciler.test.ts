@@ -85,6 +85,20 @@ describe('the knowledge reconciler', () => {
     expect(calls).toEqual(['vacuum r-1', 'end r-1']);
   });
 
+  it('a run that stopped at its change brake after it was read gets no VACUUM and is not ended', async () => {
+    const calls: string[] = [];
+    await reconcileKnowledgeRuns({
+      records: { ...records(calls), find: async () => ({ ...run, status: 'waiting' }) },
+      servers: [server(async () => 0)],
+      lockdown: false,
+      finishing: async () => {
+        calls.push('vacuum');
+        return true;
+      },
+    });
+    expect(calls).toEqual([]);
+  });
+
   it('a push run ends without a build, a VACUUM or the nothing-searchable check', async () => {
     const calls: string[] = [];
     const push = { ...run, id: 'push-1', push: true as const };

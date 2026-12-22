@@ -183,6 +183,7 @@ const metadataRoutes = new Set([
   'POST /tenants/:tenant/datasets',
   'POST /tenants/:tenant/datasets/:dataset/pipelines',
   'POST /tenants/:tenant/datasets/:dataset/pipelines/:id/execute',
+  'POST /tenants/:tenant/datasets/:dataset/pipelines/:id/executions/:execution/approve',
   'POST /tenants/:tenant/datasets/:dataset/pipelines/:id/executions/:execution/cancel',
   'POST /tenants/:tenant/datasets/:dataset/pipelines/:id/executions/:execution/readmit',
   'POST /tenants/:tenant/datasets/:dataset/pipelines/:id/executions/:execution/redrive',

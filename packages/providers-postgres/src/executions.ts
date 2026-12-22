@@ -69,6 +69,11 @@ export interface IngestionExecution {
    * the pipeline's open run. It is not that open run, and ends without the full run's end steps.
    */
   push?: true;
+  /** When and by whom a run its change brake stopped was approved; only the API sets it. */
+  approvedAt?: string;
+  approvedBy?: string;
+  /** The removal run of a deleted pipeline: it lists nothing and deletes the pipeline's documents. */
+  removes?: true;
 }
 
 export interface Row {
@@ -92,6 +97,9 @@ export interface Row {
   engine_switch?: string | null;
   replaces?: string | null;
   push?: boolean | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  removes?: boolean | null;
 }
 
 export const executionScope = (dataset: string) => /^(\d{9})\//.exec(dataset)?.[1] ?? 'platform';
@@ -116,6 +124,9 @@ export const toExecution = (row: Row): IngestionExecution => ({
   ...(row.engine_switch ? { engineSwitch: row.engine_switch } : {}),
   ...(row.replaces ? { replaces: row.replaces } : {}),
   ...(row.push ? { push: true as const } : {}),
+  ...(row.approved_at ? { approvedAt: row.approved_at } : {}),
+  ...(row.approved_by ? { approvedBy: row.approved_by } : {}),
+  ...(row.removes ? { removes: true as const } : {}),
 });
 
 export class PostgresIngestionExecutions {

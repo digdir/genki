@@ -582,6 +582,23 @@ const partsChunksOf = (
   };
 };
 
+/** A run that would change more than both of these stops at the change brake (ADR 0042). */
+const brakeShare = 0.05;
+const brakeDocuments = 50;
+
+/** The change brake of one run (ADR 0042, "Ingestion runs"); an approved run has none. */
+export interface ChangeBrake {
+  /** The pipeline's first run in the dataset: only the copied records it takes over count. */
+  first: boolean;
+  /** Called with the run's whole counts instead of writing anything. */
+  stop: (counts: RunCounts) => Promise<unknown>;
+}
+
+const overBrake = (owned: OwnedRecord[]) => {
+  const limit = owned.filter((record) => record.state !== 'deleted').length * brakeShare;
+  return (changes: number) => changes > brakeDocuments && changes > limit;
+};
+
 /** Documents a run compares and writes in one transaction: memory grows with it, not with the listing. */
 const ingestPageSize = 50;
 
@@ -597,6 +614,8 @@ export interface IngestListingOptions {
   onPlan?: (plan: RunPlan) => Promise<unknown>;
   /** Asked before each write: a cancelled run writes no further page and nothing at the end. */
   cancelled?: () => Promise<boolean>;
+  /** Stops a run that would change too many documents before it writes any. */
+  brake?: ChangeBrake;
   send: (record: string, transaction: RecordTransaction) => Promise<unknown>;
 }
 
@@ -619,12 +638,28 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
     if (plan.writes.length > 0 || plan.process.length > 0)
       await options.records.apply({ ...input, plan }, options.send);
   };
+  const brake = options.brake;
+  const over = overBrake(owned);
+  const copied = new Set(owned.flatMap((record) => (record.copied ? [record.id] : [])));
+  // A first run with nothing to take over cannot be stopped, so it writes each page as it lists.
+  const braking = brake !== undefined && (!brake.first || copied.size > 0);
+  let takenOver = 0;
+  const tooMany = (counts: RunCounts) =>
+    over(brake?.first ? takenOver : counts.new + counts.changed + counts.deleted);
+  // Changes wait for the whole count, and are let go once past the limit; on a first run that
+  // takes over records its new documents wait too.
+  let held: RunPlan[] = [];
   let page: ListedDocument[] = [];
   const flush = async () => {
     const listed = page;
     // Let go of the page before its write, so the next one is all the run holds.
     page = [];
-    if (!(await stop())) await write(planner.page(listed, options.listing.newOnly?.() ?? false));
+    if (await stop()) return;
+    const plan = planner.page(listed, options.listing.newOnly?.() ?? false);
+    if (!braking) return write(plan);
+    for (const w of plan.writes) if (w.kind === 'changed' && copied.has(w.listed.id)) takenOver++;
+    if (tooMany(plan.counts)) held = [];
+    else held.push(plan);
   };
   for await (const doc of options.listing.documents()) {
     page.push(doc);
@@ -636,9 +671,61 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
   if (options.listing.newOnly?.()) planner.page([], true);
   const plan = planner.finish(options.listing.complete());
   if (await stop()) return plan.counts;
+  if (brake && braking && tooMany(plan.counts)) {
+    await brake.stop(plan.counts);
+    return plan.counts;
+  }
+  for (const waiting of held) {
+    if (await stop()) return plan.counts;
+    await write(waiting);
+  }
   await options.onPlan?.(plan);
   await write(plan);
   return plan.counts;
+};
+
+/**
+ * The removal run of a deleted pipeline (ADR 0042, "Ingestion runs"): lists nothing, deletes the
+ * documents only this pipeline owns through the change brake, and gives up those another owns too.
+ */
+export const removeOwned = async (
+  options: Omit<IngestListingOptions, 'listing'>,
+): Promise<RunCounts> => {
+  const input = {
+    dataset: options.dataset,
+    pipeline: options.pipeline,
+    generation: options.generation,
+  };
+  const owned = (await options.records.owned(input.dataset, input.pipeline, input.generation))
+    // A copied record is the copy's, not the pipeline's, until a run of it takes the record over.
+    .filter((record) => !record.copied);
+  const live = owned.filter((record) => record.state !== 'deleted' && !record.shared);
+  const counts: RunCounts = { new: 0, changed: 0, deleted: live.length, unchanged: 0 };
+  if (options.brake && overBrake(owned)(live.length)) {
+    await options.brake.stop(counts);
+    return counts;
+  }
+  const process = owned.filter((record) => !record.shared).map((record) => record.id);
+  await options.onPlan?.({ writes: [], process, counts, sent: process.length });
+  const size = options.pageSize ?? ingestPageSize;
+  for (let at = 0; at < owned.length; at += size) {
+    if (await options.cancelled?.()) return counts;
+    const page = owned.slice(at, at + size);
+    const writes = page.flatMap((record): RecordWrite[] =>
+      record.shared
+        ? [{ kind: 'release', id: record.id }]
+        : // Already deleted, its index job still to run: sent again, not deleted again.
+          record.state === 'deleted'
+          ? []
+          : [{ kind: 'delete', id: record.id, read: record.change }],
+    );
+    const send = page.flatMap((record) => (record.shared ? [] : [record.id]));
+    await options.records.apply(
+      { ...input, plan: { writes, process: send, counts, sent: send.length } },
+      options.send,
+    );
+  }
+  return counts;
 };
 
 export interface PushRecordOptions extends Omit<IngestListingOptions, 'listing'> {

@@ -194,6 +194,7 @@ export const adminActionRights: Readonly<
   'platform.pipeline.delete': 'manage-datasets',
   'platform.pipeline.execute': 'manage-datasets',
   'platform.pipeline.cancel': 'manage-datasets',
+  'platform.pipeline.approve': 'manage-datasets',
   // Knowledge jobs only: ADR 0042 widens ADR 0041, where only operators send jobs back.
   'platform.jobs.redrive': 'manage-datasets',
   'platform.jobs.readmit': 'manage-datasets',

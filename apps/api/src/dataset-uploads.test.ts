@@ -557,6 +557,7 @@ const knowledgeRuns = (options: { queue?: 'missing' } = {}) => {
     cancel: async () => undefined,
     redrive: async () => ({ ok: false, message: 'not here' }),
     readmit: async () => ({ ok: false, message: 'not here' }),
+    approve: async () => ({ ok: false, message: 'not here' }),
     push: async ({ records, ...input }) => {
       if (options.queue === 'missing')
         return { ok: false, missing: true, message: 'the push queue does not exist yet' };

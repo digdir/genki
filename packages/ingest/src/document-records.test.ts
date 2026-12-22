@@ -8,6 +8,7 @@ import {
   ingestListing,
   metadataHash,
   pushRecord,
+  removeOwned,
   planRun,
   type DocumentRecords,
   type ListedDocument,
@@ -1377,5 +1378,134 @@ describe('the heading split for files without parts (issue 1275)', () => {
     await expect(index([word], [wordFile], false)).rejects.toThrow(
       'a parts chunking read a file with no stored parts',
     );
+  });
+});
+
+describe('the change brake', () => {
+  const ids = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `d-${from + i}`);
+
+  /** Runs a listing against the owned records with the brake on, and says what it wrote. */
+  const braked = async (
+    documents: ListedDocument[],
+    records: OwnedRecord[],
+    options: { first?: boolean; complete?: boolean } = {},
+  ) => {
+    const written: string[] = [];
+    const stopped: RunCounts[] = [];
+    let applies = 0;
+    const counts = await ingestListing({
+      records: {
+        owned: async () => records,
+        apply: async ({ plan }: { plan: { writes: { kind: string }[] } }) => {
+          applies += 1;
+          written.push(...plan.writes.map((w) => w.kind));
+        },
+      } as unknown as DocumentRecords,
+      listing: {
+        deletes: 'explicit',
+        complete: () => options.complete ?? true,
+        documents: async function* () {
+          yield* documents;
+        },
+      },
+      dataset: 'digdir/kudos',
+      pipeline: 'kudos',
+      generation: 'g-1',
+      pageSize: 10,
+      brake: {
+        first: options.first ?? false,
+        stop: async (found) => void stopped.push(found),
+      },
+      send: async () => undefined,
+    });
+    return { written, stopped, applies, counts };
+  };
+  const changed = (id: string) => listed(id, 'sha-new');
+
+  it('a run that would change more than 5 % and more than 50 documents writes nothing and gives its whole count', async () => {
+    const run = await braked(
+      [...ids(60).map(changed), ...ids(40, 60).map((id) => listed(id))],
+      ids(110).map((id) => owned(id)),
+    );
+    expect(run.applies).toBe(0);
+    expect(run.stopped).toEqual([{ new: 0, changed: 60, deleted: 10, unchanged: 40 }]);
+  });
+
+  it('a run that changes exactly 50 documents, or exactly 5 %, goes on', async () => {
+    const fifty = await braked(
+      ids(50).map(changed),
+      ids(50).map((id) => owned(id)),
+    );
+    expect(fifty.stopped).toEqual([]);
+    expect(fifty.written.filter((k) => k === 'changed')).toHaveLength(50);
+    const share = await braked(
+      [...ids(60).map(changed), ...ids(1140, 60).map((id) => listed(id))],
+      ids(1200).map((id) => owned(id)),
+    );
+    expect(share.stopped).toEqual([]);
+    expect(share.written.filter((k) => k === 'changed')).toHaveLength(60);
+  });
+
+  it('new, changed and deleted documents count together, and a deleted record is not one the pipeline owns', async () => {
+    const run = await braked(
+      [...ids(17).map(changed), ...ids(17, 1000).map((id) => listed(id))],
+      [
+        ...ids(34).map((id) => owned(id)),
+        ...ids(5000, 5000).map((id) => owned(id, { state: 'deleted' })),
+      ],
+    );
+    expect(run.stopped).toEqual([{ new: 17, changed: 17, deleted: 17, unchanged: 0 }]);
+  });
+
+  it("a pipeline's first run is exempt for new documents, not for takeovers", async () => {
+    const fresh = await braked(
+      ids(200).map((id) => listed(id)),
+      [],
+      { first: true },
+    );
+    expect(fresh.stopped).toEqual([]);
+    expect(fresh.counts.new).toBe(200);
+    // With nothing to take over, each page is written as it is listed.
+    expect(fresh.applies).toBe(20);
+    const takeover = await braked(
+      ids(200).map((id) => listed(id)),
+      ids(60).map((id) => owned(id, { copied: true })),
+      { first: true },
+    );
+    expect(takeover.applies).toBe(0);
+    expect(takeover.stopped).toEqual([{ new: 140, changed: 60, deleted: 0, unchanged: 0 }]);
+  });
+
+  it('a removal deletes only the documents no other pipeline owns, in pages', async () => {
+    const applied: { kind: string; id: string }[][] = [];
+    const sent: string[] = [];
+    const counts = await removeOwned({
+      records: {
+        owned: async () => [
+          ...ids(3).map((id) => owned(id)),
+          owned('shared', { shared: true }),
+          owned('copied', { copied: true }),
+        ],
+        apply: async ({
+          plan,
+        }: {
+          plan: { writes: { kind: string; id: string }[]; process: string[] };
+        }) => {
+          applied.push(plan.writes);
+          sent.push(...plan.process);
+        },
+      } as unknown as DocumentRecords,
+      dataset: 'digdir/kudos',
+      pipeline: 'kudos',
+      generation: 'g-1',
+      pageSize: 2,
+      send: async () => undefined,
+    });
+    expect(applied.map((page) => page.map((w) => `${w.kind} ${w.id}`))).toEqual([
+      ['delete d-0', 'delete d-1'],
+      ['delete d-2', 'release shared'],
+    ]);
+    expect(sent).toEqual(['d-0', 'd-1', 'd-2']);
+    expect(counts).toEqual({ new: 0, changed: 0, deleted: 3, unchanged: 0 });
   });
 });

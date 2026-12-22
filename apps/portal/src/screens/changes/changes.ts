@@ -127,6 +127,7 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.onboarding.decide': 'changes.onboardingDecide',
   'platform.onboarding.request': 'changes.onboardingRequest',
   'platform.pipeline.cancel': 'changes.pipelineCancel',
+  'platform.pipeline.approve': 'changes.pipelineApprove',
   'platform.jobs.redrive': 'changes.jobsRedrive',
   'platform.jobs.readmit': 'changes.jobsReadmit',
   'platform.knowledge.fields': 'changes.knowledgeFields',

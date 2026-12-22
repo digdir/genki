@@ -132,6 +132,22 @@ describe('pipeline seeds', () => {
     });
   };
 
+  it('a seeded pipeline a person deleted stays deleted when the API starts again', async () => {
+    const ingestion = service();
+    await seedPipelines(ingestion, [seed('GenKI Docs')]);
+    await ingestion.removeWithDocuments({
+      scope: platformScope,
+      dataset: 'digdir/genki-docs',
+      id: 'genki-docs',
+      by: 'operator:test:kari',
+      reason: 'Avviklet',
+    });
+    expect(await seedPipelines(ingestion, [seed('GenKI Docs')])).toEqual([
+      { dataset: 'digdir/genki-docs', id: 'genki-docs', state: 'kept' },
+    ]);
+    expect(await ingestion.get(platformScope, 'digdir/genki-docs', 'genki-docs')).toBeUndefined();
+  });
+
   it('a seed updates a platform pipeline that differs only in enabled, and keeps the stored enabled', async () => {
     const ingestion = service();
     await seedPipelines(ingestion, [seed('Docs')]);

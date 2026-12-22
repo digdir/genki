@@ -1844,7 +1844,8 @@ export const createEngineSwitchesModule =
           !entry.deleted &&
           spec.dataset === dataset &&
           holdingStates.includes(spec.state) &&
-          intoKnowledge(spec)
+          // Into it or out of it (ADR 0042); runs between two other engines stay in the API.
+          (intoKnowledge(spec) || onKnowledge(spec.from))
         )
           return entry.id;
       }

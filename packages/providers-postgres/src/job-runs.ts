@@ -67,6 +67,16 @@ export const queuedRunExistsMessage = (dataset: string, pipeline: string) =>
 export const readmitMessage =
   'only a queued or running run that runs as jobs, and is not being cancelled, can be admitted again';
 
+export const approveMessage =
+  'only a run that waits for approval after its change brake stopped it can be approved';
+
+export const removalOpenMessage = (dataset: string, pipeline: string) =>
+  `the documents of ${dataset}/${pipeline} are being removed; approve or cancel its removal run first`;
+
+/** Why a run that waited for approval was cancelled: a later one stopped at the brake too. */
+export const laterRunMessage =
+  'a later run of the pipeline stopped at the change brake too; approve that one instead';
+
 export const sentBackMessage = 'only an ended run that runs as jobs can be sent back';
 
 export const ingestStillEndingMessage = (dataset: string, pipeline: string) =>
@@ -104,6 +114,8 @@ interface StartInput {
   /** A switch's run writes into the switch's generation (ADR 0025). */
   generation?: string;
   engineSwitch?: string;
+  /** The removal run of a pipeline being deleted (issue 249). */
+  removes?: true;
 }
 
 /**
@@ -120,23 +132,39 @@ export class PostgresJobRuns {
     const scope = executionScope(input.dataset);
     try {
       return await withTenant(this.pool, scope, async (client) => {
-        const { rows: open } = await client.query<{ status: string }>(
-          `select status from ingestion_executions
+        const { rows: open } = await client.query<{ status: string; removes: boolean | null }>(
+          `select status, removes from ingestion_executions
             where dataset = $1 and pipeline = $2 and runs_as_jobs and status in ('queued', 'running')
               and replaces is null and push is null`,
           [input.dataset, input.pipeline],
         );
+        // A run after the removal would list the deleted pipeline's documents back.
+        if (open.some((row) => row.removes))
+          return {
+            ok: false as const,
+            conflict: true,
+            message: removalOpenMessage(input.dataset, input.pipeline),
+          };
         if (open.some((row) => row.status === 'queued'))
           return {
             ok: false as const,
             conflict: true,
             message: queuedRunExistsMessage(input.dataset, input.pipeline),
           };
+        // Approved after the removal, a run that waits would list the documents back too.
+        if (input.removes)
+          await client.query(
+            `update ingestion_executions
+                set status = 'cancelled', cancel_requested_at = $3, cancelled_by = $4, ended_at = $3
+              where dataset = $1 and pipeline = $2 and runs_as_jobs and status = 'waiting'`,
+            [input.dataset, input.pipeline, input.startedAt, input.startedBy],
+          );
         const status = open.length > 0 ? 'queued' : 'running';
         const { rows } = await client.query<Row>(
           `insert into ingestion_executions (id, scope, dataset, pipeline, pipeline_version, backend,
-             status, started_by, started_at, runs_as_jobs, admitted_at, generation, engine_switch)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, $10, $11, $12) returning *`,
+             status, started_by, started_at, runs_as_jobs, admitted_at, generation, engine_switch,
+             removes)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, $10, $11, $12, $13) returning *`,
           [
             input.id,
             scope,
@@ -150,6 +178,7 @@ export class PostgresJobRuns {
             input.admittedAt,
             input.generation ?? null,
             input.engineSwitch ?? null,
+            input.removes ?? null,
           ],
         );
         const run = toExecution(rows[0] as Row);
@@ -284,6 +313,65 @@ export class PostgresJobRuns {
         ? { ok: true as const, value: toExecution(rows[0]) }
         : { ok: false as const, message: readmitMessage };
     });
+  }
+
+  /**
+   * Approves a run its change brake stopped (issue 249): admitted from `at`, it lists again as its
+   * pipeline's open run, or as the queued one while another is open; refused while one is queued.
+   */
+  async approve(input: {
+    dataset: string;
+    pipeline: string;
+    execution: string;
+    by: string;
+    at: string;
+  }): Promise<JobRunResult> {
+    try {
+      return await withTenant(this.pool, executionScope(input.dataset), async (client) => {
+        const { rows: found } = await client.query<Row>(
+          `select * from ingestion_executions
+            where id = $1 and dataset = $2 and pipeline = $3 and runs_as_jobs for update`,
+          [input.execution, input.dataset, input.pipeline],
+        );
+        if (found[0]?.status !== 'waiting')
+          return { ok: false as const, conflict: true, message: approveMessage };
+        const { rows: open } = await client.query<{ status: string; removes: boolean | null }>(
+          `select status, removes from ingestion_executions
+            where dataset = $1 and pipeline = $2 and runs_as_jobs and status in ('queued', 'running')
+              and replaces is null and push is null`,
+          [input.dataset, input.pipeline],
+        );
+        if (open.some((row) => row.status === 'queued' || row.removes))
+          return {
+            ok: false as const,
+            conflict: true,
+            message: open.some((row) => row.removes)
+              ? removalOpenMessage(input.dataset, input.pipeline)
+              : queuedRunExistsMessage(input.dataset, input.pipeline),
+          };
+        // The counts it stopped with go: the approved run lists again and reports its own.
+        const { rows } = await client.query<Row>(
+          `update ingestion_executions
+              set status = $2, admitted_at = $3, approved_at = $3, approved_by = $4, report = null
+            where id = $1 returning *`,
+          [input.execution, open.length > 0 ? 'queued' : 'running', input.at, input.by],
+        );
+        const run = toExecution(rows[0] as Row);
+        if (run.status === 'running' && (await this.sender.send(run, client)) === null)
+          throw new IngestKeyTaken();
+        return { ok: true as const, value: run };
+      });
+    } catch (error) {
+      if (!(error instanceof IngestKeyTaken) && !uniqueViolation(error)) throw error;
+      return {
+        ok: false,
+        conflict: true,
+        message:
+          error instanceof IngestKeyTaken
+            ? ingestStillEndingMessage(input.dataset, input.pipeline)
+            : queuedRunExistsMessage(input.dataset, input.pipeline),
+      };
+    }
   }
 
   /** Reopens an ended run, admits it from now and asks the worker to send its dead letters back. */
@@ -487,7 +575,35 @@ export class PostgresJobRunRecords {
     );
   }
 
-  /** Ends a running run and, in the same transaction, starts its pipeline's queued run. */
+  /**
+   * Stops a running run at its change brake with its counts, and starts its pipeline's queued run
+   * (issue 249); an earlier run of the pipeline that waits is cancelled, since this one listed the
+   * source later. False, changing nothing, when the run was approved, cancelled or has ended.
+   */
+  async brake(
+    run: IngestionExecution,
+    counts: Record<string, number>,
+    at: string,
+    rules: QueuedRunRules,
+  ): Promise<boolean> {
+    const stopped = await this.#platform('knowledge-run-brake', async (client) => {
+      const { rows } = await client.query<Row>(
+        'select * from brake_job_ingestion_execution($1, $2, $3, $4)',
+        [run.id, JSON.stringify(counts), at, laterRunMessage],
+      );
+      if (!rows[0]) return false;
+      await this.#startQueued(client, run, at, rules);
+      return true;
+    });
+    // Approved, the run lists again from the start, so the pages it kept are forgotten.
+    if (stopped) await this.options.ended?.(run).catch(() => undefined);
+    return stopped;
+  }
+
+  /**
+   * Ends a running run and, in the same transaction, starts its pipeline's queued run. Nothing when
+   * the run was approved after `run` was read: it lists again.
+   */
   async end(
     run: IngestionExecution,
     outcome: RunOutcome,
@@ -499,13 +615,14 @@ export class PostgresJobRunRecords {
       started?: IngestionExecution;
     }>('knowledge-run-end', async (client) => {
       const { rows } = await client.query<Row>(
-        'select * from end_job_ingestion_execution($1, $2, $3, $4, $5)',
+        'select * from end_job_ingestion_execution($1, $2, $3, $4, $5, $6)',
         [
           run.id,
           outcome.status,
           at,
           outcome.report ? JSON.stringify(outcome.report) : null,
           outcome.error ?? null,
+          run.approvedAt ?? null,
         ],
       );
       const ended = rows[0] && toExecution(rows[0]);

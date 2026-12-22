@@ -443,16 +443,30 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
     const dataset = String(input.dataset);
     const target = `pipeline:${dataset}/${String(input.id)}`;
     if (!mayWrite(principal, scope)) return refused(target, 'not allowed to remove this pipeline');
-    const result = await deps.ingestion.remove({
+    const result = await deps.ingestion.removeWithDocuments({
       scope,
       dataset,
       id: String(input.id),
       by: actor(principal),
       reason: input.reason,
+      principal,
     });
     return result.ok
-      ? { ok: true, value: { deleted: result.value.id }, target, audit: { scope } }
-      : { ok: false, errors: result.errors, target };
+      ? {
+          ok: true,
+          value: {
+            deleted: result.value.id,
+            ...(result.run ? { execution: result.run.id } : {}),
+          },
+          target,
+          audit: { scope, ...(result.run ? { execution: result.run.id } : {}) },
+        }
+      : {
+          ok: false,
+          errors: result.errors,
+          target,
+          ...(result.conflict ? { conflict: true as const } : {}),
+        };
   },
   'platform.pipeline.execute': async (input, principal) => {
     const scope = scopeOf(input);
@@ -531,6 +545,28 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
       target,
       audit: { scope: scopeOf(input), fill },
     };
+  },
+  'platform.pipeline.approve': async (input, principal) => {
+    const scope = scopeOf(input);
+    const dataset = String(input.dataset);
+    const target = `pipeline:${dataset}/${String(input.id)}`;
+    if (!mayWrite(principal, scope)) return refused(target, 'not allowed to approve this run');
+    const approved = await deps.ingestion.approve({
+      scope,
+      dataset,
+      pipeline: String(input.id),
+      execution: String(input.execution),
+      by: actor(principal),
+      principal,
+    });
+    return approved.ok
+      ? { ok: true, value: approved.value, target, audit: { scope, execution: approved.value.id } }
+      : {
+          ok: false,
+          errors: approved.errors,
+          target,
+          ...(approved.conflict ? { conflict: true as const } : {}),
+        };
   },
   'platform.jobs.redrive': async (input, principal) => {
     const scope = scopeOf(input);
@@ -1601,6 +1637,19 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       const refusedKey = keyRefused(c, guard.principal, item);
       if (refusedKey) return refusedKey;
       return perform(c, guard.principal, 'platform.jobs.readmit', guard.scope, {
+        dataset: item.id,
+        id: param(c, 'id'),
+        execution: param(c, 'execution'),
+      });
+    });
+    app.post(`${base}/datasets/:dataset/pipelines/:id/executions/:execution/approve`, async (c) => {
+      const guard = await access(c, 'manage-datasets');
+      if ('response' in guard) return guard.response;
+      const item = itemFor(c, guard.scope);
+      if (!item) return problem(c, 404, 'Not found');
+      const refusedKey = keyRefused(c, guard.principal, item);
+      if (refusedKey) return refusedKey;
+      return perform(c, guard.principal, 'platform.pipeline.approve', guard.scope, {
         dataset: item.id,
         id: param(c, 'id'),
         execution: param(c, 'execution'),

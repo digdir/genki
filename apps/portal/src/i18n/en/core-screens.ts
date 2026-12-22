@@ -300,6 +300,7 @@ export const changes = {
   onboardingDecide: 'decided on the onboarding request',
   onboardingRequest: 'sent an onboarding request',
   pipelineCancel: 'cancelled the ingestion',
+  pipelineApprove: 'approved the ingestion',
   jobsRedrive: "sent the ingestion run's failed jobs back",
   knowledgeFields: 'filled new fields on the documents in the document collection',
   jobsReadmit: 'admitted the ingestion run again',

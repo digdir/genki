@@ -64,6 +64,12 @@ export const seedPipelines = async (
   const outcomes: PipelineSeedOutcome[] = [];
   for (const seed of seeds) {
     const current = await ingestion.get(platformScope, seed.dataset, seed.id);
+    const last = (await ingestion.versions(platformScope, seed.dataset, seed.id)).at(-1);
+    // Deleted by a person, its documents went with it (issue 249): a restart brings neither back.
+    if (last?.deleted && last.by !== pipelineSeedActor) {
+      outcomes.push({ dataset: seed.dataset, id: seed.id, state: 'kept' });
+      continue;
+    }
     // A pipeline that exists keeps whether it is on: turning it off or on is the owner's.
     const spec = current ? { ...seed.spec, enabled: current.spec.enabled } : seed.spec;
     if (current && isDeepStrictEqual(current.spec, spec)) {
