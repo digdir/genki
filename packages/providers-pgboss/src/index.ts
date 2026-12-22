@@ -524,7 +524,7 @@ export const openJobQueue = async (
 
 /** The texts pg-boss itself fails an attempt with: past its expiry, its worker gone, or stopped. */
 const ownFailure =
-  '^(handler execution exceeded [0-9.]+s|job timed out|job heartbeat timeout|pg-boss shut down while active)$';
+  '^(handler execution exceeded [0-9.]+s|job timed out|job heartbeat timeout|pg-boss shut down (while active|before the handler started))$';
 
 /** pg-boss stores an error's message at the top, its supervisor's under `value`, a string as it. */
 const storedMessage = `coalesce(output ->> 'message', output -> 'value' ->> 'message', output ->> 'value')`;

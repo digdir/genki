@@ -298,7 +298,7 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
                     await handler(job);
                   } catch (error) {
                     const stored = storedError(definition.name, job.data, error);
-                    // pg-boss failed it before the abort; `logLostAttempts` logs what it stored.
+                    // pg-boss stores its own error for this attempt; `logLostAttempts` logs that one.
                     if (job.signal.aborted) throw stored;
                     // A refused listing gets the same answer again, so its retries are skipped (issue 1752).
                     const refused =
@@ -330,11 +330,14 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
 /** Logs each attempt pg-boss failed itself, which no handler threw (issue 535). */
 export const logLostAttempts = async (servers: RunJobs[], log: FailureLog): Promise<void> => {
   for (const server of servers)
-    for (const { queue, job, attempt, next, message } of (await server.takeLostAttempts?.()) ?? [])
-      log(knowledgeJobFailed, {
-        ...safeFailureFields({ queue, job, attempt, next, error: 'Error' }),
-        message,
+    try {
+      for (const { message, ...attempt } of (await server.takeLostAttempts?.()) ?? [])
+        log(knowledgeJobFailed, { ...safeFailureFields({ ...attempt, error: 'Error' }), message });
+    } catch (error) {
+      log('the lost attempts could not be read', {
+        error: error instanceof Error ? error.name : typeof error,
       });
+    }
 };
 
 /**

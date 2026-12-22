@@ -64,11 +64,16 @@ afterAll(async () => {
 type Line = { msg: string; fields: Record<string, unknown> };
 
 /** A worker replica on both servers, working one queue when given its handler. */
-const replica = async (lines: Line[], queue: QueueDefinition, handler?: JobHandler) => {
+const replica = async (
+  lines: Line[],
+  queue: QueueDefinition,
+  handler?: JobHandler,
+  writer = knowledgeServer.pools.writer as Pool,
+) => {
   const log = (msg: string, fields: Record<string, unknown>) => void lines.push({ msg, fields });
   const jobs = await openWorkerJobs<Pool>({
     platform: { owner: platformDb.pool, worker: platformDb.runtimePool },
-    knowledge: { owner: knowledgeDb, writer: knowledgeServer.pools.writer as Pool },
+    knowledge: { owner: knowledgeDb, writer },
     markerTimeoutMs: 60_000,
     work: [],
     knowledgeWork: handler ? [{ queue, handler }] : [],
@@ -101,6 +106,29 @@ const sendFill = async (jobs: WorkerJobs, record: string) => {
   const id = await jobs.knowledge?.send(knowledgeFillQueue, data(record), { key: record });
   if (!id) throw new Error('not sent');
   return id;
+};
+
+/** The writer's pool, holding the answer to the claim of a job until it is let go. */
+const lateClaims = () => {
+  const pool = knowledgeServer.pools.writer as Pool;
+  const claim = Promise.withResolvers<undefined>();
+  const held: string[] = [];
+  const query = async (...args: unknown[]) => {
+    const result = (await Reflect.apply(pool.query, pool, args)) as unknown;
+    if (JSON.stringify(result ?? null).includes('"record":"late"')) {
+      held.push('late');
+      await claim.promise;
+    }
+    return result;
+  };
+  const writer = new Proxy(pool, {
+    get: (target, key) => {
+      if (key === 'query') return query;
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+    },
+  });
+  return { writer, held, letGo: () => claim.resolve(undefined) };
 };
 
 const row = async (id: string) => {
@@ -259,4 +287,51 @@ describe('knowledge attempts pg-boss fails itself', () => {
       { msg: failed, fields: { job: id, message: 'pg-boss shut down while active' } },
     ]);
   }, 60_000);
+
+  it('a knowledge job claimed after the stop gave up waiting is logged, though no handler ran', async () => {
+    const lines: Line[] = [];
+    const next = await replica(lines, knowledgeFillQueue);
+    const id = await sendFill(next.jobs, 'late');
+    const { writer, held, letGo } = lateClaims();
+    let ran = 0;
+    const stopping = await replica(
+      lines,
+      knowledgeFillQueue,
+      () => Promise.resolve(void (ran += 1)),
+      writer,
+    );
+    await waitFor(() => held.length > 0, 20_000);
+    // A stop waits 10 seconds for its jobs, then ends only once this claim is answered.
+    setTimeout(letGo, 11_000);
+    await stopping.jobs.knowledge?.stop();
+    await waitFor(async () => (await row(id))?.state === 'retry', 20_000);
+    await next.sweep();
+    expect(ran).toBe(0);
+    expect(lines).toMatchObject([
+      {
+        msg: failed,
+        fields: { job: id, attempt: 1, message: 'pg-boss shut down before the handler started' },
+      },
+    ]);
+  }, 60_000);
+
+  it('a server that cannot be read does not keep the other from logging its lost attempts', async () => {
+    const lines: Line[] = [];
+    const lost = {
+      queue: 'knowledge.fill',
+      job: 'job-1',
+      attempt: 1,
+      next: 'retry' as const,
+      message: 'job heartbeat timeout',
+    };
+    const servers = [
+      { takeLostAttempts: () => Promise.reject(new TypeError('password in a URL')) },
+      { takeLostAttempts: () => Promise.resolve([lost]) },
+    ] as unknown as Parameters<typeof logLostAttempts>[0];
+    await logLostAttempts(servers, (msg, fields) => void lines.push({ msg, fields }));
+    expect(lines).toEqual([
+      { msg: 'the lost attempts could not be read', fields: { error: 'TypeError' } },
+      { msg: failed, fields: { ...lost, error: 'Error' } },
+    ]);
+  });
 });
