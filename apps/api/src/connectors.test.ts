@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
+import { listingFailedMessage } from '@genai/ingest';
 import { envSecrets } from '@genai/kernel';
 import { testContext } from '@genai/port-embedding/testing';
 import { knowledgeProfiles } from '@genai/port-knowledge';
@@ -274,7 +275,7 @@ describe('a connector mapping approved from the builder assistant', () => {
     expect((await call(`${path}/sync`, 'kari', { body: {} })).status).toBe(202);
     expect(await settled(call, id)).toMatchObject({
       status: 'failed',
-      lastSync: { error: expect.stringContaining('password authentication failed') },
+      lastSync: { error: listingFailedMessage },
     });
     expect(
       (
@@ -412,7 +413,7 @@ describe('a connector mapping approved from the builder assistant', () => {
     const failed = await settled(call, id);
     expect(failed).toMatchObject({
       status: 'failed',
-      lastSync: { status: 'failed', error: expect.stringContaining('raden kan ikke leses') },
+      lastSync: { status: 'failed', error: listingFailedMessage },
     });
     expect(JSON.stringify(failed)).not.toContain(login.password);
     const kept = await leftovers();
@@ -657,7 +658,7 @@ describe('a connector mapping approved from the builder assistant', () => {
     }
     expect(run).toMatchObject({
       status: 'failed',
-      error: 'the database password is not set for localhost',
+      error: listingFailedMessage,
     });
   });
 
@@ -729,7 +730,7 @@ describe('a connector mapping approved from the builder assistant', () => {
     }
     expect(run).toMatchObject({
       status: 'failed',
-      error: 'the database password must be a secret of the tenant that owns the dataset',
+      error: listingFailedMessage,
     });
 
     const sqlKey = await call(`/tenants/${other}/datasets/laan/pipelines/kobling`, 'ola', {

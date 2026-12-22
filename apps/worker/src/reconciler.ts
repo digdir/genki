@@ -1,3 +1,4 @@
+import { isSourceRefusal, listingErrorMessage } from '@genai/ingest';
 import type { RunJobs } from '@genai/jobs';
 import type {
   IngestionExecution,
@@ -13,16 +14,6 @@ export const failureBudgetMessage = (failed: number) =>
 /** A run stopped because its website refused every request in a row (`HostBlocked`). */
 export const hostBlockedMessage =
   'the website refused many requests in a row (HTTP 403 or 429), so the run stopped and keeps the documents it replaced; run it again once the site lets genki in';
-
-export const listingFailedMessage =
-  'listing the source failed after its retries; send the run back once the source answers';
-
-/** The most of a source refusal's message a run's error keeps. */
-export const refusalChars = 500;
-
-/** A failed run's error when the source refused its listing, with the source's message (issue 1408). */
-export const sourceRefusedMessage = (message: string) =>
-  `the source refused the listing, and sending the run back gets the same answer: ${Array.from(message).slice(0, refusalChars).join('')}`;
 
 export interface ReconcilerRecords {
   open(): Promise<IngestionExecution[]>;
@@ -76,11 +67,11 @@ const documentFailures = (dead: Record<string, number>) =>
       .map(([, count]) => count),
   );
 
-/** A marked source refusal's message from the ingest dead letter; other errors stay hidden (issue 1408). */
+/** The marked source refusal in the run's ingest dead letters, if any (issue 1408). */
 const refusalOf = async (servers: RunJobs[], run: string) => {
   for (const server of servers) {
     const stored = await server.deadLetterError?.(run, 'knowledge.ingest');
-    if (stored?.sourceRefusal === true && typeof stored.message === 'string') return stored.message;
+    if (isSourceRefusal(stored)) return stored;
   }
   return undefined;
 };
@@ -88,7 +79,7 @@ const refusalOf = async (servers: RunJobs[], run: string) => {
 const outcomeOf = (
   run: IngestionExecution,
   dead: Record<string, number>,
-  refusal?: string,
+  refusal?: unknown,
 ): RunOutcome => {
   const failedDocuments = documentFailures(dead);
   if (run.cancelledBy === 'failure-budget')
@@ -103,7 +94,7 @@ const outcomeOf = (
   return dead['knowledge.ingest']
     ? {
         status: 'failed',
-        error: refusal === undefined ? listingFailedMessage : sourceRefusedMessage(refusal),
+        error: listingErrorMessage(refusal),
         report: { failedDocuments },
       }
     : { status: 'succeeded', report: { failedDocuments } };

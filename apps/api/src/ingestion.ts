@@ -8,6 +8,7 @@ import {
   isPartsStrategy,
   knowledgeSourceRefusal,
   kudosNarrowing,
+  listingErrorMessage,
   partsChunkingRefusal,
   pipelineSpec,
   type PipelineSpec,
@@ -1057,7 +1058,7 @@ export class IngestionService {
             : {
                 ...execution,
                 status: 'failed',
-                error: error instanceof Error ? error.message : String(error),
+                error: listingErrorMessage(error),
                 endedAt: this.#now(),
               },
       )

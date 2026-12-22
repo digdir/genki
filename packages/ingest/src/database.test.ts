@@ -106,6 +106,12 @@ describe('the connector password of a database pipeline', () => {
     ).rejects.toThrow('the database password is not set for andre.example.no');
   });
 
+  it("a database pipeline does not read another tenant's secret as its password", async () => {
+    await expect(
+      resolvedConnection(access([]), source('db.example.no'), '889640782'),
+    ).rejects.toThrow('the database password must be a secret of the tenant that owns the dataset');
+  });
+
   it('a database pipeline sends the connector password to the host it is bound to', async () => {
     await expect(
       resolvedConnection(access(['DB.example.no']), source('db.example.no'), tenant),
