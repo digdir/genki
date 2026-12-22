@@ -2,13 +2,15 @@ import type { Principal } from '@genai/contracts';
 import { KernelError, type PortContext } from '@genai/kernel';
 import { mayUseModels, withModelAdmission } from '@genai/composition';
 import { isTableUpload, uploadDocumentId, uploadPrefix } from '@genai/ingest';
-import type { BlobStore } from '@genai/port-blob';
+import type { BlobInfo, BlobStore } from '@genai/port-blob';
+import { openRemotePdf, RemoteFileError, type RemoteFileOptions } from '@genai/adapter-rest';
 import {
   capabilitiesOf,
   documentSortKeys,
   KnowledgeError,
   maxDocumentQueryLength,
   type DocumentListing,
+  type DocumentSummary,
   type DocumentSortKey,
   type Hit,
   type KnowledgePort,
@@ -19,7 +21,15 @@ import { z } from 'zod';
 import { enterTenant, refusedAnyRight, type Access } from './access.js';
 import { readBlockPolicy } from './building-blocks.js';
 import type { CatalogRegistry } from './catalog-registry.js';
+import { documentReadGate, type DocumentReads } from './content-reason.js';
 import { latestOf, writerCounts } from './dataset-status.js';
+import {
+  pdfSource,
+  readDocumentParts,
+  readsDocuments,
+  withoutPath,
+  type DocumentPartsAnswer,
+} from './document-parts.js';
 import type { IngestionService } from './ingestion.js';
 import { platformScope, type ConfigEntryStore } from './config-store.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
@@ -64,7 +74,11 @@ export interface DatasetSearchDeps {
   /** Runs the search as a kernel task, so the query's embedding counts against the tenant's budget as a run's does. */
   searchTask: TrackedWork;
   logger?: (message: string, fields: Record<string, unknown>) => void;
-  blobs?: Pick<BlobStore, 'list'>;
+  /** Records an operator's read of an organisation's document. */
+  reads: DocumentReads;
+  /** Where a listed PDF may be fetched from (ADR 0066); none when absent. */
+  remoteFile?: RemoteFileOptions;
+  blobs?: Pick<BlobStore, 'list' | 'get'>;
   ingestion?: Pick<IngestionService, 'list' | 'executions'>;
   documentCount?(dataset: string): Promise<number | undefined>;
   /** Milliseconds for `tookMs`; tests pass a fixed one. */
@@ -118,7 +132,7 @@ const hitView = (hit: Hit): DatasetSearchHit => {
     ...(pageEnd === undefined ? {} : { pageEnd }),
     score: hit.score,
     text: hit.text,
-    fields: hit.fields,
+    fields: withoutPath(hit.fields),
   };
 };
 
@@ -319,6 +333,9 @@ export const maxDocumentsLimit = 100;
 
 export const datasetDocumentNotFoundType = 'urn:genai:problem:dataset-document-not-found';
 
+export const datasetPartsNotReadyType = 'urn:genai:problem:dataset-parts-not-ready';
+export const datasetDocumentFileType = 'urn:genai:problem:dataset-document-file';
+
 export const documentExcerptLength = 500;
 
 const parsedJson = (text: string): unknown => {
@@ -410,17 +427,30 @@ export interface DatasetDocumentDetail extends DocumentView {
   chunks?: DocumentChunk[];
 }
 
-const typed = (c: Context, type: string, status: 403 | 404 | 422 | 502, title: string) =>
-  c.json({ type, title, status }, status, { 'content-type': 'application/problem+json' });
+const typed = (
+  c: Context,
+  type: string,
+  status: 403 | 404 | 413 | 422 | 502 | 503,
+  title: string,
+  extra: Record<string, unknown> = {},
+) =>
+  c.json({ type, title, status, ...extra }, status, { 'content-type': 'application/problem+json' });
 
 const invalid = (c: Context, errors: { path: string; message: string }[]) =>
   problem(c, 422, t('problems.invalidRequest'), { errors });
 
 type DocumentDeps = Pick<
   DatasetSearchDeps,
-  'knowledge' | 'catalog' | 'authenticate' | 'access' | 'logger'
+  | 'knowledge'
+  | 'catalog'
+  | 'authenticate'
+  | 'access'
+  | 'logger'
+  | 'platformTenant'
+  | 'reads'
+  | 'remoteFile'
 > & {
-  blobs?: Pick<BlobStore, 'list'>;
+  blobs?: Pick<BlobStore, 'list' | 'get'>;
   ingestion?: Pick<IngestionService, 'list' | 'executions'>;
   documentCount?(dataset: string): Promise<number | undefined>;
 };
@@ -445,6 +475,24 @@ const noListing: DocumentListing = { query: false, sort: [] };
 
 const idBatch = 100;
 
+interface Opened {
+  principal: Principal;
+  tenant: string;
+  item: { id: string; scope: string };
+  port: KnowledgePort;
+  /** The dataset is the caller's own: its failed documents and kept files are theirs to see. */
+  owns: boolean;
+}
+
+type Entered = { response: Response } | Opened;
+type Enter = (c: Context) => Promise<Entered>;
+
+const documentPartsQuery = z.object({
+  file: z.coerce.number().int().min(1).max(10_000).default(1),
+  unit: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  from: z.coerce.number().int().min(0).max(2_000_000_000).default(0),
+});
+
 interface NotIndexed {
   id: string;
   title?: string;
@@ -456,7 +504,19 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
   app: Hono<E, S, B>,
   deps: DocumentDeps,
 ) => {
-  const enter = async (c: Context) => {
+  const portOf = (c: Context, principal: Principal, tenant: string, id: string, owner = tenant) =>
+    deps.knowledge.open(
+      { kind: 'dataset', id, tenant: owner },
+      {
+        tenant,
+        principal,
+        task: 'dataset-documents',
+        signal: c.req.raw.signal,
+        meter: async () => undefined,
+      },
+    );
+
+  const enter = async (c: Context): Promise<Entered> => {
     const principal = await deps.authenticate(c.req.raw);
     if (!principal) return { response: problem(c, 401, t('problems.notSignedIn')) };
     if (!searchers.has(principal.kind))
@@ -479,46 +539,66 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     );
     const item = deps.catalog.visibleTo(tenant).find((i) => i.kind === 'dataset' && ids.has(i.id));
     if (!item) return { response: problem(c, 404, t('problems.diagnosticsDatasetNotFound')) };
-    const port = deps.knowledge.open(
-      { kind: 'dataset', id: item.id, tenant },
-      {
-        tenant,
-        principal: entered.principal,
-        task: 'dataset-documents',
-        signal: c.req.raw.signal,
-        meter: async () => undefined,
-      },
+    const port = portOf(c, entered.principal, tenant, item.id);
+    return { principal, tenant, item, port, owns: item.scope === tenant };
+  };
+
+  /** A platform dataset, for operators only: it is no organisation's, so it takes no content reason. */
+  const enterPlatform = async (c: Context): Promise<Entered> => {
+    const principal = await deps.authenticate(c.req.raw);
+    if (!principal) return { response: problem(c, 401, t('problems.notSignedIn')) };
+    if (principal.kind !== 'operator')
+      return { response: problem(c, 403, t('problems.notAllowed')) };
+    const asked = c.req.param('id') ?? '';
+    const item = deps.catalog.get('dataset', deps.knowledge.resolve(asked) ?? asked);
+    if (!item || item.scope !== platformScope)
+      return { response: problem(c, 404, t('problems.diagnosticsDatasetNotFound')) };
+    const tenant = deps.platformTenant;
+    // A platform dataset shared with listed tenants is read as the first of them, as a search is.
+    const shared = deps.knowledge.datasets().get(item.id)?.tenants?.[0];
+    const port = portOf(c, { ...principal, tenant }, tenant, item.id, shared ?? tenant);
+    return { principal, tenant, item, port, owns: true };
+  };
+
+  const uploadsOf = async (tenant: string, item: { id: string; scope: string }) => {
+    if (item.scope !== tenant || !deps.blobs) return new Map<string, BlobInfo>();
+    return new Map(
+      // An uploaded Parquet or JSONL file is a table its pipeline reads, never a document of its own.
+      (await deps.blobs.list(tenant, uploadPrefix(item.id, tenant)))
+        .filter((b) => !isTableUpload(b.path))
+        .map((b) => [uploadDocumentId(tenant, b.path), b]),
     );
-    return { tenant, item, port };
   };
 
   const originals = async (tenant: string, item: { id: string; scope: string }) => {
-    if (item.scope !== tenant || !deps.blobs) return new Map<string, OriginalFile>();
-    const prefix = uploadPrefix(item.id, tenant);
+    const { length } = uploadPrefix(item.id, tenant);
     return new Map(
-      // An uploaded Parquet or JSONL file is a table its pipeline reads, never a document of its own.
-      (await deps.blobs.list(tenant, prefix))
-        .filter((b) => !isTableUpload(b.path))
-        .map((b) => [
-          uploadDocumentId(tenant, b.path),
-          { name: b.path.slice(prefix.length), size: b.size, type: b.contentType },
-        ]),
+      [...(await uploadsOf(tenant, item))].map(([id, b]): [string, OriginalFile] => [
+        id,
+        { name: b.path.slice(length), size: b.size, type: b.contentType },
+      ]),
     );
   };
 
-  const failedOf = async (tenant: string, item: { id: string; scope: string }) => {
-    if (item.scope !== tenant || !deps.ingestion) return [];
+  const failedOf = async ({ owns, item }: Pick<Opened, 'owns' | 'item'>) => {
+    if (!owns || !deps.ingestion) return [];
     const ingestion = deps.ingestion;
     const pipelines = await ingestion.list(item.scope, item.id);
     const runs = await Promise.all(
-      pipelines.map(async (p) => latestOf(await ingestion.executions(item.id, p.id))),
+      pipelines.map(async (p) => ({
+        report: latestOf(await ingestion.executions(item.id, p.id))?.report,
+        folder: p.spec.source.kind === 'folder',
+      })),
     );
     const seen = new Map<string, string>();
-    for (const report of runs.map((run) => run?.report)) {
+    for (const { report, folder } of runs) {
       if (!report) continue;
+      // A run names a folder file it skipped by its path, which is never sent (ADR 0055).
+      const named = (key: string) =>
+        folder && !key.startsWith('folder:') ? key.slice(key.lastIndexOf('/') + 1) : key;
       for (const skipped of report.skippedDocuments ?? [])
-        if (!seen.has(skipped.document)) seen.set(skipped.document, skipped.reason);
-      for (const key of report.failed) if (!seen.has(key)) seen.set(key, 'failed');
+        if (!seen.has(named(skipped.document))) seen.set(named(skipped.document), skipped.reason);
+      for (const key of report.failed) if (!seen.has(named(key))) seen.set(named(key), 'failed');
     }
     return [...seen].map(([id, reason]): NotIndexed => ({ id, reason }));
   };
@@ -535,13 +615,9 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     return found;
   };
 
-  const notIndexed = async (
-    port: KnowledgePort,
-    tenant: string,
-    item: { id: string; scope: string },
-    kept: Map<string, OriginalFile>,
-  ) => {
-    const failed = (await failedOf(tenant, item)).map((f) => {
+  const notIndexed = async (opened: Opened, kept: Map<string, OriginalFile>) => {
+    const { port } = opened;
+    const failed = (await failedOf(opened)).map((f) => {
       const original = kept.get(f.id);
       return original ? { ...f, title: original.name, original } : f;
     });
@@ -571,7 +647,7 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
       id: d.id,
       ...(d.title === undefined ? {} : { title: d.title }),
       ...(d.url === undefined ? {} : { url: d.url }),
-      fields: d.fields,
+      fields: withoutPath(d.fields),
       ...(original ? { original } : {}),
       status: 'indexed',
       ...(chunkCount === undefined ? {} : { chunkCount }),
@@ -597,9 +673,9 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     return typed(c, datasetDocumentsFailedType, 502, t('problems.datasetDocumentsFailed'));
   };
 
-  app.get('/tenants/:tenant/datasets/:id/documents', async (c) => {
+  const list = (enterBy: Enter) => async (c: Context) => {
     const parsed = datasetDocumentsQuery.safeParse(c.req.query());
-    const opened = await enter(c);
+    const opened = await enterBy(c);
     if ('response' in opened) return opened.response;
     const { tenant, item, port } = opened;
     if (!parsed.success)
@@ -659,7 +735,7 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
               ...(sort ? { sort: { key: sort, direction: order } } : {}),
             })
           : undefined,
-        notIndexed(port, tenant, item, kept),
+        notIndexed(opened, kept),
         deps.documentCount?.(item.id).catch(() => undefined),
       ]);
       const indexedCount =
@@ -784,10 +860,10 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     } catch (error) {
       return failed(c, error, item.id, tenant);
     }
-  });
+  };
 
-  app.get('/tenants/:tenant/datasets/:id/documents/:doc', async (c) => {
-    const opened = await enter(c);
+  const detail = (enterBy: Enter) => async (c: Context) => {
+    const opened = await enterBy(c);
     if ('response' in opened) return opened.response;
     const { tenant, item, port } = opened;
     const doc = c.req.param('doc') ?? '';
@@ -832,7 +908,162 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     } catch (error) {
       return failed(c, error, item.id, tenant);
     }
-  });
+  };
+
+  const unsupported = (c: Context) =>
+    typed(c, datasetDocumentsUnsupportedType, 422, t('problems.datasetDocumentsUnsupported'));
+
+  /** The document a read names, once the read is allowed and an operator's is in the log. */
+  const documentOf = async (c: Context, { principal, tenant, item, port }: Opened) => {
+    const id = c.req.param('doc') ?? '';
+    const page = await port.documents?.({ ids: [id], limit: 1 });
+    const found = page?.documents.find((d) => d.id === id);
+    if (!found)
+      return {
+        response: typed(c, datasetDocumentNotFoundType, 404, t('problems.datasetDocumentNotFound')),
+      };
+    // A platform dataset is read in the platform's own name; any other read is of the tenant's content.
+    const refused =
+      c.req.param('tenant') === undefined
+        ? undefined
+        : await documentReadGate(c, deps.reads, principal, tenant, { dataset: item.id, id });
+    return refused ? { response: refused } : { found };
+  };
+
+  const notReady = (error: unknown) =>
+    error instanceof KnowledgeError && error.code === 'unsupported';
+
+  const pdfOf = (
+    { tenant, item }: Opened,
+    found: DocumentSummary,
+    file: { sha256: string | null },
+    only: boolean,
+    upload: BlobInfo | undefined,
+  ) =>
+    pdfSource({
+      document: found,
+      file,
+      only,
+      ...(upload ? { upload } : {}),
+      othersDataset: item.scope !== tenant && item.scope !== platformScope,
+      remote: deps.remoteFile ?? { origins: [] },
+    });
+
+  const parts = (enterBy: Enter) => async (c: Context) => {
+    const parsed = documentPartsQuery.safeParse(c.req.query());
+    const opened = await enterBy(c);
+    if ('response' in opened) return opened.response;
+    const { tenant, item, port } = opened;
+    if (!parsed.success)
+      return invalid(
+        c,
+        parsed.error.issues.map((i) => ({ path: i.path.join('.') || 'query', message: i.message })),
+      );
+    try {
+      if (!readsDocuments(port)) return unsupported(c);
+      const asked = await documentOf(c, opened);
+      if ('response' in asked) return asked.response;
+      const { found } = asked;
+      const [read, uploads] = await Promise.all([
+        readDocumentParts(port, found, { document: found.id, ...parsed.data }),
+        uploadsOf(tenant, item),
+      ]);
+      const upload = uploads.get(found.id);
+      const answer: DocumentPartsAnswer = {
+        dataset: item.id,
+        document: found.id,
+        ...(found.title === undefined ? {} : { title: found.title }),
+        ...read,
+        files: read.files.map((file) => {
+          if (file.unitKind !== 'page') return file;
+          const source = pdfOf(opened, found, file, read.files.length === 1, upload);
+          return 'refused' in source
+            ? { ...file, pdf: { available: false, reason: source.refused } }
+            : { ...file, name: source.name, pdf: { available: true } };
+        }),
+      };
+      return c.json(answer, 200, { 'cache-control': 'private, no-store' });
+    } catch (error) {
+      if (notReady(error))
+        return typed(c, datasetPartsNotReadyType, 503, t('problems.datasetPartsNotReady'));
+      return failed(c, error, item.id, tenant);
+    }
+  };
+
+  const file = (enterBy: Enter) => async (c: Context) => {
+    const parsed = documentPartsQuery.pick({ file: true }).safeParse(c.req.query());
+    const opened = await enterBy(c);
+    if ('response' in opened) return opened.response;
+    const { tenant, item, port } = opened;
+    if (!parsed.success)
+      return invalid(c, [{ path: 'file', message: parsed.error.issues[0]?.message ?? '' }]);
+    try {
+      if (!readsDocuments(port)) return unsupported(c);
+      const asked = await documentOf(c, opened);
+      if ('response' in asked) return asked.response;
+      const { found } = asked;
+      const [{ files }, uploads] = await Promise.all([
+        readDocumentParts(port, found, {
+          document: found.id,
+          file: parsed.data.file,
+          unit: 1,
+          from: 0,
+        }),
+        uploadsOf(tenant, item),
+      ]);
+      const chosen = files.find((f) => f.number === parsed.data.file);
+      const source = chosen
+        ? pdfOf(opened, found, chosen, files.length === 1, uploads.get(found.id))
+        : { refused: 'not-listed' as const };
+      const refuse = (reason: string) =>
+        typed(
+          c,
+          datasetDocumentFileType,
+          reason === 'too-large' ? 413 : 404,
+          t('problems.datasetDocumentFile'),
+          { reason },
+        );
+      if ('refused' in source) return refuse(source.refused);
+      const headers = {
+        'content-type': 'application/pdf',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+        'referrer-policy': 'no-referrer',
+        'cache-control': 'private, no-store',
+      };
+      if (source.kind === 'upload') {
+        const kept = await deps.blobs?.get({ tenant, path: source.path });
+        return kept ? c.body(new Uint8Array(kept.body), 200, headers) : refuse('not-kept');
+      }
+      return c.body(
+        await openRemotePdf(source.url, deps.remoteFile ?? { origins: [] }, c.req.raw.signal),
+        200,
+        headers,
+      );
+    } catch (error) {
+      if (notReady(error))
+        return typed(c, datasetPartsNotReadyType, 503, t('problems.datasetPartsNotReady'));
+      if (error instanceof KnowledgeError) return failed(c, error, item.id, tenant);
+      deps.logger?.('dataset document file failed', {
+        dataset: item.id,
+        tenant,
+        code: error instanceof RemoteFileError ? 'refused' : 'unreachable',
+      });
+      return typed(c, datasetDocumentFileType, 502, t('problems.datasetDocumentFile'), {
+        reason: 'unavailable',
+      });
+    }
+  };
+
+  for (const [base, enterBy] of [
+    ['/tenants/:tenant/datasets/:id/documents', enter],
+    ['/operator/datasets/:id/documents', enterPlatform],
+  ] as const) {
+    app.get(base, list(enterBy));
+    app.get(`${base}/:doc`, detail(enterBy));
+    app.get(`${base}/:doc/parts`, parts(enterBy));
+    app.get(`${base}/:doc/file`, file(enterBy));
+  }
 };
 
 const chunkView = (hit: Hit): DocumentChunk => {
@@ -877,6 +1108,8 @@ export const datasetSearchModule: PlatformModuleFactory = () => ({
       authenticate: deps.authenticate,
       access: deps.access,
       searchTask: deps.datasetSearchTask ?? missingSearchTask,
+      reads: deps.admin,
+      remoteFile: { origins: deps.documentFileOrigins ?? [] },
       ...(deps.logger ? { logger: deps.logger } : {}),
     }),
 });

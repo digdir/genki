@@ -16,6 +16,7 @@ import {
   PostgresTaskStore,
   PostgresTenants,
   type IngestionExecution,
+  type PostgresAuditEntry,
 } from './index.js';
 import { stopPostgres } from './testing/index.js';
 
@@ -237,6 +238,40 @@ describe('admin audit', () => {
     ]);
     expect(await reader.audit(ORG_A)).toEqual([]);
     expect((await reader.audit()).map((a) => a.task)).toEqual(['audit-task']);
+  });
+
+  it("keeps one line for an actor's reads of a document since the day began, also when two replicas read at once", async () => {
+    const replicas = await Promise.all(
+      [runtime, runtimePool()].map((pool) => PostgresAdminRecords.open(pool)),
+    );
+    const entry = (task: string, more: Partial<PostgresAuditEntry> = {}) => ({
+      task,
+      tenant: ORG_B,
+      action: 'platform.content.read',
+      actor: 'operator:drift',
+      at: '2026-12-22T09:00:00.000Z',
+      outcome: 'applied' as const,
+      target: 'content:document:digdir/kudos:dok-1',
+      reason: 'Feilsøking',
+      ...more,
+    });
+    const since = '2026-12-21T23:00:00.000Z';
+    await replicas[0]?.appendAudit(entry('yesterday', { at: '2026-12-21T09:00:00.000Z' }));
+    await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        replicas[i % 2]?.appendAuditOnce(entry(`read-${i}`), since),
+      ),
+    );
+    await replicas[0]?.appendAuditOnce(entry('other-actor', { actor: 'operator:vakt' }), since);
+    await replicas[0]?.appendAuditOnce(
+      entry('other-document', { target: 'content:document:digdir/kudos:dok-2' }),
+      since,
+    );
+
+    const tasks = ((await replicas[0]?.audit(ORG_B)) ?? [])
+      .filter((a) => a.target.startsWith('content:document:'))
+      .map((a) => a.task.replace(/-\d$/, ''));
+    expect(tasks.sort()).toEqual(['other-actor', 'other-document', 'read', 'yesterday']);
   });
 
   it('keeps that a person acted through the design connector, on the tenant and the platform read', async () => {

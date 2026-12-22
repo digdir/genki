@@ -488,9 +488,7 @@ const createFunctions = (filtered: FilteredSearch) => [
          order by 1 nulls last',
          ds, g, p_chunk_id, n, rows_sql, chosen, budget);
      end $$`,
-  // One page or section of a document (issue 1777). Its files and their conversions come from the
-  // document's own chunks, never from the caller; a file whose chunks name no conversion is read from
-  // the newest stored parts of the same bytes, then from its stored pages. `PartsSource` names each.
+  // Conversions come from the document's own chunks, never from the caller (issue 1777).
   `create or replace function kn_document_parts_sql(p_dataset text, p_generation text, p_document text, p_file integer, p_unit integer, p_from integer)
      returns text language plpgsql stable set search_path = pg_catalog, public as $$
      declare

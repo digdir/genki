@@ -5,12 +5,9 @@ import type { ConversionPart, PartKind, UnitKind } from './parts.js';
 export const maxDocumentParts = 300;
 export const maxDocumentPartsCharacters = 200_000;
 
-/**
- * What a file's parts are read from: the conversion the index was cut from, the newest stored parts of
- * the same bytes when the index was cut page by page, a conversion that holds only each page's text, or
- * nothing stored but the index's own chunks.
- */
-export type PartsSource = 'index' | 'newest' | 'pages' | 'chunks';
+/** The index's own conversion, the newest parts of the same bytes, stored page text, or only chunks. */
+export const partsSources = ['index', 'newest', 'pages', 'chunks'] as const;
+export type PartsSource = (typeof partsSources)[number];
 
 export interface DocumentPartsFile {
   /** From 1, in the order the index holds the document's files. */

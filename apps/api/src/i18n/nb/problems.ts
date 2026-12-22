@@ -157,6 +157,8 @@ export const problems = defineNamespace({
   datasetDocumentsFiltersNotObject: 'filters må være et JSON-objekt',
   datasetDocumentsPeopleOnly: 'Bare personer kan liste dokumentene i en dokumentsamling',
   datasetDocumentsUnsupported: 'Søkemotoren bak dokumentsamlingen kan ikke liste dokumentene',
+  datasetPartsNotReady: 'Delene kan ikke leses før genki er ferdig oppdatert. Prøv igjen om litt',
+  datasetDocumentFile: 'PDF-en kan ikke hentes gjennom genki',
   datasetDocumentsFailed: 'Klarte ikke å hente dokumentene fra søkemotoren',
   evalCompareInvalid: 'Ugyldig sammenligning',
   evalRunNotFound: 'Fant ikke testkjøringen for denne tjenesten',

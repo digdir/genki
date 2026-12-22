@@ -25,7 +25,8 @@ export const partKinds = [
 export type PartKind = (typeof partKinds)[number];
 
 /** Docling's `ContentLayer` values. Only `body` parts are chunked or cited. */
-export type PartLayer = 'body' | 'furniture' | 'notes' | 'background' | 'invisible';
+export const partLayers = ['body', 'furniture', 'notes', 'background', 'invisible'] as const;
+export type PartLayer = (typeof partLayers)[number];
 
 /** `[x0, y0, x1, y1]` as fractions of the unit from its top left. */
 export type PartBox = [number, number, number, number];

@@ -158,6 +158,9 @@ export const problems = {
   datasetDocumentsFiltersNotObject: 'filters must be a JSON object',
   datasetDocumentsPeopleOnly: 'Only people can list the documents in a dataset',
   datasetDocumentsUnsupported: "The dataset's search engine cannot list its documents",
+  datasetPartsNotReady:
+    'The parts cannot be read until genki has finished updating. Try again in a little while',
+  datasetDocumentFile: 'The PDF cannot be fetched through genki',
   datasetDocumentsFailed: 'Could not read the documents from the search engine',
   evalCompareInvalid: 'Invalid comparison',
   evalRunNotFound: 'No such test run for this service',
