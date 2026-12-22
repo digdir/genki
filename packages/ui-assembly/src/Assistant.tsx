@@ -26,6 +26,8 @@ import {
   MoveThread,
   NotFoundState,
   Projects,
+  WorkFiles,
+  WorkFilesLink,
   SettingsLinks,
   SettingsMenu,
   Shell,
@@ -1063,20 +1065,24 @@ const AssistantLayout = ({
   // With «Prosjekter», a thread in a project is listed on its project's page only (#1172).
   const looseThreads = a.projectsOn ? a.threadRows?.filter((row) => !row.projectId) : a.threadRows;
   const onScreen = a.projectView;
-  // P1 to P3: «Prosjekter» over the reader's projects and «Nytt prosjekt», the one on screen marked.
-  const projectsLink = a.projectsOn ? (
-    <Projects
-      current={onScreen?.kind === 'list' ? 'page' : undefined}
-      onOpen={() => a.showProjects()}
-      projects={a.projectList ?? []}
-      currentProjectId={
-        onScreen?.kind === 'page' || onScreen?.kind === 'edit' ? onScreen.id : undefined
-      }
-      newCurrent={onScreen?.kind === 'new'}
-      onOpenProject={(project) => a.showProject(project.id)}
-      onNewProject={() => a.newProject()}
-    />
-  ) : undefined;
+  // «Arbeidsfiler» and «Prosjekter», one link each to their page.
+  const shortcutLinks = [
+    a.workFilesOn ? (
+      <WorkFilesLink
+        key="work-files"
+        current={a.page === 'work-files' ? 'page' : undefined}
+        onOpen={() => a.showWorkFiles()}
+      />
+    ) : null,
+    a.projectsOn ? (
+      <Projects
+        key="projects"
+        current={onScreen ? 'page' : undefined}
+        onOpen={() => a.showProjects()}
+      />
+    ) : null,
+  ].filter(Boolean);
+  const projectsLink = shortcutLinks.length > 0 ? <>{shortcutLinks}</> : undefined;
   const threadList = (
     <Threads
       threads={looseThreads}
@@ -1607,6 +1613,15 @@ const AssistantLayout = ({
       ) : (
         <SettingsGeneral {...general} settingsNote={settingsNote} />
       );
+  } else if (a.page === 'work-files') {
+    main = (
+      <WorkFiles
+        files={a.workFiles}
+        failed={a.workFilesFailed}
+        onRetry={a.reloadWorkFiles}
+        headingLevel={next || framed ? 2 : 1}
+      />
+    );
   } else if (a.page === 'project' && a.projectView) {
     const view = a.projectView;
     const rows = a.threadRows ?? [];
@@ -1806,6 +1821,7 @@ const AssistantLayout = ({
 
   const settingsPage = a.page === 'settings' && settingsOn;
   const projectPage = a.page === 'project';
+  const workFilesPage = a.page === 'work-files';
   // The top bar's title on «Prosjekter»: the page, the project, or the form (P1, P2).
   const onProject = projectPage ? a.projectView : undefined;
   const projectTitle =
@@ -1844,7 +1860,13 @@ const AssistantLayout = ({
       {...(next
         ? {
             frame: 'cards' as const,
-            mainTitle: settingsPage ? undefined : projectPage ? projectTitle : a.threadTitle,
+            mainTitle: settingsPage
+              ? undefined
+              : projectPage
+                ? projectTitle
+                : workFilesPage
+                  ? t('assembly.workFiles')
+                  : a.threadTitle,
           }
         : {})}
       // Beside the filter's panel the conversation is 624 wide at 1720 (dev-filter-panel), so both

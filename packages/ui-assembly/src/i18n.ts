@@ -25,6 +25,9 @@ const nbAssembly = defineNamespace({
   technicalDetails: 'Tekniske detaljer',
   technicalDetailsDescription:
     'Viser stegene genki sendte under Fremgangsmåte, slik de kom. For dem som utvikler tjenesten.',
+  workFiles: 'Arbeidsfiler',
+  workFilesDescription:
+    'En egen side for tabellene og figurene assistenten lager for deg, og etter hvert notatene dine. Lenken står over trådene.',
   stripChange: 'Endre',
   stripClose: 'Lukk',
   // The next look's filter panel beside the threads, as dev-filter-panel names its region.
@@ -110,6 +113,9 @@ const enAssembly = {
   technicalDetails: 'Technical details',
   technicalDetailsDescription:
     'Shows the steps genki sent under Approach, as they came. For those who develop the service.',
+  workFiles: 'Work files',
+  workFilesDescription:
+    'A page of its own for the tables and figures the assistant makes for you, and in time your notes. The link is above the threads.',
   stripChange: 'Change',
   stripClose: 'Close',
   filterForThread: 'The thread’s filter',

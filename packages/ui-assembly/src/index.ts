@@ -17,6 +17,7 @@ export {
   type ProjectsApi,
   type ThreadRow,
   type Turn,
+  type WorkFilesApi,
 } from './api.js';
 export { Assistant, AssistantView, type AssistantProps, type ShellSizes } from './Assistant.js';
 export {

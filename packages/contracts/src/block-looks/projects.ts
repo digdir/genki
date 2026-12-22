@@ -30,17 +30,10 @@ export const projectsLook = {
     '--genai-projects-field-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-projects-focus-offset': { type: 'borderWidth', default: 'border-width.focus' },
     '--genai-projects-head-gap': { type: 'size', default: 'size.4' },
-    '--genai-projects-heading-size': { type: 'fontSize', default: 'font-size.1' },
     '--genai-projects-icon-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-projects-icon-gap': { type: 'size', default: 'size.2' },
     '--genai-projects-icon-size': { type: 'fontSize', default: 'font-size.5' },
-    '--genai-projects-item-current-surface': {
-      type: 'surfaceColor',
-      default: 'color.neutral.surface-active',
-    },
-    '--genai-projects-item-padding-block': { type: 'size', default: 'size.1' },
-    '--genai-projects-item-padding-inline': { type: 'size', default: 'size.2' },
-    '--genai-projects-item-radius': { type: 'radius', default: 'radius.xl' },
+    '--genai-projects-item-padding-block': { type: 'size', default: 'size.2' },
     '--genai-projects-lead-gap': { type: 'size', default: 'size.2' },
     '--genai-projects-link-hover-background': {
       type: 'surfaceColor',

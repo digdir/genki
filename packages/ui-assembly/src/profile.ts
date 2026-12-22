@@ -106,6 +106,9 @@ export interface AssistantProfile {
 /** genki's own trial «Tekniske detaljer»; it wins over a profile trial with the same id. */
 export const technicalDetailsFlag = 'technical-details';
 
+/** genki's own trial «Arbeidsfiler»: the page and its link in the side panel. */
+export const workFilesFlag = 'work-files';
+
 export interface AssistantExperiment {
   id: string;
   title: string;
