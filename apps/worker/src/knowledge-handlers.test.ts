@@ -1623,7 +1623,10 @@ describe('a Parquet pipeline on the knowledge database', () => {
           s.work.platform,
           knowledgeIngestQueue.name,
         )(job(knowledgeIngestQueue.name, { run, tenant: ORG })),
-      ).rejects.toThrow('the uploaded Parquet file is not in the dataset');
+      ).rejects.toMatchObject({
+        sourceRefusal: true,
+        message: 'the uploaded Parquet file is not in the dataset',
+      });
       const failed = await runRecords.find(run);
       if (failed)
         await runRecords.end(failed, { status: 'failed' }, new Date().toISOString(), {

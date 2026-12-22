@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
-import { mockFetch } from '../../mock';
+import { mockFetch, type FeatureMockOptions } from '../../mock';
 import { renderAt } from '../../test-utils';
 import type { Organisation } from '../../types';
+import type { ExecutionView } from '../../api/datasets';
 import type { Recipe } from '../../api/recipes';
 import { firstReadyRecipe } from '../service-v3/recommended';
 import { recommendedDraft } from '../service-v3/recommended-draft';
@@ -13,10 +14,13 @@ import { catalogueHomeOf } from './redirects';
 
 type Call = { url: string; method: string; body: unknown; reason: string | undefined };
 
-const recording = (flags: Record<string, boolean>) => {
+const recording = (
+  flags: Record<string, boolean>,
+  datasets: FeatureMockOptions['datasets'] = {},
+) => {
   const calls: Call[] = [];
   const inner = mockFetch(undefined, undefined, undefined, undefined, {
-    features: { flags: { person: flags } },
+    features: { flags: { person: flags }, datasets },
   });
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -265,8 +269,12 @@ describe('Katalog prototype in mock mode', () => {
 describe('changing collections and blocks in Katalog', () => {
   const veiledere = '#/building-blocks/knowledge/veiledere';
   const kudos = `#/building-blocks/knowledge/${encodeURIComponent('digdir/kudos')}`;
-  const openAs = async (path: string, actions: string[]) => {
-    const recorded = recording({});
+  const openAs = async (
+    path: string,
+    actions: string[],
+    datasets?: FeatureMockOptions['datasets'],
+  ) => {
+    const recorded = recording({}, datasets);
     const organisations: Organisation[] = [{ orgNumber: '999888777', name: 'Testetaten', actions }];
     const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations });
     await auth.login();
@@ -329,6 +337,52 @@ describe('changing collections and blocks in Katalog', () => {
       ),
     );
     expect(screen.getByText(/^Innlesingen er slått av\./)).toBeTruthy();
+  });
+
+  const openWithRun = async (run: Partial<ExecutionView>) => {
+    await openAs(veiledere, editor, {
+      executions: {
+        '999888777/veiledere/upload': [
+          {
+            id: 'ex-1',
+            status: 'failed',
+            startedAt: '2026-11-18T05:00:00Z',
+            endedAt: '2026-11-18T05:10:00Z',
+            ...run,
+          },
+        ],
+      },
+    });
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Innlesinger' });
+    return within(heading.closest('section') as HTMLElement);
+  };
+  const runsLink = { name: 'Se innlesinger' };
+
+  it("a failed run's row shows its error", async () => {
+    const card = await openWithRun({ error: 'JSONL-linje 2 er ikke gyldig JSON' });
+    expect(card.getByText('Feilet')).toBeTruthy();
+    expect(card.getByText('JSONL-linje 2 er ikke gyldig JSON.')).toBeTruthy();
+    expect(card.getByRole('link', runsLink).getAttribute('href')).toMatch(
+      /^#\/datasets\/[^/]*veiledere\/ingestions$/,
+    );
+  });
+
+  it("a cancelled run's row shows its error, and no extra row when a person cancelled it", async () => {
+    const stopped = await openWithRun({ status: 'cancelled', error: 'nettstedet avviste genki' });
+    expect(stopped.getByText('Nettstedet avviste genki.')).toBeTruthy();
+    expect(stopped.getByRole('link', runsLink)).toBeTruthy();
+    cleanup();
+    const byPerson = await openWithRun({ status: 'cancelled' });
+    expect(byPerson.getByText('Avbrutt')).toBeTruthy();
+    expect(byPerson.queryByRole('link', runsLink)).toBeNull();
+  });
+
+  it("a succeeded run's row shows no error", async () => {
+    const card = await openWithRun({ status: 'succeeded', error: 'fra et tidligere forsøk' });
+    expect(card.getByText('Fullført')).toBeTruthy();
+    expect(card.getAllByRole('row')).toHaveLength(2);
+    expect(card.queryByText(/fra et tidligere forsøk/i)).toBeNull();
+    expect(card.queryByRole('link', runsLink)).toBeNull();
   });
 
   it("Katalog shows a shared collection's licence and source owner read only", async () => {

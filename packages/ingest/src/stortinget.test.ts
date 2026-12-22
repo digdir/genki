@@ -15,6 +15,7 @@ import {
   type StortingetAnsweredQuestion,
   type StortingetCopy,
 } from './stortinget.js';
+import { SourceRefused } from './source-refused.js';
 import type { StortingetRequest } from './stortinget-client.js';
 import { stortingetCredit, type QuestionText } from './stortinget-text.js';
 
@@ -322,6 +323,16 @@ describe('the stortinget source', () => {
     expect(early.error).toBeUndefined();
     expect(early.complete).toBe(false);
     expect(early.listed.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a listing Stortinget answers with a 4xx, and leaves a 429 or 5xx a plain failure', async () => {
+    const answering = (status: number) =>
+      listAll({ answer: (u) => (u.includes('publikasjoner') ? { status } : undefined) });
+    const { error } = await answering(403);
+    expect(error).toBeInstanceOf(SourceRefused);
+    expect(error?.message).toBe('data.stortinget.no answered HTTP 403 for publikasjoner');
+    for (const status of [408, 429, 503])
+      expect((await answering(status)).error, String(status)).not.toBeInstanceOf(SourceRefused);
   });
 
   it('lists every session with one call each, and reads again only an innstilling or question that changed', async () => {

@@ -8,8 +8,8 @@ import {
   Tag,
   Textarea,
 } from '@digdir/designsystemet-react';
-import { useRef, useState } from 'react';
-import type { DatasetDocument, ExecutionStatus } from '../../api/datasets';
+import { Fragment, useRef, useState } from 'react';
+import type { DatasetDocument, ExecutionStatus, ExecutionView } from '../../api/datasets';
 import { useAsync } from '../../hooks';
 import type { CatItem, Version } from '../../mock/catalogue-v4';
 import type { Tx } from '../techniques/text';
@@ -28,6 +28,9 @@ const runColor: Record<ExecutionStatus, 'success' | 'danger' | 'info' | 'neutral
   waiting: 'info',
   cancelled: 'neutral',
 };
+
+/** A failed run gets a row under it; a cancelled one only when it says why, as a person's own cancel does not. */
+const why = (r: ExecutionView) => r.status === 'failed' || (r.status === 'cancelled' && !!r.error);
 
 const docName = (d: DatasetDocument) => d.title ?? d.original?.name ?? d.id;
 
@@ -266,19 +269,35 @@ export const RunsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
             </Table.Head>
             <Table.Body>
               {runs.map((r) => (
-                <Table.Row key={r.id}>
-                  <Table.Cell>{when(r.startedAt, x)}</Table.Cell>
-                  <Table.Cell>
-                    <Tag data-size="sm" data-color={runColor[r.status]}>
-                      {t(`cat4.runState_${r.status}`)}
-                    </Tag>
-                  </Table.Cell>
-                  <Table.Cell>
-                    {r.endedAt
-                      ? x.sec(Math.round((Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 1000))
-                      : '–'}
-                  </Table.Cell>
-                </Table.Row>
+                <Fragment key={r.id}>
+                  <Table.Row className={why(r) ? 'c4-run-with-why' : undefined}>
+                    <Table.Cell>{when(r.startedAt, x)}</Table.Cell>
+                    <Table.Cell>
+                      <Tag data-size="sm" data-color={runColor[r.status]}>
+                        {t(`cat4.runState_${r.status}`)}
+                      </Tag>
+                    </Table.Cell>
+                    <Table.Cell>
+                      {r.endedAt
+                        ? x.sec(
+                            Math.round((Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 1000),
+                          )
+                        : '–'}
+                    </Table.Cell>
+                  </Table.Row>
+                  {why(r) ? (
+                    <Table.Row>
+                      <Table.Cell colSpan={3} className="c4-run-why">
+                        {r.error ? <Paragraph data-size="sm">{sentence(r.error)}</Paragraph> : null}
+                        <Paragraph data-size="sm">
+                          <Link href={`#${datasetTabPath(item.id, 'ingestions')}`}>
+                            {t('datasets.seeIngestions')}
+                          </Link>
+                        </Paragraph>
+                      </Table.Cell>
+                    </Table.Row>
+                  ) : null}
+                </Fragment>
               ))}
             </Table.Body>
           </Table>

@@ -136,6 +136,18 @@ describe('an open ingestion run on the dataset page', () => {
   });
 });
 
+it('an opened cancelled run shows its error', async () => {
+  const error = 'the website refused many requests in a row';
+  const run: ExecutionView = { ...openRun('cancelled'), endedAt: '2026-11-18T05:10:00Z', error };
+  const { fetch } = recorded({ executions: { '999888777/veiledere/upload': [run] } });
+  await renderLive(`${veiledere}/ingestions`, fetch);
+  const runs = await screen.findByRole('list', { name: 'Innlesinger' });
+  fireEvent.click(within(runs).getByRole('button', { expanded: false }));
+
+  expect(within(runs).getByText(`Teknisk melding: ${error}`)).toBeTruthy();
+  expect(within(runs).queryByText('Innlesingen feilet')).toBeNull();
+});
+
 const noDescription: DatasetDetailView = {
   ...(exampleLiveDatasets.find((d) => d.fullId === '999888777/veiledere') as DatasetDetailView),
   id: 'notater',

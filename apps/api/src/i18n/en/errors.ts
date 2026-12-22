@@ -385,6 +385,53 @@ export const knowledgeErrors = {
     'the dataset {dataset} is being switched to another search engine ({engineSwitch}); its pipelines run again once the switch is ready, active or ended',
   generationNotBuilt:
     'the generation {generation} was not built: its build job ended without attaching it; retry the switch',
+  ingestionLocked:
+    'the environment is locked: only clients from the configuration may run ingestion here',
+  deleteHold: 'the dataset {dataset} is being deleted; its pipelines do not run',
+  staleRun: 'the platform restarted while the run was going',
+  sourceRefused:
+    'the source refused the listing, and sending the run back gets the same answer: {message}',
+  listingFailed:
+    'listing the source failed after its retries; send the run back once the source answers',
+  hostBlocked:
+    'the website refused many requests in a row (HTTP 403 or 429), so the run stopped and keeps the documents it replaced; run it again once the site lets genki in',
+  failureBudget:
+    "{failed} documents failed, which reached the pipeline's failure budget; the run stopped and keeps the documents it replaced",
+  runNotAdmitted: 'the run was not admitted, so its jobs fetch, convert and embed nothing',
+  admissionRanOut:
+    'the run was admitted more than {admissionHours} hours ago, and in lockdown its jobs then fetch, convert and embed nothing; start it again',
+  queuedRunExpired:
+    'the run waited more than {admissionHours} hours after it was admitted, and in lockdown it then fails without starting; start it again',
+  cellarRefused: 'CELLAR refused the query {query} at offset {offset}, HTTP {status}: {message}',
+  cellarRefusedBare: 'CELLAR refused the query {query} at offset {offset}, HTTP {status}',
+  fetchFailed: 'fetch failed',
+  websiteStatus: 'Website answered HTTP {status} for {url}',
+  sitemapTooDeep: 'Sitemap nesting exceeds depth limit at {url}',
+  sitemapTooMany: 'Sitemap has more than {max} sitemaps',
+  sitemapTooLarge: 'Sitemap {url} is larger than the limit of {maxBytes} bytes',
+  sitemapEntries: 'Sitemap has more than {max} entries',
+  hostRefused: '{host} refused {refusals} requests in a row (HTTP {status})',
+  importFailures: '{failed} documents failed to import; stopping the run',
+  uploadsOff: 'uploads are turned off on this platform',
+  jsonlNetwork: 'the JSONL file could not be fetched (network)',
+  stortingetStatus: 'data.stortinget.no answered HTTP {status} for {path}',
+  stortingetNotJson: 'data.stortinget.no answered {path} with something that is not JSON',
+  kudosPage:
+    'Kudos {profile} list page {page} could not be read after retrying; the run stopped so the index in use is kept',
+  kudosStatus: 'Kudos answered HTTP {status} for {url}',
+  passwordNotOwn: 'the database password must be a secret of the tenant that owns the dataset',
+  passwordNotSet: 'the database password is not set for {host}',
+  passwordNotInVault: 'the database password is not in the vault',
+  kudosProfile: 'the KUDOS profile {name} is not configured on this platform',
+  folderNotAllowed: 'the folder is not allowed',
+  parquetOff: 'Parquet sources are turned off on this platform',
+  exportNotAllowed: 'the export file is not allowed',
+  kudosConverter: 'KUDOS sources need a document converter',
+  sourceGone: '{what} is gone from its source',
+  indexNeedsVectors:
+    '{engine} index for dataset {dataset} needs vectors, but no embedding model is configured',
+  indexDimensions:
+    '{engine} index for dataset {dataset} expects {expected} dimensions, but embedder {embedder} returns {actual}',
   nothingSearchable:
     'the run wrote nothing searchable: every document it indexed was skipped or failed',
 } satisfies Translation<typeof source.knowledgeErrors>;

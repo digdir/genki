@@ -261,6 +261,7 @@ const reasonOf = (error: unknown): Record<string, unknown> => {
   if (error instanceof FileChanged) return { reason: 'file_changed' };
   if (error instanceof FileGone) return { reason: 'file_gone' };
   if (error instanceof Error && error.name === 'AbortError') return { reason: 'aborted' };
+  if (error instanceof SourceRefused && error.cause) return reasonOf(error.cause);
   return {};
 };
 
