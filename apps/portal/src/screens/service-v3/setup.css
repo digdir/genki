@@ -157,6 +157,7 @@ textarea.v3-setup-instr {
 
 .v3-setup-instr-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
 }
@@ -284,6 +285,7 @@ textarea.v3-setup-instr {
 
 .v3-setup-big-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -371,7 +373,7 @@ textarea.v3-setup-instr-big {
   max-block-size: none;
 }
 
-@media (max-width: 720px) {
+@container v3-main (max-width: 520px) {
   .v3-setup-row {
     grid-template-columns: 32px minmax(0, 1fr) auto;
   }

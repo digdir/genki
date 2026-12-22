@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
+import { listingFailedMessage } from '@genai/ingest';
 import { envSecrets } from '@genai/kernel';
 import { testContext } from '@genai/port-embedding/testing';
 import { knowledgeProfiles } from '@genai/port-knowledge';
@@ -85,6 +86,7 @@ const reason = 'Koblingen er gjennomgått';
 
 const boot = async () => {
   const warnings: string[] = [];
+  const failedRuns: Record<string, unknown>[] = [];
   const platform = await createPlatform({
     catalogs: {
       models: { endpoints: {}, models: [] },
@@ -108,6 +110,9 @@ const boot = async () => {
     },
     egress: { testOverride: { allowLoopback: true } },
     onWarning: (message) => warnings.push(message),
+    logger: (msg, fields) => {
+      if (msg === 'ingestion run failed') failedRuns.push(fields);
+    },
     knowledgeServer: { reader: pool },
     knowledgeEngines: [memoryEngine()],
     // A deployment's job queue: datasets on the knowledge database run as jobs, none here.
@@ -170,7 +175,7 @@ const boot = async () => {
         tests: [],
       } satisfies AssistantProposal,
     )) as CatalogProposal;
-  return { platform, admin, call, propose, warnings };
+  return { platform, admin, call, propose, warnings, failedRuns };
 };
 
 const json = async <T = Record<string, unknown>>(response: Response) =>
@@ -202,7 +207,7 @@ describe('a connector mapping approved from the builder assistant', () => {
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
       vi.spyOn(console, level).mockImplementation(capture),
     );
-    const { platform, admin, call, propose, warnings } = await boot();
+    const { platform, admin, call, propose, warnings, failedRuns } = await boot();
     const proposal = await propose('Avsluttede saker');
 
     const approved = await call(`/tenants/${digdir}/proposals/${proposal.id}/approve`, 'kari', {
@@ -274,8 +279,11 @@ describe('a connector mapping approved from the builder assistant', () => {
     expect((await call(`${path}/sync`, 'kari', { body: {} })).status).toBe(202);
     expect(await settled(call, id)).toMatchObject({
       status: 'failed',
-      lastSync: { error: expect.stringContaining('password authentication failed') },
+      lastSync: { error: listingFailedMessage },
     });
+    expect(failedRuns).toEqual([
+      expect.objectContaining({ error: 'SourceCheckError', reason: 'auth' }),
+    ]);
     expect(
       (
         await call(`${path}/credentials`, 'kari', {
@@ -366,7 +374,7 @@ describe('a connector mapping approved from the builder assistant', () => {
   });
 
   it('rolls back everything when the test-read fails, but keeps a valid connection whose first sync fails and marks it failed until a retry', async () => {
-    const { call, propose } = await boot();
+    const { call, propose, failedRuns } = await boot();
     const proposal = await propose('Saker som kan feile');
     const approve = (body: Record<string, unknown>) =>
       call(`/tenants/${digdir}/proposals/${proposal.id}/approve`, 'kari', {
@@ -412,9 +420,11 @@ describe('a connector mapping approved from the builder assistant', () => {
     const failed = await settled(call, id);
     expect(failed).toMatchObject({
       status: 'failed',
-      lastSync: { status: 'failed', error: expect.stringContaining('raden kan ikke leses') },
+      lastSync: { status: 'failed', error: listingFailedMessage },
     });
     expect(JSON.stringify(failed)).not.toContain(login.password);
+    // SQLSTATE of the exception the view raises.
+    expect(failedRuns).toEqual([expect.objectContaining({ code: 'P0001' })]);
     const kept = await leftovers();
     expect(kept.datasets).toHaveLength(1);
     expect(kept.secrets).toEqual([expect.objectContaining({ name: `connector-${proposal.id}` })]);
@@ -657,7 +667,7 @@ describe('a connector mapping approved from the builder assistant', () => {
     }
     expect(run).toMatchObject({
       status: 'failed',
-      error: 'the database password is not set for localhost',
+      error: listingFailedMessage,
     });
   });
 
@@ -729,7 +739,7 @@ describe('a connector mapping approved from the builder assistant', () => {
     }
     expect(run).toMatchObject({
       status: 'failed',
-      error: 'the database password must be a secret of the tenant that owns the dataset',
+      error: listingFailedMessage,
     });
 
     const sqlKey = await call(`/tenants/${other}/datasets/laan/pipelines/kobling`, 'ola', {

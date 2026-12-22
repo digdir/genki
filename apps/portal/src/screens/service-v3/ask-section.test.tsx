@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AssistantProposal, AssistantTurn, AssistantTurnRequest } from '../../api/assistant';
 import { renderLive } from '../../test-utils';
@@ -227,4 +227,97 @@ describe('«Spør» on a setup section', () => {
     await within(await rail()).findByRole('textbox', { name: 'Spørsmål om tjenesten' });
     expect(within(await rail()).queryByText('Om: Verktøy')).toBeNull();
   });
+
+  const openWithKeyboard = async (name: string) => {
+    const button = await screen.findByRole('button', { name }, { timeout: 15000 });
+    button.focus();
+    fireEvent.click(button);
+    return button;
+  };
+  const closePanel = async () => {
+    const close = within(await rail()).getByRole('button', { name: 'Lukk' });
+    close.focus();
+    fireEvent.click(close);
+  };
+
+  it(
+    'closing the panel puts focus back on the «Spør» button that opened it',
+    { timeout: 40000 },
+    async () => {
+      await renderLive('#/services/rapportassistenten/setup', setup([], replyWith()));
+      const button = await openWithKeyboard('Spør om Instruksjoner');
+      await closePanel();
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    },
+  );
+
+  it(
+    'focus goes back to the «Spør» button also after asking about another section inside the panel',
+    { timeout: 40000 },
+    async () => {
+      const turns: AssistantTurnRequest[] = [];
+      await renderLive(
+        '#/services/rapportassistenten/setup',
+        setup(turns, replyWith(['modell', toModel])),
+      );
+      const button = await openWithKeyboard('Spør om Instruksjoner');
+      await send(turns);
+      const [shown] = await cards();
+      const other = within(shown as HTMLElement).getByRole('button', { name: 'Spør om Modell' });
+      other.focus();
+      fireEvent.click(other);
+      await within(await rail()).findByText('Om: Modell');
+      await closePanel();
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    },
+  );
+
+  const launcher = () => screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' });
+
+  it(
+    'focus goes back to the last «Spør» button pressed outside the panel',
+    { timeout: 40000 },
+    async () => {
+      await renderLive('#/services/rapportassistenten/setup', setup([], replyWith()));
+      await openWithKeyboard('Spør om Instruksjoner');
+      const last = await openWithKeyboard('Spør om Modell');
+      await closePanel();
+      await waitFor(() => expect(document.activeElement).toBe(last));
+    },
+  );
+
+  it(
+    'the launcher gets focus when the button that opened the panel is gone',
+    { timeout: 40000 },
+    async () => {
+      await renderLive('#/services/rapportassistenten/setup', setup([], replyWith()));
+      const button = await openWithKeyboard('Spør om Instruksjoner');
+      await rail();
+      act(() => {
+        window.location.hash = '#/services/rapportassistenten/log';
+      });
+      await waitFor(() => expect(button.isConnected).toBe(false), { timeout: 10000 });
+      await closePanel();
+      await waitFor(() => expect(document.activeElement).toBe(launcher()));
+    },
+  );
+
+  it(
+    'the launcher gets focus, not the page area, when a link from another area opened the panel',
+    { timeout: 40000 },
+    async () => {
+      await renderLive('#/log', setup([], replyWith()));
+      const page = await waitFor(() => {
+        const main = document.getElementById('hovedinnhold');
+        expect(main).toBeTruthy();
+        return main;
+      });
+      act(() => {
+        window.location.hash = '#/services/rapportassistenten/setup/try';
+      });
+      await waitFor(() => expect(document.activeElement).toBe(page));
+      await closePanel();
+      await waitFor(() => expect(document.activeElement).toBe(launcher()));
+    },
+  );
 });

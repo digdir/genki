@@ -14,6 +14,7 @@ import type { ModelPrice, TimelineStep } from '../../types';
 import { explainSteps, removedClaims } from './run-explain';
 import { hasModelDetails, noticeRows } from './run-steps';
 import { useTestQuestions } from './try-cases';
+import { setupErrorText } from './try-refusal';
 import { askTry } from './try-run';
 import { differences } from './try-diff';
 import type { DraftChange } from '../services/setup-diff';
@@ -537,6 +538,7 @@ describe('comparing when a model is refused', () => {
       compareWith: { ...edition('ai-gateway/borealis-27b'), version: 3 } as never,
       failedText: 'Fikk ikke svar.',
       refusedText: (model) => `${model} kan ikke prøves her.`,
+      setupErrorText: () => '',
     });
     const answer = tryStore.read(key).answers[0];
     expect(calls).toHaveLength(2);
@@ -547,6 +549,155 @@ describe('comparing when a model is refused', () => {
     });
     expect(answer?.sides.inUse).toMatchObject({ status: 'done', text: 'Svar fra I bruk' });
     expect(answer?.sides.inUse?.error).toBeUndefined();
+  });
+
+  it('names the setting only on the side the refusal is about, and still answers from the other', async () => {
+    const compared = async (path: string) => {
+      const calls: { compareWith?: unknown }[] = [];
+      const api = {
+        playground: {
+          runStream: async (
+            _tenant: string,
+            body: { compareWith?: unknown },
+            onEvent: (event: unknown) => void,
+          ) => {
+            calls.push(body);
+            if (body.compareWith)
+              throw new ApiError(422, {
+                title: 'Invalid setup',
+                status: 422,
+                errors: [{ path, message: 'Required' }],
+              } as never);
+            onEvent({
+              event: 'result',
+              setup: 'setup',
+              result: { runId: 'r1', text: 'Svar', steps: [], timeMs: 1, costNok: 0 },
+            });
+          },
+        },
+      } as unknown as ApiClient;
+      const key = `tenant/${path}`;
+      await askTry({
+        api,
+        tenant: 'tenant',
+        id: 'compared',
+        key,
+        question: 'Hva er fristen?',
+        primary: 'test',
+        primaryEdition: edition('m') as never,
+        compareWith: { ...edition('m'), version: 3 } as never,
+        failedText: 'Fikk ikke svar.',
+        setupErrorText: (errors) => setupErrorText(errors, translator('nb')),
+      });
+      expect(calls).toHaveLength(2);
+      return tryStore.read(key).answers[0]?.sides;
+    };
+
+    const second = await compared('compareWith.spec.model.primary');
+    expect(second?.inUse).toMatchObject({ status: 'failed', error: 'Modell: Må fylles ut.' });
+    expect(second?.test).toMatchObject({ status: 'done', text: 'Svar' });
+    const first = await compared('setup.spec.model.primary');
+    expect(first?.test).toMatchObject({ status: 'failed', error: 'Modell: Må fylles ut.' });
+    expect(first?.inUse).toMatchObject({ status: 'done', text: 'Svar' });
+  });
+});
+
+describe('a run the playground refuses with 422', () => {
+  const invalid = {
+    type: 'about:blank',
+    title: 'Invalid setup',
+    status: 422,
+    errors: [
+      {
+        path: 'setup.spec.purpose',
+        message: 'Too small: expected string to have >=1 characters',
+      },
+    ],
+  };
+
+  const askedWith = async (
+    runStream: (onEvent: (event: unknown) => void) => void,
+    language: 'nb' | 'en' = 'nb',
+  ) => {
+    const key = 'tenant/invalid';
+    tryStore.clear();
+    await askTry({
+      api: {
+        playground: {
+          runStream: async (_tenant: string, _body: unknown, onEvent: (event: unknown) => void) =>
+            runStream(onEvent),
+        },
+      } as unknown as ApiClient,
+      tenant: 'tenant',
+      id: 'invalid',
+      key,
+      question: 'Hva er fristen?',
+      primary: 'test',
+      primaryEdition: {
+        definition: { spec: { model: { primary: 'm' }, output: { kind: 'text' } } },
+        version: 'draft',
+      } as never,
+      failedText: 'Fikk ikke svar.',
+      setupErrorText: (errors) => setupErrorText(errors, translator(language)),
+    });
+    return tryStore.read(key).answers[0]?.sides.test;
+  };
+  const refusedWith = (problem: object) => () => {
+    throw new ApiError(422, problem as never);
+  };
+
+  it('names the setting to fix in bokmål and English, never only the English title', async () => {
+    expect(await askedWith(refusedWith(invalid))).toMatchObject({
+      status: 'failed',
+      error: 'Formål og målgruppe: Må fylles ut.',
+    });
+    expect((await askedWith(refusedWith(invalid), 'en'))?.error).toBe(
+      'Purpose and audience: This field is required.',
+    );
+  });
+
+  it('names the setting to fix when the refusal comes as a failed event', async () => {
+    const side = await askedWith((onEvent) =>
+      onEvent({ event: 'failed', setup: 'setup', problem: invalid }),
+    );
+    expect(side?.error).toBe('Formål og målgruppe: Må fylles ut.');
+  });
+
+  const said = (errors: { path: string; message: string }[], language: 'nb' | 'en' = 'nb') =>
+    setupErrorText(errors, translator(language));
+
+  it('names the part to fix, never the English message of the API, when it has no wording for it', () => {
+    const unknown = [{ path: 'setup.spec.model.primary', message: 'unknown model foundry/x' }];
+    expect(said(unknown)).toBe('Noe i delen «Modell» passer ikke med dette oppsettet.');
+    expect(said(unknown, 'en')).toBe('Something in the “Model” part does not fit this setup.');
+  });
+
+  it('names the document collection that is not available, under Kunnskap', () => {
+    const message =
+      'Dokumentsamlingen a/b finnes ikke, eller virksomheten har ikke tilgang til den.';
+    expect(said([{ path: 'compareWith.datasets[0]', message }])).toBe(`Kunnskap: ${message}`);
+  });
+
+  it('writes each setting to fix as its own sentence, once', () => {
+    const model = { path: 'setup.spec.model.primary', message: 'Required' };
+    expect(said([model, model, { path: 'setup.spec.purpose', message: 'Required' }])).toBe(
+      'Modell: Må fylles ut. Formål og målgruppe: Må fylles ut.',
+    );
+  });
+
+  it('says it got no answer when the refusal names no setting', async () => {
+    expect((await askedWith(refusedWith({ ...invalid, errors: [] })))?.error).toBe(
+      'Fikk ikke svar.',
+    );
+  });
+
+  it('keeps the title of an outdated version, which is already in the language of the reader', async () => {
+    const outdated = {
+      ...invalid,
+      type: 'urn:genai:problem:definition-outdated',
+      title: 'Versjon 1 passer ikke lenger.',
+    };
+    expect((await askedWith(refusedWith(outdated)))?.error).toBe('Versjon 1 passer ikke lenger.');
   });
 });
 

@@ -630,6 +630,7 @@ const storeRead = (env: ToolEnvironment, source: ReadSource, chunks: Chunk[]) =>
   ensureEvidencePlan(env);
   env.workspace.recordRead(source, chunks);
   env.workspace.addChunks(chunks);
+  for (const c of chunks) env.workspace.partsRead.delete(c.chunkId);
   env.workspace.queuePendingEval(chunks);
 };
 
@@ -977,6 +978,7 @@ const readAround = async (
   const { kept, consumed } = trimChunksToBudget([display], budget.readCharsRemaining);
   if (kept.length === 0) return { content: readBudgetTooSmallMessage(budget) };
   storeRead(env, { chunkIds: [id] }, [stored]);
+  workspace.partsRead.set(id, found);
   const cutNote = found.cut
     ? `The ${kind} read around ${id} was cut at the read's limit of ${limit} characters, on a part boundary; it keeps the parts nearest the hit. ` +
       (kind === 'section'

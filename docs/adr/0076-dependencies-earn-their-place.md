@@ -13,7 +13,7 @@ A dependency, whether a library, a service or a tool, has to earn its place.
 - **The platform first.** Node 24's standard library and the browser come before a package: `fetch`, `Intl`, `crypto.subtle` and `node:util`, and CSS transitions with `@starting-style` instead of an animation library.
 - **Small libraries we use a sliver of are written by us,** as a small function with tests against the behaviour we need.
 - **Libraries stay where writing our own is the risk:** parsing untrusted input (PDF, Word, YAML, HTML, Parquet), crypto and tokens, protocols, and the frameworks the platform is built on (React, Hono, Zod, pg, pg-boss, Designsystemet's components).
-- **Vendor SDKs stay fenced** in `packages/providers-*`, and only composition roots import those providers. The `vendor-sdks-only-in-providers` and `vendor-providers-only-in-composition` rules in `eslint.config.js` hold it.
+- **Vendor SDKs stay fenced** in `packages/providers-*`, but for the one browser file [ADR 0095](0095-a-cited-pdf-page-is-drawn-in-the-browser.md) names, and only composition roots import those providers. The `vendor-sdks-only-in-providers` and `vendor-providers-only-in-composition` rules in `eslint.config.js` hold it.
 - **A run-time dependency is not a dev tool.** A formatter, a CLI or a build tool is a dev dependency of the root or the app that runs it, never a `dependencies` entry of a package other code imports.
 - **A pull request that adds a dependency says why** under "What and why": what it does for us, what the platform alternative was, and how much of it we use. Renovate's updates are exempt.
 

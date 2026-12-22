@@ -715,6 +715,25 @@ describe('switching a dataset into the knowledge database', () => {
     expect((await engineView(booted, 'tilbake')).endpoint).toBe('lokal');
   });
 
+  it("a stopped switch shows its run's refusal wholly in bokmål", async () => {
+    const booted = await boot();
+    await folderDataset(booted, 'avvist');
+    const opened = await started(booted, 'avvist');
+    await booted.worker.end(
+      runOf(booted.worker, opened.id),
+      'failed',
+      {},
+      'the source refused the listing, and sending the run back gets the same answer: the uploaded Parquet file is not in the dataset',
+    );
+    await booted.module.follow();
+    expect(await view(booted, 'avvist', opened.sid)).toMatchObject({
+      error: {
+        message:
+          'kilden avviste innlesingen, og å sende kjøringen tilbake gir samme svar: den opplastede Parquet-filen finnes ikke i datasettet',
+      },
+    });
+  });
+
   it('a retry after a failed comparison does not fill again', async () => {
     const worker = fakeWorker();
     const entries = new InMemoryConfigEntryStore();

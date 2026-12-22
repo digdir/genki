@@ -73,6 +73,19 @@ const toAudit = (row: AuditRow): PostgresAuditEntry => ({
   reason: row.reason,
 });
 
+const auditValues = (entry: PostgresAuditEntry) => [
+  entry.task,
+  entry.tenant,
+  entry.action,
+  entry.actor,
+  entry.onBehalfOf ?? null,
+  entry.at,
+  entry.outcome,
+  entry.target,
+  entry.reason,
+  entry.via ?? null,
+];
+
 export class PostgresAdminRecords {
   readonly #reasons = new Map<string, PostgresContentReason>();
 
@@ -139,19 +152,25 @@ export class PostgresAdminRecords {
       client.query(
         `insert into admin_audit (task, tenant, action, actor, on_behalf_of, at, outcome, target, reason, via)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [
-          entry.task,
-          entry.tenant,
-          entry.action,
-          entry.actor,
-          entry.onBehalfOf ?? null,
-          entry.at,
-          entry.outcome,
-          entry.target,
-          entry.reason,
-          entry.via ?? null,
-        ],
+        auditValues(entry),
       ),
     );
+  }
+
+  /** Appends unless the actor has the same action on the same target since `since`. */
+  async appendAuditOnce(entry: PostgresAuditEntry, since: string): Promise<void> {
+    await withTenant(this.pool, entry.tenant, async (client) => {
+      // Two reads at once, also in two replicas, take turns, so the second sees the first one's line.
+      await client.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+        JSON.stringify([entry.tenant, entry.actor, entry.action, entry.target]),
+      ]);
+      await client.query(
+        `insert into admin_audit (task, tenant, action, actor, on_behalf_of, at, outcome, target, reason, via)
+         select $1, $2::text, $3::text, $4::text, $5, $6::timestamptz, $7, $8::text, $9, $10
+          where not exists (select 1 from admin_audit a
+            where a.tenant = $2 and a.target = $8 and a.action = $3 and a.actor = $4 and a.at >= $11::timestamptz)`,
+        [...auditValues(entry), since],
+      );
+    });
   }
 }

@@ -9,6 +9,7 @@ import {
   type CitationStatus,
   type DatasetConfig,
   type DatasetEmbedding,
+  type DocumentPartsRead,
   type FacetValue,
   type Hit,
   type KnowledgeConnection,
@@ -25,7 +26,7 @@ import { filterRows, notReadyCode, queryRow } from './read-functions.js';
 /** How long counting a dataset's conversion state may take: Kudos has about 45,000 documents (issue 921). */
 export const conversionStateTimeoutMs = 10_000;
 
-/** SQLSTATE undefined_function: a knowledge server the worker has not yet migrated has no `kn_conversion_state`. */
+/** SQLSTATE undefined_function: a knowledge server the worker has not yet migrated lacks a read function. */
 const undefinedFunction = '42883';
 
 /** The accepted converters as `kn_conversion_state` reads them: the replacement runs' own (`acceptedConverters`). */
@@ -120,6 +121,13 @@ const partsOf = (rows: PartRow[]): PartsRead => {
     cut: rows.some((r) => r.seq === null),
   };
 };
+
+type ReadUnit = NonNullable<DocumentPartsRead['unit']>;
+
+/** `kn_document_parts`' answer: SQL's null where the port leaves a value out. */
+interface DocumentPartsAnswer extends Omit<DocumentPartsRead, 'unit'> {
+  unit: (Omit<ReadUnit, 'next'> & { next: number | null }) | null;
+}
 
 interface Recipe {
   embedding?: DatasetEmbedding;
@@ -422,6 +430,34 @@ export const knowledgeReads = <D>(
         (g) => [dataset.id, g, chunkId, read, n, budget],
       );
       return partsOf(rows);
+    },
+    documentParts: async (dataset, { document, file, unit, from }, signal) => {
+      const rows = await versioned<{ answer: DocumentPartsAnswer }>(
+        dataset,
+        signal,
+        `select * from kn_document_parts($1, $2, $3, $4, $5, $6)`,
+        (g) => [dataset.id, g, document, file, unit, from],
+      ).catch((error: unknown) => {
+        if ((error as { code?: string }).code !== undefinedFunction) throw error;
+        throw new KnowledgeError(
+          'unsupported',
+          `the knowledge server cannot read the parts of ${dataset.id} yet`,
+        );
+      });
+      const answer = rows[0]?.answer;
+      if (!answer) return { files: [] };
+      const { chunking, files, unit: read } = answer;
+      if (!read) return { ...(chunking ? { chunking } : {}), files };
+      const { next, chunksCut, ...page } = read;
+      return {
+        ...(chunking ? { chunking } : {}),
+        files,
+        unit: {
+          ...page,
+          ...(chunksCut ? { chunksCut } : {}),
+          ...(next === null ? {} : { next }),
+        },
+      };
     },
     facets: async (dataset, fields, filters, signal) => {
       const rows = await versioned<{ field: string; value: string; count: number }>(

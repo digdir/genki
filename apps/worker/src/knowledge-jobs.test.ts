@@ -30,7 +30,7 @@ import {
   runtimeRole,
   workerRole,
 } from '@genai/providers-postgres';
-import { CellarQueryRefused, HostBlocked } from '@genai/ingest';
+import { CellarQueryRefused, HostBlocked, listingFailedMessage } from '@genai/ingest';
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -46,12 +46,7 @@ import {
   type ConversionWaits,
   type WorkerJobs,
 } from './knowledge-jobs.js';
-import {
-  failureBudgetMessage,
-  hostBlockedMessage,
-  listingFailedMessage,
-  reconcileKnowledgeRuns,
-} from './reconciler.js';
+import { failureBudgetMessage, hostBlockedMessage, reconcileKnowledgeRuns } from './reconciler.js';
 
 const ORG = '991825827';
 const OTHER_ORG = '889640782';
@@ -581,9 +576,16 @@ describe('the worker and the knowledge queues', () => {
     });
   }, 90_000);
 
-  it("a run whose listing the source refuses fails with the source's message", async () => {
+  it("a run whose listing the source refuses fails on the first attempt with the source's message", async () => {
     const started = await start(pipeline());
+    // The queues here are installed without retries; this job gets the ones the real queue has.
+    await api.pool.query(
+      `update pgboss.job set retry_limit = $2 where name = 'knowledge.ingest' and data ->> 'run' = $1`,
+      [started.id, knowledgeIngestQueue.retryLimit],
+    );
+    let listings = 0;
     const ingest = await work(jobs.platform, knowledgeIngestQueue, async () => {
+      listings += 1;
       throw new CellarQueryRefused(
         'cellar:subjects:REG',
         10_000,
@@ -595,6 +597,7 @@ describe('the worker and the knowledge queues', () => {
       .poll(() => platformStates(started.id, 'knowledge.ingest.dead'), { timeout: 30_000 })
       .toEqual(['created']);
     await ingest();
+    expect(listings).toBe(1);
     await reconcile();
     expect(await run(started.id)).toMatchObject({
       status: 'failed',

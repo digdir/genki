@@ -4,11 +4,13 @@ import {
   defaultStrategy,
   cellarNarrowing,
   cellarOnKnowledgeOnly,
+  FailureBudgetExceeded,
   stortingetOnKnowledgeOnly,
   chunkStrategyKinds,
   isPartsStrategy,
   knowledgeSourceRefusal,
   kudosNarrowing,
+  listingErrorMessage,
   partsChunkingRefusal,
   pipelineSpec,
   type PipelineSpec,
@@ -475,9 +477,16 @@ interface RunningExecution {
   cancelledBy?: string;
 }
 
+/** The thrown error is for the log alone: its message can name a connection, a host or a user. */
+type FinishedListener = (execution: Execution, error?: unknown) => void;
+
+/** A failed in-API run's error, shown to the organisation; a spent budget's text is only a count. */
+const runError = (error: unknown) =>
+  error instanceof FailureBudgetExceeded ? error.message : listingErrorMessage(error);
+
 export class IngestionService {
   readonly #serial = serialized();
-  readonly #finished = new Set<(execution: Execution) => void>();
+  readonly #finished = new Set<FinishedListener>();
   readonly #running = new Map<string, RunningExecution>();
   #held: (dataset: string) => Promise<string | undefined> = async () => undefined;
   #sendBackRefused: (run: Execution) => Promise<string | undefined> = async () => undefined;
@@ -1159,6 +1168,7 @@ export class IngestionService {
       void this.options.executions.beat(execution, this.#now()).catch(() => undefined);
     }, runHeartbeatMs);
     beat.unref?.();
+    let failure: unknown;
     const done = this.options.executions
       .save(execution)
       .then(() =>
@@ -1183,20 +1193,17 @@ export class IngestionService {
           report,
           endedAt: this.#now(),
         }),
-        (error: unknown): Execution =>
-          controller.signal.aborted
-            ? {
-                ...execution,
-                status: 'cancelled',
-                endedAt: this.#now(),
-                ...(running.cancelledBy ? { cancelledBy: running.cancelledBy } : {}),
-              }
-            : {
-                ...execution,
-                status: 'failed',
-                error: error instanceof Error ? error.message : String(error),
-                endedAt: this.#now(),
-              },
+        (error: unknown): Execution => {
+          if (controller.signal.aborted)
+            return {
+              ...execution,
+              status: 'cancelled',
+              endedAt: this.#now(),
+              ...(running.cancelledBy ? { cancelledBy: running.cancelledBy } : {}),
+            };
+          failure = error;
+          return { ...execution, status: 'failed', error: runError(error), endedAt: this.#now() };
+        },
       )
       .then(async (finished) => {
         try {
@@ -1211,7 +1218,7 @@ export class IngestionService {
           clearInterval(beat);
           this.#running.delete(execution.id);
         }
-        for (const listener of this.#finished) listener(finished);
+        for (const listener of this.#finished) listener(finished, failure);
         return finished;
       });
     return { ok: true, value: execution, done };
@@ -1397,7 +1404,8 @@ export class IngestionService {
       : run;
   }
 
-  onFinished(listener: (execution: Execution) => void) {
+  /** Calls the listener as each in-API run ends, with what a failed one threw. */
+  onFinished(listener: FinishedListener) {
     this.#finished.add(listener);
     return () => {
       this.#finished.delete(listener);

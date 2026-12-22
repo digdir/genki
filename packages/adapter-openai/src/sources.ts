@@ -2,7 +2,9 @@ import {
   plainHeading,
   plainHeadingLevel,
   publicSourceUrl,
+  regionsFrom,
   sourceBreadcrumb,
+  type ExcerptRegion,
   type Part,
 } from '@genai/contracts';
 
@@ -17,6 +19,8 @@ export interface SourceRecord {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  /** Where its text is on its PDF's pages (ADR 0095). */
+  regions?: ExcerptRegion[];
   /** The id of the element of its web page the chunk starts in, for a link to `#id` (issue 1351). */
   elementId?: string;
   document?: string;
@@ -88,6 +92,7 @@ export interface SourceExcerpt {
   page?: number;
   page_end?: number;
   url?: string;
+  regions?: ExcerptRegion[];
   markers?: string[];
 }
 
@@ -408,7 +413,7 @@ const elementLinkOf = (r: SourceRecord) => {
   return id && page ? { url: `${page}#${encodeURIComponent(id)}` } : {};
 };
 
-/** An excerpt's pages and its PDF at its page, else its web page at its element. */
+/** An excerpt's pages, its PDF at its page and where it is on them, else its web page at its element. */
 const pageOf = (r: SourceRecord) => {
   const page = wholePage(r.page);
   if (page === undefined) return elementLinkOf(r);
@@ -417,7 +422,7 @@ const pageOf = (r: SourceRecord) => {
   return {
     page,
     ...(end !== undefined && end > page ? { page_end: end } : {}),
-    ...(file ? { url: `${file}#page=${page}` } : {}),
+    ...(file ? { url: `${file}#page=${page}`, ...regionsFrom(r.regions) } : {}),
   };
 };
 

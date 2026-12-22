@@ -1,8 +1,9 @@
 import react from '@vitejs/plugin-react';
 import { defaultClientConditions, defineConfig } from 'vite';
+import { noPdfjs } from '../../scripts/vite-pdfjs';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), noPdfjs()],
   resolve: { conditions: ['source', ...defaultClientConditions] },
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   publicDir: false,

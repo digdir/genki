@@ -181,8 +181,11 @@ const fetchFailure = (error: unknown, signal?: AbortSignal) => {
   if (signal?.aborted) return error;
   if (error instanceof ResponseTooLarge)
     return new SourceRefused(`the JSONL file is larger than ${error.limit ?? 0} bytes`);
-  // A 5xx or 429 may pass, so it stays a plain failure; a 4xx or the guard's refusal shows its message.
-  if (error instanceof HttpStatusError && (error.status >= 500 || error.status === 429))
+  // A 5xx, 429 or 408 may pass, so it stays a plain failure; a 4xx or the guard's refusal shows its message.
+  if (
+    error instanceof HttpStatusError &&
+    (error.status >= 500 || [408, 429].includes(error.status))
+  )
     return new Error(`the JSONL file could not be fetched (${error.code})`);
   if (error instanceof HttpStatusError || error instanceof WebsiteFetchFailed)
     return new SourceRefused(`the JSONL file could not be fetched (${error.code})`);

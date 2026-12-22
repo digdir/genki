@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "kudos",
+      "x-label": {
+        "nb": "Kildetype",
+        "en": "Source type"
+      },
+      "x-readOnly": true,
+      "x-widget": "select",
+      "x-right": "manage-datasets"
+    },
+    "profile": {
+      "default": "prod",
+      "type": "string",
+      "enum": ["prod", "preprod"],
+      "x-label": {
+        "nb": "Kudos-miljø",
+        "en": "Kudos environment"
+      },
+      "x-help": {
+        "nb": "Kan ikke endres på en lagret innlesing.",
+        "en": "Cannot be changed on a saved ingestion."
+      },
+      "x-advanced": true,
+      "x-widget": "select",
+      "x-right": "manage-datasets"
+    },
+    "startingPage": {
+      "default": 1,
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "x-label": {
+        "nb": "Første side i listen",
+        "en": "First page of the listing"
+      },
+      "x-help": {
+        "nb": "For drift: fortsetter en liste fra en senere side.",
+        "en": "For operators: resumes a listing from a later page."
+      },
+      "x-advanced": true,
+      "x-widget": "number",
+      "x-right": "manage-datasets"
+    },
+    "types": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-label": {
+        "nb": "Dokumenttyper",
+        "en": "Document types"
+      },
+      "x-help": {
+        "nb": "Ingen valgt betyr alle typer.",
+        "en": "None selected means all types."
+      },
+      "x-options": {
+        "enum": [
+          "Evaluering",
+          "Forhåndsutredning",
+          "Instruks",
+          "Kartlegging",
+          "Kunnskapsoppsummering",
+          "KVU/KS1/KS2",
+          "Melding til Stortinget",
+          "NOU",
+          "Områdegjennomgang",
+          "Proposisjon til Stortinget",
+          "Retningslinjer",
+          "Revisjonsberetning",
+          "Riksrevisjonsrapport",
+          "Statusrapport",
+          "Strategi/plan",
+          "Studie",
+          "Tildelingsbrev",
+          "Tilskuddsbrev",
+          "Veileder",
+          "Årsrapport"
+        ]
+      },
+      "x-widget": "list",
+      "x-right": "manage-datasets"
+    },
+    "since": {
+      "description": "The first publish date listed",
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+      "x-label": {
+        "nb": "Startdato",
+        "en": "Start date"
+      },
+      "x-help": {
+        "nb": "Dokumenter publisert fra og med denne datoen. Tomt betyr ingen startdato.",
+        "en": "Documents published on or after this date. Empty means no start date."
+      },
+      "x-widget": "text",
+      "x-right": "manage-datasets"
+    },
+    "until": {
+      "description": "The last publish date listed",
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+      "x-label": {
+        "nb": "Sluttdato",
+        "en": "End date"
+      },
+      "x-help": {
+        "nb": "Dokumenter publisert til og med denne datoen. Tomt betyr ingen sluttdato.",
+        "en": "Documents published on or before this date. Empty means no end date."
+      },
+      "x-widget": "text",
+      "x-right": "manage-datasets"
+    },
+    "orgs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-label": {
+        "nb": "Virksomheter",
+        "en": "Organisations"
+      },
+      "x-help": {
+        "nb": "Navn slik de står i Kudos, ett per linje. Tar med dokumenter der virksomheten er eier, mottaker eller utgiver. Et navn Kudos ikke har, gir ingen dokumenter.",
+        "en": "Names as Kudos writes them, one per line. Includes documents the organisation owns, received or published. A name Kudos does not have gives no documents."
+      },
+      "x-widget": "list",
+      "x-right": "manage-datasets"
+    },
+    "documents": {
+      "description": "KUDOS UUIDs: the pipeline lists only these documents",
+      "minItems": 1,
+      "maxItems": 1000,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+      },
+      "x-label": {
+        "nb": "Dokumenter",
+        "en": "Documents"
+      },
+      "x-help": {
+        "nb": "UUID-er fra Kudos, én per linje, høyst 1000. Bare disse dokumentene leses, og de må også passe med de andre feltene.",
+        "en": "UUIDs from Kudos, one per line, at most 1000. Only these documents are read, and they must also match the other fields."
+      },
+      "x-widget": "list",
+      "x-right": "manage-datasets"
+    }
+  },
+  "required": ["kind"],
+  "additionalProperties": false,
+  "x-right": "manage-datasets",
+  "$id": "/schemas/KudosSource@v1",
+  "x-label": {
+    "nb": "Utvalg fra Kudos",
+    "en": "Slice of Kudos"
+  },
+  "x-apiVersion": "genai/v1"
+}

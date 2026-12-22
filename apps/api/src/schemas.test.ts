@@ -13,7 +13,13 @@ import {
   stepFlowDefinition,
 } from '@genai/definitions';
 import { guardrailSchemas } from '@genai/guardrails';
-import { chunkStrategySpec, parquetMapping, pipelineSpec } from '@genai/ingest';
+import {
+  chunkStrategySpec,
+  kudosDocumentTypes,
+  kudosSourceSpec,
+  parquetMapping,
+  pipelineSpec,
+} from '@genai/ingest';
 import { isPlatformRight } from '@genai/identity';
 import { knowledgeCatalog } from '@genai/port-knowledge';
 import { modelCatalog } from '@genai/port-model';
@@ -191,6 +197,36 @@ describe('configuration schemas (ADR 0030)', () => {
     const mapping = { fields: { id: 'record_id', title: 'name', text: ['summary'] } };
     expect(agrees(parquetMapping, schema, mapping, 'a mapping')).toBe(true);
     expect(agrees(parquetMapping, schema, { fields: { id: 'record_id' } }, 'no text')).toBe(false);
+  });
+
+  it('/schemas serves KudosSource with its limits and the KUDOS type names, labelled in bokmål and English (issue 1437)', async () => {
+    const { schemas, listing } = await served();
+    expect(listing.data.map((e) => e.kind)).toContain('KudosSource');
+    const schema = schemas.get('KudosSource@v1') as Json;
+    expect(schema['x-right']).toBe('manage-datasets');
+    const of = (name: string) => (schema.properties as Record<string, Json>)[name] as Json;
+    expect(of('documents')).toMatchObject({ minItems: 1, maxItems: 1000 });
+    expect(of('since')).toMatchObject({ format: 'date' });
+    expect(of('until')).toMatchObject({ format: 'date' });
+    expect(of('types')['x-options']).toEqual({ enum: kudosDocumentTypes });
+    for (const name of ['types', 'since', 'until', 'orgs', 'documents'])
+      for (const key of ['x-label', 'x-help']) {
+        const text = of(name)[key] as Record<string, string>;
+        expect(text.nb?.trim(), `${name} ${key}`).toBeTruthy();
+        expect(text.en?.trim(), `${name} ${key}`).toBeTruthy();
+      }
+    for (const name of ['profile', 'startingPage']) expect(of(name)['x-advanced']).toBe(true);
+    const slice = { kind: 'kudos', types: ['Årsrapport'], until: '2023-12-31', orgs: ['NAV'] };
+    expect(agrees(kudosSourceSpec, schema, slice, 'a slice')).toBe(true);
+    expect(agrees(kudosSourceSpec, schema, { ...slice, documents: [] }, 'no ids')).toBe(false);
+  });
+
+  it('serves the KudosSource schema the portal mock serves', async () => {
+    const { schemas } = await served();
+    const mock = JSON.parse(
+      readFileSync(join(repo, 'apps', 'portal', 'src', 'mock', 'kudos-source-schema.json'), 'utf8'),
+    ) as unknown;
+    expect(mock).toEqual(schemas.get('KudosSource@v1'));
   });
 
   it('serves the ParquetMapping schema the portal mock serves', async () => {

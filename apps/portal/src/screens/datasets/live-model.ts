@@ -332,8 +332,6 @@ const fieldKeys: Record<string, PlainKey> = {
   'source.sitemap': 'datasets.sitemapLabel',
   'source.include': 'datasets.includeOnly',
   'source.exclude': 'datasets.exclude',
-  'source.types': 'datasets.documentTypes',
-  'source.since': 'datasets.fromYear',
   'endpointSource.url': 'datasets.endpointUrl',
   'endpointSource.auth.apiKey': 'datasets.apiKey',
   'endpointSource.auth.header': 'datasets.apiKeyHeader',

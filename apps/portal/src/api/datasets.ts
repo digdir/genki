@@ -142,8 +142,27 @@ export interface DatasetDeleteResult {
   kept: { knowledgeRecords: boolean; generations: string[] };
 }
 
+/** A slice of KUDOS; `profile` and `startingPage` are set in JSON only and kept as stored. */
+export interface KudosSource {
+  kind: 'kudos';
+  types: string[];
+  since?: string;
+  until?: string;
+  orgs?: string[];
+  documents?: string[];
+  profile?: 'prod' | 'preprod';
+  startingPage?: number;
+}
+
+/** The fields a source reads from each HTML page: meta tags, printed labels and CSS selectors (issue 1438). */
+export interface PageFieldSource {
+  meta?: string[];
+  labels?: Record<string, string>;
+  select?: Record<string, string>;
+}
+
 export type PipelineSource =
-  | {
+  | ({
       kind: 'website';
       sitemap: string;
       include: string[];
@@ -151,9 +170,9 @@ export type PipelineSource =
       baseUrl?: string;
       /** Seconds between requests to the site, 1 to 60; left out, one a second. */
       pace?: number;
-    }
-  | { kind: 'upload' }
-  | { kind: 'kudos'; types: string[]; since?: string; orgs?: string[] }
+    } & PageFieldSource)
+  | ({ kind: 'upload' } & PageFieldSource)
+  | KudosSource
   | ParquetSource
   | JsonlSource;
 
@@ -231,7 +250,14 @@ export interface SourcePreview {
   refused?: { line: number; reason: string }[];
   /** A JSONL preview stopped before the file's end, so a key in `missing` may be on a later line. */
   sampled?: boolean;
+  /** The first pages a website source reads, or only the page tried (issue 1438). */
+  pages?: string[];
 }
+
+/** A website or upload source with the page to try its fields on; a website may leave it out. */
+export type PagePreviewSource = Extract<PipelineSource, { kind: 'website' | 'upload' }> & {
+  page?: string;
+};
 
 export interface PipelineInput {
   name: string;
@@ -471,7 +497,7 @@ export const datasetsApi = (ctx: ApiContext) => {
     previewSource: (
       tenant: string,
       id: string,
-      source: TableLocation & { mapping?: ParquetMapping },
+      source: (TableLocation & { mapping?: ParquetMapping }) | PagePreviewSource,
       rows = 5,
     ) =>
       (ctx.query ?? ctx.request)<SourcePreview>('POST', `${dataset(tenant, id)}/source-preview`, {

@@ -7,6 +7,7 @@ import { readDocument } from './documents.js';
 import { processHostPacer, type HostPacer } from './host-pacer.js';
 import { documentId } from './ids.js';
 import type { SkipReason, SourceDocument } from './pipeline.js';
+import { SourceRefused } from './source-refused.js';
 import {
   firstStortingetSession,
   guardedStortingetRequest,
@@ -423,6 +424,16 @@ export const loadStortingetDocument = async (
   });
 };
 
+/** A 4xx names only Stortinget's public export, so a run shows it; a 408, 429 or 5xx may pass. */
+const listingRefusal = (error: unknown) =>
+  error instanceof HttpStatusError &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  error.status !== 408 &&
+  error.status !== 429
+    ? new SourceRefused(error.message, { cause: error })
+    : error;
+
 /** A stortinget source's listing: every innstilling and answered question, or a failure that changes nothing. */
 export const stortingetListing = (
   _spec: StortingetSourceSpec,
@@ -434,7 +445,9 @@ export const stortingetListing = (
     deletes: 'listed',
     documents: async function* () {
       complete = false;
-      const listing = await listDocuments(access, options.signal);
+      const listing = await listDocuments(access, options.signal).catch((error: unknown) => {
+        throw listingRefusal(error);
+      });
       complete = listing.complete;
       yield* listing.listed;
     },

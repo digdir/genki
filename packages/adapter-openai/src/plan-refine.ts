@@ -135,6 +135,7 @@ export const refineInput = (earlier: CitedAnswer, refine: RefineRequest) => {
             ...(excerpt.page === undefined ? {} : { page: excerpt.page }),
             ...(excerpt.page_end === undefined ? {} : { pageEnd: excerpt.page_end }),
             ...linkOf(excerpt),
+            ...(excerpt.regions ? { regions: excerpt.regions } : {}),
             ...(source.document_type ? { documentType: source.document_type } : {}),
             ...(source.publisher ? { publisher: source.publisher } : {}),
             ...(source.published_at ? { publishedAt: source.published_at } : {}),

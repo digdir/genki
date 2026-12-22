@@ -24,6 +24,7 @@ import {
   runtimeSkills,
   skillsSection,
   parseCitations,
+  placeExcerpts,
   readInput,
   readRetrievalRequest,
   retrievalHits,
@@ -35,6 +36,7 @@ import {
   systemPromptWithDate,
   withDeltas,
   withoutSentenceIds,
+  type AgentRetrieval,
   type Chunk,
   type ConversationTurn,
   type RetrievalRequest,
@@ -64,6 +66,8 @@ export interface RagRetrieval {
   ): Promise<Chunk[]>;
   /** False when the service has no reranker: the search order stays and no rerank step is shown. */
   reranks: boolean;
+  /** Absent when the dataset's engine cannot read parts: then no excerpt gets a box (ADR 0095). */
+  readParts?: AgentRetrieval['readParts'];
 }
 
 export const ragConfig = z.strictObject({
@@ -287,6 +291,12 @@ export const createRagSingleShot = (options: RagOptions): Strategy<RagRuntimeCon
       yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason } };
       yield { type: 'kernel.part.delta', data: { text } };
     }
+    const published = await placeExcerpts(
+      (citeBy === 'excerpt' ? citedExcerpts(numbered.chunks, citations) : numbered.chunks).map(
+        sourceRecord,
+      ),
+      { readParts: retrieval.readParts?.bind(retrieval), signal: ctx.signal },
+    );
     yield {
       type: 'kernel.result',
       data: [
@@ -306,11 +316,7 @@ export const createRagSingleShot = (options: RagOptions): Strategy<RagRuntimeCon
             ...(citeBy === 'excerpt' ? { citeBy } : {}),
           },
         },
-        sourcesPart(
-          (citeBy === 'excerpt' ? citedExcerpts(numbered.chunks, citations) : numbered.chunks).map(
-            sourceRecord,
-          ),
-        ),
+        sourcesPart(published),
         retrievalPart,
       ],
     };

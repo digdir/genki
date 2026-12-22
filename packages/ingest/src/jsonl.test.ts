@@ -595,8 +595,8 @@ describe('a JSONL file read from an https URL', () => {
     expect(error).toBeInstanceOf(SourceRefused);
   });
 
-  it('fails a 5xx or 429 download as a plain failure, not a refusal, since it may pass', async () => {
-    for (const status of [503, 429]) {
+  it('fails a 5xx, 429 or 408 download as a plain failure, not a refusal, since it may pass', async () => {
+    for (const status of [503, 429, 408]) {
       const net = web(() => new Response('busy', { status }));
       const listing = await knowledgeListingOf(urlSpec(), { web: net.web }, scope, signal);
 

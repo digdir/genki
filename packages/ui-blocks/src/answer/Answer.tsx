@@ -428,11 +428,14 @@ export const Answer = ({
     if (number === undefined || at === undefined || !source) return undefined;
     const title = names[at] ?? source.title;
     const quote = byExcerpt ? read.citations[citation]?.quote : undefined;
+    // Said only when it matters: another footnote to the same excerpt has words, and they are not its.
+    const wordsElsewhere =
+      byExcerpt && read.citations.some((c, i) => c.quote && pairing.targets[i] === item);
     const goal: SourceTarget = {
       ...(byExcerpt ? { chunkId: item } : {}),
       documentId: source.documentId,
       index: source.index,
-      ...(quote ? { quote } : {}),
+      ...(quote || wordsElsewhere ? { quote: quote ?? null } : {}),
     };
     const label = each
       ? t('answer.footnoteEach', { n: number, title })

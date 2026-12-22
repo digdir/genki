@@ -10,6 +10,7 @@ import type {
   DatasetChange,
   NewDatasetSpec,
   NewEndpointDataset,
+  PagePreviewSource,
   ParquetMapping,
   SkippedDocument,
   UploadedFile,
@@ -17,7 +18,7 @@ import type {
 } from '../api/datasets';
 import { isOpen } from '../api/datasets';
 import type { MockHandler } from '../mock';
-import { mockSourcePreview } from './source-preview';
+import { mockPagePreview, mockSourcePreview } from './source-preview';
 import {
   exampleExtraDatasets,
   exampleExtraExecutions,
@@ -806,19 +807,23 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
       return undefined;
     }
 
-    if (area === 'source-preview' && method === 'POST')
-      return json(
-        mockSourcePreview(
-          request.body<{
-            source: {
-              kind?: string;
+    if (area === 'source-preview' && method === 'POST') {
+      const { source } = request.body<{
+        source:
+          | PagePreviewSource
+          | {
+              kind?: 'parquet' | 'jsonl';
               url?: string;
               upload?: { name: string };
               mapping?: ParquetMapping;
             };
-          }>().source,
-        ),
+      }>();
+      return json(
+        source.kind === 'website' || source.kind === 'upload'
+          ? mockPagePreview(source)
+          : mockSourcePreview(source),
       );
+    }
 
     if (area === 'uploads') {
       const files = uploads.get(dataset.fullId) ?? [];
@@ -911,7 +916,12 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
             },
             409,
           );
-        if (spec.source.kind === 'kudos' && !spec.source.types.length && !spec.source.since)
+        if (
+          spec.source.kind === 'kudos' &&
+          !spec.source.types.length &&
+          !spec.source.since &&
+          !spec.source.documents?.length
+        )
           return json(
             {
               title: 'Invalid pipeline',

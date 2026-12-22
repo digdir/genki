@@ -321,6 +321,8 @@ export const knowledgeErrors = {
   parquetUploadName: 'must be the name of a .parquet file uploaded to the dataset',
   parquetUploadMissing: 'the uploaded Parquet file {upload} is not in the dataset',
   parquetUploadTooLarge: 'the uploaded Parquet file {upload} is larger than {limit} bytes',
+  parquetUploadGone: 'the uploaded Parquet file is not in the dataset',
+  parquetUploadOverLimit: 'the uploaded Parquet file is larger than {limit} bytes',
   parquetUploadScope: 'an uploaded Parquet file needs its dataset',
   parquetListingBytes:
     'the Parquet listing holds more than {parquetListingMaxBytes} bytes of records',
@@ -343,6 +345,7 @@ export const knowledgeErrors = {
   parquetLookupMemory: 'the Parquet lookup {file} needs more than {maxMemoryBytes} bytes',
   parquetLookupConflict: 'the Parquet lookup {file} has key {key} twice with different values',
   parquetLookupColumns: 'the Parquet lookup {label} has no column {missing}',
+  parquetLookupNoColumn: 'the Parquet lookup has no column {missing}',
   jsonlOneLocation: 'a JSONL source needs exactly one of url and upload',
   jsonlNoLookups: 'a JSONL source takes no lookups',
   jsonlUploadName: 'must be the name of a .jsonl file uploaded to the dataset',
@@ -359,6 +362,23 @@ export const knowledgeErrors = {
   jsonlScratch: 'the JSONL scratch file could not be made ({code})',
   jsonlWriteStalled: 'JSONL scratch file write made no progress',
   jsonlFileEnd: 'unexpected end of JSONL scratch file',
+  pageFieldReserved: '{name}: is a field the source or search sets itself',
+  pageFieldName: '{name}: a field name such as celex or eea_stage',
+  pageFieldTwice: '{name}: is named more than once across meta, labels and select',
+  pageFieldCount: 'names 1 to 32 fields',
+  pageFieldLabel: 'a label is 1 to 200 characters',
+  pageFieldSelector: 'only tag, .class, #id and descendant selectors are read',
+  pageFieldSelectorLength: 'a selector is at most 200 characters',
+  metaTagReserved: 'is a field the source or search sets itself',
+  metaTagName: 'a meta tag name such as celex or dc.date',
+  pageNotHtml: 'the page is not HTML, so no fields are read from it',
+  pageOutsidePaths: 'the page is outside the paths the source reads',
+  pageNoneListed: 'the sitemap lists no page the source reads',
+  pageUploadMissing: 'the uploaded page is not in the dataset',
+  pageUnreachable: 'the site could not be reached',
+  pageAddressInvalid: 'the site gives an address that is not a full web address',
+  pageNoAnswer: 'the site did not answer within 30 seconds',
+  pageTooSlow: 'the site did not answer within 30 seconds; name a page to try',
   engineInUse: 'The search engine is used by datasets',
   datasetUses: '{tenant}/{dataset} uses {id}',
   endpointJson: 'send the endpoint as a JSON object',
@@ -405,6 +425,53 @@ export const knowledgeErrors = {
     'the dataset {dataset} is being switched to another search engine ({engineSwitch}); its pipelines run again once the switch is ready, active or ended',
   generationNotBuilt:
     'the generation {generation} was not built: its build job ended without attaching it; retry the switch',
+  ingestionLocked:
+    'the environment is locked: only clients from the configuration may run ingestion here',
+  deleteHold: 'the dataset {dataset} is being deleted; its pipelines do not run',
+  staleRun: 'the platform restarted while the run was going',
+  sourceRefused:
+    'the source refused the listing, and sending the run back gets the same answer: {message}',
+  listingFailed:
+    'listing the source failed after its retries; send the run back once the source answers',
+  hostBlocked:
+    'the website refused many requests in a row (HTTP 403 or 429), so the run stopped and keeps the documents it replaced; run it again once the site lets genki in',
+  failureBudget:
+    "{failed} documents failed, which reached the pipeline's failure budget; the run stopped and keeps the documents it replaced",
+  runNotAdmitted: 'the run was not admitted, so its jobs fetch, convert and embed nothing',
+  admissionRanOut:
+    'the run was admitted more than {admissionHours} hours ago, and in lockdown its jobs then fetch, convert and embed nothing; start it again',
+  queuedRunExpired:
+    'the run waited more than {admissionHours} hours after it was admitted, and in lockdown it then fails without starting; start it again',
+  cellarRefused: 'CELLAR refused the query {query} at offset {offset}, HTTP {status}: {message}',
+  cellarRefusedBare: 'CELLAR refused the query {query} at offset {offset}, HTTP {status}',
+  fetchFailed: 'fetch failed',
+  websiteStatus: 'Website answered HTTP {status} for {url}',
+  sitemapTooDeep: 'Sitemap nesting exceeds depth limit at {url}',
+  sitemapTooMany: 'Sitemap has more than {max} sitemaps',
+  sitemapTooLarge: 'Sitemap {url} is larger than the limit of {maxBytes} bytes',
+  sitemapEntries: 'Sitemap has more than {max} entries',
+  hostRefused: '{host} refused {refusals} requests in a row (HTTP {status})',
+  importFailures: '{failed} documents failed to import; stopping the run',
+  uploadsOff: 'uploads are turned off on this platform',
+  jsonlNetwork: 'the JSONL file could not be fetched (network)',
+  stortingetStatus: 'data.stortinget.no answered HTTP {status} for {path}',
+  stortingetNotJson: 'data.stortinget.no answered {path} with something that is not JSON',
+  kudosPage:
+    'Kudos {profile} list page {page} could not be read after retrying; the run stopped so the index in use is kept',
+  kudosStatus: 'Kudos answered HTTP {status} for {url}',
+  passwordNotOwn: 'the database password must be a secret of the tenant that owns the dataset',
+  passwordNotSet: 'the database password is not set for {host}',
+  passwordNotInVault: 'the database password is not in the vault',
+  kudosProfile: 'the KUDOS profile {name} is not configured on this platform',
+  folderNotAllowed: 'the folder is not allowed',
+  parquetOff: 'Parquet sources are turned off on this platform',
+  exportNotAllowed: 'the export file is not allowed',
+  kudosConverter: 'KUDOS sources need a document converter',
+  sourceGone: '{what} is gone from its source',
+  indexNeedsVectors:
+    '{engine} index for dataset {dataset} needs vectors, but no embedding model is configured',
+  indexDimensions:
+    '{engine} index for dataset {dataset} expects {expected} dimensions, but embedder {embedder} returns {actual}',
   nothingSearchable:
     'the run wrote nothing searchable: every document it indexed was skipped or failed',
 } satisfies Translation<typeof source.knowledgeErrors>;
@@ -983,6 +1050,25 @@ export const memberNameErrors = {
   memberNameNotFound: 'no such name on the list',
 } satisfies Translation<typeof source.memberNameErrors>;
 
+const kudosNarrowed = (change: string) =>
+  `A Kudos slice can only be widened: ${change}. What falls outside would be deleted after two complete ingestions. Make a new ingestion for a narrower slice.`;
+
+export const kudosErrors = {
+  kudosDocumentUuid: 'a KUDOS document is named by its UUID',
+  kudosDocumentsMax: 'a Kudos slice names at most {count} documents',
+  kudosProfileMoved: kudosNarrowed('the source moves from {before} to {after}'),
+  kudosSinceMoved: kudosNarrowed('the start date moves from {before} to {after}'),
+  kudosSinceSet: kudosNarrowed('a start date is set ({after})'),
+  kudosUntilMoved: kudosNarrowed('the end date moves from {before} to {after}'),
+  kudosUntilSet: kudosNarrowed('an end date is set ({after})'),
+  kudosDocumentsLost: kudosNarrowed('the documents lose {gone}'),
+  kudosDocumentsLimited: kudosNarrowed('the documents are limited'),
+  kudosTypesLost: kudosNarrowed('the document types lose {gone}'),
+  kudosTypesLimited: kudosNarrowed('the document types are limited'),
+  kudosOrgsLost: kudosNarrowed('the organisations lose {gone}'),
+  kudosOrgsLimited: kudosNarrowed('the organisations are limited'),
+} satisfies Translation<typeof source.kudosErrors>;
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -997,4 +1083,5 @@ export const errors = {
   demoErrors,
   serviceRequestErrors,
   memberNameErrors,
+  kudosErrors,
 };

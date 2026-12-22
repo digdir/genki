@@ -1,8 +1,9 @@
 import { LEGACY_KEY_ISSUER } from '@genai/identity';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { textPart, type Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
+import { SourceRefused } from '@genai/ingest';
 import { envSecrets } from '@genai/kernel';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
@@ -1391,7 +1392,7 @@ describe('ingestion pipelines', () => {
     });
     expect(unbounded.status).toBe(422);
     expect(await json(unbounded)).toMatchObject({
-      title: expect.stringContaining('dokumenttyper eller en startdato'),
+      title: expect.stringContaining('dokumenttyper, en startdato eller navngitte dokumenter'),
     });
 
     const saved = await call(base, 'drift', {
@@ -1737,6 +1738,42 @@ describe('ingestion pipelines', () => {
     expect(admitted).toEqual([]);
   });
 
+  it("lists a failed run's error in the language the request names", async () => {
+    const error =
+      'the source refused the listing, and sending the run back gets the same answer: JSONL line 2 is not valid JSON';
+    class Refusing extends InMemoryIngestionBackend {
+      override run(): ReturnType<InMemoryIngestionBackend['run']> {
+        return Promise.reject(new SourceRefused('JSONL line 2 is not valid JSON'));
+      }
+    }
+    const { app, call } = await boot({ ingestion: new Refusing() });
+    await call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    await call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: { id: 'sider', name: 'Sider', residency: 'norway', collection: { endpoint: 'sok' } },
+    });
+    const base = `/tenants/${digdir}/datasets/sider/pipelines`;
+    await call(base, 'kari', { body: pipeline });
+    await call(`${base}/nettsider/execute`, 'kari', { body: {} });
+    const errorIn = async (language?: string) => {
+      const response = await app.request(`${base}/nettsider/executions`, {
+        headers: {
+          authorization: 'Bearer kari',
+          ...(language ? { 'accept-language': language } : {}),
+        },
+      });
+      return (await json<{ data: { error?: string }[] }>(response)).data[0]?.error;
+    };
+
+    await vi.waitFor(async () => expect(await errorIn()).toBe(error));
+    expect(await errorIn('en')).toBe(error);
+    expect(await errorIn('nb')).toBe(
+      'kilden avviste innlesingen, og å sende kjøringen tilbake gir samme svar: JSONL-linje 2 er ikke gyldig JSON',
+    );
+  });
+
   it('runs a pipeline on the pluggable backend and records the execution', async () => {
     const backend = new InMemoryIngestionBackend(() => [
       { key: 'a', text: 'Digdir har ansvar for felles løsninger.' },
@@ -1778,6 +1815,43 @@ describe('ingestion pipelines', () => {
     });
     expect(platform.ingestion.backend.available).toBe(true);
     expect((await call(`/tenants/${other}/datasets/sider/pipelines`, 'ola')).status).toBe(404);
+  });
+
+  it("names a folder run's skipped file without its folders, in its runs and on the dataset", async () => {
+    const backend = new InMemoryIngestionBackend(() => [
+      { key: 'personal/hemmelig-mappe/notat.docx', text: '' },
+    ]);
+    const { call, platform } = await boot({ ingestion: backend });
+    await call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    await call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: { id: 'sider', name: 'Sider', residency: 'norway', collection: { endpoint: 'sok' } },
+    });
+    const base = `/tenants/${digdir}/datasets/sider`;
+    await call(`${base}/pipelines`, 'kari', { body: pipeline });
+    await call(`${base}/pipelines/nettsider/execute`, 'kari', { body: {} });
+    // Only an operator saves a folder pipeline, so the saved one is read as a folder's here.
+    const { ingestion } = platform;
+    const list = ingestion.list.bind(ingestion);
+    const asFolder = async (...args: Parameters<typeof list>) =>
+      (await list(...args)).map((p) => ({
+        ...p,
+        spec: { ...p.spec, source: { kind: 'folder', path: 'docs' } as never },
+      }));
+    vi.spyOn(ingestion, 'list').mockImplementation(asFolder);
+    vi.spyOn(ingestion, 'get').mockImplementation(async (scope, dataset, id) =>
+      (await asFolder(scope, dataset)).find((p) => p.id === id),
+    );
+
+    const skipped = [{ document: 'notat.docx', reason: 'no_text' }];
+    await vi.waitFor(async () =>
+      expect(
+        await json(await call(`${base}/pipelines/nettsider/executions`, 'kari')),
+      ).toMatchObject({ data: [{ report: { skippedDocuments: skipped } }] }),
+    );
+    expect(await json(await call(base, 'kari'))).toMatchObject({ skipped });
   });
 
   it('refuses a tenant pipeline whose phrase models are unreleased', async () => {

@@ -44,7 +44,7 @@ import {
 } from './knowledge-endpoints.js';
 import type { MountDeps, ModuleDeps, PlatformModule } from './platform-modules.js';
 import { enterTenant } from './access.js';
-import { t, translateMessage } from './i18n/index.js';
+import { t, translateRunError, translatorFor } from './i18n/index.js';
 import { changeReasonOf, isReasonLongEnough, minimumReasonLength, reasonTooShort } from './http.js';
 
 export const switchStates = [
@@ -1372,11 +1372,11 @@ export const createEngineSwitchesModule =
         );
         const stopped = runs.find((r) => r.status === 'failed' || r.status === 'cancelled');
         if (stopped || runs.length < ids.length) {
-          const message = translateMessage(
-            stopped?.error ??
-              t('operations.switchRunCancelled', { run: stopped?.id ?? ids[0] ?? '' }),
-            'nb',
-          );
+          const message = stopped?.error
+            ? translateRunError(stopped.error, 'nb')
+            : translatorFor('nb')('operations.switchRunCancelled', {
+                run: stopped?.id ?? ids[0] ?? '',
+              });
           await update(
             scope,
             entry.id,

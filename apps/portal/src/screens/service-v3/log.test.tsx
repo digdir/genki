@@ -106,6 +106,18 @@ describe('Logg › Svar', () => {
     expect(screen.getByRole('complementary', { name: 'Assistent' })).toBeTruthy();
   });
 
+  it('closing the panel puts focus back on the run that opened it', async () => {
+    await renderLive('#/services/rapportassistenten/log', v3On);
+    const table = await screen.findByRole('table', {}, { timeout: 10000 });
+    const row = await within(table).findByRole('button', { name: 'Hvem eier Altinn?' });
+    row.focus();
+    fireEvent.click(row);
+    const rail = await screen.findByRole('complementary', { name: 'Assistent' });
+    fireEvent.click(await within(rail).findByRole('button', { name: 'Lukk svaret' }));
+    fireEvent.click(await within(rail).findByRole('button', { name: 'Lukk' }));
+    await waitFor(() => expect(document.activeElement).toBe(row));
+  });
+
   it('shows «Venter» only when a run waits for approval, and asks the API for interrupted runs', async () => {
     const waiting: TaskRow = {
       ...run('run-waiting', 1, 'Vedtak om tilskudd', 'interrupted'),

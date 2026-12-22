@@ -3,7 +3,7 @@ import type { Context, Env, Hono, Schema } from 'hono';
 import { z } from 'zod';
 import type { AuditEntry } from '../admin.js';
 import type { DirectoryEntry } from '../extensions.js';
-import { osloDayEnd } from '../content-reason.js';
+import { osloDayStart } from '../content-reason.js';
 import { problem } from '../http.js';
 import { concerns, nearQuotaLimit, type InboxItem } from '../operator-inbox.js';
 import { quotaSettingKey } from '../playground.js';
@@ -40,8 +40,6 @@ const latestAuditEntries = 5;
 const failedRunsMaxDays = 31;
 
 const FailedRunsFrom = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).optional();
-
-const osloDayStart = (day: string) => osloDayEnd(new Date(Date.parse(`${day}T12:00:00Z`) - dayMs));
 
 export const monthEndForecast = (usedTokens: number, now: Date) => {
   const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);

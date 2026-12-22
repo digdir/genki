@@ -184,6 +184,28 @@ describe('the footnotes in the answer', () => {
     expect(onOpenCitation.mock.calls[1]?.[1]).not.toHaveProperty('quote');
   });
 
+  it('says a footnote names no words when another footnote to the same excerpt does', () => {
+    const quote = {
+      type: 'TextQuoteSelector' as const,
+      exact: 'Nkoms totale utgiftsbevilgning for 2021',
+      prefix: '',
+      suffix: ' var',
+    };
+    const same = { chunkId: 'kudos::2021-1', documentId: 'kudos::2021' };
+    const onOpenCitation = vi.fn();
+    draw({
+      text: 'Bevilgningen økte [1], og den er fast [2].',
+      onOpenCitation,
+      markers: [
+        { marker: '1', ...same, quote },
+        { marker: '2', ...same },
+      ],
+    });
+    for (const footnote of footnotes()) fireEvent.click(footnote as HTMLElement);
+
+    expect(onOpenCitation.mock.calls.map(([, target]) => target.quote)).toEqual([quote, null]);
+  });
+
   it('draws no footnote, and guesses no excerpt, when the footnotes name only documents', () => {
     const { container } = render(
       <Answer

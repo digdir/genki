@@ -1,3 +1,4 @@
+import { FailureBudgetExceeded } from '@genai/ingest';
 import { describe, expect, it } from 'vitest';
 import { InMemoryConfigEntryStore } from './config-store.js';
 import { logFailedIngestion } from './ingestion-failure-log.js';
@@ -47,9 +48,44 @@ describe('ingestion failure log', () => {
     expect(lines).toEqual([
       {
         msg: 'ingestion run failed',
-        fields: { execution: run.id, dataset, pipeline: 'nettsider', backend: 'test' },
+        fields: {
+          execution: run.id,
+          dataset,
+          pipeline: 'nettsider',
+          backend: 'test',
+          error: 'Error',
+        },
       },
     ]);
+  });
+
+  it("logs the failed run's error name and each cause's code, never a message or an odd name", async () => {
+    const loggedFor = async (error: unknown) => {
+      const { lines } = await runWith({
+        name: 'test',
+        available: true,
+        run: () => Promise.reject(error),
+      });
+      expect(JSON.stringify(lines)).not.toContain('kunde');
+      const { error: name, code } = lines[0]?.fields ?? {};
+      return { name, code };
+    };
+    const refused = Object.assign(
+      new Error('password authentication failed for user "kunde_ro" at db.kunde.no'),
+      { code: '28P01' },
+    );
+    expect(await loggedFor(refused)).toEqual({ name: 'Error', code: '28P01' });
+    expect(await loggedFor(new TypeError('kunde', { cause: refused }))).toEqual({
+      name: 'TypeError',
+      code: '28P01',
+    });
+    expect(await loggedFor(new FailureBudgetExceeded(['a', 'b'], refused))).toEqual({
+      name: 'FailureBudgetExceeded',
+      code: '28P01',
+    });
+    const odd = Object.assign(new Error('x'), { name: 'user kunde_ro', code: 'user kunde_ro' });
+    expect(await loggedFor(odd)).toEqual({ name: 'Error', code: undefined });
+    expect(await loggedFor('db.kunde.no is down')).toEqual({ name: 'string', code: undefined });
   });
 
   it('logs nothing for a run that succeeds', async () => {

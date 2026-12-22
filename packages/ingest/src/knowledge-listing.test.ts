@@ -753,7 +753,7 @@ describe('a Parquet listing on the knowledge database', () => {
   it('a table that cannot be read leaves the listing incomplete, so it deletes nothing', async () => {
     const { listing } = listingFor(function* () {
       yield* rows();
-      throw new Error('the uploaded Parquet file innspill.parquet is not in the dataset');
+      throw new Error('the uploaded Parquet file is not in the dataset');
     });
     const listed = await listing();
 

@@ -115,4 +115,5 @@ Accepted records from before the rule are listed in [verified-by-baseline.txt](v
 | [0092](0092-the-portal-previews-a-service-with-its-own-app.md) | The portal previews a service with its own app | Accepted, partly built |
 | [0093](0093-documents-a-filter-keeps.md) | The documents a filter keeps, and leaving some out | Proposed, built |
 | [0094](0094-dataset-licence-and-source-owner.md) | A dataset's licence and source owner | Proposed, built in the API, the catalog, `knowledge.yaml` and the portal's dataset settings |
+| [0095](0095-a-cited-pdf-page-is-drawn-in-the-browser.md) | A cited PDF page is drawn in the browser, with the cited part's box | Proposed, built for datasets whose PDFs are converted with Docling |
 <!-- prettier-ignore-end -->

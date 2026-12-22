@@ -245,20 +245,20 @@ const parquetFiles = (
     });
   // The files read from the dataset's uploads, for the run report.
   const read: { name: string; size: number; sha256: string; uploadedAt: string }[] = [];
-  // Reads only the run's tenant's upload folder of the pipeline's own dataset, capped as a download.
+  // Reads only the pipeline's own dataset's uploads, capped as a download; a refusal is shown, so it names no file.
   const fromUpload = (upload: string, maxBytes: number, name: string) =>
     scratchFile(name, async (write) => {
       if (!parquetUploadName.safeParse(upload).success)
-        throw new Error(`the uploaded Parquet file ${upload} is not in the dataset`);
+        throw new SourceRefused('the uploaded Parquet file is not in the dataset');
       if (!uploads?.blobs) throw new Error('uploads are turned off on this platform');
       const found = await uploads.blobs.get({
         tenant: uploads.tenant,
         path: `${uploadPrefix(uploads.dataset, uploads.tenant)}${upload}`,
       });
-      if (!found) throw new Error(`the uploaded Parquet file ${upload} is not in the dataset`);
+      if (!found) throw new SourceRefused('the uploaded Parquet file is not in the dataset');
       const limit = limitOf(maxBytes);
       if (found.body.byteLength > limit)
-        throw new Error(`the uploaded Parquet file ${upload} is larger than ${limit} bytes`);
+        throw new SourceRefused(`the uploaded Parquet file is larger than ${limit} bytes`);
       await write(found.body);
       read.push({
         name: upload,
@@ -291,7 +291,7 @@ export const parquetSourceOf = (
         const known = new Set(await access.reader.columns(temp.file));
         const missing = lookupColumns(lookup).filter((c) => !known.has(c));
         if (missing.length > 0)
-          throw new Error(`the Parquet lookup ${label} has no column ${missing.join(', ')}`);
+          throw new SourceRefused(`the Parquet lookup has no column ${missing.join(', ')}`);
         tables.push(
           await parquetLookupTable(
             access.reader.rows(temp.file, lookupColumns(lookup), lookup.maxRows + 1),
@@ -318,7 +318,7 @@ export const parquetSourceOf = (
       try {
         const missing = missingColumns(source.mapping, await access.reader.columns(temp.file));
         if (missing.length > 0)
-          throw new Error(`the Parquet file has no column ${missing.join(', ')}`);
+          throw new SourceRefused(`the Parquet file has no column ${missing.join(', ')}`);
         for await (const row of access.reader.rows(
           temp.file,
           parquetColumns(source.mapping),

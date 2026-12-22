@@ -77,6 +77,9 @@ export interface SourceRecord {
   position?: number;
   version?: string | number;
   publishedAt?: string;
+  page?: number;
+  pageEnd?: number;
+  fileUrl?: string;
   /** A source from a tool's own data, not a document (#758). */
   kind?: 'lookup';
   credit?: SourceCredit;
@@ -180,6 +183,21 @@ export const defaultOutputSchema: JSONSchema = {
           },
           version: { type: 'string', description: 'The document version, when known.' },
           published_at: { type: 'string', description: 'The publish date, when known.' },
+          page: {
+            type: 'integer',
+            description:
+              'The page of the source document the chunk starts on, counted from 1. PRESENT ONLY when the page is known.',
+          },
+          page_end: {
+            type: 'integer',
+            description:
+              'The page the chunk ends on. PRESENT ONLY when that is a later page than `page`.',
+          },
+          page_url: {
+            type: 'string',
+            description:
+              "Link to the source document's PDF, opened at `page`. PRESENT ONLY when the page is known and the PDF has an http or https address.",
+          },
           metadata: { type: 'object' },
         },
       },
@@ -435,6 +453,25 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const isSource = (v: unknown): v is SourceRecord => isRecord(v) && typeof v.chunkId === 'string';
 
+const wholePage = (value: unknown) =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+
+/** A chunk's pages and its PDF at its page, by the same rule as an excerpt on `/v1`. */
+const pageOf = (s: SourceRecord) => {
+  const page = wholePage(s.page);
+  if (page === undefined) return {};
+  const end = wholePage(s.pageEnd);
+  const file =
+    typeof s.fileUrl === 'string' && /^https?:\/\//i.test(s.fileUrl)
+      ? s.fileUrl.split('#', 1)[0]
+      : undefined;
+  return {
+    page,
+    ...(end !== undefined && end > page ? { page_end: end } : {}),
+    ...(file ? { page_url: `${file}#page=${page}` } : {}),
+  };
+};
+
 export const sourceChunk = (record: SourceRecord): Record<string, unknown> => {
   const s = withPlainHeadings(record);
   const credit = creditOf(s.credit);
@@ -448,6 +485,7 @@ export const sourceChunk = (record: SourceRecord): Record<string, unknown> => {
     ...(excerptOf(s.text) === undefined ? {} : { excerpt: excerptOf(s.text) }),
     ...(s.version === undefined || s.version === '' ? {} : { version: String(s.version) }),
     ...(s.publishedAt ? { published_at: s.publishedAt } : {}),
+    ...pageOf(s),
     ...(s.headers?.length
       ? { metadata: Object.fromEntries(s.headers.map((h, i) => [`Header ${i + 1}`, h])) }
       : {}),
@@ -639,6 +677,9 @@ const chunkForWire = (chunk: Record<string, unknown>) => {
     'excerpt',
     'version',
     'published_at',
+    'page',
+    'page_end',
+    'page_url',
     'metadata',
   ];
   const out = Object.fromEntries(

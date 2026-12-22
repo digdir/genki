@@ -19,6 +19,7 @@ import type {
   SearchResult,
 } from './port.js';
 import type { ConversionState, ConverterKey } from './conversions.js';
+import type { DocumentPartsRead, DocumentPartsRequest } from './document-parts.js';
 import type { IndexDocument } from './writer.js';
 
 export interface KnowledgeEndpointConfig<O = unknown> {
@@ -81,6 +82,11 @@ export interface KnowledgeConnection<D = unknown> {
     budget: number,
     signal: AbortSignal,
   ): Promise<PartsRead>;
+  documentParts?(
+    dataset: DatasetConfig<D>,
+    request: DocumentPartsRequest,
+    signal: AbortSignal,
+  ): Promise<DocumentPartsRead>;
   facets(
     dataset: DatasetConfig<D>,
     fields: string[],

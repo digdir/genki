@@ -2,6 +2,8 @@ import type { Principal } from '@genai/contracts';
 import { withModelAdmission } from '@genai/composition';
 import {
   admissionHours,
+  FailedForGood,
+  knowledgeIngestQueue,
   knowledgePlatformQueues,
   knowledgeServerQueues,
   queueWork,
@@ -18,7 +20,11 @@ import {
   CellarQueryRefused,
   CellarRecordRefused,
   CellarUnavailable,
+  codeOf,
+  codesAlong,
+  codeShape,
   ConversionRefused,
+  deepestCause,
   DocumentTooLargeError,
   failedStep,
   FileChanged,
@@ -92,37 +98,6 @@ export interface WorkerJobs {
 }
 
 type FailureLog = WorkerJobServers<unknown>['log'];
-
-/** A library's error code, such as `UND_ERR_CONNECT_TIMEOUT` or SQLSTATE `57014`: one word. */
-const codeShape = /^\w[\w.-]{0,63}$/;
-const codeOf = (code: unknown) =>
-  typeof code === 'number' && Number.isFinite(code)
-    ? String(code)
-    : typeof code === 'string' && codeShape.test(code)
-      ? code
-      : undefined;
-export const deepestCause = 5;
-
-/** Each code along an error's causes, outermost first; `named` puts its name in for no code. */
-const codesAlong = (error: unknown, named = false) => {
-  const codes: string[] = [];
-  let level: unknown = error;
-  for (
-    let depth = 0;
-    depth < deepestCause && typeof level === 'object' && level !== null;
-    depth++
-  ) {
-    // A DOMException's numeric code (23 for TimeoutError) says less than its name.
-    const own =
-      (level instanceof DOMException ? level.name : codeOf((level as { code?: unknown }).code)) ??
-      (named && depth === 0 && level instanceof Error && codeShape.test(level.name)
-        ? level.name
-        : undefined);
-    if (own) codes.push(own);
-    level = (level as { cause?: unknown }).cause;
-  }
-  return codes;
-};
 
 /** An error's code or name, then each cause's code, never a message (issue 867). */
 export const causeCodes = (error: unknown) => {
@@ -286,6 +261,7 @@ const reasonOf = (error: unknown): Record<string, unknown> => {
   if (error instanceof FileChanged) return { reason: 'file_changed' };
   if (error instanceof FileGone) return { reason: 'file_gone' };
   if (error instanceof Error && error.name === 'AbortError') return { reason: 'aborted' };
+  if (error instanceof SourceRefused && error.cause) return reasonOf(error.cause);
   return {};
 };
 
@@ -302,6 +278,8 @@ export const failureFields = (queue: string, error: unknown): Record<string, unk
     ...errorKind(error),
     ...reasonOf(error),
   });
+
+const knowledgeJobFailed = 'a knowledge job failed';
 
 /** Logs each failed `knowledge.*` attempt and stores only `storedError`'s error (ADR 0042). */
 const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
@@ -320,9 +298,15 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
                   try {
                     await handler(job);
                   } catch (error) {
-                    const last = job.retryCount >= definition.retryLimit;
                     const stored = storedError(definition.name, job.data, error);
-                    log('a knowledge job failed', {
+                    // pg-boss stores its own error for this attempt; `logLostAttempts` logs that one.
+                    if (job.signal.aborted) throw stored;
+                    // A refused listing gets the same answer again, so its retries are skipped (issue 1752).
+                    const refused =
+                      definition.name === knowledgeIngestQueue.name &&
+                      error instanceof SourceRefused;
+                    const last = refused || job.retryCount >= definition.retryLimit;
+                    log(knowledgeJobFailed, {
                       ...safeFailureFields({
                         queue: definition.name,
                         job: job.id,
@@ -333,7 +317,7 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
                       // The message the job stores, which `storedError` built without the cause's.
                       ...(stored instanceof Error ? { message: stored.message } : {}),
                     });
-                    throw stored;
+                    throw refused ? new FailedForGood(stored) : stored;
                   }
                 }
               : handler,
@@ -343,6 +327,19 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
       return typeof value === 'function' ? value.bind(target) : value;
     },
   });
+
+/** Logs each attempt pg-boss failed itself, which no handler threw (issue 535). */
+export const logLostAttempts = async (servers: RunJobs[], log: FailureLog): Promise<void> => {
+  for (const server of servers)
+    try {
+      for (const { message, ...attempt } of (await server.takeLostAttempts?.()) ?? [])
+        log(knowledgeJobFailed, { ...safeFailureFields({ ...attempt, error: 'Error' }), message });
+    } catch (error) {
+      log('the lost attempts could not be read', {
+        error: error instanceof Error ? error.name : typeof error,
+      });
+    }
+};
 
 /**
  * Installs the job queues on both servers and works the queues that have handlers on each:
@@ -563,6 +560,7 @@ export const conversionRunJobs = (
   redrive: (run) => jobs.redrive(run),
   runs: () => jobs.runs(),
   ...(jobs.openKeys ? { openKeys: jobs.openKeys.bind(jobs) } : {}),
+  ...(jobs.takeLostAttempts ? { takeLostAttempts: jobs.takeLostAttempts.bind(jobs) } : {}),
   ...(jobs.deadLetterError ? { deadLetterError: jobs.deadLetterError.bind(jobs) } : {}),
 });
 

@@ -492,6 +492,14 @@ describe('the cellar listing', () => {
     expect(run.listed).toEqual([]);
   });
 
+  it('ends a refusal at its HTTP status when CELLAR gives no message', async () => {
+    const run = await listOrFail({
+      works: [aiAct],
+      fail: (q) => (q === 'works:REG' ? { status: 400, text: '' } : undefined),
+    });
+    expect(run.error?.message).toMatch(/ at offset 0, HTTP 400$/);
+  });
+
   it("fails a 400 answer at once with CELLAR's message", async () => {
     const run = await listOrFail({
       works: [aiAct],

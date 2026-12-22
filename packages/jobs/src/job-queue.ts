@@ -141,6 +141,16 @@ export interface JobQueue extends JobReads {
   stop(): Promise<void>;
 }
 
+/** An attempt the queue failed itself, such as past its expiry: no handler threw its error. */
+export interface LostAttempt {
+  queue: string;
+  job: string;
+  attempt: number;
+  next: 'retry' | 'dead letter' | 'none';
+  /** The queue's own fixed text, never a handler's error. */
+  message: string;
+}
+
 /**
  * A run's jobs on one server, found by the run id in their data (ADR 0042, "Jobs"). Only the
  * worker's role can use it: it reads the job tables, which the API's roles cannot.
@@ -181,9 +191,18 @@ export interface RunJobs {
   redrive(run: string): Promise<number>;
   /** Every run with a job that is waiting, retrying or running. */
   runs(): Promise<string[]>;
+  /** The attempts the queue failed itself, each given once, whoever asks. */
+  takeLostAttempts?(): Promise<LostAttempt[]>;
 }
 
 export class JobQueueError extends Error {}
+
+/** Thrown by a handler for an `error` no retry can change: the job stores it and is dead-lettered at once. */
+export class FailedForGood extends Error {
+  constructor(readonly error: unknown) {
+    super(error instanceof Error ? error.message : String(error));
+  }
+}
 
 export const minimumHeartbeatSeconds = 10;
 
@@ -576,7 +595,8 @@ export class InMemoryJobQueue implements JobQueue {
       });
       if (current()) job.state = 'completed';
     } catch (error) {
-      if (current()) this.#fail(queue, job, error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      if (current()) this.#fail(queue, job, message, error instanceof FailedForGood);
     } finally {
       clearTimeout(expiry);
       if (job.abort === abort) delete job.abort;
@@ -585,9 +605,9 @@ export class InMemoryJobQueue implements JobQueue {
     }
   }
 
-  #fail(queue: QueueDefinition, job: StoredJob, error: string) {
+  #fail(queue: QueueDefinition, job: StoredJob, error: string, forGood = false) {
     job.error = error;
-    if (job.retryCount < queue.retryLimit) {
+    if (!forGood && job.retryCount < queue.retryLimit) {
       job.retryCount += 1;
       job.state = 'retry';
       job.startAfter = this.#now().getTime() + retryDelayMs(queue, job.retryCount);

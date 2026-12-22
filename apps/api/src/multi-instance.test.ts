@@ -58,6 +58,10 @@ class CachedAdminRecords implements AdminRecordStore {
   appendAudit(entry: AuditEntry) {
     return this.shared.appendAudit(entry);
   }
+
+  appendAuditOnce(entry: AuditEntry, since: string) {
+    return this.shared.appendAuditOnce(entry, since);
+  }
 }
 
 const unused = {

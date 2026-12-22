@@ -648,6 +648,7 @@ export const createRagRetrieval = (options: RetrievalFactoryOptions) => {
     plan: backend.plan,
     rerank: backend.rerank,
     reranks: options.rerank !== undefined,
+    ...partsReader(options.knowledge),
     documents: (query: DocumentQuery, signal: AbortSignal) =>
       listDocuments(options.knowledge, query, options.filters, signal),
     facets: async (fields: string[], signal: AbortSignal) => {

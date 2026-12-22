@@ -468,6 +468,9 @@ const Loaded = ({
     (r.status === 'succeeded' || r.status === 'failed') &&
     (r.report?.failedDocuments ?? 0) > 0;
 
+  // Read again through the cache, once no write follows: every part that shows the files gets them.
+  const listFiles = () => void api.datasets.uploads(tenant, view.id).catch(() => undefined);
+
   const uploadAndRun = async (files: File[]) => {
     if (!files.length || uploading || refusal !== undefined) return;
     setUploading(true);
@@ -483,6 +486,7 @@ const Loaded = ({
         // A dataset on the knowledge database writes the files in a push run of their own.
         return result.run === undefined ? {} : { pushed: result.run };
       });
+      listFiles();
     } finally {
       setUploading(false);
       if (uploadInput.current) uploadInput.current.value = '';
@@ -883,7 +887,7 @@ const Loaded = ({
                   dataset={view.id}
                   datasetName={view.name}
                   canEdit={canEdit}
-                  onChanged={(text, push) => void ingestChanged(text, push)}
+                  onChanged={(text, push) => void ingestChanged(text, push).finally(listFiles)}
                 />
               ) : null}
             </SourceSettings>

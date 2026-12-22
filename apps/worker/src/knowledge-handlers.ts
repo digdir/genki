@@ -47,6 +47,7 @@ import {
   type PdfLayout,
   type PipelineSpec,
   type RecordTransaction,
+  deepestCause,
 } from '@genai/ingest';
 import {
   convertPriority,
@@ -108,7 +109,6 @@ import {
   admittedConversion,
   admittedWork,
   causeCodes,
-  deepestCause,
   KnowledgeJobFailed,
   queuedRunRules,
   type AdmissionDeps,

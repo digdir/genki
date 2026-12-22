@@ -18,6 +18,7 @@ const importsMatching = (pattern) =>
     `ExportNamedDeclaration[source.value=/${pattern}/]`,
     `ExportAllDeclaration[source.value=/${pattern}/]`,
     `ImportExpression[source.value=/${pattern}/]`,
+    `ImportExpression[source.quasis.0.value.raw=/${pattern}/]`,
     `TSImportType[source.value=/${pattern}/]`,
     `TSExternalModuleReference[expression.value=/${pattern}/]`,
     `CallExpression[callee.name='require'][arguments.0.value=/${pattern}/]`,
@@ -64,8 +65,16 @@ export const boundaryRules = [
     scope: ['packages/*', 'apps/*'],
     ignores: ['packages/providers-*/**'],
     patterns: () => [
-      '^(openai|@anthropic-ai|pg|pg-boss|postgres|drizzle-orm|@azure|pdfjs-dist|mammoth|hyparquet)(\\/|$)',
+      '^(openai|@anthropic-ai|pg|pg-boss|postgres|drizzle-orm|@azure|mammoth|hyparquet)(\\/|$)',
     ],
+  },
+  {
+    name: 'pdfjs-only-where-a-pdf-is-read-or-drawn',
+    message:
+      'ADR 0095: pdf.js is imported by provider packages, and in the browser by the one file that draws a cited page',
+    scope: ['packages/*', 'apps/*'],
+    ignores: ['packages/providers-*/**', 'packages/ui-blocks/src/document-view/pdfjs.ts'],
+    patterns: () => ['^pdfjs-dist(\\/|$)'],
   },
   {
     name: 'vendor-providers-only-in-composition',

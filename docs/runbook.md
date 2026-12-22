@@ -97,7 +97,7 @@ ContainerAppConsoleLogs
 
 **Worker jobs failing or waiting.** The message says where to look:
 
-- `ingestion run failed`: the run's `dataset`, `pipeline` and `execution` id are in the line; the run's error is on the run in the console, under the dataset's pipeline.
+- `ingestion run failed`: the run's `dataset`, `pipeline` and `execution` id are in the line; `error` and `code` are the name of the error that failed it and the codes along its causes, such as `ECONNREFUSED` or an SQLSTATE. `reason` is there when a `database` source could not be read as set up: `auth` (its login was refused), `table` or `columns`. The error's message is not logged, since it can name a connection. The run in the console, under the dataset's pipeline, shows only what the organisation may see: a source refusal's own text, a count of failed documents, or a general message.
 - `knowledge job refused`: a job whose run was not admitted, or in lockdown was admitted more than 24 hours ago. Start the run again.
 - `knowledge server unreachable`, `knowledge reconciler failed`: the knowledge server or its network. See [Knowledge server](../infra/README.md#knowledge-server).
 - `state register stale`, `state accounts stale`, `stortinget stale`: see below.

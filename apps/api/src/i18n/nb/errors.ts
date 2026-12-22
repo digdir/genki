@@ -323,6 +323,8 @@ export const knowledgeErrors = defineNamespace({
   parquetUploadName: 'må være navnet på en .parquet-fil lastet opp til datasettet',
   parquetUploadMissing: 'den opplastede Parquet-filen {upload} finnes ikke i datasettet',
   parquetUploadTooLarge: 'den opplastede Parquet-filen {upload} er større enn {limit} byte',
+  parquetUploadGone: 'den opplastede Parquet-filen finnes ikke i datasettet',
+  parquetUploadOverLimit: 'den opplastede Parquet-filen er større enn {limit} byte',
   parquetUploadScope: 'en opplastet Parquet-fil trenger datasettet sitt',
   parquetListingBytes: 'Parquet-listen holder mer enn {parquetListingMaxBytes} byte med poster',
   parquetNotARow: 'posten er ikke en Parquet-rad',
@@ -344,6 +346,7 @@ export const knowledgeErrors = defineNamespace({
   parquetLookupMemory: 'Parquet-oppslaget {file} trenger mer enn {maxMemoryBytes} byte',
   parquetLookupConflict: 'Parquet-oppslaget {file} har nøkkelen {key} to ganger med ulike verdier',
   parquetLookupColumns: 'Parquet-oppslaget {label} har ingen kolonne {missing}',
+  parquetLookupNoColumn: 'Parquet-oppslaget har ingen kolonne {missing}',
   jsonlOneLocation: 'en JSONL-kilde trenger nøyaktig én av url og upload',
   jsonlNoLookups: 'en JSONL-kilde tar ingen oppslag',
   jsonlUploadName: 'må være navnet på en .jsonl-fil lastet opp til datasettet',
@@ -360,6 +363,23 @@ export const knowledgeErrors = defineNamespace({
   jsonlScratch: 'den midlertidige JSONL-filen kunne ikke lages ({code})',
   jsonlWriteStalled: 'skrivingen til den midlertidige JSONL-filen stoppet opp',
   jsonlFileEnd: 'uventet slutt på den midlertidige JSONL-filen',
+  pageFieldReserved: '{name}: er et felt kilden eller søket setter selv',
+  pageFieldName: '{name}: et feltnavn som celex eller eea_stage',
+  pageFieldTwice: '{name}: er oppgitt mer enn én gang i meta, labels og select',
+  pageFieldCount: 'oppgi 1 til 32 felt',
+  pageFieldLabel: 'en ledetekst er 1 til 200 tegn',
+  pageFieldSelector: 'bare velgere med tagg, .klasse, #id og etterkommer leses',
+  pageFieldSelectorLength: 'en velger er høyst 200 tegn',
+  metaTagReserved: 'er et felt kilden eller søket setter selv',
+  metaTagName: 'navnet på en metatagg, som celex eller dc.date',
+  pageNotHtml: 'siden er ikke HTML, så ingen felt leses fra den',
+  pageOutsidePaths: 'siden er utenfor stiene kilden leser',
+  pageNoneListed: 'nettstedskartet har ingen side kilden leser',
+  pageUploadMissing: 'den opplastede siden finnes ikke i datasettet',
+  pageUnreachable: 'nettstedet kunne ikke nås',
+  pageAddressInvalid: 'nettstedet oppgir en adresse som ikke er en fullstendig nettadresse',
+  pageNoAnswer: 'nettstedet svarte ikke innen 30 sekunder',
+  pageTooSlow: 'nettstedet svarte ikke innen 30 sekunder; oppgi en side å prøve på',
   engineInUse: 'Søkemotoren brukes av datasett',
   datasetUses: '{tenant}/{dataset} bruker {id}',
   endpointJson: 'send endepunktet som et JSON-objekt',
@@ -406,6 +426,55 @@ export const knowledgeErrors = defineNamespace({
     'dokumentsamlingen {dataset} byttes til en annen søkemotor ({engineSwitch}); innlesingene kjører igjen når byttet er klart, tatt i bruk eller avsluttet',
   generationNotBuilt:
     'generasjonen {generation} ble ikke bygget: byggejobben sluttet uten å koble den til; prøv byttet på nytt',
+  ingestionLocked: 'miljøet er låst: bare klienter fra konfigurasjonen kan kjøre innlesing her',
+  deleteHold: 'dokumentsamlingen {dataset} blir slettet; innlesingene kjører ikke',
+  staleRun: 'plattformen startet på nytt mens kjøringen pågikk',
+  sourceRefused:
+    'kilden avviste innlesingen, og å sende kjøringen tilbake gir samme svar: {message}',
+  listingFailed:
+    'kilden kunne ikke listes, heller ikke etter nye forsøk; send kjøringen tilbake når kilden svarer',
+  hostBlocked:
+    'nettstedet avviste mange forespørsler på rad (HTTP 403 eller 429), så kjøringen stoppet og beholder dokumentene den skulle erstatte; kjør den igjen når nettstedet slipper genki inn',
+  failureBudget:
+    'for mange dokumenter feilet ({failed}); kjøringen stoppet og beholder dokumentene den skulle erstatte',
+  runNotAdmitted:
+    'kjøringen ble ikke sluppet inn, så jobbene dens henter, konverterer og vektoriserer ingenting',
+  admissionRanOut:
+    'kjøringen ble sluppet inn for mer enn {admissionHours} timer siden, og i et låst miljø henter, konverterer og vektoriserer jobbene dens da ingenting; start den på nytt',
+  queuedRunExpired:
+    'kjøringen ventet mer enn {admissionHours} timer etter at den ble sluppet inn, og i et låst miljø feiler den da uten å starte; start den på nytt',
+  cellarRefused:
+    'CELLAR avviste spørringen {query} fra posisjon {offset}, HTTP {status}: {message}',
+  cellarRefusedBare: 'CELLAR avviste spørringen {query} fra posisjon {offset}, HTTP {status}',
+  fetchFailed: 'fikk ikke kontakt med serveren',
+  websiteStatus: 'Nettstedet svarte med HTTP {status} for {url}',
+  sitemapTooDeep: 'Nettstedskartet har for mange nivåer ved {url}',
+  sitemapTooMany: 'Nettstedskartet viser til mer enn {max} nettstedskart',
+  sitemapTooLarge: 'Nettstedskartet {url} er større enn grensen på {maxBytes} byte',
+  sitemapEntries: 'Nettstedskartet har mer enn {max} oppføringer',
+  hostRefused: '{host} avviste {refusals} forespørsler på rad (HTTP {status})',
+  importFailures: 'kjøringen stoppet fordi for mange dokumenter feilet: {failed}',
+  uploadsOff: 'opplasting er slått av i denne plattformen',
+  jsonlNetwork: 'JSONL-filen kunne ikke hentes (nettverksfeil)',
+  stortingetStatus: 'data.stortinget.no svarte med HTTP {status} for {path}',
+  stortingetNotJson: 'data.stortinget.no svarte på {path} med noe som ikke er JSON',
+  kudosPage:
+    'side {page} i Kudos-listen {profile} kunne ikke leses, heller ikke etter nye forsøk; kjøringen stoppet, og indeksen som er i bruk, beholdes',
+  kudosStatus: 'Kudos svarte med HTTP {status} for {url}',
+  passwordNotOwn:
+    'passordet til databasen må være en hemmelighet hos virksomheten som eier dokumentsamlingen',
+  passwordNotSet: 'passordet til databasen er ikke satt for {host}',
+  passwordNotInVault: 'passordet til databasen finnes ikke i hvelvet',
+  kudosProfile: 'KUDOS-profilen {name} er ikke satt opp i denne plattformen',
+  folderNotAllowed: 'mappen er ikke tillatt',
+  parquetOff: 'Parquet-kilder er slått av i denne plattformen',
+  exportNotAllowed: 'eksportfilen er ikke tillatt',
+  kudosConverter: 'KUDOS-kilder trenger en dokumentkonverterer',
+  sourceGone: '{what} finnes ikke lenger i kilden',
+  indexNeedsVectors:
+    '{engine}-indeksen for dokumentsamlingen {dataset} trenger vektorer, men ingen vektormodell er satt opp',
+  indexDimensions:
+    '{engine}-indeksen for dokumentsamlingen {dataset} venter {expected} dimensjoner, men vektormodellen {embedder} gir {actual}',
   nothingSearchable:
     'innlesingen skrev ingenting som er søkbart: alle dokumentene den leste ble hoppet over eller feilet',
 });
@@ -990,6 +1059,25 @@ export const memberNameErrors = defineNamespace({
   memberNameNotFound: 'navnet finnes ikke på listen',
 });
 
+const kudosNarrowed = (change: string) =>
+  `Et utvalg fra Kudos kan bare utvides: ${change}. Det som faller utenfor, ville blitt slettet etter to fullstendige innlesinger. Lag en ny innlesing for et smalere utvalg.`;
+
+export const kudosErrors = defineNamespace({
+  kudosDocumentUuid: 'et KUDOS-dokument oppgis med sin UUID',
+  kudosDocumentsMax: 'et utvalg fra Kudos kan ha høyst {count} dokumenter',
+  kudosProfileMoved: kudosNarrowed('kilden flyttes fra {before} til {after}'),
+  kudosSinceMoved: kudosNarrowed('startdatoen flyttes fra {before} til {after}'),
+  kudosSinceSet: kudosNarrowed('en startdato settes ({after})'),
+  kudosUntilMoved: kudosNarrowed('sluttdatoen flyttes fra {before} til {after}'),
+  kudosUntilSet: kudosNarrowed('en sluttdato settes ({after})'),
+  kudosDocumentsLost: kudosNarrowed('dokumentene mister {gone}'),
+  kudosDocumentsLimited: kudosNarrowed('dokumentene avgrenses'),
+  kudosTypesLost: kudosNarrowed('dokumenttypene mister {gone}'),
+  kudosTypesLimited: kudosNarrowed('dokumenttypene avgrenses'),
+  kudosOrgsLost: kudosNarrowed('virksomhetene mister {gone}'),
+  kudosOrgsLimited: kudosNarrowed('virksomhetene avgrenses'),
+});
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -1004,4 +1092,5 @@ export const errors = {
   demoErrors,
   serviceRequestErrors,
   memberNameErrors,
+  kudosErrors,
 };

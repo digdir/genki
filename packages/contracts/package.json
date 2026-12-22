@@ -45,6 +45,11 @@
       "types": "./dist/block-bridge.d.ts",
       "default": "./dist/block-bridge.js"
     },
+    "./excerpt-regions": {
+      "source": "./src/excerpt-regions.ts",
+      "types": "./dist/excerpt-regions.d.ts",
+      "default": "./dist/excerpt-regions.js"
+    },
     "./figures": {
       "source": "./src/figures.ts",
       "types": "./dist/figures.d.ts",

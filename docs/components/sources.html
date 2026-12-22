@@ -1369,6 +1369,12 @@
                 fails with <code>could not be fetched (http_404)</code> (#1742).
               </li>
               <li>
+                An owner sets a whole Kudos slice in the portal: types, a start and an end date,
+                organisations and documents by UUID. The list of types had eight fixed names, and
+                KUDOS refuses one of them, <code>Melding</code>; it now has the 20 names KUDOS
+                lists. A saved slice can only be widened, so the form offers only that (#1437).
+              </li>
+              <li>
                 The portal sets up a JSON Lines source as it sets up a Parquet one: from an https
                 URL or an uploaded <code>.jsonl</code> file, it reads the keys of the first 1000
                 lines and offers only those, shows the first lines as the sources they become, and
@@ -1376,6 +1382,12 @@
                 refuses the save while there are any. A key none of those lines has is refused by
                 name before the pipeline is saved; in a file longer than 1000 lines it is only a
                 warning, since a run checks every line and a later line may have it (#1742).
+              </li>
+              <li>
+                The fields a page gives (a meta tag, a printed label or a CSS selector) could only
+                be set in JSON. The portal now sets them and tries them on a real page first, since
+                a label is easily written almost right: regjeringen.no prints
+                <code>Celexnr.</code> with a full stop, and without it nothing is found (#1438).
               </li>
             </ul>
           </div>

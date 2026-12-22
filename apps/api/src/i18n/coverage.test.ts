@@ -74,6 +74,34 @@ const scanSource = (file: string, source: string): Found[] => {
   return found;
 };
 
+/** The text of each `…Message` constant, or of the function that builds it. */
+const messageConstants = (file: string, source: string): string[] => {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  return sf.statements.filter(ts.isVariableStatement).flatMap((statement) =>
+    statement.declarationList.declarations.flatMap((d) => {
+      if (!d.initializer || !d.name.getText(sf).endsWith('Message')) return [];
+      const body = ts.isArrowFunction(d.initializer) ? d.initializer.body : d.initializer;
+      return literal(body, sf) ?? [];
+    }),
+  );
+};
+
+/** The text of each error a file builds, or passes to `super`. */
+const errorTexts = (file: string, source: string): string[] => {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const found: string[] = [];
+  const visit = (n: ts.Node) => {
+    const thrown =
+      (ts.isNewExpression(n) &&
+        /Error$|Refused$|Failed$|TooLarge$/.test(n.expression.getText(sf))) ||
+      (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.SuperKeyword);
+    if (thrown) found.push(...(n.arguments ?? []).slice(0, 2).flatMap((a) => literal(a, sf) ?? []));
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return found.filter((text) => / /.test(text));
+};
+
 const scanDirectory = (root: string): Found[] => {
   const out: Found[] = [];
   const walk = (dir: string) => {
@@ -111,6 +139,40 @@ describe('API message coverage', () => {
       .filter((f) => !known.has(shape(f.text)))
       .map((f) => `${relative(root, f.file)}:${f.line} ${JSON.stringify(f.text)}`);
     expect(missing).toEqual([]);
+  });
+
+  it('every run error the platform and the worker write has a catalogue entry in both languages', () => {
+    const files = [
+      '../ingestion.ts',
+      '../../../../packages/ingest/src/source-refused.ts',
+      ...['reconciler', 'knowledge-jobs', 'heavy-work'].map((f) => `../../../worker/src/${f}.ts`),
+    ];
+    // chunkingLockMessage refuses a changed pipeline; no run ever has it.
+    const written = files
+      .flatMap((file) =>
+        messageConstants(file, readFileSync(new URL(file, import.meta.url), 'utf8')),
+      )
+      .filter((m) => !m.startsWith('chunking changes through'));
+    expect(written.length).toBeGreaterThan(8);
+    const entries = (c: typeof en) => shapes({ knowledgeErrors: c.knowledgeErrors });
+    const [inEnglish, inBokmal] = [entries(en), entries(nb as unknown as typeof en)];
+    expect(written.filter((m) => !inEnglish.has(shape(m)) && !inBokmal.has(shape(m)))).toEqual([]);
+  });
+
+  it('every error a source or the document loop ends a run with has a run error entry in both languages', () => {
+    const files = ['website', 'host-pacer', 'pipeline', 'parquet', 'parquet-files', 'jsonl'];
+    const written = [...files, 'stortinget-client', 'kudos', 'pipeline-sources'].flatMap((f) => {
+      const file = `../../../../packages/ingest/src/${f}.ts`;
+      return errorTexts(file, readFileSync(new URL(file, import.meta.url), 'utf8'));
+    });
+    const joined = (text: string) => shape(text).replace(/(\{\})+/g, '{}');
+    const known = new Set([...shapes({ errors: en.knowledgeErrors })].map(joined));
+    // Built from parts, each with an entry of its own.
+    const inParts = [/^JSONL line \{line\} is /, /^longer than /, /^the \{what\} listing holds /];
+    expect(written.length).toBeGreaterThan(40);
+    expect(
+      written.filter((m) => !known.has(joined(m)) && !inParts.some((part) => part.test(m))),
+    ).toEqual([]);
   });
 
   it('finds problem titles, error messages and helper messages but not field paths', () => {

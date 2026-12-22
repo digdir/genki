@@ -27,7 +27,15 @@ export {
   toPortFilters,
   type FieldSpec,
 } from './filters.js';
-export { remoteFileOriginsFrom, type RemoteFileOptions } from './remote-file.js';
+export {
+  fileNameOf,
+  listedPdf,
+  openRemotePdf,
+  RemoteFileError,
+  remoteFileMaxBytes,
+  remoteFileOriginsFrom,
+  type RemoteFileOptions,
+} from './remote-file.js';
 
 export interface Authenticator {
   authenticate(request: Request): Promise<Principal | undefined>;

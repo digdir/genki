@@ -13,6 +13,7 @@ import {
   type KnowledgeCatalog,
 } from './catalog.js';
 import type { ConverterKey } from './conversions.js';
+import type { DocumentPartsRequest } from './document-parts.js';
 import { probeWith, type EndpointProbe } from './probe.js';
 import {
   aliasesOf,
@@ -376,6 +377,7 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
     };
     const resolveCitations = connection.resolveCitations?.bind(connection);
     const readParts = connection.parts?.bind(connection);
+    const documentParts = connection.documentParts?.bind(connection);
     const exporter = connection.export;
 
     return {
@@ -438,6 +440,21 @@ export class KnowledgeRouter implements PortProvider<KnowledgePort> {
                   `a budget is 1 to ${maxPartsBudget} characters`,
                 );
               return guard(() => readParts(config, chunkId, read, n, budget, ctx.signal));
+            },
+          }
+        : {}),
+      ...(documentParts
+        ? {
+            documentParts: async (request: DocumentPartsRequest) => {
+              need('parts');
+              const { document, file, unit, from } = request;
+              if (typeof document !== 'string' || document === '')
+                throw new KnowledgeError('bad_request', 'a read of parts names its document');
+              if (![file, unit].every((n) => Number.isInteger(n) && n >= 1 && n <= 1_000_000))
+                throw new KnowledgeError('bad_request', 'a file and a page are numbered from 1');
+              if (!Number.isInteger(from) || from < 0 || from > 2_000_000_000)
+                throw new KnowledgeError('bad_request', 'a part is numbered from 0');
+              return guard(() => documentParts(config, request, ctx.signal));
             },
           }
         : {}),

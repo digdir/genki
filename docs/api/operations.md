@@ -5,7 +5,7 @@ Operator-only routes, used by the console: tenants and organisations, onboarding
 ## Rights
 
 - Every route here needs an operator. Other callers get `403`.
-- Operators call a tenant's own routes directly, as operators, and every change is in that tenant's log. Its content (runs, documents, evaluations, people) needs a reason first: `POST /operator/tenants/{tenant}/content-reason` with `{ "reason" }`, which holds for you and that tenant until the Oslo day ends; every content read is logged with it ([ADR 0072](../adr/0072-operators-own-the-platform.md)). In lockdown an operator has every right in the platform organisation as one of its people (ADR 0033).
+- Operators call a tenant's own routes directly, as operators, and every change is in that tenant's log. Its content (runs, documents, evaluations, people) needs a reason first: `POST /operator/tenants/{tenant}/content-reason` with `{ "reason" }`, which holds for you and that tenant until the Oslo day ends; every content read is logged with it, a document's parts and PDF once a day per document ([ADR 0072](../adr/0072-operators-own-the-platform.md)). In lockdown an operator has every right in the platform organisation as one of its people (ADR 0033).
 - Changes need `change-reason` and are audited; the ones that touch a tenant are also in that tenant's log.
 
 ## Typical sequence: help a tenant

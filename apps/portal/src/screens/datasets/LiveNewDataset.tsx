@@ -1,7 +1,6 @@
 import {
   Alert,
   Button,
-  Chip,
   ErrorSummary,
   Field,
   Fieldset,
@@ -29,13 +28,34 @@ import type {
 import { BusyButton } from '../../components/BusyButton';
 import { BackLink } from '../../components/BackLink';
 import { reasonProblem, ReasonField } from '../../components/ReasonField';
-import { kudosDocumentTypes } from '../../data/datasets';
 import { useAsync } from '../../hooks';
 import { ErrorState, Loading } from '../../states';
 import { ApiError } from '../../api/error';
 import { useT, type PlainKey, type T } from '../../i18n';
 import type { Residency } from '../../types';
 import { FilePicker } from './FilePicker';
+import { KudosSlice, useKudosSchema } from './KudosSlice';
+import {
+  blankKudos,
+  kudosRefusal,
+  kudosSourceOf,
+  refusalWords,
+  withHalfTyped,
+  withoutProblem,
+  type KudosForm,
+  type KudosProblems,
+} from './kudos-model';
+import { PageFields } from './PageFields';
+import {
+  besidesPageFields,
+  blankPageFields,
+  pageFieldRefusal,
+  pageFieldWords,
+  unsendable,
+  withPageFields,
+  type PageFieldProblems,
+  type PageFieldsForm,
+} from './page-fields-model';
 import {
   fileFormatOf,
   ParquetColumns,
@@ -81,7 +101,6 @@ type AuthKind = EndpointAuth['kind'];
 
 const urlPattern = /^https:\/\/[^\s.]+\.[^\s]+/;
 const headerPattern = /^[A-Za-z0-9-]{1,64}$/;
-const years = ['2010', '2015', '2018', '2020', '2022', '2024'];
 
 const choices: [Source, PlainKey, PlainKey][] = [
   ['web', 'datasets.sourceWeb', 'datasets.liveChoiceWebDesc'],
@@ -134,8 +153,9 @@ interface Form {
   sitemap: string;
   include: string;
   exclude: string;
-  types: Record<string, boolean>;
-  fromYear: string;
+  /** The fields a website source reads from each HTML page (issue 1438). */
+  pageFields: PageFieldsForm;
+  kudos: KudosForm;
   files: Picked[];
   schedule: Schedule;
   endpointUrl: string;
@@ -163,8 +183,8 @@ const blank: Form = {
   sitemap: '',
   include: '',
   exclude: '',
-  types: {},
-  fromYear: '2020',
+  pageFields: blankPageFields,
+  kudos: blankKudos,
   files: [],
   schedule: 'daily',
   endpointUrl: '',
@@ -188,6 +208,8 @@ type FieldKey =
   | 'endpointUrl'
   | 'auth'
   | 'header'
+  | 'kudosSince'
+  | 'kudosUntil'
   | 'parquetPlace'
   | 'parquetColumns'
   | 'reason';
@@ -198,6 +220,8 @@ const anchors: Record<FieldKey, string> = {
   endpointUrl: '#felt-endepunkt',
   auth: '#felt-innlogging-verdi',
   header: '#felt-innlogging-header',
+  kudosSince: '#felt-kudos-since',
+  kudosUntil: '#felt-kudos-until',
   parquetPlace: '#felt-parquet-sted',
   parquetColumns: '#parquet-kolonner-h',
   reason: '#felt-begrunnelse',
@@ -240,6 +264,10 @@ const errorsFor = (
     !headerPattern.test(f.apiKeyHeader.trim())
   )
     e.header = t('datasets.headerProblem');
+  if (f.source === 'kudos') {
+    if (f.kudos.incomplete.includes('since')) e.kudosSince = t('datasets.dateIncomplete');
+    if (f.kudos.incomplete.includes('until')) e.kudosUntil = t('datasets.dateIncomplete');
+  }
   const table = formatOf(f.source);
   const words = tableWords(t, f.parquetPlace.format);
   if (table && placeProblem(f.parquetPlace)) e.parquetPlace = placeText(t, f.parquetPlace);
@@ -291,23 +319,25 @@ const endpointFailure = (t: T, error: unknown) => {
   return failureText(t, error);
 };
 
+const websiteOf = (f: Form) =>
+  withPageFields<Extract<PipelineSource, { kind: 'website' }>>(
+    {
+      kind: 'website',
+      sitemap: f.sitemap.trim(),
+      include: toGlobs(f.include),
+      exclude: toGlobs(f.exclude),
+    },
+    f.pageFields,
+  );
+
 const sourceOf = (f: Form): PipelineSource =>
   formatOf(f.source)
     ? { ...locationOf(f.parquetPlace), mapping: withShownFields(undefined, f.shown) }
     : f.source === 'web'
-      ? {
-          kind: 'website',
-          sitemap: f.sitemap.trim(),
-          include: toGlobs(f.include),
-          exclude: toGlobs(f.exclude),
-        }
+      ? websiteOf(f)
       : f.source === 'upload'
         ? { kind: 'upload' }
-        : {
-            kind: 'kudos',
-            types: kudosDocumentTypes.filter((type) => f.types[type]),
-            since: `${f.fromYear}-01-01`,
-          };
+        : kudosSourceOf(f.kudos);
 
 export const LiveNewDataset = ({
   api,
@@ -339,13 +369,15 @@ export const LiveNewDataset = ({
   const [busy, setBusy] = useState('');
   const [failure, setFailure] = useState('');
   const [readFailure, setReadFailure] = useState('');
+  const [kudosProblems, setKudosProblems] = useState<KudosProblems>({});
+  const [fieldProblems, setFieldProblems] = useState<PageFieldProblems>({});
   const summaryRef = useRef<ComponentRef<typeof ErrorSummary>>(null);
   const done = useRef<{
     id?: string;
     created?: boolean;
     pipeline?: boolean;
     uploaded?: boolean;
-    /** The name and scope the dataset was made with, when it was made at the first column read. */
+    /** The name and scope the dataset was made with; a try again may change them. */
     createdAs?: { name: string; searchScope: SearchScope };
   }>({});
   const [engines, retryEngines] = useAsync(
@@ -356,7 +388,12 @@ export const LiveNewDataset = ({
     (signal) => api.datasets.list(tenant, signal),
     [api, tenant],
   );
-  const prerequisitesReady = engines.status === 'ready' && existing.status === 'ready';
+  const kudos = f.source === 'kudos';
+  const [kudosSchema, retryKudosSchema] = useKudosSchema(api, kudos);
+  const prerequisitesReady =
+    engines.status === 'ready' &&
+    existing.status === 'ready' &&
+    (!kudos || (kudosSchema.status === 'ready' && kudosSchema.data !== undefined));
   const limits = useColumnLimits(api);
   const set = (patch: Partial<Form> | ((x: Form) => Partial<Form>)) =>
     setF((x) => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }));
@@ -426,10 +463,11 @@ export const LiveNewDataset = ({
           reason,
         );
         done.current.created = true;
+        done.current.createdAs = { name: f.name.trim(), searchScope: f.searchScope };
       }
       const made = done.current.createdAs;
       if (made && (made.name !== f.name.trim() || made.searchScope !== f.searchScope)) {
-        // The dataset was made when the columns were read; the name or scope changed since.
+        // The dataset was made at the column read or a refused try; the name or scope changed since.
         const change = { name: f.name.trim(), searchScope: f.searchScope };
         await api.datasets.rename(tenant, id, change, reason);
         done.current.createdAs = change;
@@ -489,7 +527,17 @@ export const LiveNewDataset = ({
       await api.datasets.execute(tenant, id, pipelineId, reason);
       onCreated(`${tenant}/${id}`);
     } catch (error) {
-      setFailure(failureText(tRef.current, error));
+      const refused = f.source === 'kudos' ? kudosRefusal(tRef.current, error, f.kudos) : {};
+      setKudosProblems(refused);
+      const fields = f.source === 'web' ? pageFieldRefusal(error, f.pageFields) : {};
+      setFieldProblems(fields);
+      const rest = besidesPageFields(error);
+      setFailure(
+        refusalWords(refused) ||
+          [pageFieldWords(fields), rest === undefined ? '' : failureText(tRef.current, rest)]
+            .filter(Boolean)
+            .join(' '),
+      );
       setBusy('');
     }
   };
@@ -566,6 +614,27 @@ export const LiveNewDataset = ({
     setBusy('');
   };
 
+  // The page is read for a dataset, as a file's columns are, so the dataset is made first.
+  const tryPageFields = async (page: string) => {
+    if (busy || !prerequisitesReady) return undefined;
+    const e = errorsFor(t, f, takenNames, limits);
+    if (e.name || e.reason || e.sitemap) {
+      set({ tried: true });
+      setTimeout(() => summaryRef.current?.focus(), 30);
+      return undefined;
+    }
+    try {
+      const id = await datasetFirst(f.reason.trim());
+      setBusy(tRef.current('datasets.pageTrying'));
+      return await api.datasets.previewSource(tenant, id, {
+        ...websiteOf(f),
+        ...(page ? { page } : {}),
+      });
+    } finally {
+      setBusy('');
+    }
+  };
+
   const showDocuments = async () => {
     const id = done.current.id;
     if (busy || !id || !f.preview) return;
@@ -584,10 +653,17 @@ export const LiveNewDataset = ({
 
   const submit = () => {
     if (busy) return;
-    if (!f.submitted) set({ submitted: true });
-    if (Object.keys(errorsFor(t, { ...f, submitted: true }, takenNames, limits)).length) {
-      set({ tried: true, submitted: true });
+    const typed = { ...f, submitted: true, kudos: withHalfTyped(f.kudos, 'felt-kudos') };
+    set({ submitted: true, kudos: typed.kudos });
+    if (Object.keys(errorsFor(t, typed, takenNames, limits)).length) {
+      set({ tried: true });
       setTimeout(() => summaryRef.current?.focus(), 30);
+      return;
+    }
+    const unsent = f.source === 'web' ? unsendable(t, f.pageFields) : {};
+    setFieldProblems(unsent);
+    if (Object.keys(unsent).length > 0) {
+      setFailure(pageFieldWords(unsent));
       return;
     }
     void start();
@@ -729,6 +805,19 @@ export const LiveNewDataset = ({
                 />
               </Field>
             </div>
+            <PageFields
+              id="felt-sidefelt"
+              source={JSON.stringify([f.sitemap, f.include, f.exclude])}
+              value={f.pageFields}
+              problems={fieldProblems}
+              tryNote={t('datasets.pageTryCreates')}
+              onChange={(pageFields) => {
+                set({ pageFields });
+                setFailure('');
+              }}
+              onProblems={setFieldProblems}
+              onTry={tryPageFields}
+            />
           </div>
         ) : null}
         {f.source === 'endpoint' ? (
@@ -807,37 +896,19 @@ export const LiveNewDataset = ({
           </div>
         ) : null}
         {f.source === 'kudos' ? (
-          <div className="stack">
-            <Fieldset>
-              <Fieldset.Legend>{t('datasets.documentTypes')}</Fieldset.Legend>
-              <Fieldset.Description>{t('datasets.noTypeMeansAll')}</Fieldset.Description>
-              <div className="tag-row">
-                {kudosDocumentTypes.map((type) => (
-                  <Chip.Checkbox
-                    key={type}
-                    checked={!!f.types[type]}
-                    onChange={() => set((x) => ({ types: { ...x.types, [type]: !x.types[type] } }))}
-                  >
-                    {type}
-                  </Chip.Checkbox>
-                ))}
-              </div>
-            </Fieldset>
-            <Field className="year-field">
-              <Label htmlFor="felt-fra-ar">{t('datasets.fromYear')}</Label>
-              <Select
-                id="felt-fra-ar"
-                value={f.fromYear}
-                onChange={(e) => set({ fromYear: e.target.value })}
-              >
-                {years.map((y) => (
-                  <Select.Option key={y} value={y}>
-                    {y}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Field>
-          </div>
+          <KudosSlice
+            schema={kudosSchema}
+            onRetry={retryKudosSchema}
+            id="felt-kudos"
+            value={f.kudos}
+            problems={kudosProblems}
+            tried={f.tried}
+            onChange={(kudos, field) => {
+              set({ kudos });
+              setFailure('');
+              setKudosProblems((x) => withoutProblem(x, field));
+            }}
+          />
         ) : null}
         {formatOf(f.source) ? (
           <div className="stack" id="felt-parquet-sted">

@@ -1,4 +1,6 @@
+import type { ExcerptRegion } from '@genai/contracts';
 import type { InvocationContext, Strategy } from '@genai/kernel';
+import type { AgentRetrieval } from '@genai/strategy-agent-loop';
 import type { FlowRuntimeConfig } from './blocks.js';
 
 export interface FlowChunk {
@@ -13,6 +15,8 @@ export interface FlowChunk {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  /** Where its text is on its PDF's pages (ADR 0095). */
+  regions?: ExcerptRegion[];
   /** The id of the element of its web page the chunk starts in (issue 1351). */
   elementId?: string;
   version?: string;
@@ -70,6 +74,8 @@ export interface FlowRetrieval {
     fields: string[],
     signal: AbortSignal,
   ): Promise<Record<string, { value: string; count: number }[]>>;
+  /** Absent when the dataset's engine cannot read parts: then no excerpt gets a box (ADR 0095). */
+  readParts?: AgentRetrieval['readParts'];
   readDocument?(document: string, maxChunks: number, signal: AbortSignal): Promise<FlowChunk[]>;
 }
 

@@ -226,6 +226,30 @@ describe('rag-single-shot strategy', () => {
     expect(out.sources[1]).not.toHaveProperty('publishedAt');
   });
 
+  it('a cited excerpt carries the boxes of the parts its text was made from', async () => {
+    const box: [number, number, number, number] = [0.1, 0.2, 0.9, 0.3];
+    const text = 'Innhold 1.';
+    const r = retrieval({
+      retrieve: async () => ({
+        chunks: [{ ...chunk(1), page: 4, fileUrl: 'https://kudos.dfo.no/f1.pdf' }, chunk(2)],
+        attribution: {},
+      }),
+      rerank: async (_q, chunks) => chunks,
+      readParts: async () => ({
+        parts: [{ seq: 0, text, start: 0, regions: [{ unit: 4, box, start: 0, end: 10 }] }],
+        units: [{ unit: 4, label: null, kind: 'page' }],
+        cut: false,
+      }),
+    });
+    const out = await run(
+      { strategy: { topK: 2 }, model: { primary: 'primary', tenant: '991825827' } },
+      r.impl,
+    );
+
+    expect(out.sources[0]?.regions).toEqual([{ page: 4, box, start: 0, end: 10 }]);
+    expect(out.sources[1]).not.toHaveProperty('regions');
+  });
+
   it('generates by default when a model is configured', async () => {
     const out = await run({ strategy: {}, model: { primary: 'primary', tenant: '991825827' } });
 

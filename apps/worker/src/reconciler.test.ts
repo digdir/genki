@@ -1,12 +1,9 @@
+import { listingFailedMessage } from '@genai/ingest';
 import type { RunJobs } from '@genai/jobs';
 import type { IngestionExecution } from '@genai/providers-postgres';
 import { describe, expect, it } from 'vitest';
 import { finishRun, nothingSearchableMessage, type HeavyDeps } from './heavy-work.js';
-import {
-  listingFailedMessage,
-  reconcileKnowledgeRuns,
-  type ReconcilerRecords,
-} from './reconciler.js';
+import { reconcileKnowledgeRuns, type ReconcilerRecords } from './reconciler.js';
 
 const run: IngestionExecution = {
   id: 'r-1',

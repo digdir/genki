@@ -1,4 +1,4 @@
-import type { Part } from '@genai/contracts';
+import type { ExcerptRegion, Part } from '@genai/contracts';
 
 export const SOURCES_MIME = 'application/vnd.genai.sources+json';
 
@@ -12,6 +12,8 @@ export interface SourceRecord {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  /** Where its text is on its PDF's pages (ADR 0095). */
+  regions?: ExcerptRegion[];
   /** The id of the element of its web page the chunk starts in (issue 1351). */
   elementId?: string;
   document?: string;
