@@ -315,10 +315,7 @@ export class PostgresJobRuns {
     });
   }
 
-  /**
-   * Approves a run its change brake stopped (issue 249): admitted from `at`, it lists again as its
-   * pipeline's open run, or as the queued one while another is open; refused while one is queued.
-   */
+  /** Approves a run its change brake stopped: it lists again, admitted from `at` (ADR 0042). */
   async approve(input: {
     dataset: string;
     pipeline: string;
@@ -575,11 +572,7 @@ export class PostgresJobRunRecords {
     );
   }
 
-  /**
-   * Stops a running run at its change brake with its counts, and starts its pipeline's queued run
-   * (issue 249); an earlier run of the pipeline that waits is cancelled, since this one listed the
-   * source later. False, changing nothing, when the run was approved, cancelled or has ended.
-   */
+  /** Stops a running run at its change brake; false when it was approved, cancelled or has ended. */
   async brake(
     run: IngestionExecution,
     counts: Record<string, number>,
@@ -600,10 +593,7 @@ export class PostgresJobRunRecords {
     return stopped;
   }
 
-  /**
-   * Ends a running run and, in the same transaction, starts its pipeline's queued run. Nothing when
-   * the run was approved after `run` was read: it lists again.
-   */
+  /** Ends a running run and starts its pipeline's queued run; nothing when it was approved since it was read. */
   async end(
     run: IngestionExecution,
     outcome: RunOutcome,

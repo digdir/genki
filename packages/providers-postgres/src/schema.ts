@@ -1343,8 +1343,7 @@ const migrations: string[] = [
                            where r.run = p_id and r.applied_at is null)
         returning *;
      end $$`,
-  // As above, and only while the run's approval is as the caller read it, so one approved since goes
-  // on (issue 249). Beside the five-argument one, which a worker from the release before calls.
+  // Ends a run only while its approval is as the caller read it; an old worker calls the one above.
   `create or replace function end_job_ingestion_execution(
        p_id text, p_status text, p_ended_at text, p_report jsonb, p_error text, p_approved_at text)
      returns setof ingestion_executions
@@ -1392,8 +1391,7 @@ const migrations: string[] = [
        update ingestion_executions set cancel_requested_at = p_at, cancelled_by = 'host-blocked'
         where id = p_id and runs_as_jobs and status = 'running' and cancel_requested_at is null;
      end $$`,
-  // A run its change brake stopped waits with its counts; an approved run is never stopped. It takes
-  // the place of the pipeline's earlier waiting run, which listed an older source (issue 249).
+  // A run its change brake stopped waits, in the place of an earlier waiting run of its pipeline (issue 249).
   `create or replace function brake_job_ingestion_execution(p_id text, p_report jsonb, p_at text, p_replaced text)
      returns setof ingestion_executions
      language plpgsql volatile security definer set search_path = public

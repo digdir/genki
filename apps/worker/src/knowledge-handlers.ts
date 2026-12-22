@@ -705,11 +705,7 @@ export const knowledgeWork = (
     };
   /** Ended runs read to tell a pipeline's first run from one whose earlier runs all failed. */
   const firstRunHistory = 100;
-  /**
-   * A run's change brake (ADR 0042, "Ingestion runs"): none once approved, nor for an engine
-   * switch's run, which a person starts and activates. A run is its pipeline's first until one has
-   * succeeded since the pipeline's last removal.
-   */
+  /** A run's change brake; none once approved, nor for a switch's run, which a person starts and activates. */
   const brakeOf = async (run: IngestionExecution): Promise<ChangeBrake | undefined> => {
     if (run.approvedAt || run.engineSwitch) return undefined;
     const ended = await deps.runs.ended(run, firstRunHistory);
@@ -1768,8 +1764,8 @@ export interface ReplacementDeps {
 /**
  * Sends the replacement run of a run that ended with text-layer files or short Docling files
  * (ADR 0042, "Conversion"; issue 749), when the worker has a Docling server: one at a time per
- * pipeline, with the sender's admission. A cancelled run, a copy, a push run, a removal run and a
- * replacement run itself send none.
+ * pipeline, with the sender's admission. A cancelled run, a copy, a push run and a replacement run
+ * itself send none.
  */
 export const replacementRuns =
   (deps: ReplacementDeps) =>
@@ -1777,6 +1773,7 @@ export const replacementRuns =
     if (
       ended.replaces ||
       ended.push ||
+      // A removal run has nothing left to convert.
       ended.removes ||
       ended.status === 'cancelled' ||
       ended.pipeline === copyOwner

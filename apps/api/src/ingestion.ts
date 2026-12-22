@@ -871,11 +871,7 @@ export class IngestionService {
     return undefined;
   }
 
-  /**
-   * Deletes a pipeline and, on the knowledge database, its documents (ADR 0042): a pipeline that has
-   * had runs gets a removal run, which stops at the change brake like any run. Refused as a run
-   * start is, since that run writes.
-   */
+  /** Deletes a pipeline and, on the knowledge database, starts the run that removes its documents (ADR 0042). */
   async removeWithDocuments(input: {
     scope: string;
     dataset: string;
@@ -910,9 +906,7 @@ export class IngestionService {
     );
     if (refused) return refused;
     const now = this.#now();
-    // Started before the deletion is saved: a deletion without its run would leave the documents
-    // with no pipeline, while a run without its deletion is cancelled below. It names the deleted
-    // version, which a worker from before removal runs finds no source in, so it lists nothing back.
+    // Started first; it names the deleted version, where an old worker finds no source to list.
     const started = await jobs.runs.start({
       id: this.options.newId?.() ?? crypto.randomUUID(),
       dataset: input.dataset,
@@ -1317,10 +1311,7 @@ export class IngestionService {
       : { ok: false, errors: [{ path: 'execution', message: admitted.message }] };
   }
 
-  /**
-   * Approves a run its change brake stopped (ADR 0042): refused as a run start is, and unless the
-   * pipeline is as the run needs it, since a deleted pipeline's documents must not come back.
-   */
+  /** Approves a run its change brake stopped, unless its pipeline has been deleted since (ADR 0042). */
   async approve(input: {
     scope: string;
     dataset: string;

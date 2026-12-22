@@ -646,8 +646,7 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
   let takenOver = 0;
   const tooMany = (counts: RunCounts) =>
     over(brake?.first ? takenOver : counts.new + counts.changed + counts.deleted);
-  // Changes wait for the whole count, and are let go once past the limit; on a first run that
-  // takes over records its new documents wait too.
+  // Changes wait here for the whole count, at most the brake's limit of them, and are let go past it.
   let held: RunPlan[] = [];
   let page: ListedDocument[] = [];
   const flush = async () => {
@@ -684,10 +683,7 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
   return plan.counts;
 };
 
-/**
- * The removal run of a deleted pipeline (ADR 0042, "Ingestion runs"): lists nothing, deletes the
- * documents only this pipeline owns through the change brake, and gives up those another owns too.
- */
+/** A deleted pipeline's removal run: deletes what only it owns, through the change brake (ADR 0042). */
 export const removeOwned = async (
   options: Omit<IngestListingOptions, 'listing'>,
 ): Promise<RunCounts> => {
