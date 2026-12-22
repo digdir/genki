@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createHash } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { createApiClient } from '../../api';
@@ -97,6 +96,8 @@ describe('«Vis deler» in the portal', () => {
 
   it('pdf.js gets the PDF the portal fetched with its login', async () => {
     const pdf = new TextEncoder().encode('%PDF-1.7');
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', pdf));
+    const sha256 = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
     const base = mockFetch(undefined, undefined, undefined, undefined, {
       features: {
         datasets: {
@@ -118,7 +119,7 @@ describe('«Vis deler» in the portal', () => {
       files: [
         {
           number: 1,
-          sha256: createHash('sha256').update(pdf).digest('hex'),
+          sha256,
           source: 'index',
           units: 1,
           unitKind: 'page',
