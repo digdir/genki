@@ -28,7 +28,12 @@ const Panel = ({ optionsHref }: { optionsHref?: (id: BlockId) => string }) => {
   return <BlocksPanel state={blocks.state} onChange={blocks.change} optionsHref={optionsHref} />;
 };
 
-const settings = (id: BlockId, definition: Record<string, unknown>, onLayout = vi.fn()) =>
+const settings = (
+  id: BlockId,
+  definition: Record<string, unknown>,
+  onLayout = vi.fn(),
+  readOnly = false,
+) =>
   render(
     <BlockSettings
       id={id}
@@ -37,6 +42,7 @@ const settings = (id: BlockId, definition: Record<string, unknown>, onLayout = v
       onLayout={onLayout}
       onConversationFiles={() => {}}
       onKeptDocuments={() => {}}
+      readOnly={readOnly}
     />,
   );
 
@@ -72,6 +78,18 @@ describe('the options of the design elements, under Avansert', () => {
     fireEvent.click(screen.getByRole('switch', { name: /Tilbakemelding/ }));
     const written = onLayout.mock.calls.at(-1)?.[0] as AssistantLayout;
     expect(placed(written).find((p) => p.block === 'chat')?.settings).toEqual({ feedback: true });
+  });
+
+  it('the options in Avansert cannot be changed when the service is read-only', () => {
+    settings('chat', draft(defaultLayout), vi.fn(), true);
+    const switches = screen.getAllByRole<HTMLInputElement>('switch');
+    expect(switches.length).toBeGreaterThan(3);
+    expect(switches.filter((s) => !s.disabled)).toEqual([]);
+    cleanup();
+    settings('approach', draft(defaultLayout), vi.fn(), true);
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /Detaljnivå/ }).disabled).toBe(
+      true,
+    );
   });
 
   it('Avansert says a block is off when the layout does not have it', () => {
