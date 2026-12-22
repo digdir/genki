@@ -35,7 +35,7 @@ export const datasetSearch = {
   noHits: 'No hits for this search.',
   noHitsFiltered: 'The search was not repeated without the filters.',
   score: 'Score {score}',
-  part: 'Part {position}',
+  piece: 'Search chunk {n}',
   page: 'Page {page}',
   pages: 'Pages {page}–{pageEnd}',
   untitled: 'Untitled',

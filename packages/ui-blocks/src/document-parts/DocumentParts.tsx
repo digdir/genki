@@ -17,7 +17,12 @@ import { useT } from './i18n.js';
 import { chunkTotal, framesOf, joined, shareChunk, type Frame } from './parts.js';
 import { Legend, PartDetails, WholeDocument, type DocumentFacts } from './PartsDetails.js';
 import { PartsPage } from './PartsPage.js';
-import type { DocumentPartsChunkItem, DocumentPartsData, PartsPlace } from './types.js';
+import type {
+  DocumentPartsChunkItem,
+  DocumentPartsData,
+  DocumentPartsUnitItem,
+  PartsPlace,
+} from './types.js';
 import { usePdf, type BlankReason } from './usePdf.js';
 
 export interface DocumentPartsProps {
@@ -45,7 +50,18 @@ const blankTexts = {
   undrawable: 'documentParts.pdfUndrawable',
 } as const satisfies Record<BlankReason, string>;
 
-type Chosen = Frame & { unit: number; chunks: DocumentPartsChunkItem[] };
+type Chosen = Frame & {
+  unit: number;
+  chunks: DocumentPartsChunkItem[];
+  /** Its page has more chunks than were read. */
+  chunksCut: boolean;
+};
+const chosenOn = (unit: DocumentPartsUnitItem, frame: Frame): Chosen => ({
+  ...frame,
+  unit: unit.unit,
+  chunks: unit.chunks,
+  chunksCut: unit.chunksCut === true,
+});
 type Read =
   | { status: 'loading' }
   | { status: 'ready'; data: DocumentPartsData }
@@ -154,7 +170,7 @@ export const DocumentParts = ({
   };
 
   const choose = (frame: Frame) => {
-    setChosen({ ...frame, unit: place.unit, chunks: unit?.chunks ?? [] });
+    if (unit) setChosen(chosenOn(unit, frame));
     setTab('part');
   };
 
@@ -180,8 +196,11 @@ export const DocumentParts = ({
       );
     const body = frames.filter(({ parts }) => parts[0]?.layer === 'body');
     const first = body.find(({ name }) => name === 'table') ?? body[0];
-    if (stays) return;
-    setChosen(first ? { ...first, unit: unit.unit, chunks: unit.chunks } : undefined);
+    // More of the page may have been read since: a list grows, and its chunks with it.
+    const now = chosen?.unit === unit.unit && frames.find(({ id }) => id === chosen.id);
+    if (stays && !now) return;
+    const next = stays && now ? now : first;
+    setChosen(next && chosenOn(unit, next));
   }, [unit, wanted, adding]);
 
   const goTo = (next: number) => {
@@ -446,7 +465,6 @@ export const DocumentParts = ({
                 key={chosen.id}
                 data={{ ...known, file: place.file }}
                 selected={chosen}
-                chunksCut={unit?.chunksCut}
                 onGoTo={(to, key) => {
                   setTyped(undefined);
                   setWanted(key);

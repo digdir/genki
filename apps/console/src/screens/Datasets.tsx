@@ -18,6 +18,7 @@ import { navigate, splitRoute, useAsync, useHashRoute, type AsyncState } from '.
 import { EmptyState, ErrorState, Loading } from '../states';
 import type { ConfigEntry, ConversionState } from '../types';
 import { Flash, formatWhen, PageHeader, TableRegion, useFlash, VisuallyHidden } from '../ui';
+import { DatasetDocuments } from './config/DatasetDocuments';
 import { DatasetSearch, useSearchDrafts, type SearchDrafts } from './config/DatasetSearch';
 import { EngineSwitchSection } from './config/EngineSwitch';
 import { Pipelines } from './config/Pipelines';
@@ -38,6 +39,7 @@ import {
 const tabs = [
   { id: 'overview', label: 'datasets.tabOverview' },
   { id: 'search', label: 'datasets.tabSearch' },
+  { id: 'documents', label: 'datasets.tabDocuments' },
   { id: 'ingestions', label: 'datasets.tabIngestions' },
   { id: 'settings', label: 'datasets.tabSettings' },
   { id: 'engine', label: 'datasets.tabEngine' },
@@ -47,7 +49,7 @@ const tabs = [
 type Tab = (typeof tabs)[number]['id'];
 
 /** What a tenant sees of a platform dataset shared with it, as the catalogue's read-only view did. */
-const readOnlyTabs: readonly Tab[] = ['overview', 'search', 'settings'];
+const readOnlyTabs: readonly Tab[] = ['overview', 'search', 'documents', 'settings'];
 
 const template = { name: '', endpoint: '', residency: 'norway', options: {} };
 
@@ -560,6 +562,8 @@ const Detail = ({
               />
             ) : x.id === 'search' ? (
               <DatasetSearch api={api} base={datasetBase} entry={entry} drafts={drafts} />
+            ) : x.id === 'documents' ? (
+              <DatasetDocuments api={api} base={datasetBase} />
             ) : x.id === 'ingestions' ? (
               <Pipelines api={api} base={`${datasetBase}/pipelines`} onPaused={onSaved} />
             ) : x.id === 'settings' ? (

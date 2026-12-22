@@ -732,6 +732,15 @@ export const mockFetch = (
         data: configs.get(path) ?? [],
         backend: { name: 'elasticsearch', available: false, reason: 'no write key configured' },
       });
+    if (method === 'GET' && /\/datasets\/[^/]+\/documents(\/|$)/.test(path))
+      return json(
+        {
+          type: 'urn:genai:problem:dataset-documents-unsupported',
+          title: 'No documents',
+          status: 422,
+        },
+        422,
+      );
     const statusOf = (
       e: Record<string, unknown>,
       owner: { tenant: string; name: string | null },

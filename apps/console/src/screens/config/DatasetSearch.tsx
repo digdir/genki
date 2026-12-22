@@ -15,6 +15,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { useT, type T } from '../../i18n';
 import type { ConfigEntry, DatasetSearchAnswer, DatasetSearchHit, Problem } from '../../types';
+import { DocumentPartsButton } from './DocumentPartsButton';
 
 const kinds = ['select', 'multiselect', 'text', 'range', 'boolean'] as const;
 type Kind = (typeof kinds)[number];
@@ -164,7 +165,12 @@ const failureOf = (error: unknown, t: T): Outcome & { kind: 'failed' } => {
   }
 };
 
-const Hit = ({ hit, rank }: { hit: DatasetSearchHit; rank: number }) => {
+interface HitsProps {
+  api: ApiClient;
+  base: string;
+}
+
+const Hit = ({ api, base, hit, rank }: HitsProps & { hit: DatasetSearchHit; rank: number }) => {
   const t = useT();
   const f = useFormat();
   const pages =
@@ -175,7 +181,7 @@ const Hit = ({ hit, rank }: { hit: DatasetSearchHit; rank: number }) => {
         : t('datasetSearch.page', { page: hit.page });
   const facts = [
     t('datasetSearch.score', { score: f.decimal(hit.score, 3) }),
-    hit.position === undefined ? undefined : t('datasetSearch.part', { position: hit.position }),
+    hit.position === undefined ? undefined : t('datasetSearch.piece', { n: hit.position + 1 }),
     pages,
     hit.document && hit.title ? hit.document : undefined,
   ].filter(Boolean);
@@ -192,11 +198,24 @@ const Hit = ({ hit, rank }: { hit: DatasetSearchHit; rank: number }) => {
           <pre className="sm">{JSON.stringify(hit.fields, null, 2)}</pre>
         </details>
       ) : null}
+      {hit.document ? (
+        <div>
+          <DocumentPartsButton
+            api={api}
+            base={base}
+            doc={{
+              id: hit.document,
+              ...(hit.title ? { title: hit.title } : {}),
+              ...(hit.url ? { url: hit.url } : {}),
+            }}
+          />
+        </div>
+      ) : null}
     </li>
   );
 };
 
-const Answer = ({ answer }: { answer: DatasetSearchAnswer }) => {
+const Answer = ({ api, base, answer }: HitsProps & { answer: DatasetSearchAnswer }) => {
   const t = useT();
   const applied = Object.entries(answer.filters);
   return (
@@ -231,7 +250,7 @@ const Answer = ({ answer }: { answer: DatasetSearchAnswer }) => {
       ) : (
         <ol className="plain stack" aria-label={t('datasetSearch.hits')}>
           {answer.hits.map((hit, i) => (
-            <Hit key={`${hit.id}-${i}`} hit={hit} rank={i + 1} />
+            <Hit key={`${hit.id}-${i}`} api={api} base={base} hit={hit} rank={i + 1} />
           ))}
         </ol>
       )}
@@ -421,7 +440,7 @@ export const DatasetSearch = ({
           ) : null}
         </Alert>
       ) : null}
-      {outcome?.kind === 'answer' ? <Answer answer={outcome.answer} /> : null}
+      {outcome?.kind === 'answer' ? <Answer api={api} base={base} answer={outcome.answer} /> : null}
     </section>
   );
 };

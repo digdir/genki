@@ -296,6 +296,7 @@ describe('one dataset in the console', () => {
     expect((await screen.findAllByRole('tab')).map((tab) => tab.textContent)).toEqual([
       'Oversikt',
       'Søk',
+      'Dokumenter',
       'Innlesinger',
       'Innstillinger',
       'Motorbytte',
@@ -435,7 +436,7 @@ describe('one dataset in the console', () => {
     expect(screen.queryByRole('link', { name: '6 dokumenter feilet' })).toBeNull();
   });
 
-  it('shows only overview, search and read-only settings on a platform dataset shared with a tenant', async () => {
+  it('shows only overview, search, documents and read-only settings on a platform dataset shared with a tenant', async () => {
     at(`/datasets?tenant=${org}&id=${encoded}&tab=settings`);
     const { api, calls } = platform(tenantRoutes());
     render(<Datasets api={api} />);
@@ -444,6 +445,7 @@ describe('one dataset in the console', () => {
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Oversikt',
       'Søk',
+      'Dokumenter',
       'Innstillinger',
     ]);
     expect(
