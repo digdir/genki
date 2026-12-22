@@ -62,6 +62,7 @@ import type { DatasetReader } from './dataset-readers.js';
 import { sendDatasetDrop } from './dataset-delete.js';
 import { licenceLabel } from './dataset-licences.js';
 import { datasetStatus } from './dataset-status.js';
+import { reportWithoutFolders } from './document-parts.js';
 import {
   endpointNotAllowedType,
   endpointRefusal,
@@ -1624,6 +1625,9 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
         ...run,
         ...(run.error && locale ? { error: translateRunError(run.error, locale) } : {}),
         ...(names.has(run.startedBy) ? { startedByName: names.get(run.startedBy) } : {}),
+        ...(run.report
+          ? { report: reportWithoutFolders(run.report, pipeline?.spec.source.kind) }
+          : {}),
       }));
       return c.json({
         data: seesUsage(guard.principal, guard.scope)

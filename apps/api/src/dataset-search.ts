@@ -21,12 +21,13 @@ import { z } from 'zod';
 import { enterTenant, refusedAnyRight, type Access } from './access.js';
 import { readBlockPolicy } from './building-blocks.js';
 import type { CatalogRegistry } from './catalog-registry.js';
-import { documentReadGate, type DocumentReads } from './content-reason.js';
+import { actsAsOperator, documentReadGate, type DocumentReads } from './content-reason.js';
 import { latestOf, writerCounts } from './dataset-status.js';
 import {
   pdfSource,
   readDocumentParts,
   readsDocuments,
+  folderFileRow,
   withoutPath,
   type DocumentPartsAnswer,
 } from './document-parts.js';
@@ -132,7 +133,7 @@ const hitView = (hit: Hit): DatasetSearchHit => {
     ...(pageEnd === undefined ? {} : { pageEnd }),
     score: hit.score,
     text: hit.text,
-    fields: withoutPath(hit.fields),
+    fields: withoutPath({ id: hit.document ?? '', fields: hit.fields }),
   };
 };
 
@@ -590,17 +591,18 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
         folder: p.spec.source.kind === 'folder',
       })),
     );
-    const seen = new Map<string, string>();
+    const seen = new Map<string, NotIndexed>();
     for (const { report, folder } of runs) {
       if (!report) continue;
-      // A run names a folder file it skipped by its path, which is never sent (ADR 0055).
-      const named = (key: string) =>
-        folder && !key.startsWith('folder:') ? key.slice(key.lastIndexOf('/') + 1) : key;
-      for (const skipped of report.skippedDocuments ?? [])
-        if (!seen.has(named(skipped.document))) seen.set(named(skipped.document), skipped.reason);
-      for (const key of report.failed) if (!seen.has(named(key))) seen.set(named(key), 'failed');
+      const add = (key: string, reason: string) => {
+        // A run names a folder file it skipped by its path, which is never sent (ADR 0055).
+        const row = folder ? folderFileRow(key) : { id: key };
+        if (!seen.has(row.id)) seen.set(row.id, { ...row, reason });
+      };
+      for (const skipped of report.skippedDocuments ?? []) add(skipped.document, skipped.reason);
+      for (const key of report.failed) add(key, 'failed');
     }
-    return [...seen].map(([id, reason]): NotIndexed => ({ id, reason }));
+    return [...seen.values()];
   };
 
   const indexedAmong = async (port: KnowledgePort, ids: string[]) => {
@@ -647,7 +649,7 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
       id: d.id,
       ...(d.title === undefined ? {} : { title: d.title }),
       ...(d.url === undefined ? {} : { url: d.url }),
-      fields: withoutPath(d.fields),
+      fields: withoutPath(d),
       ...(original ? { original } : {}),
       status: 'indexed',
       ...(chunkCount === undefined ? {} : { chunkCount }),
@@ -913,6 +915,12 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
   const unsupported = (c: Context) =>
     typed(c, datasetDocumentsUnsupportedType, 422, t('problems.datasetDocumentsUnsupported'));
 
+  /** An operator reads an organisation's document only through the one that owns the dataset. */
+  const ownersOnly = (c: Context, { principal, tenant, item }: Opened) =>
+    actsAsOperator(principal, tenant) && item.scope !== tenant && item.scope !== platformScope
+      ? problem(c, 404, t('problems.diagnosticsDatasetNotFound'))
+      : undefined;
+
   /** The document a read names, once the read is allowed and an operator's is in the log. */
   const documentOf = async (c: Context, { principal, tenant, item, port }: Opened) => {
     const id = c.req.param('doc') ?? '';
@@ -953,6 +961,8 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     const parsed = documentPartsQuery.safeParse(c.req.query());
     const opened = await enterBy(c);
     if ('response' in opened) return opened.response;
+    const refused = ownersOnly(c, opened);
+    if (refused) return refused;
     const { tenant, item, port } = opened;
     if (!parsed.success)
       return invalid(
@@ -975,7 +985,6 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
         ...(found.title === undefined ? {} : { title: found.title }),
         ...read,
         files: read.files.map((file) => {
-          if (file.unitKind !== 'page') return file;
           const source = pdfOf(opened, found, file, read.files.length === 1, upload);
           return 'refused' in source
             ? { ...file, pdf: { available: false, reason: source.refused } }
@@ -994,6 +1003,8 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
     const parsed = documentPartsQuery.pick({ file: true }).safeParse(c.req.query());
     const opened = await enterBy(c);
     if ('response' in opened) return opened.response;
+    const refused = ownersOnly(c, opened);
+    if (refused) return refused;
     const { tenant, item, port } = opened;
     if (!parsed.success)
       return invalid(c, [{ path: 'file', message: parsed.error.issues[0]?.message ?? '' }]);
@@ -1027,7 +1038,7 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
       const headers = {
         'content-type': 'application/pdf',
         'x-content-type-options': 'nosniff',
-        'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+        'content-security-policy': "sandbox; default-src 'none'",
         'referrer-policy': 'no-referrer',
         'cache-control': 'private, no-store',
       };

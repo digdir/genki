@@ -4,10 +4,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   KnowledgeRouter,
   maxDocumentParts,
+  maxDocumentPartsCharacters,
   tombstoneHash,
   type DatasetConfig,
   type IndexDocument,
   partReads,
+  type ConversionPart,
   type ConversionUnit,
   type IndexWriter,
   type KnowledgeConnection,
@@ -1896,6 +1898,128 @@ describe("reading a document's parts on the knowledge server", () => {
     ]);
     expect(answer.unit?.parts.map((p) => p.text)).toEqual(['Vedlegget lister kaiene.']);
     expect(answer.unit?.chunks.map((c) => c.id)).toEqual(['havn-vedlegg-1']);
+  });
+
+  it('returns every stored part on some page, whatever row it is stored in', async () => {
+    const at = (seq: number, unit?: number): ConversionPart => ({
+      seq,
+      kind: 'text',
+      layer: 'body',
+      level: null,
+      headingPath: [],
+      text: `Avsnitt ${seq}`,
+      start: seq * 20,
+      end: seq * 20 + 10,
+      regions: unit ? [{ unit, start: seq * 20, end: seq * 20 + 10 }] : [],
+      native: `#/texts/${seq}`,
+    });
+    const row = (unit: number, unitTo: number, parts: ConversionPart[]): ConversionUnit => ({
+      unit,
+      kind: 'page',
+      label: null,
+      width: 595,
+      height: 842,
+      textStart: parts[0]?.start ?? null,
+      textEnd: parts.at(-1)?.end ?? null,
+      unitTo,
+      seqFrom: parts[0]?.seq ?? 0,
+      seqTo: parts.at(-1)?.seq ?? -1,
+      parts,
+    });
+    await storeUnits(
+      [row(1, 1, [at(0, 1)]), row(2, 2, []), row(3, 3, [at(1, 3), at(2, 2), at(3), at(4, 3)])],
+      'kai-rekkefolge',
+    );
+    await writer().store(kai, generation, pagesDoc('rekkefolge', 'kai-rekkefolge'));
+
+    const pages = await Promise.all([1, 2, 3].map((unit) => read('rekkefolge', unit)));
+
+    expect(pages.map(seqs)).toEqual([[0], [2], [1, 3, 4]]);
+  });
+
+  it('takes the newest format of stored parts, also when an older one was stored after it', async () => {
+    const [report, attachment] = partsFiles;
+    const stored = async (units: ConversionUnit[], version: number) => {
+      const id = await storeUnits(units, 'kai-formater', `v${version}`);
+      await owner.query('update src_conversions set derivation_version = $2 where id = $1', [
+        id,
+        version,
+      ]);
+    };
+    await stored(report, 3);
+    await stored(attachment, 2);
+    await writer().store(kai, generation, pagesDoc('formater', 'kai-formater'));
+
+    const [file] = (await read('formater')).files;
+
+    expect(file).toMatchObject({ source: 'newest', conversion: { derivationVersion: 3 } });
+  });
+
+  it('ties no chunk to a section by its page number', async () => {
+    const section = (unit: number): ConversionUnit => ({
+      ...(partsFiles[1][0] as ConversionUnit),
+      unit,
+      unitTo: unit,
+      kind: 'section',
+    });
+    await storeUnits([section(1), section(2)], 'kai-seksjoner');
+    await writer().store(kai, generation, pagesDoc('seksjoner', 'kai-seksjoner'));
+
+    expect((await read('seksjoner', 1)).unit).toMatchObject({ kind: 'section', chunks: [] });
+  });
+
+  it('reads a file stored as one page of text from its chunks, unless it is a PDF', async () => {
+    for (const [name, sha256] of [
+      ['brev.docx', 'kai-word'],
+      ['brev.pdf', 'kai-enside'],
+    ] as const) {
+      await owner.query(
+        `insert into src_conversions (sha256, converter, version, settings_hash, derivation, derivation_version, pages)
+         values ($1, 'text-layer', '1', 'fixture', 'text-layer', 1, array['Hele brevet.'])`,
+        [sha256],
+      );
+      await writer().store(kai, generation, pagesDoc(name, sha256));
+      await owner.query(
+        `insert into src_documents (dataset, id, owners, record, metadata_hash, change) values ($1, $2, '{p}', '{}', '', 1) on conflict do nothing`,
+        [kai.id, name],
+      );
+      await owner.query(
+        `insert into src_files (dataset, document, file, sha256, change) values ($1, $2, $2, $3, 1)`,
+        [kai.id, name, sha256],
+      );
+    }
+
+    expect((await read('brev.docx')).files[0]?.source).toBe('chunks');
+    expect((await read('brev.pdf')).files[0]?.source).toBe('pages');
+  });
+
+  it("reads only the active generation's chunks", async () => {
+    const earlier = 'g-20261221-kai';
+    await writer().prepare(kai, earlier);
+    await writer().store(kai, earlier, {
+      ...pagesDoc('sider', 'kai-sider'),
+      chunks: [{ id: 'gammel', position: 0, text: 'Fra før.', fileSha256: 'kai-gammel' }],
+    });
+
+    const { files } = await read('sider');
+
+    expect(files.map((f) => [f.sha256, f.chunks])).toEqual([['kai-sider', 2]]);
+  });
+
+  it('cuts a page with too many chunks and says so', async () => {
+    const chunks = Array.from({ length: 3 }, (_, position) => ({
+      ...(pagesDoc('mange', 'kai-tekst').chunks[0] as IndexDocument['chunks'][number]),
+      id: `mange-${position}`,
+      position,
+      text: 'x'.repeat(maxDocumentPartsCharacters / 2),
+    }));
+    await writer().store(kai, generation, { ...pagesDoc('mange', 'kai-tekst'), chunks });
+
+    const { unit } = await read('mange');
+
+    expect(unit?.chunks.map((c) => c.id)).toEqual(['mange-0', 'mange-1']);
+    expect(unit?.chunksCut).toBe(true);
+    expect((await read('sider')).unit).not.toHaveProperty('chunksCut');
   });
 
   it('gives a PDF read only as plain text as one part a page', async () => {

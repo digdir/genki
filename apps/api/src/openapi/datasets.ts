@@ -2550,7 +2550,7 @@ const DatasetDocumentParts = z
         pdf: z
           .object({ available: z.boolean(), reason: z.enum(pdfRefusals).optional() })
           .optional()
-          .describe('For a file read page by page: whether .../file gives its PDF, or why not'),
+          .describe('Whether .../file gives its PDF, or why not'),
       }),
     ),
     unit: z
@@ -2560,6 +2560,7 @@ const DatasetDocumentParts = z
         label: z.string().nullable().describe('The number printed on the page'),
         width: z.number().nullable().describe('In points; a region’s box is within it'),
         height: z.number().nullable(),
+        chunksCut: z.boolean().optional().describe('The page has more chunks than one read gives'),
         next: z.number().int().optional().describe('More parts: ask again with from set to this'),
         parts: z.array(
           z.object({
@@ -2789,7 +2790,7 @@ const documentRoutes: RouteConfig[] = [
     path: '/tenants/{tenant}/datasets/{id}/documents/{doc}/parts',
     summary:
       'One page or section of the parts genki split a document into, and the chunks they were cut into (a person with manage-datasets or manage-services)',
-    description: `The same datasets as the list. The parts and the reader's name come from what the active index stored; source says how: index, the parts the chunks were cut from; newest, the newest stored parts of the same file, where the index was cut page by page; pages, the file's plain text, one part a page; chunks, parts made from the chunks themselves, ${chunksPerSection} chunks to a section. One read gives at most ${maxDocumentParts} parts or ${maxDocumentPartsCharacters} characters of them, and next says where to go on. No model is called. A folder file's path is never in the answer.`,
+    description: `The same datasets as the list. The parts and the reader's name come from what the active index stored; source says how: index, the parts the chunks were cut from; newest, the newest stored parts of the same file, where the index was cut page by page; pages, the file's plain text, one part a page; chunks, parts made from the chunks themselves, ${chunksPerSection} chunks to a section. One read gives at most ${maxDocumentParts} parts or ${maxDocumentPartsCharacters} characters of them, and next says where to go on; a single longer part is given whole. Chunks have the same limits, and chunksCut says when some are left out. No model is called. A folder file's path is never in the answer.`,
     request: {
       params: z.object({ tenant, id: param('digdir/kudos'), doc: param('dok-2') }),
       query: z.object({

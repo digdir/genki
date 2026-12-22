@@ -74,6 +74,8 @@ export interface DocumentPartsRead {
     height: number | null;
     parts: ConversionPart[];
     chunks: DocumentPartsChunk[];
+    /** The page's chunks were more than one read gives, and the last are left out. */
+    chunksCut?: boolean;
     /** Where the next read of the same page goes on, when this one was cut. */
     next?: number;
   };

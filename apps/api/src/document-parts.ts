@@ -4,7 +4,7 @@ import {
   remoteFileMaxBytes,
   type RemoteFileOptions,
 } from '@genai/adapter-rest';
-import { markdownParts } from '@genai/ingest';
+import { documentId, markdownParts, type SkippedDocument } from '@genai/ingest';
 import type { BlobInfo } from '@genai/port-blob';
 import {
   capabilitiesOf,
@@ -27,26 +27,45 @@ export const chunksPerSection = 20;
 const nameIn = (path: unknown) =>
   typeof path === 'string' ? (path.split(/[\\/]/).pop() ?? path) : path;
 
-/** Fields without where a file lies: a folder file's `path`, and the folders in a chunk's `file` (ADR 0055). */
-export const withoutPath = (fields: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(
-    Object.entries(fields).flatMap(([key, value]): [string, unknown][] => {
-      if (key === 'path') return [];
-      if (key === 'file') return [[key, nameIn(value)]];
-      if (key === 'files' && Array.isArray(value))
-        return [
-          [
-            key,
-            value.map((file: unknown) =>
-              typeof file === 'object' && file !== null && !Array.isArray(file)
-                ? withoutPath(file as Record<string, unknown>)
-                : file,
-            ),
-          ],
-        ];
-      return [[key, value]];
-    }),
-  );
+const isFolderFile = (id: string, fields: Record<string, unknown>) =>
+  fields.type === 'folder' || id.startsWith('folder:');
+
+/** A folder file's fields without its `path` and the folders in `file`; any other document's as they are. */
+export const withoutPath = (
+  document: { id: string; fields: Record<string, unknown> },
+  fields: Record<string, unknown> = document.fields,
+): Record<string, unknown> => {
+  if (!isFolderFile(document.id, document.fields)) return fields;
+  const { path: _path, ...rest } = fields;
+  return 'file' in rest ? { ...rest, file: nameIn(rest.file) } : rest;
+};
+
+const namesPath = (key: string) => !key.startsWith('folder:') && key.includes('/');
+
+/** What a folder run says of a file it did not store, which it names by path: only the file's name. */
+export const withoutFolders = <T extends SkippedDocument>(skipped: T[], folder: boolean): T[] =>
+  folder ? skipped.map((s) => ({ ...s, document: String(nameIn(s.document)) })) : skipped;
+
+/** A folder run's file by an id that tells no path but keeps two files of one name apart. */
+export const folderFileRow = (key: string): { id: string; title?: string } =>
+  key.startsWith('folder:') ? { id: key } : { id: documentId(key), title: String(nameIn(key)) };
+
+/** A run's report with no folder paths; a run whose pipeline is gone may have been a folder's. */
+export const reportWithoutFolders = <
+  R extends { failed: string[]; skippedDocuments?: SkippedDocument[] },
+>(
+  report: R,
+  source: string | undefined,
+): R => {
+  if (source !== undefined && source !== 'folder') return report;
+  return {
+    ...report,
+    failed: report.failed.map((key) => (namesPath(key) ? String(nameIn(key)) : key)),
+    ...(report.skippedDocuments
+      ? { skippedDocuments: withoutFolders(report.skippedDocuments, true) }
+      : {}),
+  };
+};
 
 /** Why a document's PDF cannot be fetched through genki. */
 export const pdfRefusals = ['owner-only', 'not-kept', 'not-listed', 'too-large'] as const;
@@ -60,7 +79,7 @@ export type PdfSource =
 interface PdfPlace {
   document: DocumentSummary;
   file: Pick<DocumentPartsFile, 'sha256'>;
-  /** The document has only this file, so a record that names no sha256 can mean no other. */
+  /** The document has only this file, so its record's only PDF can be no other. */
   only: boolean;
   /** The document's upload, when the caller's organisation owns the dataset and keeps the file. */
   upload?: BlobInfo;
@@ -70,6 +89,31 @@ interface PdfPlace {
 }
 
 const isPdf = (type: string) => /^application\/pdf\s*(?:;|$)/i.test(type);
+
+interface ListedFile {
+  url: string;
+  sha256?: unknown;
+}
+
+const looksLikePdf = (url: string, mimetype: unknown) =>
+  typeof mimetype === 'string' ? isPdf(mimetype) : /\.pdf$/i.test(url.split(/[?#]/)[0] ?? '');
+
+/** The address of the file genki read: by its sha256, or the record's only PDF when none is named. */
+const recordOf = (document: DocumentSummary, sha256: string | null, only: boolean) => {
+  const files = (
+    Array.isArray(document.fields.files) ? (document.fields.files as unknown[]) : []
+  ).flatMap((file): ListedFile[] => {
+    const { url, mimetype, sha256: listed } = (file ?? {}) as Record<string, unknown>;
+    return typeof url === 'string' && looksLikePdf(url, mimetype) ? [{ url, sha256: listed }] : [];
+  });
+  const named = sha256 === null ? undefined : files.find((f) => f.sha256 === sha256);
+  if (named) return named.url;
+  if (document.url && looksLikePdf(document.url, undefined))
+    if (!files.some((f) => f.url === document.url)) files.push({ url: document.url });
+  const [first, ...more] = files;
+  const other = typeof first?.sha256 === 'string' && sha256 !== null;
+  return only && first && more.length === 0 && !other ? first.url : undefined;
+};
 
 /** Where a document file's PDF is read from: the organisation's own upload, or the address its record lists. */
 export const pdfSource = (place: PdfPlace): PdfSource => {
@@ -81,16 +125,8 @@ export const pdfSource = (place: PdfPlace): PdfSource => {
       ? { refused: 'too-large' }
       : { kind: 'upload', path: upload.path, name: String(nameIn(upload.path)) };
   }
-  const files = Array.isArray(document.fields.files) ? (document.fields.files as unknown[]) : [];
-  const record = files.find(
-    (f): f is { url?: unknown } =>
-      typeof f === 'object' &&
-      f !== null &&
-      file.sha256 !== null &&
-      (f as { sha256?: unknown }).sha256 === file.sha256,
-  );
-  const asked = typeof record?.url === 'string' ? record.url : undefined;
-  const listed = asked || only ? listedPdf(document, asked, remote.origins) : undefined;
+  const record = recordOf(document, file.sha256, only);
+  const listed = record && listedPdf(document, record, remote.origins);
   if (listed)
     return (listed.size ?? 0) > maxBytes
       ? { refused: 'too-large' }
@@ -157,9 +193,9 @@ const inChunk = (part: ConversionPart, chunk: DocumentPartsChunk): PartInChunk[]
   return end > start ? [{ ...place, start, end }] : [];
 };
 
-const chunkView = (chunk: DocumentPartsChunk): DocumentChunkView => ({
+const chunkView = (document: DocumentSummary, chunk: DocumentPartsChunk): DocumentChunkView => ({
   ...chunk,
-  metadata: withoutPath(chunk.metadata),
+  metadata: withoutPath(document, chunk.metadata),
   parts: chunk.parts.map(({ seq, kind, level, unit, text }) => ({
     key: String(seq),
     kind,
@@ -218,6 +254,7 @@ const fromChunks = (
         pageTo: numberOf(hit.fields.pageEnd) ?? numberOf(hit.fields.page),
         // A hit's fields are its document's and its chunk's in one: the document's are shown apart.
         metadata: withoutPath(
+          document,
           Object.fromEntries(
             Object.entries(hit.fields).filter(
               ([key, value]) =>
@@ -305,7 +342,7 @@ export const readDocumentParts = async (
       parts: parts.map((part) =>
         partView(part, tied ? chunks.flatMap((chunk) => inChunk(part, chunk)) : [], tied),
       ),
-      chunks: chunks.map(chunkView),
+      chunks: chunks.map((chunk) => chunkView(document, chunk)),
     },
   };
 };

@@ -1,5 +1,6 @@
 import {
   clauseFits,
+  acceptedPartsConverters,
   kindsOf,
   maxDocumentParts,
   maxDocumentPartsCharacters,
@@ -67,6 +68,11 @@ const conversionState = `create or replace function kn_conversion_state(
        end if;
        return v_state || jsonb_build_object('failed', v_failed);
      end $$`;
+
+/** Which stored parts of a file a parts chunking reads first, as an array `kn_document_parts` ranks by. */
+const partsOrder = `array[${acceptedPartsConverters
+  .map((a) => `''${a.converter}:${a.derivation.name}:${a.derivation.version}''`)
+  .join(', ')}]`;
 
 /** The functions the reader may execute; everything else on the knowledge server is the owner's. */
 export const readFunctions = [
@@ -522,11 +528,14 @@ const createFunctions = (filtered: FilteredSearch) => [
                  select s.id from src_conversions s
                   where f.conversion is null and s.sha256 = f.sha256 and s.failure is null
                     and exists (select 1 from src_conversion_units u where u.conversion = s.id)
-                  order by s.id desc limit 1) p on true
+                  order by array_position(${partsOrder}, s.converter || '':'' || s.derivation || '':'' || s.derivation_version) nulls last, s.id desc limit 1) p on true
                left join lateral (
                  select s.sha256, s.pages, s.converter, s.version, s.derivation, s.derivation_version from src_conversions s
                   where f.conversion is null and p.id is null and s.sha256 = f.sha256 and s.failure is null
-                    and cardinality(s.pages) > 0
+                    -- The text of a Word file is stored as one page too, and is read from the chunks.
+                    and (cardinality(s.pages) > 1 or cardinality(s.pages) = 1 and exists (
+                      select 1 from src_files x where x.dataset = %1$s and x.document = %3$L
+                        and x.sha256 = f.sha256 and x.file ~* ''[.]pdf$''))
                   order by s.created_at desc limit 1) t on true),
            described as (
              select f.n, jsonb_strip_nulls(jsonb_build_object(
@@ -556,10 +565,12 @@ const createFunctions = (filtered: FilteredSearch) => [
              select ''page'', null, null, null from one where one.pages is not null and %6$s <= cardinality(one.pages)),
            found as (
              select (x->>''seq'')::int as seq, x
-               from one join src_conversion_units u on u.conversion = one.conversion and u.unit <= %6$s and u.unit_to >= %6$s
+               from one join src_conversion_units u on u.conversion = one.conversion and u.unit_to >= %6$s
                cross join lateral jsonb_array_elements(u.parts) x
               where (x->>''seq'')::int >= %7$s
-                and exists (select 1 from jsonb_array_elements(x->''regions'') r where (r->>''unit'')::int = %6$s)
+                -- A row can hold a part that starts on an earlier page, and a part with no place counts as on the page of its row.
+                and case when jsonb_array_length(x->''regions'') = 0 then u.unit = %6$s
+                      else exists (select 1 from jsonb_array_elements(x->''regions'') r where (r->>''unit'')::int = %6$s) end
              union all
              select 0, jsonb_build_object(''seq'', 0, ''kind'', ''text'', ''layer'', ''body'', ''level'', null,
                       ''headingPath'', ''[]''::jsonb, ''text'', one.pages[%6$s], ''start'', null, ''end'', null,
@@ -576,7 +587,11 @@ const createFunctions = (filtered: FilteredSearch) => [
               where case when one.source = ''index''
                 then c.conversion = one.conversion and exists (select 1 from shown s
                        where s.x->>''layer'' = ''body'' and s.seq between c.seq_from and c.seq_to)
-                else c.file_sha256 = one.sha256 and %6$s between c.page_from and coalesce(c.page_to, c.page_from) end)
+                else c.file_sha256 = one.sha256 and (select kind from place) = ''page'' and %6$s between c.page_from and coalesce(c.page_to, c.page_from) end),
+           counted as (
+             select l.*, row_number() over w as nth, sum(char_length(l.text)) over w as total
+               from linked l window w as (order by l.position, l.id)),
+           kept as materialized (select * from counted where nth = 1 or (nth <= %8$s and total <= %9$s))
          select jsonb_strip_nulls(jsonb_build_object(
              ''chunking'', (select k.recipe->''chunking''->o.owner from kn_generations k
                  join src_documents d on d.dataset = %1$s and d.id = %3$L cross join lateral unnest(d.owners) with ordinality o(owner, at)
@@ -591,12 +606,13 @@ const createFunctions = (filtered: FilteredSearch) => [
                      ''pageFrom'', l.page_from, ''pageTo'', l.page_to, ''seqFrom'', l.seq_from, ''seqTo'', l.seq_to,
                      ''textStart'', l.text_start, ''textEnd'', l.text_end,
                      ''parts'', (select coalesce(jsonb_agg(jsonb_build_object(''seq'', y.seq, ''kind'', y.x->>''kind'', ''level'', y.x->''level'',
-                         ''unit'', y.x->''regions''->0->''unit'', ''text'', left(coalesce(y.x->>''text'', ''''), 120)) order by y.seq), ''[]'')
-                       from (select (x->>''seq'')::int as seq, x from src_conversion_units u cross join lateral jsonb_array_elements(u.parts) x
+                         ''unit'', coalesce((y.x->''regions''->0->>''unit'')::int, y.unit), ''text'', left(coalesce(y.x->>''text'', ''''), 120)) order by y.seq), ''[]'')
+                       from (select (x->>''seq'')::int as seq, x, u.unit from src_conversion_units u cross join lateral jsonb_array_elements(u.parts) x
                               where l.conversion = l.of and u.conversion = l.of and u.seq_from <= l.seq_to and u.seq_to >= l.seq_from
                                 and (x->>''seq'')::int between l.seq_from and l.seq_to and x->>''layer'' = ''body''
                               order by 1 limit %8$s) y)) order by l.position, l.id), ''[]'')
-                   from (select * from linked order by position, id limit %8$s) l))
+                   from kept l),
+                 ''chunksCut'', (select count(*) from linked) > (select count(*) from kept))
                from place p)) as answer',
          ds, g, p_document, link, greatest(coalesce(p_file, 1), 1), greatest(coalesce(p_unit, 1), 1), greatest(coalesce(p_from, 0), 0),
          ${maxDocumentParts}, ${maxDocumentPartsCharacters});

@@ -448,11 +448,15 @@ export const knowledgeReads = <D>(
       if (!answer) return { files: [] };
       const { chunking, files, unit: read } = answer;
       if (!read) return { ...(chunking ? { chunking } : {}), files };
-      const { next, ...page } = read;
+      const { next, chunksCut, ...page } = read;
       return {
         ...(chunking ? { chunking } : {}),
         files,
-        unit: { ...page, ...(next === null ? {} : { next }) },
+        unit: {
+          ...page,
+          ...(chunksCut ? { chunksCut } : {}),
+          ...(next === null ? {} : { next }),
+        },
       };
     },
     facets: async (dataset, fields, filters, signal) => {

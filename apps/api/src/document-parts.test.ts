@@ -31,7 +31,13 @@ import {
   mountDatasetSearch,
   type DatasetSearchDeps,
 } from './dataset-search.js';
-import type { DocumentPartsAnswer } from './document-parts.js';
+import {
+  pdfSource,
+  reportWithoutFolders,
+  withoutPath,
+  type DocumentPartsAnswer,
+} from './document-parts.js';
+import { securityHeaders } from './hardening.js';
 import { plugins, settingDefinitions } from './testkit.js';
 
 const digdir = '991825827';
@@ -335,6 +341,7 @@ const boot = async (
     owners,
     giveReason,
     log,
+    blobs,
     setTime: (at: string) => (time = new Date(at)),
   };
 };
@@ -436,6 +443,7 @@ describe("reading a document's parts", () => {
         positions: [0, 21],
         units: 2,
         unitKind: 'section',
+        pdf: { available: false, reason: 'not-listed' },
       },
     ]);
     expect(first.unit?.parts.slice(0, 3).map((p) => [p.key, p.kind, p.chunks])).toEqual([
@@ -599,6 +607,21 @@ describe("who reads a document's parts and file", () => {
     expect(owners).toEqual([other]);
   });
 
+  it('an operator reads a document only through the organisation that owns the dataset', async () => {
+    const { get, giveReason, log, asked } = await boot({ parts: () => stored });
+    await giveReason(digdir);
+
+    for (const rest of ['/parts', '/file'])
+      expect((await get(tenantDoc(datasets.apen.id, 'rapport', rest), 'odd')).status).toBe(404);
+    expect(asked).toEqual([]);
+    expect(await log()).toEqual([]);
+
+    await giveReason(other);
+    const owned = await get(tenantDoc(datasets.apen.id, 'rapport', '/parts', other), 'odd');
+    expect(owned.status).toBe(200);
+    expect(await log(other)).toEqual([`content:document:${datasets.apen.id}:rapport`]);
+  });
+
   it("an operator route refuses an organisation's dataset", async () => {
     const { get, asked } = await boot({ parts: () => stored });
 
@@ -641,6 +664,55 @@ describe("a document's PDF", () => {
       [undefined, { available: false, reason: 'not-listed' }],
       [undefined, { available: false, reason: 'too-large' }],
     ]);
+  });
+
+  it('never gives a PDF genki may not have read', () => {
+    const remote = { origins: [pdfOrigin] };
+    const pdf = (url: string, sha256?: string) => ({ url, mimetype: 'application/pdf', sha256 });
+    const own = `${pdfOrigin}/a.pdf`;
+    const source = (files: unknown[], sha256: string | null, only = true) =>
+      pdfSource({
+        document: { id: 'd', fields: { files } },
+        file: { sha256 },
+        only,
+        othersDataset: false,
+        remote,
+      });
+    const given = { kind: 'listed', url: own, name: 'a.pdf' };
+    const refused = { refused: 'not-listed' };
+
+    expect(source([pdf(own)], 'sha')).toEqual(given);
+    expect(source([pdf(own, 'sha'), pdf(`${pdfOrigin}/b.pdf`)], 'sha')).toEqual(given);
+    expect(source([pdf(own)], 'sha', false)).toEqual(refused);
+    expect(source([pdf(own, 'annen')], 'sha')).toEqual(refused);
+    expect(source([pdf(own), pdf(`${pdfOrigin}/b.pdf`)], 'sha')).toEqual(refused);
+    // The other file counts though genki may not fetch it.
+    expect(source([pdf(own), pdf('https://andre.example.com/b.pdf')], null)).toEqual(refused);
+  });
+
+  it('gives no uploaded file that is not a PDF', async () => {
+    const { get, blobs } = await boot({
+      parts: () => ({ ...stored, files: stored.files.slice(0, 1) }),
+    });
+    await blobs.put({ tenant: digdir, path: upload }, pdfBytes, 'text/html');
+
+    const file = await get(tenantDoc(datasets.filer.id, uploaded, '/file'), 'kari');
+
+    expect(file.status).toBe(404);
+  });
+
+  it('is sent with a locked policy the security headers keep', async () => {
+    const { app } = await boot({ parts: () => stored });
+    const hardened = new Hono();
+    hardened.use('*', securityHeaders);
+    hardened.route('/', app);
+
+    const file = await hardened.request(tenantDoc(datasets.filer.id, 'rapport', '/file'), {
+      headers: { authorization: 'Bearer kari' },
+    });
+
+    expect(file.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+    expect(file.headers.get('x-frame-options')).toBe('DENY');
   });
 
   it('refuses a PDF over 50 MiB', async () => {
@@ -710,6 +782,67 @@ describe('what a document read never tells', () => {
       // The file's own name is no secret, and tells the reader which file it is.
       if (i !== 0) expect(text, String(i)).toMatch(/notat\.docx|"mappe"/);
     }
+  });
+
+  it("a folder file's path is in no stored chunk's metadata", async () => {
+    const { get } = await boot({ parts: () => stored });
+
+    const text = await (await get(tenantDoc(datasets.filer.id, 'mappe', '/parts'), 'kari')).text();
+
+    expect(text).not.toContain('hemmelig-mappe');
+    expect(text).toContain('notat.docx');
+  });
+
+  it('another source keeps every field, also one named path or file', () => {
+    const fields = { type: 'postgres', path: 'a/b', file: 'Sak 12/3456' };
+
+    expect(withoutPath({ id: 'rad-1', fields })).toEqual(fields);
+  });
+
+  it('lists two failed folder files with one name as two, for operators too', async () => {
+    const run = {
+      id: 'run-1',
+      startedAt: '2026-12-22T08:00:00Z',
+      state: 'succeeded',
+      report: {
+        failed: [],
+        skippedDocuments: ['a/notat.docx', 'b/notat.docx'].map((document) => ({
+          document,
+          reason: 'no_text',
+        })),
+      },
+    };
+    const { get } = await boot({
+      ingestion: {
+        list: async () => [{ id: 'mappe', spec: { source: { kind: 'folder' } } }] as never,
+        executions: async () => [run] as never,
+      },
+    });
+
+    const answer = (await (
+      await get(operatorDocs(datasets.felles.id, '?status=failed'), 'odd')
+    ).json()) as { total: number; documents: { id: string; title: string }[] };
+
+    expect(answer.total).toBe(2);
+    expect(answer.documents.map((d) => d.title)).toEqual(['notat.docx', 'notat.docx']);
+    expect(new Set(answer.documents.map((d) => d.id)).size).toBe(2);
+    expect(JSON.stringify(answer)).not.toMatch(/[ab]\/notat/);
+  });
+
+  it("a folder run's report names a skipped file without its folders", () => {
+    const report = {
+      failed: ['folder:platform/1a2b'],
+      skippedDocuments: [{ document: folderFile, reason: 'no_text' as const }],
+    };
+    const clean = {
+      failed: ['folder:platform/1a2b'],
+      skippedDocuments: [{ document: 'notat.docx', reason: 'no_text' }],
+    };
+
+    expect(reportWithoutFolders(report, 'folder')).toEqual(clean);
+    // The pipeline is deleted, and its runs are still listed.
+    expect(reportWithoutFolders(report, undefined)).toEqual(clean);
+    expect(reportWithoutFolders(report, 'postgres')).toBe(report);
   });
 
   it('a blob path is in no answer', async () => {
