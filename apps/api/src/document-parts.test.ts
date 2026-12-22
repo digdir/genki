@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
+import { ContextualKnowledgeRouter } from '@genai/composition/knowledge-context';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { uploadDocumentId, uploadPrefix } from '@genai/ingest';
@@ -7,7 +8,6 @@ import { envSecrets, type PortContext } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
 import {
   KnowledgeError,
-  KnowledgeRouter,
   type ConversionPart,
   type DocumentPartsChunk,
   type DocumentPartsRead,
@@ -221,7 +221,7 @@ const boot = async (
     },
   } as unknown as KnowledgeAdapter;
   const all = Object.values(datasets);
-  const knowledge = new KnowledgeRouter({
+  const knowledge = new ContextualKnowledgeRouter({
     catalog: {
       endpoints: { local: { engine: 'memory' } },
       datasets: all.map((d) => ({

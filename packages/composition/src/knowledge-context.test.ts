@@ -1,4 +1,11 @@
 import { envSecrets, type PortContext } from '@genai/kernel';
+import type {
+  ConversionState,
+  DatasetExport,
+  DatasetInfo,
+  KnowledgePort,
+  PartsRead,
+} from '@genai/port-knowledge';
 import {
   memoryEngine,
   partsCases,
@@ -13,6 +20,7 @@ import {
   generationReadsOf,
   portContexts,
   withGenerationRead,
+  withinContext,
 } from './knowledge-context.js';
 
 const signal = new AbortController().signal;
@@ -72,6 +80,45 @@ describe('knowledge opened by the runtime', () => {
 
     expect(read?.parts.map((p) => p.seq)).toEqual([...partsCases.units.seqs]);
     expect(tenants).toEqual(['991825827']);
+  });
+});
+
+describe('every method of the knowledge port', () => {
+  it('is forwarded in the asker’s context, the optional ones too', async () => {
+    const tenants: Record<string, string | undefined> = {};
+    const seen =
+      <T>(name: string, answer: T) =>
+      async () => {
+        tenants[name] = portContexts.getStore()?.tenant;
+        return answer;
+      };
+    // Required: a method added to the port does not compile here until it is listed.
+    const port: Required<KnowledgePort> = {
+      info: () => ({}) as DatasetInfo,
+      search: seen('search', { hits: [] }),
+      searchMany: seen('searchMany', []),
+      fetch: seen('fetch', []),
+      range: seen('range', []),
+      parts: seen('parts', {} as PartsRead),
+      documentParts: seen('documentParts', { files: [] }),
+      facets: seen('facets', {}),
+      documents: seen('documents', { documents: [] }),
+      resolveCitations: seen('resolveCitations', []),
+      conversionState: seen('conversionState', {} as ConversionState),
+      export: {} as DatasetExport,
+    };
+    const wrapped = withinContext(port, context);
+
+    expect(Object.keys(wrapped).sort()).toEqual(Object.keys(port).sort());
+    const methods = Object.entries(wrapped).filter(([name]) => !['info', 'export'].includes(name));
+    for (const [, run] of methods as [string, () => Promise<unknown>][]) await run();
+    expect(tenants).toEqual(Object.fromEntries(methods.map(([name]) => [name, '991825827'])));
+  });
+
+  it('is left out when the engine has none, so nobody asks for what it cannot do', () => {
+    const { info, search, searchMany, fetch, range, facets } = {} as KnowledgePort;
+    const least = { info, search, searchMany, fetch, range, facets };
+    expect(Object.keys(withinContext(least, context)).sort()).toEqual(Object.keys(least).sort());
   });
 });
 
