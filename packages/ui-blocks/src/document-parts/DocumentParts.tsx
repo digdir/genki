@@ -212,7 +212,15 @@ export const DocumentParts = ({
   const cut = known?.chunking?.strategy as { kind?: unknown } | undefined;
   const whole = frames.length > 0 && frames.every(({ name }) => name === 'wholePage');
   const notes = [
-    ...(whole ? [t('documentParts.noteWhole')] : []),
+    ...(whole
+      ? [
+          t(
+            source === 'pages' && file?.conversion?.converter === 'docling'
+              ? 'documentParts.noteWholePages'
+              : 'documentParts.noteWhole',
+          ),
+        ]
+      : []),
     ...(source === 'chunks'
       ? [t('documentParts.noteChunks')]
       : file?.unitKind === 'section'

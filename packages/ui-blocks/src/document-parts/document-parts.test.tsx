@@ -645,6 +645,56 @@ describe('a chosen part', () => {
     expect(within(panel()).queryByText(/Søkebiter på side|Ingen søkebiter/)).toBeNull();
   });
 
+  it('a document cut another way than its collection says so of itself only, and names no other way', async () => {
+    const chunking = { strategy: { kind: 'parts-section', splitMaxLength: 4000 } };
+    open([unitOf([paragraph], [chunk(0)])], { source: 'newest' }, {}, chunking);
+    expect(await screen.findByText(/Søkebitene i dette dokumentet er ikke delt/)).toBeTruthy();
+    fireEvent.click(within(panel()).getByLabelText('Hele dokumentet'));
+    expect(within(panel()).queryByText('Oppdeling for søk')).toBeNull();
+    cleanup();
+    open([unitOf([paragraph], [chunk(0)])], {}, {}, chunking);
+    await frame(/^Avsnitt/);
+    fireEvent.click(within(panel()).getByLabelText('Hele dokumentet'));
+    expect(within(panel()).getByText(/parts-section/)).toBeTruthy();
+  });
+
+  it('a page Docling read, with no parts stored, is not said to be read only as text', async () => {
+    const conversion = { converter: 'docling', version: '2', derivation: 'docling-pages' };
+    open([unitOf([part(0, 'text', '# Mål')])], {
+      source: 'pages',
+      conversion: { ...conversion, derivationVersion: 1 },
+    });
+    await frame(/^Hele siden/);
+    expect(screen.queryByText(/leste bare teksten/)).toBeNull();
+    expect(screen.getByText(/bare lagret teksten på hver side/)).toBeTruthy();
+    expect(within(panel()).queryByText('Lagret som')).toBeNull();
+    expect(within(panel()).queryByText('Rekkefølge')).toBeNull();
+  });
+
+  it('the list of a chunk’s parts names whole pages as the page does', async () => {
+    const whole = part(0, 'text', 'Side en', { box: [0, 0, 1, 1], chunks: inChunk(0) });
+    open([unitOf([whole], [chunk(0, [whole])])], {
+      conversion: {
+        converter: 'text-layer',
+        version: '3',
+        derivation: 'text-layer-parts',
+        derivationVersion: 1,
+      },
+    });
+    await frame(/^Hele siden/);
+    expect(
+      within(panel()).getByRole('button', { name: 'Hele siden, side 1: Side en' }),
+    ).toBeTruthy();
+  });
+
+  it('choosing a part from the list moves focus to it on the page', async () => {
+    open([unitOf([heading, paragraph], [chunk(3, [heading, paragraph])])]);
+    fireEvent.click(await frame(/^Overskrift/));
+    fireEvent.click(within(panel()).getByRole('button', { name: /^Avsnitt, side 1/ }));
+    const chosen = await frame('Avsnitt: Digdir skal rapportere.');
+    await waitFor(() => expect(document.activeElement).toBe(chosen));
+  });
+
   it('a page read only as text says nothing of the headings it is under', async () => {
     open([unitOf([part(0, 'text', 'Bare tekst')])], { source: 'pages' });
     await frame(/^Hele siden/);

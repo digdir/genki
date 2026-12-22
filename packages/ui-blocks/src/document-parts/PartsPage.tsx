@@ -62,9 +62,13 @@ const FrameItem = ({
   const keys = new Set(selected.map((part) => part.key));
   const current = frame.parts.some((part) => keys.has(part.key));
   const item = useRef<HTMLLIElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const scrolls = current && follow;
   useEffect(() => {
-    if (scrolls) item.current?.scrollIntoView?.({ block: 'nearest' });
+    if (!scrolls) return;
+    item.current?.scrollIntoView?.({ block: 'nearest' });
+    // The button in the list goes away with the part it was about.
+    button.current?.focus({ preventScroll: true });
   }, [scrolls]);
   return (
     <li
@@ -87,6 +91,7 @@ const FrameItem = ({
       </span>
       {/* ds-ok: the whole frame is the button, over the page it is drawn on; no component is a see-through area. */}
       <button
+        ref={button}
         type="button"
         className="uib-document-parts-choose ds-focus"
         aria-pressed={current}

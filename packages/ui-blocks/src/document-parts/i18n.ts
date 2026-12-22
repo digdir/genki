@@ -41,9 +41,9 @@ export const nbDocumentParts = defineNamespace({
   noteText:
     'Filen har ingen faste sider. Vi viser innholdet genki leste, ikke det opprinnelige utseendet.',
   noteUntiedOther:
-    'Søkebitene i denne dokumentsamlingen er ikke delt etter delene. Vi viser søkebitene på samme side.',
+    'Søkebitene i dette dokumentet er ikke delt etter delene. Vi viser søkebitene på samme side.',
   noteUntiedSection:
-    'Søkebitene i denne dokumentsamlingen er ikke delt etter delene, så vi viser dem ikke her.',
+    'Søkebitene i dette dokumentet er ikke delt etter delene, så vi viser dem ikke her.',
   pieceNotShown:
     'Siden har flere søkebiter enn vi viser, så vi vet ikke om denne delen er i en av dem.',
   partsReadWith: 'Delene er lest med',
@@ -53,6 +53,8 @@ export const nbDocumentParts = defineNamespace({
     'Dokumentet er satt sammen av søkebitene. Er de delt med overlapp, kan noen linjer stå to ganger.',
   noteWhole:
     'genki leste bare teksten i denne PDF-en. Den er ikke delt i overskrifter, avsnitt og tabeller.',
+  noteWholePages:
+    'genki har bare lagret teksten på hver side i denne PDF-en, ikke overskrifter, avsnitt og tabeller hver for seg.',
   noteUntied:
     'Søkebitene i denne dokumentsamlingen er delt side for side, ikke etter delene. Vi viser søkebitene på samme side.',
   details: 'Detaljer',
@@ -184,9 +186,9 @@ export const enDocumentParts = {
   pdfUndrawable: 'The PDF cannot be drawn here.',
   noteText: 'The file has no fixed pages. We show the content genki read, not the original layout.',
   noteUntiedOther:
-    'The search chunks in this collection were not cut from the parts. We show the search chunks on the same page.',
+    'The search chunks in this document were not cut from the parts. We show the search chunks on the same page.',
   noteUntiedSection:
-    'The search chunks in this collection are not cut by the parts, so we do not show them here.',
+    'The search chunks in this document are not cut by the parts, so we do not show them here.',
   pieceNotShown:
     'The page has more search chunks than we show, so we do not know whether this part is in one of them.',
   partsReadWith: 'The parts were read with',
@@ -196,6 +198,8 @@ export const enDocumentParts = {
     'The document is put together from its search chunks. If they overlap, some lines may appear twice.',
   noteWhole:
     'genki read only the text of this PDF. It is not split into headings, paragraphs and tables.',
+  noteWholePages:
+    'genki has only stored the text of each page of this PDF, not its headings, paragraphs and tables one by one.',
   noteUntied:
     'The search chunks in this document collection are cut page by page, not by the parts. We show the search chunks on the same page.',
   details: 'Details',

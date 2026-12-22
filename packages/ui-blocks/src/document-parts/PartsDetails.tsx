@@ -166,6 +166,8 @@ export const PartDetails = ({ data, selected, chunksCut, onGoTo }: PartDetailsPr
         : undefined,
   );
   const { searched } = first;
+  // A page with no parts stored has no kind or number of its own.
+  const unsplit = file?.source === 'pages';
   // Text that was not split into parts has no headings stored, so nothing is known of its place.
   const top =
     file?.source === 'chunks' || selected.name === 'wholePage' ? undefined : t('documentParts.top');
@@ -177,6 +179,7 @@ export const PartDetails = ({ data, selected, chunksCut, onGoTo }: PartDetailsPr
         : t(first.kind === 'table' ? 'documentParts.piecesOfTable' : 'documentParts.piecesOfPart', {
             count: chunks.length,
           });
+  const pagesAsParts = file?.conversion?.derivation === 'text-layer-parts';
   const keys = new Set(parts.map((part) => part.key));
   const mates = [
     ...new Map(chunks.flatMap((chunk) => chunk.parts).map((part) => [part.key, part])).values(),
@@ -191,11 +194,13 @@ export const PartDetails = ({ data, selected, chunksCut, onGoTo }: PartDetailsPr
           [t('documentParts.type'), frameName(t, selected)],
           [
             t('documentParts.storedAs'),
-            parts.length > 1
-              ? t('documentParts.storedAsParts', { kind: first.kind, count: parts.length })
-              : first.kind,
+            unsplit
+              ? undefined
+              : parts.length > 1
+                ? t('documentParts.storedAsParts', { kind: first.kind, count: parts.length })
+                : first.kind,
           ],
-          [t('documentParts.order'), range(first.seq, last.seq)],
+          [t('documentParts.order'), unsplit ? undefined : range(first.seq, last.seq)],
           [
             t('documentParts.under'),
             isFurniture(first) ? undefined : first.headingPath.join(' › ') || top,
@@ -253,7 +258,9 @@ export const PartDetails = ({ data, selected, chunksCut, onGoTo }: PartDetailsPr
           </Heading>
           <ul className="uib-document-parts-mates">
             {mates.map((part) => {
-              const name = nameOf({ ...part, layer: 'body', regions: [] });
+              const name = pagesAsParts
+                ? 'wholePage'
+                : nameOf({ ...part, layer: 'body', regions: [] });
               const label = t(`documentParts.name_${name}`);
               const text = part.text.replace(/\s+/g, ' ').trim();
               return (
@@ -405,6 +412,11 @@ export const WholeDocument = ({ title, data, facts, fields, read }: WholeDocumen
   const listed = file && listedFile(fields, file.sha256);
   const strategy = data.chunking?.strategy as { kind?: unknown } | undefined;
   const most = numberIn(data.chunking, 'maximumLength') ?? numberIn(strategy, 'splitMaxLength');
+  // Without parts when it was indexed, the file was cut another way than its collection says.
+  const otherwise =
+    (file?.source === 'newest' || file?.source === 'pages') &&
+    typeof strategy?.kind === 'string' &&
+    strategy.kind.startsWith('parts-');
   const cutting = [
     typeof strategy?.kind === 'string' ? strategy.kind : undefined,
     most === undefined ? undefined : t('documentParts.atMost', { number: f.number(most) }),
@@ -449,7 +461,7 @@ export const WholeDocument = ({ title, data, facts, fields, read }: WholeDocumen
                 ? t('documentParts.readNow', { converter: 'markdown-parts 1' })
                 : file.conversion && t('documentParts.readerVersion', { ...file.conversion }),
             ],
-            [t('documentParts.cutting'), cutting.join(', ')],
+            [t('documentParts.cutting'), otherwise ? undefined : cutting.join(', ')],
             [t('documentParts.parts'), counted(file.parts)],
             [t('documentParts.pieces'), counted(file.chunks)],
           ]}
