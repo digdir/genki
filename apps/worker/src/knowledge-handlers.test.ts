@@ -836,6 +836,23 @@ describe('knowledge.ingest and knowledge.index', () => {
       expect(await docsIn(s.generation)).toHaveLength(1);
     }, 60_000);
 
+    it('keeps its stored version when only its job answers, until a listing reads it', async () => {
+      const { s, runWith } = await siteWith();
+      const newer: Answer = () => new Response('# Side\n\nNytt innhold.');
+      expect((await runWith(timesOut, newer)).report).toMatchObject({ unchanged: 1, checked: 1 });
+      expect((await chunkTexts(s.generation)).join(' ')).not.toContain('Nytt innhold.');
+      expect((await runWith(newer, newer)).report).toMatchObject({ changed: 1, stored: 1 });
+      expect((await chunkTexts(s.generation)).join(' ')).toContain('Nytt innhold.');
+    }, 60_000);
+
+    it('is written again from what its job fetched when the listing before read it', async () => {
+      const { s, runWith } = await siteWith();
+      const newer: Answer = () => new Response('# Side\n\nNytt innhold.');
+      await runWith(answers, answers);
+      expect((await runWith(timesOut, newer)).report).toMatchObject({ changed: 1, stored: 1 });
+      expect((await chunkTexts(s.generation)).join(' ')).toContain('Nytt innhold.');
+    }, 60_000);
+
     it('is deleted after a 404 in each of the next two runs', async () => {
       const { s, runWith } = await siteWith();
       const gone: Answer = () => new Response('', { status: 404 });
