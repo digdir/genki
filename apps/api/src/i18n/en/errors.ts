@@ -321,6 +321,8 @@ export const knowledgeErrors = {
   parquetUploadName: 'must be the name of a .parquet file uploaded to the dataset',
   parquetUploadMissing: 'the uploaded Parquet file {upload} is not in the dataset',
   parquetUploadTooLarge: 'the uploaded Parquet file {upload} is larger than {limit} bytes',
+  parquetUploadGone: 'the uploaded Parquet file is not in the dataset',
+  parquetUploadOverLimit: 'the uploaded Parquet file is larger than {limit} bytes',
   parquetUploadScope: 'an uploaded Parquet file needs its dataset',
   parquetListingBytes:
     'the Parquet listing holds more than {parquetListingMaxBytes} bytes of records',
@@ -343,6 +345,7 @@ export const knowledgeErrors = {
   parquetLookupMemory: 'the Parquet lookup {file} needs more than {maxMemoryBytes} bytes',
   parquetLookupConflict: 'the Parquet lookup {file} has key {key} twice with different values',
   parquetLookupColumns: 'the Parquet lookup {label} has no column {missing}',
+  parquetLookupNoColumn: 'the Parquet lookup has no column {missing}',
   jsonlOneLocation: 'a JSONL source needs exactly one of url and upload',
   jsonlNoLookups: 'a JSONL source takes no lookups',
   jsonlUploadName: 'must be the name of a .jsonl file uploaded to the dataset',

@@ -1,6 +1,7 @@
 import {
   admitPayload,
   deadLetterQueue,
+  FailedForGood,
   JobQueueError,
   type DeadJob,
   type DeadLetterFilter,
@@ -365,17 +366,25 @@ export class PgBossJobQueue implements JobQueue {
         localConcurrency: options.concurrency ?? 1,
         // For the job's singleton key, which a convert job's waits are named by (issue 945).
         includeMetadata: true,
+        // A job that failed for good is dead-lettered past its retries, which only a result can say.
+        perJobResults: true,
       },
       async ([job]: JobWithMetadata<JobData>[]) => {
-        if (!job) return;
-        await handler({
-          id: job.id,
-          queue: queue.name,
-          data: admitPayload(queue, job.data),
-          retryCount: job.retryCount,
-          signal: job.signal,
-          ...(job.singletonKey ? { key: job.singletonKey } : {}),
-        });
+        if (!job) return [];
+        try {
+          await handler({
+            id: job.id,
+            queue: queue.name,
+            data: admitPayload(queue, job.data),
+            retryCount: job.retryCount,
+            signal: job.signal,
+            ...(job.singletonKey ? { key: job.singletonKey } : {}),
+          });
+        } catch (error) {
+          if (!(error instanceof FailedForGood)) throw error;
+          return [{ id: job.id, status: 'deadletter' as const, output: error.error }];
+        }
+        return [{ id: job.id, status: 'completed' as const }];
       },
     );
     return () => this.#boss.offWork(queue.name, { id });

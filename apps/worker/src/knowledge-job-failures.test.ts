@@ -2,6 +2,7 @@ import {
   InMemoryJobQueue,
   knowledgeBuildQueue,
   knowledgeIndexQueue,
+  knowledgeIngestQueue,
   knowledgeKeys,
   knowledgeSeedQueue,
   queueWork,
@@ -28,6 +29,7 @@ import {
   markStep,
   PageGone,
   ResponseTooLarge,
+  SourceRefused,
   StaleRecord,
 } from '@genai/ingest';
 import { GateError } from '@genai/kernel';
@@ -71,7 +73,10 @@ const workerJobs = async (error: () => Error) => {
     platform: { owner: {}, worker: {} },
     knowledge: { owner: {}, writer: {} },
     markerTimeoutMs: 60_000,
-    work: [queueWork(platformQueue, failing(platformQueue.name))],
+    work: [
+      queueWork(platformQueue, failing(platformQueue.name)),
+      queueWork(knowledgeIngestQueue, failing(knowledgeIngestQueue.name)),
+    ],
     knowledgeWork: [
       queueWork(knowledgeSeedQueue, failing(knowledgeSeedQueue.name)),
       queueWork(knowledgeBuildQueue, failing(knowledgeBuildQueue.name)),
@@ -104,6 +109,8 @@ const seedBatch = {
   settings: 'b48834151e40e32998687534cdd32f6cfce37fe3672d96f76c235f50fdff3f6f',
 };
 
+const listingJob = { run: 'r-1', tenant: '991825827' };
+
 /** Waits for each attempt's log line, moving the clock past the retry delay after each. */
 const attempts = async (w: Awaited<ReturnType<typeof workerJobs>>, count: number) => {
   for (let attempt = 1; attempt <= count; attempt += 1) {
@@ -135,6 +142,39 @@ describe('failed knowledge jobs', () => {
     });
     expect(w.logged).toEqual([line(1, 'retry'), line(2, 'retry'), line(3, 'dead letter')]);
     expect(await knowledge.deadLetters(knowledgeSeedQueue)).toHaveLength(1);
+    await w.stop();
+  });
+
+  it('a source refusal goes to the dead letter without its retries', async () => {
+    const w = await workerJobs(() => new SourceRefused('line 2 is not JSON'));
+    await w.jobs.platform.send(knowledgeIngestQueue, listingJob);
+
+    await vi.waitFor(async () =>
+      expect(await w.jobs.platform.deadLetters(knowledgeIngestQueue)).toMatchObject([
+        { error: 'line 2 is not JSON' },
+      ]),
+    );
+
+    expect(w.ran).toEqual(['knowledge.ingest']);
+    expect(w.logged.map((l) => [l.fields.attempt, l.fields.next, l.fields.message])).toEqual([
+      [1, 'dead letter', 'line 2 is not JSON'],
+    ]);
+    await w.stop();
+  });
+
+  it('a network failure of a listing is retried', async () => {
+    const w = await workerJobs(() =>
+      Object.assign(new Error('fetch failed'), { code: 'ECONNRESET' }),
+    );
+    await w.jobs.platform.send(knowledgeIngestQueue, listingJob);
+
+    await attempts(w, knowledgeIngestQueue.retryLimit + 1);
+
+    expect(w.logged.map((l) => [l.fields.attempt, l.fields.next])).toEqual([
+      [1, 'retry'],
+      [2, 'retry'],
+      [3, 'dead letter'],
+    ]);
     await w.stop();
   });
 
