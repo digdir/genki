@@ -97,7 +97,8 @@ const isRunning = (status: TaskStatus) => status === 'queued' || status === 'run
 const isTerminal = (status: TaskStatus) =>
   status === 'completed' || status === 'failed' || status === 'cancelled';
 
-const principalRef = (p: Principal): Ref => ({
+/** How a run's task and the audit log name a principal: no name, email or roles. */
+export const principalRef = (p: Principal): Ref => ({
   kind: p.kind,
   id: JSON.stringify([p.issuer, p.subject]),
   ...(p.tenant === undefined ? {} : { tenant: p.tenant }),

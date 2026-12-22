@@ -5,6 +5,7 @@ import {
   envSecrets,
   InMemoryEventLog,
   outsideRunTask,
+  type GateOptions,
   type PortContext,
 } from '@genai/kernel';
 import { EmbeddingRouter } from '@genai/port-embedding';
@@ -14,9 +15,13 @@ import { outsideRun } from './outside-run.js';
 const tenant = '999888777';
 const at = new Date('2026-11-03T10:00:00Z');
 
-const embedders = (log: InMemoryEventLog) =>
+const embedders = (
+  log: InMemoryEventLog,
+  gate: Partial<GateOptions> = {},
+  adapter = fakeEmbeddingAdapter(),
+) =>
   new EmbeddingRouter({
-    gate: createGate({ outside: outsideRun(log, () => at) }),
+    gate: createGate({ outside: outsideRun(log, () => at), ...gate }),
     catalog: {
       endpoints: {
         local: {
@@ -36,7 +41,7 @@ const embedders = (log: InMemoryEventLog) =>
         },
       ],
     },
-    adapters: [fakeEmbeddingAdapter()],
+    adapters: [adapter],
     secrets: envSecrets({ K: 'k' }),
   });
 
@@ -73,6 +78,66 @@ describe('calls outside a run', () => {
     });
     expect(events[1]?.data).toMatchObject({ port: 'embedding', outcome: 'ok', task: 'search' });
     expect(JSON.stringify(events)).not.toContain('fristen');
+  });
+
+  it("names the principal on every kernel.gate.call outside a run, as a run's task does", async () => {
+    const log = new InMemoryEventLog();
+    const ctx: PortContext = {
+      tenant,
+      principal: { kind: 'employee', issuer: 'test', subject: 'kari', tenant },
+      task: 'dataset-search',
+      signal: new AbortController().signal,
+      meter: async () => undefined,
+    };
+    const model = { kind: 'embedder', id: 'local/small' };
+    const call = (gate: Partial<GateOptions>, adapter = fakeEmbeddingAdapter()) =>
+      embedders(log, gate, adapter).open(model, ctx).embed(['hei']);
+    const down = fakeEmbeddingAdapter(undefined, () => {
+      throw new Error('down');
+    });
+
+    await call({});
+    await expect(call({}, down)).rejects.toThrow();
+    await expect(call({ quota: async () => 'spent' })).rejects.toThrow('spent');
+
+    const calls = (await read(log, outsideRunTask(tenant, at))).filter(
+      (e) => e.type === 'kernel.gate.call',
+    );
+    const principal = { kind: 'employee', id: '["test","kari"]', tenant };
+    expect(calls.map((e) => e.data)).toMatchObject([
+      { outcome: 'ok', principal },
+      { outcome: 'failed', principal },
+      { outcome: 'refused', principal },
+    ]);
+  });
+
+  it("keeps the principal's name, email and roles out of the outside-run log", async () => {
+    const log = new InMemoryEventLog();
+    const ctx: PortContext = {
+      tenant,
+      principal: {
+        kind: 'employee',
+        issuer: 'test',
+        subject: 'kari',
+        tenant,
+        name: 'Kari Nordmann',
+        email: 'kari@example.no',
+        roles: ['tenant-admin'],
+      },
+      task: 'dataset-search',
+      signal: new AbortController().signal,
+      meter: async () => undefined,
+    };
+
+    await embedders(log).open({ kind: 'embedder', id: 'local/small' }, ctx).embed(['hei']);
+
+    const [, call] = await read(log, outsideRunTask(tenant, at));
+    expect((call?.data as { principal?: unknown }).principal).toEqual({
+      kind: 'employee',
+      id: '["test","kari"]',
+      tenant,
+    });
+    expect(JSON.stringify(call)).not.toMatch(/Nordmann|example\.no|tenant-admin/);
   });
 
   it('leaves a call inside a run to the run', async () => {

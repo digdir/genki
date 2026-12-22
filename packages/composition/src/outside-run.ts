@@ -1,4 +1,10 @@
-import { outsideRunTask, type EventLog, type OutsideRun, type PortContext } from '@genai/kernel';
+import {
+  outsideRunTask,
+  principalRef,
+  type EventLog,
+  type OutsideRun,
+  type PortContext,
+} from '@genai/kernel';
 
 /** Audits and meters model calls made outside a run, one log per tenant and day. */
 export const outsideRun = (log: EventLog, now: () => Date = () => new Date()): OutsideRun => {
@@ -19,7 +25,8 @@ export const outsideRun = (log: EventLog, now: () => Date = () => new Date()): O
     );
   };
   return {
-    audit: (ctx, record) => append(ctx, 'kernel.gate.call', { ...record }),
+    audit: (ctx, record) =>
+      append(ctx, 'kernel.gate.call', { ...record, principal: principalRef(ctx.principal) }),
     meter: (ctx, usage, model, end) => append(ctx, 'kernel.usage', { usage, model, ...end }),
   };
 };
