@@ -33,22 +33,30 @@ export const openPdf = async (url: string): Promise<OpenPdf> => {
     fail = reject;
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let working = false;
   const alive = () => {
     clearTimeout(timer);
+    // A browser draws nothing in a background tab, so the wait starts again when the reader is back.
+    if (!working || document.hidden) return;
     timer = setTimeout(() => fail(new Error('the PDF stopped loading')), stalledMs);
   };
   task.onProgress = alive;
+  document.addEventListener('visibilitychange', alive);
   /** The work, or the failure when the file stands still meanwhile. */
   const moving = async <T>(work: Promise<T>) => {
+    working = true;
     alive();
     try {
       return await Promise.race([work, stalled]);
     } finally {
+      working = false;
       clearTimeout(timer);
     }
   };
   const close = () => {
+    working = false;
     clearTimeout(timer);
+    document.removeEventListener('visibilitychange', alive);
     void task.destroy().catch(() => undefined);
   };
   stalled.catch(() => undefined);

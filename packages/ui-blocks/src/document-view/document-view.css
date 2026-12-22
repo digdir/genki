@@ -369,6 +369,7 @@
   /* A thick ring and a tint, so not colour alone. Outside the box, to stand clear of the words. */
   .uib-document-view-box {
     position: absolute;
+    scroll-margin-block: var(--genai-document-view-box-scroll-margin, var(--ds-size-6));
     outline: var(--genai-document-view-box-border-width, var(--ds-border-width-focus)) solid
       var(--genai-document-view-box-border-color, var(--ds-color-accent-base-default));
     box-sizing: content-box;

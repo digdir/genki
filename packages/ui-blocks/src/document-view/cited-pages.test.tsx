@@ -172,6 +172,22 @@ describe('the cited place on its PDF page', () => {
     expect(frame()).toBeNull();
   });
 
+  it('scrolls what is round the view too, so a low window shows the first box', async () => {
+    const scrolled: [Element, unknown][] = [];
+    Element.prototype.scrollIntoView = function (this: Element, options) {
+      scrolled.push([this, options]);
+    };
+    try {
+      await open(targeted('838 ansatte'));
+      expect(scrolled.at(-1)).toEqual([
+        document.querySelector('.uib-document-view-box'),
+        { block: 'nearest' },
+      ]);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
   it('says it is fetching the document until the page is drawn', async () => {
     let finish = () => {};
     draw.mockImplementation(() => new Promise<void>((done) => (finish = done)));

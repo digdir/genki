@@ -85,13 +85,14 @@ export const CitedPages = ({ url, title, places, hidden, onReady, onFail }: Cite
     };
   }, [key]);
 
-  // The first box is scrolled to inside the area, so the way back above it stays in sight.
+  // First inside the area, then what is round it, only as far as a low window needs.
   useEffect(() => {
     const scroller = area.current;
     const box = scroller?.querySelector('.uib-document-view-box');
     if (!ready || !scroller || !box) return;
     const above = box.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     scroller.scrollTop += above - scroller.clientHeight / 4;
+    box.scrollIntoView?.({ block: 'nearest' });
   }, [ready, places]);
 
   return (
