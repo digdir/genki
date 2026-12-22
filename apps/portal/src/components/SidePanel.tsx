@@ -13,6 +13,7 @@ export const SidePanel = ({
   children,
   footer,
   width = 480,
+  covered = false,
 }: {
   title: string;
   eyebrow?: ReactNode;
@@ -20,13 +21,15 @@ export const SidePanel = ({
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
+  /** A window is open over the panel, and Escape is its own. */
+  covered?: boolean;
 }) => {
   const t = useT();
   const narrow = useNarrow();
   const headingId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const returnTo = useRef<Element | null>(null);
-  useEscape(true, onClose);
+  useEscape(!covered, onClose);
   useEffect(() => {
     returnTo.current = document.activeElement;
     ref.current?.focus();

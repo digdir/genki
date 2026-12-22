@@ -298,7 +298,7 @@ export const cat4 = defineNamespace({
   uploadReason: { one: 'Lastet opp 1 fil', other: 'Lastet opp {count} filer' },
   actionFailed: 'Det gikk ikke. Prøv igjen.',
   docsUnavailable: 'Dokumentene kan ikke vises nå.',
-  chunks: 'Biter',
+  chunks: 'Søkebiter',
   docState_indexed: 'Lest',
   docState_pending: 'Venter',
   docState_failed: 'Feilet',

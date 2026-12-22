@@ -18,7 +18,8 @@ const filesOf = (version: string) => {
   return new URL(`${base}assets/pdfjs-${version}/`, location.origin).href;
 };
 
-export const openPdf = async (url: string): Promise<OpenPdf> => {
+/** Opens a PDF from its address, or from its bytes when the host fetches it with a login. */
+export const openPdf = async (from: string | Uint8Array): Promise<OpenPdf> => {
   let fail: (error: Error) => void = () => {};
   const stalled = new Promise<never>((_, reject) => {
     fail = reject;
@@ -56,7 +57,7 @@ export const openPdf = async (url: string): Promise<OpenPdf> => {
     const files = filesOf(version);
     GlobalWorkerOptions.workerSrc = `${files}pdf.worker.js`;
     task = getDocument({
-      url,
+      ...(typeof from === 'string' ? { url: from } : { data: from }),
       wasmUrl: `${files}wasm/`,
       cMapUrl: `${files}cmaps/`,
       standardFontDataUrl: `${files}standard_fonts/`,

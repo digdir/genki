@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openPdf } from './pdfjs.js';
 
 const render = vi.fn();
+const asked = vi.fn((_options: unknown) => ({}));
 const destroy = vi.fn(async () => {});
 vi.mock('pdfjs-dist', () => ({
   version: '0',
   GlobalWorkerOptions: {},
-  getDocument: () => ({
+  getDocument: (options: unknown) => ({
+    ...asked(options),
     promise: Promise.resolve({
       getPage: async () => ({
         getViewport: ({ scale }: { scale: number }) => ({
@@ -57,6 +59,15 @@ describe('drawing a page with pdf.js', () => {
     void pdf.draw(5, canvas, 9000).catch(() => {});
     await vi.advanceTimersByTimeAsync(0);
     expect(canvas.height).toBe(4096);
+  });
+
+  it('opens a PDF from its address, or from the bytes a host fetched with its login', async () => {
+    await openPdf('/file.pdf');
+    expect(asked).toHaveBeenLastCalledWith(expect.objectContaining({ url: '/file.pdf' }));
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    await openPdf(bytes);
+    expect(asked).toHaveBeenLastCalledWith(expect.objectContaining({ data: bytes }));
+    expect(asked.mock.lastCall?.[0]).not.toHaveProperty('url');
   });
 
   it('gives up on a page that stands still for 15 seconds', async () => {

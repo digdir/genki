@@ -5,6 +5,7 @@ import * as approach from './approach/i18n.js';
 import * as composer from './composer/i18n.js';
 import * as conversation from './conversation/i18n.js';
 import * as corpus from './corpus/i18n.js';
+import * as documentParts from './document-parts/i18n.js';
 import * as documentView from './document-view/i18n.js';
 import * as documents from './documents/i18n.js';
 import * as figure from './figure/i18n.js';
@@ -35,6 +36,7 @@ export const nb = defineCatalogue({
   ...figure.nb,
   ...conversation.nb,
   ...documentView.nb,
+  ...documentParts.nb,
   ...states.nb,
   ...variantPicker.nb,
   ...threads.nb,
@@ -59,6 +61,7 @@ export const en = {
   ...figure.en,
   ...conversation.en,
   ...documentView.en,
+  ...documentParts.en,
   ...states.en,
   ...variantPicker.en,
   ...threads.en,

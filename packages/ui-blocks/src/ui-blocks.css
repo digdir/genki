@@ -5,6 +5,7 @@
 @import './figure/figure.css';
 @import './conversation/conversation.css';
 @import './document-view/document-view.css';
+@import './document-parts/document-parts.css';
 @import './shell/shell.css';
 @import './states/states.css';
 @import './declarative/declarative.css';

@@ -19,6 +19,7 @@ responsibilities:
   - Narrow the documents by the dataset's facets, and show the collection and its documents
   - Every token a block's stylesheet reads can be changed through its own CSS variable
   - Draw a declarative block's template with Designsystemet components, data only as text (`@genai/ui-blocks/declarative`)
+  - Draw how genki split a document on its own pages, for the admin apps (`@genai/ui-blocks/document-parts`)
   - Seasonal decorations the portal and a service's assistant share, only where turned on (`@genai/ui-blocks/seasonal`)
 files:
   - packages/ui-blocks/src/approach/Approach.tsx
@@ -26,6 +27,7 @@ files:
   - packages/ui-blocks/src/sources/pairing.ts
   - packages/ui-blocks/src/document-view/DocumentView.tsx
   - packages/ui-blocks/src/document-view/CitedPages.tsx
+  - packages/ui-blocks/src/document-parts/DocumentParts.tsx
   - packages/ui-blocks/src/filter/Filter.tsx
   - packages/ui-blocks/src/corpus/Corpus.tsx
   - packages/ui-blocks/src/documents/Documents.tsx

@@ -292,6 +292,8 @@ export const keyOfActor = (actor: string) => {
 
 export interface ChangeTarget {
   text: string;
+  /** A document an operator read, which the sentence names. */
+  document?: boolean;
   service?: string;
   href?: string;
 }
@@ -320,6 +322,19 @@ const targetOf = (
         : dataset
           ? { href: `#/datasets/${encodeURIComponent(dataset)}` }
           : {}),
+    };
+  }
+  const document = /^content:document:([^:]+):(.+)$/.exec(target);
+  if (document?.[1] && document[2]) {
+    const id = document[1];
+    const dataset = datasetRoute(id);
+    return {
+      document: true,
+      text: t('changes.documentIn', {
+        document: document[2],
+        dataset: catalogName('dataset', id) ?? id,
+      }),
+      ...(dataset ? { href: `#/datasets/${encodeURIComponent(dataset)}` } : {}),
     };
   }
   const typed = /^([A-Za-z-]+):(.+)$/.exec(target);
@@ -406,9 +421,11 @@ export const changeParts = (
     entry.action === 'platform.service.publish' && target?.service ? version : undefined;
   const label = publishedVersion
     ? t('changes.publishVersion', { version: publishedVersion })
-    : key
-      ? t(key)
-      : t('changes.otherAction');
+    : target?.document
+      ? t('changes.documentRead')
+      : key
+        ? t(key)
+        : t('changes.otherAction');
   const shown =
     publishedVersion && target?.service
       ? { ...target, text: serviceName(target.service) ?? target.service }

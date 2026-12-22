@@ -87,6 +87,27 @@ describe('change texts', () => {
     expect(changeText(read, translator('en'))).toBe('viewed content');
   });
 
+  it("an operator's read of a document names the document and its dataset", () => {
+    const read = row(
+      'platform.content.read',
+      'content:document:999888777/veiledere:folder:klage:2026',
+    );
+    const parts = changeParts(
+      read,
+      translator('nb'),
+      () => undefined,
+      (kind, id) => (kind === 'dataset' && id === '999888777/veiledere' ? 'Veiledere' : undefined),
+      () => 'veiledere',
+    );
+    expect(`${parts.label} ${parts.target?.text}`).toBe(
+      'så dokumentet folder:klage:2026 i Veiledere',
+    );
+    expect(parts.target?.href).toBe('#/datasets/veiledere');
+    expect(changeText(read, translator('en'))).toBe(
+      'viewed the document folder:klage:2026 in 999888777/veiledere',
+    );
+  });
+
   it('an unknown action reads as a plain sentence, never as its code', () => {
     expect(changeText(row('platform.something.new'), translator('nb'))).toBe('gjorde en endring');
     expect(changeText(row('platform.something.new'), translator('en'))).toBe('made a change');
