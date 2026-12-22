@@ -600,6 +600,71 @@ describe('the playground', () => {
     });
   });
 
+  it('a new draft with an empty purpose runs in the playground, and publishing it is still refused', async () => {
+    const { platform, run } = await boot();
+    const base = service('ny-tjeneste', 'Svar på bokmål.');
+    const definition = { ...base, spec: { ...base.spec, purpose: '' } };
+    const setup = { service: { id: 'ny-tjeneste', version: 'draft', definition }, output: 'text' };
+
+    const tried = await run({ setup, input: { text: 'Hei' } });
+    expect(tried.status).toBe(200);
+    expect(tried.body).toMatchObject({ text: 'Bokmålssvar.' });
+
+    expect(await platform.definitions.publish(definition, 'test', 'første')).toMatchObject({
+      ok: false,
+      errors: [{ path: 'spec.purpose' }],
+    });
+  });
+
+  it('a draft with an empty purpose is still refused in the playground for its other errors', async () => {
+    const { run } = await boot();
+    const base = service('ny-tjeneste', 'Svar på bokmål.');
+    const definition = { ...base, spec: { ...base.spec, purpose: '', riskClass: 'ukjent' } };
+    const refused = await run({
+      setup: { service: { id: 'ny-tjeneste', version: 'draft', definition }, output: 'text' },
+      input: { text: 'Hei' },
+    });
+    expect(refused.status).toBe(422);
+    expect((refused.body.errors as { path: string }[]).map((e) => e.path)).toEqual([
+      'setup.spec.riskClass',
+    ]);
+  });
+
+  it('refuses a draft with an empty purpose when its purpose check would have nothing to check against', async () => {
+    const { run } = await boot();
+    const base = service('ny-tjeneste', 'Svar på bokmål.');
+    const spec = { ...base.spec, purpose: '', guardrails: { 'purpose-check': { model: euModel } } };
+    const refused = await run({
+      setup: {
+        service: { id: 'ny-tjeneste', version: 'draft', definition: { ...base, spec } },
+        output: 'text',
+      },
+      input: { text: 'Hei' },
+    });
+    expect(refused.status).toBe(422);
+    expect((refused.body.errors as { path: string }[]).map((e) => e.path)).toContain(
+      'setup.spec.purpose',
+    );
+  });
+
+  it('tells the model no purpose when the draft has none', async () => {
+    const { model, run } = await boot();
+    const base = service('ny-tjeneste', '');
+    const strategy = { id: 'agent-loop', version: 1, config: { instructions: 'Svar på bokmål.' } };
+    const tried = async (purpose: string) => {
+      const definition = { ...base, spec: { ...base.spec, purpose, strategy } };
+      const setup = {
+        service: { id: 'ny-tjeneste', version: 'draft', definition },
+        output: 'text',
+      };
+      const before = model.seen.length;
+      expect((await run({ setup, input: { text: 'Hei' } })).status).toBe(200);
+      return JSON.stringify(model.seen.slice(before));
+    };
+    expect(await tried('Svar om frister')).toContain('Its purpose: Svar om frister');
+    expect(await tried('')).not.toContain('Its purpose:');
+  });
+
   it('counts the trial runs of the last 7 days on each service draft, for that draft only', async () => {
     const { platform, run, app, call } = await boot();
     await platform.definitions.publish(service('svar', 'Svar på nynorsk.'), 'test', 'første');

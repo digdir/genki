@@ -3,6 +3,7 @@ import { useT } from '../../i18n';
 import { useServiceV3 } from './context';
 import { MetaLine, SideAnswer, useModelName } from './run-answer';
 import { modelOfSteps } from './run-explain';
+import { setupErrorText } from './try-refusal';
 import { askTry } from './try-run';
 import { tryKey, useTryState } from './try-store';
 
@@ -33,6 +34,7 @@ export const useProposalTrial = (proposal: string) => {
       proposal: true,
       failedText: t('v3Try.failed'),
       refusedText: (model) => t('v3Try.modelRefused', { model: modelName(model) }),
+      setupErrorText: (errors) => setupErrorText(errors, t),
     });
   };
   return { latest, running, run };

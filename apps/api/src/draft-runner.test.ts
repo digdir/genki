@@ -11,6 +11,7 @@ import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
 import { resolveCatalog } from './catalogs.js';
 import { adoptionKind, blockKey } from './building-blocks.js';
+import { draftOrigins, type DraftOrigin } from './draft-runner.js';
 import { createPlatform } from './composition.js';
 import { appendVersion } from './config-store.js';
 import { assistantCapabilityPrefix } from '@genai/jobs';
@@ -355,6 +356,27 @@ describe('the draft runner', () => {
     });
 
     expect(run).toMatchObject({ ok: true, dataLocation: 'global' });
+  });
+
+  it('only a playground run accepts a draft with an empty purpose', async () => {
+    const { platform } = await boot();
+    const draft = service('utkast-uten-formal', 'Svar på bokmål.');
+    const run = (origin: DraftOrigin) =>
+      platform.drafts.run({
+        principal: kari,
+        tenant,
+        definition: { ...draft, spec: { ...draft.spec, purpose: '' } },
+        parts: [{ kind: 'text', text: 'Hei' }],
+        origin,
+      });
+
+    expect(await run('playground')).toMatchObject({ ok: true });
+    for (const origin of draftOrigins.filter((o) => o !== 'playground'))
+      expect(await run(origin), origin).toMatchObject({
+        ok: false,
+        status: 422,
+        errors: [{ path: 'spec.purpose' }],
+      });
   });
 
   it('a run whose model answers nothing is marked as no answer', async () => {

@@ -1,8 +1,13 @@
 import type { ApiClient } from '../../api';
 import { ApiError } from '../../api/error';
-import type { PlaygroundSetup, PlaygroundStreamEvent } from '../../api/playground';
+import type {
+  PlaygroundSetup,
+  PlaygroundStreamEvent,
+  PlaygroundStreamProblem,
+} from '../../api/playground';
 import type { ServiceDefinition } from '../../data/service-definition';
 import { datasetsOf } from '../../data/service-form';
+import type { Problem } from '../../types';
 import type { DraftChange } from '../services/setup-diff';
 import { tryStore, type TryAnswer, type TrySide, type TrySideKey } from './try-store';
 
@@ -44,7 +49,26 @@ const upsertStep = (side: TrySide, step: TrySide['steps'][number]) => ({
     : [...side.steps, step],
 });
 
-const applyEvent = (side: TrySide, event: PlaygroundStreamEvent, failedText: string): TrySide => {
+type SetupErrors = NonNullable<Problem['errors']>;
+
+const definitionOutdated = 'urn:genai:problem:definition-outdated';
+
+/** What a failed run says: the settings a 422 names, never its bare English title. */
+const problemText = (
+  problem: PlaygroundStreamProblem,
+  failedText: string,
+  setupErrorText: (errors: SetupErrors) => string,
+) => {
+  if (problem.status !== 422 || problem.type === definitionOutdated)
+    return problem.title || failedText;
+  return problem.errors?.length ? setupErrorText(problem.errors) : failedText;
+};
+
+const applyEvent = (
+  side: TrySide,
+  event: PlaygroundStreamEvent,
+  textOf: (problem: PlaygroundStreamProblem) => string,
+): TrySide => {
   switch (event.event) {
     case 'started':
       return { ...side, runId: event.runId };
@@ -66,15 +90,17 @@ const applyEvent = (side: TrySide, event: PlaygroundStreamEvent, failedText: str
         steps: event.result.steps ?? side.steps,
       };
     case 'failed':
-      return { ...side, status: 'failed', error: event.problem.title || failedText };
+      return { ...side, status: 'failed', error: textOf(event.problem) };
     default:
       return side;
   }
 };
 
-const refusedSetup = (error: unknown) => {
-  if (!(error instanceof ApiError) || error.status !== 403) return undefined;
-  const setup = (error.problem as { setup?: unknown } | undefined)?.setup;
+/** The setup a refusal is about: named by the problem, or by the path of the setting it names. */
+const refusedSetup = (error: ApiError) => {
+  const setup =
+    (error.problem as { setup?: unknown } | undefined)?.setup ??
+    (error.status === 422 ? error.problem?.errors?.[0]?.path.split('.')[0] : undefined);
   return setup === 'setup' || setup === 'compareWith' ? setup : undefined;
 };
 
@@ -94,6 +120,7 @@ export const askTry = async ({
   changes,
   failedText,
   refusedText = () => failedText,
+  setupErrorText,
   now = Date.now,
 }: {
   api: ApiClient;
@@ -110,8 +137,11 @@ export const askTry = async ({
   changes?: DraftChange[];
   failedText: string;
   refusedText?: (model: string) => string;
+  setupErrorText: (errors: SetupErrors) => string;
   now?: () => number;
 }) => {
+  const textOf = (problem: PlaygroundStreamProblem) =>
+    problemText(problem, failedText, setupErrorText);
   counter += 1;
   const answerId = `try-${counter}`;
   const answer: TryAnswer = {
@@ -149,10 +179,12 @@ export const askTry = async ({
         (event) => {
           const side =
             'setup' in event ? (event.setup === 'compareWith' ? second?.[0] : first[0]) : undefined;
-          if (side) tryStore.side(key, answerId, side, (s) => applyEvent(s, event, failedText));
+          if (side) tryStore.side(key, answerId, side, (s) => applyEvent(s, event, textOf));
         },
       );
     } catch (error) {
+      if (!(error instanceof ApiError) || (error.status !== 403 && error.status !== 422))
+        throw error;
       const refused = refusedSetup(error);
       if (!refused) throw error;
       const [blocked, rest] =
@@ -160,8 +192,9 @@ export const askTry = async ({
       tryStore.side(key, answerId, blocked[0], (s) => ({
         ...s,
         status: 'failed',
-        error: refusedText(blocked[1].definition.spec.model.primary),
-        refused: true,
+        ...(error.status === 422 && error.problem
+          ? { error: textOf({ ...error.problem, status: 422 }) }
+          : { error: refusedText(blocked[1].definition.spec.model.primary), refused: true }),
       }));
       if (rest) await stream(rest);
     }
@@ -170,7 +203,9 @@ export const askTry = async ({
     await stream([primary, primaryEdition], compareWith ? [compareAs, compareWith] : undefined);
     finish('failed', failedText);
   } catch (error) {
-    finish('failed', error instanceof Error && error.message ? error.message : failedText);
+    if (error instanceof ApiError && error.status === 422 && error.problem)
+      finish('failed', textOf({ ...error.problem, status: 422 }));
+    else finish('failed', error instanceof Error && error.message ? error.message : failedText);
   }
   return answerId;
 };
