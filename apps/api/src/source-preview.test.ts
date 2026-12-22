@@ -231,6 +231,34 @@ describe("a source's columns before saving (issue 1441)", () => {
     );
   });
 
+  it("refuses a selector other than tag, class, id and descendant by its field, in the API's words, before reading the page", async () => {
+    const preview = vi.fn<NonNullable<IngestionBackend['preview']>>(async () => footer);
+    const { call, url } = await boot(preview);
+    const website = { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' };
+    const errorsOf = async (source: Record<string, unknown>, language: string) => {
+      const response = await call(url, { source: { ...website, ...source } }, 'kari', language);
+      expect(response.status).toBe(422);
+      return ((await response.json()) as { errors: unknown }).errors;
+    };
+    const select = { eea_stage: 'li:nth-child(2)' };
+    expect(await errorsOf({ select }, 'en')).toEqual([
+      {
+        path: 'source.select.eea_stage',
+        message: 'only tag, .class, #id and descendant selectors are read',
+      },
+    ]);
+    expect(await errorsOf({ select }, 'nb')).toEqual([
+      {
+        path: 'source.select.eea_stage',
+        message: 'bare velgere med tagg, .klasse, #id og etterkommer leses',
+      },
+    ]);
+    expect(await errorsOf({ labels: { url: 'Lenke' } }, 'nb')).toEqual([
+      { path: 'source.labels.url', message: 'url: er et felt kilden eller søket setter selv' },
+    ]);
+    expect(preview).not.toHaveBeenCalled();
+  });
+
   it('answers a platform that cannot read file sources with a conflict', async () => {
     const preview = vi.fn<NonNullable<IngestionBackend['preview']>>(async () => undefined);
     const { call, url } = await boot(preview);

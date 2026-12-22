@@ -38,6 +38,8 @@ export const contentRoutes: ReadonlySet<string> = new Set([
   'PUT /tenants/:tenant/access/services/:service',
   'GET /tenants/:tenant/datasets/:id/documents',
   'GET /tenants/:tenant/datasets/:id/documents/:doc',
+  'GET /tenants/:tenant/datasets/:id/documents/:doc/file',
+  'GET /tenants/:tenant/datasets/:id/documents/:doc/parts',
   'GET /tenants/:tenant/datasets/:id/uploads',
   'GET /tenants/:tenant/datasets/:id/uploads/:name',
   'POST /tenants/:tenant/datasets/:dataset/source-preview',
@@ -109,6 +111,12 @@ export const contentRoutes: ReadonlySet<string> = new Set([
   'GET /tenants/:tenant/triggers/:id/runs',
 ]);
 
+/** Page by page reads the route logs itself, once a day per document (issue 1777). */
+export const documentReadRoutes: ReadonlySet<string> = new Set([
+  'GET /tenants/:tenant/datasets/:id/documents/:doc/file',
+  'GET /tenants/:tenant/datasets/:id/documents/:doc/parts',
+]);
+
 const osloDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Oslo',
   year: 'numeric',
@@ -126,6 +134,10 @@ export const osloDayEnd = (at: Date) => {
     .find((candidate) => osloDay(candidate) !== osloDay(at));
   return end ?? new Date(midnightUtc);
 };
+
+/** When an Oslo day, as YYYY-MM-DD, starts. */
+export const osloDayStart = (day: string) =>
+  osloDayEnd(new Date(Date.parse(`${day}T12:00:00Z`) - 86_400_000));
 
 export const skillDefinitionRoutes: ReadonlySet<string> = new Set([
   'GET /tenants/:tenant/definitions/:kind/:id',
@@ -155,6 +167,18 @@ const tenantOf = (c: Context, route: string) => {
 
 type ContentReasons = Pick<Admin, 'contentReason' | 'recordContentRead'>;
 
+const reasonRequired = (c: Context, tenant: string) =>
+  c.json(
+    {
+      type: contentReasonRequiredType,
+      title: t('problems.contentReasonRequired'),
+      status: 403,
+      tenant,
+    },
+    403,
+    { 'content-type': 'application/problem+json' },
+  );
+
 export const contentGate = async (
   c: Context,
   admin: ContentReasons,
@@ -164,18 +188,26 @@ export const contentGate = async (
 ): Promise<Response | undefined> => {
   if (!actsAsOperator(principal, tenant)) return undefined;
   const given = admin.contentReason(principal, tenant);
-  if (!given)
-    return c.json(
-      {
-        type: contentReasonRequiredType,
-        title: t('problems.contentReasonRequired'),
-        status: 403,
-        tenant,
-      },
-      403,
-      { 'content-type': 'application/problem+json' },
-    );
-  await admin.recordContentRead(principal, tenant, given.reason, route);
+  if (!given) return reasonRequired(c, tenant);
+  if (!documentReadRoutes.has(route))
+    await admin.recordContentRead(principal, tenant, given.reason, route);
+  return undefined;
+};
+
+export type DocumentReads = Pick<Admin, 'contentReason' | 'recordDocumentRead'>;
+
+/** Records an operator's read of an organisation's document before any of it is sent. */
+export const documentReadGate = async (
+  c: Context,
+  admin: DocumentReads,
+  principal: Principal,
+  tenant: string,
+  document: { dataset: string; id: string },
+): Promise<Response | undefined> => {
+  if (!actsAsOperator(principal, tenant)) return undefined;
+  const given = admin.contentReason(principal, tenant);
+  if (!given) return reasonRequired(c, tenant);
+  await admin.recordDocumentRead(principal, tenant, given.reason, document);
   return undefined;
 };
 

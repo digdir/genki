@@ -1,4 +1,4 @@
-import type { ParquetMapping, SourcePreview } from '../api/datasets';
+import type { PagePreviewSource, ParquetMapping, SourcePreview } from '../api/datasets';
 
 // A table like Every AI Policy Ever, for the portal's mock API and its tests.
 const columns = [
@@ -97,6 +97,43 @@ const mockJsonlPreview = (body: {
             ),
           }))
         : [],
+  };
+};
+
+// A note like regjeringen.no's EØS notes, for trying page fields on.
+const noteValues: Record<string, string> = {
+  'dc.date': '2026-10-30',
+  'Celexnr.': '32024R1689',
+  '.eos-sakstrinn li.selected': 'Til vurdering i EFTA',
+};
+
+/** The mock's answer to trying a website or upload source's fields on one page. */
+export const mockPagePreview = (source: PagePreviewSource): SourcePreview => {
+  const page = source.page ?? 'https://testetaten.example.no/eos/ki-forordningen/';
+  const wanted: [string, string][] = [
+    ...(source.meta ?? []).map((name): [string, string] => [name, name]),
+    ...Object.entries(source.labels ?? {}),
+    ...Object.entries(source.select ?? {}),
+  ];
+  const fields = Object.fromEntries(
+    wanted.flatMap(([name, from]) => (noteValues[from] ? [[name, noteValues[from]]] : [])),
+  );
+  return {
+    file: page,
+    files: 1,
+    columns: [],
+    rows: [],
+    missing: wanted.map(([name]) => name).filter((name) => !(name in fields)),
+    documents: [
+      {
+        sourceId: page,
+        title: 'KI-forordningen',
+        markdown: 'Notatet om KI-forordningen.',
+        ...(source.kind === 'website' ? { url: page } : {}),
+        fields,
+      },
+    ],
+    pages: source.page ? [page] : [page, 'https://testetaten.example.no/eos/dataforordningen/'],
   };
 };
 

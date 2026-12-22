@@ -34,7 +34,7 @@ import {
 } from '@genai/kernel';
 import { ModelError } from '@genai/port-model';
 import type { Context } from 'hono';
-import { osloDayEnd } from './content-reason.js';
+import { osloDay, osloDayEnd, osloDayStart } from './content-reason.js';
 import { connectorCaller } from './design-connector/acting.js';
 import { t } from './i18n/index.js';
 import { blockRefProblems } from './interface-catalogue.js';
@@ -86,6 +86,8 @@ export interface AdminRecordStore {
   saveContentReason(reason: ContentReason): Promise<void>;
   audit(tenant?: string): Promise<AuditEntry[]>;
   appendAudit(entry: AuditEntry): Promise<void>;
+  /** Appends unless the actor has the same action on the same target since `since`, also through another replica. */
+  appendAuditOnce(entry: AuditEntry, since: string): Promise<void>;
 }
 
 export class InMemoryAdminRecords implements AdminRecordStore {
@@ -108,6 +110,18 @@ export class InMemoryAdminRecords implements AdminRecordStore {
 
   async appendAudit(entry: AuditEntry) {
     this.#audit.push(structuredClone(entry));
+  }
+
+  async appendAuditOnce(entry: AuditEntry, since: string) {
+    const known = this.#audit.some(
+      (a) =>
+        a.tenant === entry.tenant &&
+        a.actor === entry.actor &&
+        a.action === entry.action &&
+        a.target === entry.target &&
+        a.at >= since,
+    );
+    if (!known) await this.appendAudit(entry);
   }
 }
 
@@ -1084,6 +1098,27 @@ export const createAdmin = (options: AdminOptions) => {
         target: `content:${target}`,
         reason,
       }),
+    /** One line a day for an operator's reads of one document, however many of its pages they turn (issue 1777). */
+    recordDocumentRead: (
+      operator: Principal,
+      tenant: string,
+      reason: string,
+      document: { dataset: string; id: string },
+    ) =>
+      records.appendAuditOnce(
+        {
+          task: newId(),
+          tenant,
+          action: 'platform.content.read',
+          actor: actorOf(operator),
+          onBehalfOf: tenant,
+          at: now().toISOString(),
+          outcome: 'applied',
+          target: `content:document:${document.dataset}:${document.id}`,
+          reason,
+        },
+        osloDayStart(osloDay(now())).toISOString(),
+      ),
     /** A person's change to their own data, such as a kept document added: audited, with no right to check. */
     recordOwnChange: (
       principal: Principal,

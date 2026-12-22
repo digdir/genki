@@ -114,7 +114,10 @@ export interface ReadDocumentOptions {
 }
 
 /** The fields an HTML file gives: its named meta tags, labels and selectors. */
-const pageMeta = (html: string, options: ReadDocumentOptions): HtmlMeta | undefined => {
+export const pageMeta = (
+  html: string,
+  options: Pick<ReadDocumentOptions, 'meta' | 'labels' | 'select'>,
+): HtmlMeta | undefined => {
   const { meta = [], labels = {}, select = {} } = options;
   if (meta.length === 0 && Object.keys(labels).length === 0 && Object.keys(select).length === 0)
     return undefined;
@@ -134,6 +137,10 @@ const kindOf = (file: DocumentFile, fallback = '') => {
   const ext = extname(file.name).toLowerCase();
   return mimeExtensions[mime] ?? ((extensionKinds[ext] ?? ext) || fallback);
 };
+
+/** Whether a run reads the file as HTML, the only kind that gives page fields. */
+export const isHtmlFile = (file: DocumentFile, fallback?: string) =>
+  ['.html', '.htm'].includes(kindOf(file, fallback));
 
 export const readDocument = async (
   file: DocumentFile,

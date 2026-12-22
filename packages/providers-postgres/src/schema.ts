@@ -478,6 +478,9 @@ const migrations: string[] = [
      reason text not null
    )`,
   `create index if not exists admin_audit_tenant on admin_audit (tenant, seq)`,
+  // Finds a document's line for the day without reading the tenant's log (issue 1777).
+  `create index if not exists admin_audit_document_read on admin_audit (tenant, target, at)
+     where action = 'platform.content.read'`,
   `alter table admin_audit add column if not exists via text`,
   ...tenantIsolation('admin_audit'),
   `create or replace trigger admin_audit_append_only before update or delete on admin_audit

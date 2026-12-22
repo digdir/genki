@@ -11,7 +11,9 @@ import { convertingStep, IndexFault } from './failure-step.js';
 import { cellarListing, cellarSourceSpec, type CellarAccess } from './cellar.js';
 import { stortingetListing, stortingetSourceSpec, type StortingetAccess } from './stortinget.js';
 import type { ListingProgress } from './listing-progress.js';
-import { processHostPacer, webPace, type HostPacer } from './host-pacer.js';
+import { previewOfPage } from './source-preview.js';
+import { SourceRefused } from './source-refused.js';
+import { hostBlockedOf, processHostPacer, webPace, type HostPacer } from './host-pacer.js';
 import type { DocumentConverter, DocumentFile } from './converter.js';
 import {
   databaseConnection,
@@ -142,8 +144,8 @@ const metaNames = z
         message: 'is a field the source or search sets itself',
       }),
   )
-  .min(1)
-  .max(32)
+  .min(1, 'names 1 to 32 fields')
+  .max(32, 'names 1 to 32 fields')
   .optional()
   .describe('Meta tags kept as fields of each HTML file');
 
@@ -180,15 +182,17 @@ const pageFieldMap = (value: z.ZodType<string>, description: string) =>
     .optional()
     .describe(description);
 
+const labelLength = 'a label is 1 to 200 characters';
+
 /** Field names for the labels each HTML file prints next to its values, such as Celexnr. */
 const labelNames = pageFieldMap(
-  z.string().trim().min(1).max(200),
+  z.string().trim().min(1, labelLength).max(200, labelLength),
   'Fields from the label a page prints next to each value: a table row, dt/dd or a strong label',
 );
 
 /** Field names for CSS selectors; only tag, .class, #id and descendant are read. */
 const selectNames = pageFieldMap(
-  z.string().max(200).refine(isSupportedSelector, {
+  z.string().max(200, 'a selector is at most 200 characters').refine(isSupportedSelector, {
     message: 'only tag, .class, #id and descendant selectors are read',
   }),
   "Fields from the text of a CSS selector's first match, such as .eos-sakstrinn li.selected",
@@ -207,20 +211,22 @@ interface PageFieldSource {
  */
 const twiceNamedField = (source: PageFieldSource) => {
   const seen = new Set((source.meta ?? []).map((name) => name.toLowerCase()));
-  for (const name of [...Object.keys(source.labels ?? {}), ...Object.keys(source.select ?? {})]) {
-    const key = name.toLowerCase();
-    if (seen.has(key)) return name;
-    seen.add(key);
-  }
+  for (const list of ['labels', 'select'] as const)
+    for (const name of Object.keys(source[list] ?? {})) {
+      const key = name.toLowerCase();
+      if (seen.has(key)) return { list, name };
+      seen.add(key);
+    }
   return undefined;
 };
 
 const refuseTwiceNamed = (source: PageFieldSource, ctx: z.RefinementCtx) => {
-  const name = twiceNamedField(source);
-  if (name)
+  const twice = twiceNamedField(source);
+  if (twice)
     ctx.addIssue({
       code: 'custom',
-      message: `the field ${name} is named more than once across meta, labels and select`,
+      path: [twice.list, twice.name],
+      message: `${twice.name}: is named more than once across meta, labels and select`,
     });
 };
 
@@ -230,6 +236,49 @@ const pageFieldRules = (source: PageFieldSource) => ({
   ...(source.labels ? { labels: source.labels } : {}),
   ...(source.select ? { select: source.select } : {}),
 });
+
+const websiteSourceFields = {
+  kind: z.literal('website'),
+  sitemap: z.url({ protocol: /^https$/ }),
+  include: z.array(glob).default([]),
+  exclude: z.array(glob).default([]),
+  baseUrl: z.url().optional(),
+  meta: metaNames,
+  labels: labelNames,
+  select: selectNames,
+  pace: z
+    .number()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe('Seconds between requests to the site, 1 to 60; left out, one a second'),
+};
+const uploadSourceFields = {
+  kind: z.literal('upload'),
+  meta: metaNames,
+  labels: labelNames,
+  select: selectNames,
+};
+
+/** A website source to try on one of its pages, to see what its named fields give (issue 1438). */
+const websitePreviewSpec = z
+  .strictObject({
+    ...websiteSourceFields,
+    page: z
+      .url({ protocol: /^https?$/ })
+      .optional()
+      .describe('A page of the site; left out, the first page of the sitemap the source reads'),
+  })
+  .superRefine(refuseTwiceNamed);
+type WebsitePreviewSpec = z.infer<typeof websitePreviewSpec>;
+
+const uploadPreviewSpec = z
+  .strictObject({
+    ...uploadSourceFields,
+    page: z.string().min(1).max(500).describe('An HTML file uploaded to this dataset'),
+  })
+  .superRefine(refuseTwiceNamed);
+type UploadPreviewSpec = z.infer<typeof uploadPreviewSpec>;
 
 // Where a Parquet table is read from; a pipeline adds its mapping, a preview may leave it out.
 const parquetLocationFields = {
@@ -324,6 +373,8 @@ export type JsonlPreviewSpec = z.infer<typeof jsonlPreviewSpec>;
 export const sourcePreviewSpec = z.discriminatedUnion('kind', [
   parquetPreviewSpec,
   jsonlPreviewSpec,
+  websitePreviewSpec,
+  uploadPreviewSpec,
 ]);
 export type SourcePreviewSpec = z.infer<typeof sourcePreviewSpec>;
 
@@ -351,24 +402,7 @@ export const pipelineSpec = z.strictObject({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
   source: z.discriminatedUnion('kind', [
-    z
-      .strictObject({
-        kind: z.literal('website'),
-        sitemap: z.url({ protocol: /^https$/ }),
-        include: z.array(glob).default([]),
-        exclude: z.array(glob).default([]),
-        baseUrl: z.url().optional(),
-        meta: metaNames,
-        labels: labelNames,
-        select: selectNames,
-        pace: z
-          .number()
-          .min(1)
-          .max(60)
-          .optional()
-          .describe('Seconds between requests to the site, 1 to 60; left out, one a second'),
-      })
-      .superRefine(refuseTwiceNamed),
+    z.strictObject(websiteSourceFields).superRefine(refuseTwiceNamed),
     z.strictObject({
       kind: z.literal('folder'),
       path: z.string().min(1),
@@ -386,14 +420,7 @@ export const pipelineSpec = z.strictObject({
         .optional()
         .describe('File types read as text; default .md, .txt, .html, .htm'),
     }),
-    z
-      .strictObject({
-        kind: z.literal('upload'),
-        meta: metaNames,
-        labels: labelNames,
-        select: selectNames,
-      })
-      .superRefine(refuseTwiceNamed),
+    z.strictObject(uploadSourceFields).superRefine(refuseTwiceNamed),
     kudosSourceSpec,
     z.strictObject({
       kind: z.literal('episerver'),
@@ -598,6 +625,8 @@ export interface SourcePreview {
   refused?: { line: number; reason: string }[];
   /** A JSONL preview stopped before the file's end, so `missing` may name a key later lines have. */
   sampled?: boolean;
+  /** The first pages a website source reads, to choose another from; only the page tried when one was named. */
+  pages?: string[];
 }
 
 export const previewRowsDefault = 5;
@@ -1075,6 +1104,106 @@ export const cellarOnKnowledgeOnly =
 export const stortingetOnKnowledgeOnly =
   'a stortinget source fills only a dataset on the knowledge database';
 
+const pagePreviewPages = 20;
+const pagePreviewMs = 30_000;
+
+/** A failed lookup, connection or read, or a host that refuses genki: nothing the platform did wrong. */
+const unreachable = (error: unknown) =>
+  error instanceof Error &&
+  (hostBlockedOf(error) !== undefined ||
+    error.name === 'TimeoutError' ||
+    (error instanceof TypeError && ['fetch failed', 'terminated'].includes(error.message)) ||
+    ('syscall' in error && error.syscall === 'getaddrinfo'));
+
+const previewWebsitePage = async (
+  spec: WebsitePreviewSpec,
+  options: IngestSourceOptions,
+  scope: SourceScope,
+  signal: AbortSignal,
+): Promise<SourcePreview> => {
+  const policy = websiteFetchPolicy({
+    sitemapUrl: spec.sitemap,
+    ...(spec.baseUrl ? { baseUrl: spec.baseUrl } : {}),
+  });
+  const web = websiteWeb(options, spec.pace, `${scope.tenant}/${scope.dataset}/preview`, signal);
+  const reads = (loc: string) => selected(new URL(loc).pathname, spec.include, spec.exclude);
+  if (spec.page && !reads(spec.page))
+    throw new SourceRefused('the page is outside the paths the source reads');
+  const pages = spec.page
+    ? [spec.page]
+    : (
+        await crawlSitemap(spec.sitemap, spec.baseUrl, policy, {
+          ...web,
+          includeHtml: true,
+          keep: (e) => reads(e.loc) && !websiteSkip(e.loc, policy.allowedHosts, undefined),
+          enough: pagePreviewPages,
+        })
+      ).map((e) => e.loc);
+  const [page] = pages;
+  if (!page) throw new SourceRefused('the sitemap lists no page the source reads');
+  const body = await guardedFetchBytes(page, policy, policy.maxMarkdownBytes, web);
+  return previewOfPage(
+    {
+      name: new URL(page).pathname,
+      bytes: body.bytes,
+      ...(body.contentType ? { mimetype: body.contentType } : {}),
+    },
+    spec,
+    { origin: page, url: page, fallback: '.html', pages },
+  );
+};
+
+const previewUploadedPage = async (
+  spec: UploadPreviewSpec,
+  uploads: Pick<BlobStore, 'list' | 'get'>,
+  scope: SourceScope,
+): Promise<SourcePreview> => {
+  const prefix = uploadPrefix(scope.dataset, scope.tenant);
+  // Found by listing the dataset's own files, so a name can never lead to another dataset's.
+  const info = (await uploads.list(scope.tenant, prefix)).find(
+    (file) => file.path === `${prefix}${spec.page}`,
+  );
+  const blob = info && (await uploads.get(info));
+  if (!info || !blob) throw new SourceRefused('the uploaded page is not in the dataset');
+  return previewOfPage({ name: spec.page, bytes: blob.body, mimetype: info.contentType }, spec, {
+    origin: spec.page,
+    pages: [spec.page],
+  });
+};
+
+/** One page read with the fields a website or upload source names, within a time a person waits. */
+const previewPage = async (
+  spec: WebsitePreviewSpec | UploadPreviewSpec,
+  options: IngestSourceOptions,
+  scope: SourceScope,
+  signal?: AbortSignal,
+): Promise<SourcePreview | undefined> => {
+  if (spec.kind === 'upload')
+    return options.uploads ? previewUploadedPage(spec, options.uploads, scope) : undefined;
+  const late = AbortSignal.timeout(pagePreviewMs);
+  try {
+    return await previewWebsitePage(
+      spec,
+      options,
+      scope,
+      signal ? AbortSignal.any([signal, late]) : late,
+    );
+  } catch (error) {
+    if (late.aborted && !signal?.aborted)
+      throw new SourceRefused(
+        spec.page
+          ? 'the site did not answer within 30 seconds'
+          : 'the site did not answer within 30 seconds; name a page to try',
+      );
+    if (!signal?.aborted && unreachable(error))
+      throw new SourceRefused('the site could not be reached');
+    // The spec's own addresses are checked, so this one is from the sitemap or a redirect.
+    if (error instanceof TypeError && 'code' in error && error.code === 'ERR_INVALID_URL')
+      throw new SourceRefused('the site gives an address that is not a full web address');
+    throw error;
+  }
+};
+
 /** Reads what a file source holds before it is saved, by the kind's own reader, or undefined when turned off. */
 export const previewSource = async (
   spec: SourcePreviewSpec,
@@ -1083,6 +1212,8 @@ export const previewSource = async (
   signal?: AbortSignal,
   rows = previewRowsDefault,
 ): Promise<SourcePreview | undefined> => {
+  if (spec.kind === 'website' || spec.kind === 'upload')
+    return previewPage(spec, options, scope, signal);
   const count = Math.max(1, Math.min(previewRowsMax, rows));
   if (spec.kind === 'jsonl') {
     if (spec.upload && !options.uploads) return undefined;

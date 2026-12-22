@@ -5,6 +5,11 @@ import {
   documentSortKeys,
   filterKinds,
   filterValueTypes,
+  maxDocumentParts,
+  maxDocumentPartsCharacters,
+  partKinds,
+  partLayers,
+  partsSources,
   maxDocumentQueryLength,
 } from '@genai/port-knowledge';
 import {
@@ -19,10 +24,13 @@ import { datasetFields } from '../config-routes.js';
 import { datasetInUseType, datasetRunOpenType } from '../dataset-delete.js';
 import { originalNotKeptType, uploadPeopleOnlyType } from '../dataset-uploads.js';
 import { endpointNotAllowedType, endpointSource } from '../endpoint-source.js';
+import { chunksPerSection, pdfRefusals } from '../document-parts.js';
 import {
+  datasetDocumentFileType,
   datasetDocumentNotFoundType,
   datasetDocumentsFailedType,
   datasetDocumentsPeopleOnlyType,
+  datasetPartsNotReadyType,
   datasetDocumentsUnsupportedType,
   datasetSearchBody,
   documentExcerptLength,
@@ -606,7 +614,7 @@ const SourcePreviewInput = z
   })
   .openapi('SourcePreviewInput', {
     description:
-      'A file source as a pipeline names it, with the mapping left out or given to try. Lookups, filter and constants are kept as given; the preview reads no lookup file.',
+      'A file source as a pipeline names it, with the mapping left out or given to try. Lookups, filter and constants are kept as given; the preview reads no lookup file. A website or upload source is tried on one HTML page, with the meta, labels and select to read from it.',
   });
 const SourcePreview = z
   .object({
@@ -619,7 +627,11 @@ const SourcePreview = z
     rows: z
       .array(z.record(z.string(), z.unknown()))
       .describe('The first rows, every column, with long text cut short'),
-    missing: z.array(z.string()).describe('The columns the mapping names that the file lacks'),
+    missing: z
+      .array(z.string())
+      .describe(
+        'The columns the mapping names that the file lacks, or the fields a website or upload source names that the page lacks',
+      ),
     documents: z
       .array(
         z.object({
@@ -645,6 +657,12 @@ const SourcePreview = z
       .optional()
       .describe(
         'A JSONL preview stopped at line 1000 before the end of the file, so missing may name a key a later line has; a run checks every line',
+      ),
+    pages: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'For a website or upload source: up to 20 pages the source reads, the first of them tried, or only the page the request named',
       ),
   })
   .openapi('SourcePreview');
@@ -1354,10 +1372,10 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
     createRoute({
       method: 'post',
       path: `${base.path}/datasets/{dataset}/source-preview`,
-      summary: `Read a file source's columns and first rows before saving it, through the same egress guard and byte caps as a run; an upload is read only from this dataset (${who(base, 'manage-datasets')})`,
+      summary: `Read a file source's columns and first rows, or the fields one page of a website or upload source gives, before saving it, through the same egress guard and byte caps as a run; an upload is read only from this dataset (${who(base, 'manage-datasets')})`,
       request: { params: params(), body: body(SourcePreviewInput) },
       responses: {
-        200: json(SourcePreview, 'Columns, first rows and documents'),
+        200: json(SourcePreview, 'Columns, first rows and documents, or one page with its fields'),
         ...guarded(base, 'manage-datasets'),
         409: either('This platform cannot read file sources'),
         422: either('Invalid source, or the source could not be read, and why'),
@@ -2490,6 +2508,134 @@ const DatasetDocumentDetail = DatasetDocument.extend({
     .describe('The chunks at the positions asked for with chunks=from-to, in order'),
 }).openapi('DatasetDocumentDetail');
 
+const documentFileProblem = (description: string) => ({
+  description,
+  content: {
+    'application/problem+json': {
+      schema: Problem.extend({
+        type: z.literal(datasetDocumentFileType),
+        reason: z.enum([...pdfRefusals, 'unavailable']),
+      }),
+    },
+  },
+});
+
+const partKind = z.enum(partKinds);
+const maybeInt = z.number().int().nullable();
+const partSpan = {
+  start: maybeInt.describe("Where it starts in the conversion's text, in characters"),
+  end: maybeInt,
+};
+
+const DatasetDocumentParts = z
+  .object({
+    dataset: z.string().describe('The dataset, aliases resolved'),
+    document: z.string(),
+    title: z.string().optional(),
+    chunking: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe('How the active index was cut, as its pipeline said then'),
+    file: z.number().int().describe('The file the page is of'),
+    files: z.array(
+      z.object({
+        number: z.number().int(),
+        name: z.string().optional().describe('The PDF’s file name, when genki can give the PDF'),
+        sha256: z.string().nullable().describe('The bytes genki read; null when not stored'),
+        source: z.enum(partsSources),
+        conversion: z
+          .object({
+            converter: z.string(),
+            version: z.string(),
+            derivation: z.string(),
+            derivationVersion: z.number().int(),
+          })
+          .optional()
+          .describe('The reader that read the file, and what made parts of it'),
+        units: z.number().int().optional().describe('Pages or sections'),
+        unitKind: z.enum(['page', 'section']).optional(),
+        parts: z.number().int().optional(),
+        chunks: z.number().int().describe('The file’s chunks in the active index'),
+        positions: z.array(z.number().int()).describe('The first and last chunk’s position'),
+        pdf: z
+          .object({ available: z.boolean(), reason: z.enum(pdfRefusals).optional() })
+          .optional()
+          .describe('Whether .../file gives its PDF, or why not'),
+      }),
+    ),
+    unit: z
+      .object({
+        unit: z.number().int(),
+        kind: z.enum(['page', 'section']),
+        label: z.string().nullable().describe('The number printed on the page'),
+        width: z.number().nullable().describe('In points; a region’s box is within it'),
+        height: z.number().nullable(),
+        chunksCut: z.boolean().optional().describe('The page has more chunks than one read gives'),
+        next: z.number().int().optional().describe('More parts: ask again with from set to this'),
+        parts: z.array(
+          z.object({
+            key: z.string().describe('Names the part within the document'),
+            seq: z.number().int().optional().describe('Its number in reading order'),
+            kind: partKind,
+            level: maybeInt.describe('A heading’s level'),
+            layer: z.enum(partLayers).describe('furniture is a page header or footer'),
+            headingPath: z.array(z.string()),
+            text: z.string(),
+            html: z.string().optional().describe('A table with merged cells, as a sanitised table'),
+            ...partSpan,
+            regions: z
+              .array(z.record(z.string(), z.unknown()))
+              .describe('Where it stands: unit, box from the top left, and its text there'),
+            searched: z
+              .boolean()
+              .optional()
+              .describe('Whether a chunk holds it; left out when the index does not tell'),
+            chunks: z
+              .array(
+                z.object({
+                  id: z.string(),
+                  position: z.number().int(),
+                  start: z.number().int().optional(),
+                  end: z.number().int().optional(),
+                }),
+              )
+              .describe('Every chunk it was cut into, with the span of text each took'),
+          }),
+        ),
+        chunks: z
+          .array(
+            z.object({
+              id: z.string(),
+              position: z.number().int(),
+              text: z.string(),
+              contextLine: z.string().nullable().describe('The line search reads before the text'),
+              headingPath: z.array(z.string()),
+              pageFrom: maybeInt,
+              pageTo: maybeInt,
+              metadata: z.record(z.string(), z.unknown()),
+              seqFrom: maybeInt,
+              seqTo: maybeInt,
+              textStart: maybeInt,
+              textEnd: maybeInt,
+              parts: z
+                .array(
+                  z.object({
+                    key: z.string(),
+                    kind: partKind,
+                    level: maybeInt,
+                    unit: z.number().int(),
+                    text: z.string().describe('The start of its text'),
+                  }),
+                )
+                .describe('The parts in it, also those on other pages'),
+            }),
+          )
+          .describe('The chunks the page’s parts are in'),
+      })
+      .optional(),
+  })
+  .openapi('DatasetDocumentParts');
+
 const documentsOrder =
   "Documents come in a fixed order, the same for every page: by document id on the knowledge database, and in the engine's own order on another engine.";
 
@@ -2649,7 +2795,119 @@ const documentRoutes: RouteConfig[] = [
       ),
     },
   }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/datasets/{id}/documents/{doc}/parts',
+    summary:
+      'One page or section of the parts genki split a document into, and the chunks they were cut into (a person with manage-datasets or manage-services)',
+    description: `The same datasets as the list. The parts and the reader's name come from what the active index stored; source says how: index, the parts the chunks were cut from; newest, the newest stored parts of the same file, where the index was cut page by page; pages, the file's plain text, one part a page; chunks, parts made from the chunks themselves, ${chunksPerSection} chunks to a section. One read gives at most ${maxDocumentParts} parts or ${maxDocumentPartsCharacters} characters of them, and next says where to go on; a single longer part is given whole. Chunks have the same limits, and chunksCut says when some are left out. No model is called. A folder file's path is never in the answer.`,
+    request: {
+      params: z.object({ tenant, id: param('digdir/kudos'), doc: param('dok-2') }),
+      query: z.object({
+        file: z.string().optional().describe("The file's number in files, 1 by default"),
+        unit: z
+          .string()
+          .optional()
+          .describe('The page or section, counted from 1 whatever number is printed on it'),
+        from: z.string().optional().describe("The part to go on from: the last answer's next"),
+      }),
+    },
+    responses: {
+      200: json(DatasetDocumentParts, 'The page or section, without unit when the file has none'),
+      401: either('Not signed in'),
+      403: {
+        description: `${datasetDocumentsPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+        content: problemContent,
+      },
+      404: {
+        description: `No such tenant for you or no such dataset in the tenant's catalogue; or ${datasetDocumentNotFoundType}: the dataset has no document with that id`,
+        content: problemContent,
+      },
+      422: {
+        description: `A file, unit or from that is not a whole number in range, or ${datasetDocumentsUnsupportedType}: the engine cannot give out documents`,
+        content: problemContent,
+      },
+      502: typedProblem(
+        datasetDocumentsFailedType,
+        'The search engine failed; its error text is never passed on',
+      ),
+      503: typedProblem(
+        datasetPartsNotReadyType,
+        'The knowledge database cannot read parts until the worker has updated it; try again in a little while',
+      ),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/datasets/{id}/documents/{doc}/file',
+    summary:
+      "A document file's PDF, to draw its parts on (a person with manage-datasets or manage-services)",
+    description:
+      "The organisation's own uploaded PDF, or a PDF the document's record lists on an address genki may fetch from (GENAI_DOCUMENT_FILE_ORIGINS). Files of at most 50 MiB. The bytes can be newer than the ones genki read: compare their SHA-256 with the file's sha256 in the parts answer before drawing on them.",
+    request: {
+      params: z.object({ tenant, id: param('digdir/kudos'), doc: param('dok-2') }),
+      query: z.object({
+        file: z
+          .string()
+          .optional()
+          .describe("The file's number in the parts answer's files, 1 by default"),
+      }),
+    },
+    responses: {
+      200: {
+        description: 'The PDF',
+        content: { 'application/pdf': { schema: z.string().openapi({ format: 'binary' }) } },
+      },
+      401: either('Not signed in'),
+      403: {
+        description: `${datasetDocumentsPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+        content: problemContent,
+      },
+      404: {
+        description: `No such tenant for you or no such dataset in the tenant's catalogue; ${datasetDocumentNotFoundType}: the dataset has no document with that id; or ${datasetDocumentFileType}: no PDF for it, with why in reason`,
+        content: problemContent,
+      },
+      413: documentFileProblem('The file is over 50 MiB'),
+      422: {
+        description: `A file that is not a whole number in range, or ${datasetDocumentsUnsupportedType}: the engine cannot give out documents`,
+        content: problemContent,
+      },
+      502: {
+        description: `${datasetDocumentFileType}: the source did not give a PDF of at most 50 MiB; or ${datasetDocumentsFailedType}: the search engine failed`,
+        content: problemContent,
+      },
+      503: typedProblem(
+        datasetPartsNotReadyType,
+        'The knowledge database cannot read parts until the worker has updated it; try again in a little while',
+      ),
+    },
+  }),
 ];
+
+const operatorDocumentRoutes: RouteConfig[] = documentRoutes.map((route) => ({
+  ...route,
+  path: route.path.replace('/tenants/{tenant}/', '/operator/'),
+  summary: (route.summary ?? '')
+    .replace("in the tenant's catalogue", 'that belongs to the platform')
+    .replace(/\(a person with[^)]*\)$/, '(operators; not audited)'),
+  description: `Platform datasets only, without a content reason: an organisation's dataset answers 404 here and is read through its own route. One shared with listed organisations is read as the first of them. Otherwise as ${route.path}.`,
+  request: {
+    ...route.request,
+    params: route.path.includes('{doc}')
+      ? z.object({ id: param('digdir/kudos'), doc: param('dok-2') })
+      : z.object({ id: param('digdir/kudos') }),
+  },
+  responses: {
+    ...route.responses,
+    403: either('Not an operator'),
+    404: route.path.includes('{doc}')
+      ? {
+          description: `No such platform dataset; ${datasetDocumentNotFoundType}: it has no document with that id${route.path.endsWith('/file') ? `; or ${datasetDocumentFileType}: no PDF for it, with why in reason` : ''}`,
+          content: problemContent,
+        }
+      : either('No such platform dataset'),
+  },
+}));
 
 const routeGroups: Record<string, RouteConfig[]> = {
   config: [
@@ -2667,7 +2925,7 @@ const routeGroups: Record<string, RouteConfig[]> = {
   'engine-switches': [...engineRoutes(tenantBase), ...engineRoutes(operatorBase)],
   'dataset-uploads': uploadRoutes,
   'dataset-delete': deleteRoutes,
-  'dataset-search': [...searchRoutes, ...documentRoutes],
+  'dataset-search': [...searchRoutes, ...documentRoutes, ...operatorDocumentRoutes],
   'dataset-enrichment': enrichmentRoutes,
   'operator-models': operatorModelRoutes,
   'operator-catalog': operatorCatalogRoutes,
