@@ -22,10 +22,16 @@ import {
 } from '@genai/kernel';
 import { syntheticNationalId } from '@genai/kernel/gate-contract';
 import { z } from 'zod';
-import { settingNamePattern, type Descriptor, type Step } from './descriptor.js';
+import { settingNamePattern, type Check, type Descriptor, type Step } from './descriptor.js';
 import { recordedBody } from './encoding.js';
-import { describedCall, describedSend, type RecordedRequest } from './executor.js';
-import { evaluate } from './mapping.js';
+import {
+  checkProblem,
+  describedCall,
+  describedSend,
+  type RecordedRequest,
+  type SendOptions,
+} from './executor.js';
+import { evaluate, pathsOf, type Scope } from './mapping.js';
 import { unwrapped } from './shape.js';
 import { sessionChecks, type SessionFixture } from './session-contract.js';
 import { sessionOfDescriptor } from './session.js';
@@ -469,7 +475,7 @@ const run = async (
   fixture: OperationFixture,
   input: unknown,
   guards: readonly PayloadGuard[] = [],
-  inspect?: (shape: Shape, value: unknown) => void,
+  seen: Pick<SendOptions, 'inspect' | 'checking'> = {},
 ) => {
   const kept = keptInMemory(mediaTypesOf(descriptor.output).length > 1);
   const objects = memoryLedger();
@@ -568,7 +574,7 @@ const run = async (
         sleep: async () => undefined,
       },
       deployment: fixture.deployment,
-      ...(inspect ? { inspect } : {}),
+      ...seen,
     },
     input,
   ).then(
@@ -609,50 +615,55 @@ const withListAt = (value: unknown, path: string[], list: unknown[]): unknown =>
   return isRecord(value) ? { ...value, [key]: withListAt(value[key], rest, list) } : value;
 };
 
-/** Sends each recorded answer again with an item missing, extra or moved; the call must fail. */
+/** The answer with an item missing, extra or moved, for the first list whose length `actual` follows. */
+const tamperedAnswers = (check: Check & { kind: 'same-names' }, scope: Scope) => {
+  const asked = evaluate(check.expected, scope);
+  const named = (response: unknown) => evaluate(check.actual, { ...scope, response });
+  const names = named(scope.response);
+  for (const path of pathsOf(check.actual).filter((p) => /^\$response(\.|$)/.test(p))) {
+    const items = evaluate(path, scope);
+    if (!Array.isArray(items) || items.length === 0) continue;
+    const withItems = (list: unknown[]) =>
+      withListAt(scope.response, path.split('.').slice(1), list);
+    const missing = withItems(items.slice(0, -1));
+    if (isDeepStrictEqual(named(missing), names)) continue;
+    const moved = withItems([...items].reverse());
+    const breaksOrder = checkProblem(
+      { ...check, expected: { $literal: asked } },
+      { ...scope, response: moved },
+    );
+    return [
+      { how: 'missing', response: missing },
+      { how: 'extra', response: withItems([...items, items[0]]) },
+      ...(check.ordered && breaksOrder ? [{ how: 'reordered', response: moved }] : []),
+    ];
+  }
+  return [];
+};
+
+/** Tries each same-names check, on its own, on the recorded answer with an item missing, extra or moved. */
 const tamperedAnswersFail = async (
   descriptor: Descriptor,
   fixture: OperationFixture,
 ): Promise<string[]> => {
-  const recorded = exchangesOf(descriptor, fixture);
-  const problems: string[] = [];
-  for (const step of descriptor.steps)
-    for (const check of step.checks) {
-      const at = recorded.map((e) => e.step).lastIndexOf(step.name);
-      const answer = recorded[at];
-      const source =
-        check.kind === 'same-names' && isRecord(check.actual) ? check.actual.$each : undefined;
-      if (check.kind !== 'same-names' || !answer || typeof source !== 'string') continue;
-      if (!source.startsWith('$response.')) continue;
-      const scope = { response: answer.response.body };
-      const items = evaluate(source, scope);
-      if (!Array.isArray(items) || items.length === 0) continue;
-      const path = source.split('.').slice(1);
-      const namesOf = (list: unknown[]) =>
-        evaluate(check.actual, { response: withListAt(scope.response, path, list) });
-      const reversed = [...items].reverse();
-      const tampered: [string, unknown[]][] = [
-        ['missing', items.slice(0, -1)],
-        ['extra', [...items, items[0]]],
-        ...(check.ordered && !isDeepStrictEqual(namesOf(reversed), namesOf(items))
-          ? [['reordered', reversed] as [string, unknown[]]]
-          : []),
-      ];
-      for (const [how, list] of tampered) {
-        const response = {
-          ...answer.response,
-          body: withListAt(answer.response.body, path, list),
-        };
-        const { outcome } = await run(
-          descriptor,
-          { ...fixture, steps: recorded.map((e, i) => (i === at ? { ...e, response } : e)) },
-          fixture.input,
-        );
-        if (!('error' in outcome))
-          problems.push(`step ${step.name}: the call passed with an answer ${how}`);
-      }
-    }
-  return problems;
+  if (
+    ![...descriptor.steps, ...descriptor.finally].some((s) =>
+      s.checks.some((c) => c.kind === 'same-names'),
+    )
+  )
+    return [];
+  const problems = new Set<string>();
+  const { outcome } = await run(descriptor, fixture, fixture.input, [], {
+    checking: (step, scope) => {
+      for (const check of step.checks)
+        if (check.kind === 'same-names')
+          for (const { how, response } of tamperedAnswers(check, scope))
+            if (!checkProblem(check, { ...scope, response }))
+              problems.add(`step ${step.name}: the check passed with an answer ${how}`);
+    },
+  });
+  if ('error' in outcome) problems.add(`the call failed: ${String(outcome.error)}`);
+  return [...problems];
 };
 
 const checks: {
@@ -732,7 +743,7 @@ const checks: {
     },
   },
   {
-    name: 'a recorded answer that breaks a declared same-names check fails',
+    name: 'a declared same-names check fails a tampered recorded answer',
     run: tamperedAnswersFail,
   },
   {

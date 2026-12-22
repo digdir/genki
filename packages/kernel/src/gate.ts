@@ -235,6 +235,13 @@ const billedMark = Symbol.for('genki.gate.billed-usage');
 export const billedFailure = <E extends Error>(error: E, usage: Usage | undefined): E =>
   usage ? Object.assign(error, { [billedMark]: usage }) : error;
 
+const countsOf = (read: object | undefined): Record<string, number> =>
+  Object.fromEntries(
+    Object.entries(read ?? {}).filter(
+      ([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0,
+    ),
+  );
+
 /** The usage a failed call's error, or an error it wraps, says the provider billed. */
 export const billedUsageOf = (error: unknown): Usage | undefined => {
   for (let at = error, depth = 0; at instanceof Error && depth < 5; at = at.cause, depth++) {
@@ -590,10 +597,10 @@ export const createGate = (options: GateOptions = {}): Gate => {
     } catch {
       return undefined;
     }
-    const counts = Object.entries(read ?? {}).filter(
-      ([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0,
-    );
-    return counts.length ? (Object.fromEntries(counts) as Usage) : undefined;
+    const counts = countsOf(read);
+    const units = countsOf(read?.units);
+    if (Object.keys(units).length) return { ...counts, units };
+    return Object.keys(counts).length ? counts : undefined;
   };
 
   const received = async <Res>(

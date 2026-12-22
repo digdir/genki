@@ -415,6 +415,17 @@ describe('errors and checks', () => {
     expect(audit[0]).toMatchObject({ outcome: 'failed', usage: { inputTokens: 7 } });
   });
 
+  it('a job that fails its check still meters the named units billed before it', async () => {
+    const started = json({ id: 'job_1', status: 'queued' });
+    const { metered, audit } = await call(
+      example('example/transcribe-job@1'),
+      { audio: { mediaType: 'audio/wav', data: wav } },
+      [started, json({ id: 'job_1', status: 'failed' }), json({ deleted: true })],
+    );
+    expect(metered).toEqual([{ units: { job: 1 } }]);
+    expect(audit[0]?.outcome).toBe('failed');
+  });
+
   it('an answer that fails a count check fails the call', async () => {
     const { outcome } = await call(example('example/ocr@1'), { image: png, language: 'nb' }, [
       { type: 'application/x-ndjson', headers: { 'x-pages': '0' }, body: '' },

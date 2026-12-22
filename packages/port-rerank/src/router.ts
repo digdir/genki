@@ -1,5 +1,7 @@
 import { pricedUsage, type Ref, type UnitPrices } from '@genai/contracts';
 import {
+  billedFailure,
+  billedUsageOf,
   createGate,
   credentialFor,
   rerankShape,
@@ -295,7 +297,10 @@ export class RerankRouter implements PortProvider<RerankPort> {
                     (answer) => answer.result,
                     (error: unknown) => {
                       if (error instanceof RerankError || ctx.signal.aborted) throw error;
-                      throw new RerankError('unavailable', 'the reranker is unavailable');
+                      throw billedFailure(
+                        new RerankError('unavailable', 'the reranker is unavailable'),
+                        billedUsageOf(error),
+                      );
                     },
                   )
                 : (connection as RerankConnection).rerank(config, sent, ctx.signal),

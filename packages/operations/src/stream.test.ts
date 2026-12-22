@@ -174,6 +174,19 @@ describe('streamed answers (B)', () => {
     expect(errorOf(outcome)).toMatchObject({ kind: 'unavailable', message: 'overloaded' });
   });
 
+  it('a streamed answer that fails a check meters what the provider billed', async () => {
+    const checked = parseDescriptor(
+      yamlOf('stream-events@1').replace(
+        '    usage:\n',
+        '    checks:\n      - one-of: { value: $response.text, in: [Ja] }\n    usage:\n',
+      ),
+    );
+    const { failure, metered, audit } = await streamed(checked, { question: 'Hei?' }, body);
+    expect(failure).toBeInstanceOf(OperationError);
+    expect(metered).toEqual([{ inputTokens: 4, outputTokens: 2, requests: 1 }]);
+    expect(audit[0]?.outcome).toBe('failed');
+  });
+
   it('a stream that ends before its final event fails the call as unavailable', async () => {
     const { outcome } = await call(events(), { question: 'x' }, [stream(sse([token('a')]))]);
     expect(errorOf(outcome)).toMatchObject({ kind: 'unavailable' });

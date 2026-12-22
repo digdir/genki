@@ -27,6 +27,7 @@ import {
   maxRequestsPerCall,
   maxRetryWaitSeconds,
   modelFieldsOf,
+  type Check,
   type CredentialPlacement,
   type Descriptor,
   type ErrorRule,
@@ -145,6 +146,8 @@ export interface SendOptions {
   observe?: (exchange: WireExchange) => void;
   /** Sees each classified value before it is encoded; operation@1 uses it to look for text that was not input text. */
   inspect?: (shape: Shape, value: unknown) => void;
+  /** Sees what a step's checks read, before they run; operation@1 uses it to try them on a tampered answer. */
+  checking?: (step: Step, scope: Record<string, unknown>) => void;
 }
 
 const usageFieldNames = new Set([
@@ -357,6 +360,42 @@ const stringValues = (value: unknown): Record<string, string> =>
     ),
   );
 
+/** Why an answer does not hold against one check, or undefined when it does. */
+export const checkProblem = (check: Check, scope: Record<string, unknown>): string | undefined => {
+  if (check.kind === 'same-names') {
+    const expected = evaluate(check.expected, scope);
+    const actual = evaluate(check.actual, scope);
+    if (!Array.isArray(expected) || !Array.isArray(actual)) return 'same-names reads two lists';
+    if (check.ordered)
+      return actual.length !== expected.length ||
+        actual.some((name, i) => name !== null && name !== expected[i])
+        ? 'the answers do not match what was asked, one for one and in order'
+        : undefined;
+    const want = [...expected].map(String).sort();
+    const got = [...actual].map(String).sort();
+    return JSON.stringify(want) === JSON.stringify(got)
+      ? undefined
+      : `the answer names ${got.join(', ')}, not ${want.join(', ')}`;
+  }
+  if (check.kind === 'count') {
+    const of = evaluate(check.of, scope);
+    if (!Array.isArray(of)) return 'count reads a list';
+    const same = check.sameAs === undefined ? undefined : evaluate(check.sameAs, scope);
+    if (same !== undefined && (!Array.isArray(same) || same.length !== of.length))
+      return `the answer has ${of.length} items, not ${Array.isArray(same) ? same.length : '?'}`;
+    if (check.min !== undefined && of.length < check.min)
+      return `the answer has ${of.length} items, fewer than ${check.min}`;
+    if (check.max !== undefined && of.length > check.max)
+      return `the answer has ${of.length} items, more than ${check.max}`;
+    return undefined;
+  }
+  const value = evaluate(check.value, scope);
+  const allowed = evaluate(check.in, scope);
+  if (!Array.isArray(allowed)) return 'one-of reads a list';
+  const other = (Array.isArray(value) ? value : [value]).filter((v) => !allowed.includes(v));
+  return other.length ? `${String(other[0])} is not one of ${allowed.join(', ')}` : undefined;
+};
+
 const runChecks = (
   descriptor: Descriptor,
   step: Step,
@@ -364,46 +403,12 @@ const runChecks = (
   billed: Usage,
 ) => {
   for (const check of step.checks) {
-    const fail = (message: string) => {
+    const problem = checkProblem(check, scope);
+    if (problem)
       throw billedFailure(
-        new OperationError(undefined, `${descriptor.id} step ${step.name}: ${message}`),
+        new OperationError(undefined, `${descriptor.id} step ${step.name}: ${problem}`),
         Object.keys(billed).length > 0 ? billed : undefined,
       );
-    };
-    if (check.kind === 'same-names') {
-      const expected = evaluate(check.expected, scope);
-      const actual = evaluate(check.actual, scope);
-      if (!Array.isArray(expected) || !Array.isArray(actual))
-        return fail('same-names reads two lists');
-      if (check.ordered) {
-        if (
-          actual.length !== expected.length ||
-          actual.some((name, i) => name !== null && name !== expected[i])
-        )
-          fail('the answers do not match what was asked, one for one and in order');
-        continue;
-      }
-      const want = [...expected].map(String).sort();
-      const got = [...actual].map(String).sort();
-      if (JSON.stringify(want) !== JSON.stringify(got))
-        fail(`the answer names ${got.join(', ')}, not ${want.join(', ')}`);
-    } else if (check.kind === 'count') {
-      const of = evaluate(check.of, scope);
-      if (!Array.isArray(of)) return fail('count reads a list');
-      const same = check.sameAs === undefined ? undefined : evaluate(check.sameAs, scope);
-      if (same !== undefined && (!Array.isArray(same) || same.length !== of.length))
-        fail(`the answer has ${of.length} items, not ${Array.isArray(same) ? same.length : '?'}`);
-      if (check.min !== undefined && of.length < check.min)
-        fail(`the answer has ${of.length} items, fewer than ${check.min}`);
-      if (check.max !== undefined && of.length > check.max)
-        fail(`the answer has ${of.length} items, more than ${check.max}`);
-    } else {
-      const value = evaluate(check.value, scope);
-      const allowed = evaluate(check.in, scope);
-      if (!Array.isArray(allowed)) return fail('one-of reads a list');
-      for (const v of Array.isArray(value) ? value : [value])
-        if (!allowed.includes(v)) fail(`${String(v)} is not one of ${allowed.join(', ')}`);
-    }
   }
 };
 
@@ -835,8 +840,13 @@ const finish = async (
   state: RunState,
   scope: Record<string, unknown>,
   answers: Answered[],
+  options: SendOptions,
 ) => {
-  for (const answer of answers) runChecks(descriptor, step, { ...scope, ...answer }, state.usage);
+  for (const answer of answers) {
+    const read = { ...scope, ...answer };
+    options.checking?.(step, read);
+    runChecks(descriptor, step, read, state.usage);
+  }
   const bound: Record<string, unknown> = {};
   for (const [field, spec] of Object.entries(step.bind)) {
     const values = answers.map((answer) => evaluate(spec.from, answer));
@@ -1043,7 +1053,7 @@ const runParts = async (
       part,
     });
   }
-  await finish(descriptor, step, endpoint, state, scope, answers);
+  await finish(descriptor, step, endpoint, state, scope, answers, options);
   const last = answers.at(-1) as Answered;
   return { response: last.response, headers: last.headers };
 };
@@ -1067,7 +1077,7 @@ const runStep = async (
     const sent = await exchange(descriptor, step, endpoint, state, options, fail, prepared);
     if ('gone' in sent) {
       const answer = { response: undefined, headers: {} };
-      await finish(descriptor, step, endpoint, state, scope, [answer]);
+      await finish(descriptor, step, endpoint, state, scope, [answer], options);
       return answer;
     }
     const { answer, response } = sent;
@@ -1103,7 +1113,7 @@ const runStep = async (
         continue;
       }
     }
-    await finish(descriptor, step, endpoint, state, scope, [answer]);
+    await finish(descriptor, step, endpoint, state, scope, [answer], options);
     return answer;
   }
 };
@@ -1231,7 +1241,7 @@ async function* runStreamStep(
     response: { text, ...(last === undefined ? {} : { last }) },
     headers: {},
   };
-  await finish(descriptor, step, endpoint, state, scope, [answer]);
+  await finish(descriptor, step, endpoint, state, scope, [answer], options);
   return answer;
 }
 
@@ -1418,6 +1428,7 @@ export interface DescribedCall {
   fail?: SendOptions['fail'];
   observe?: SendOptions['observe'];
   inspect?: SendOptions['inspect'];
+  checking?: SendOptions['checking'];
 }
 
 /** The usage of an answer, or what a failed call's error says was billed, which the gate hands in as its result. */
@@ -1452,6 +1463,7 @@ export const describedCall = async <Res = unknown>(
         ...(call.fail ? { fail: call.fail } : {}),
         ...(call.observe ? { observe: call.observe } : {}),
         ...(call.inspect ? { inspect: call.inspect } : {}),
+        ...(call.checking ? { checking: call.checking } : {}),
       });
       return answered.result;
     },
@@ -1486,6 +1498,7 @@ export const describedStreamCall = <Res = unknown>(
           signal: call.ctx.signal,
           ...(call.fail ? { fail: call.fail } : {}),
           ...(call.inspect ? { inspect: call.inspect } : {}),
+          ...(call.checking ? { checking: call.checking } : {}),
         },
       )) {
         if (part.kind === 'delta') yield part;
