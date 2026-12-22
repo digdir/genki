@@ -171,8 +171,11 @@
     inset-block-start: 0;
     inset-inline: 100% auto;
   }
-  .uib-document-parts-sheet [data-wide] .uib-document-parts-label {
+  .uib-document-parts-sheet [data-name-place] .uib-document-parts-label {
     inset-inline: auto 0;
+  }
+  .uib-document-parts-sheet [data-name-place='above'] .uib-document-parts-label {
+    inset-block: auto 100%;
   }
   @container uib-document-parts (max-width: 44rem) {
     .uib-document-parts-sheet .uib-document-parts-label {

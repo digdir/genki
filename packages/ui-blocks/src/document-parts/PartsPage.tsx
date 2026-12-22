@@ -32,8 +32,13 @@ const pieceName = (t: T, piece: PieceFrame) => {
     : t('documentParts.piecesN', { from, to });
 };
 
-/** How far across a page a frame can reach and still have room for its name in the margin. */
-const widest = 0.92;
+/** The share of a page's width a letter of a name takes, with some to spare. */
+const letter = 0.0095;
+/** Where a name stands when the margin beside its frame has no room for it. */
+const namePlace = (name: string, box: Frame['box']) => {
+  if (!box || box[2] + name.length * letter <= 1) return undefined;
+  return box[1] < 0.03 ? 'inside' : 'above';
+};
 
 interface FramesProps {
   frames: Frame[];
@@ -68,7 +73,7 @@ const FrameItem = ({
       data-color={colourOf(frame.name)}
       data-name={frame.name}
       data-current={current || undefined}
-      data-wide={(frame.box && frame.box[2] > widest) || undefined}
+      data-name-place={namePlace(name, frame.box)}
       data-mate={shareChunk(selected, frame.parts) || undefined}
       style={frame.box ? placed(frame.box) : undefined}
     >

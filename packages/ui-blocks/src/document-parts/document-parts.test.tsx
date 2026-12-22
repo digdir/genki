@@ -260,18 +260,19 @@ describe('the parts drawn on a PDF', () => {
     expect((await frame('Hele siden: Andre side.')).closest('li')?.style.height).toBe('100%');
   });
 
-  it('a part out to the page’s edge has its name inside the frame, not over what is beside the page', async () => {
+  it('a name the margin has no room for stands over its frame, not over what is beside the page', async () => {
     open([
       unitOf([
         part(0, 'text', 'Hele bredden', { box: [0, 0, 1, 0.2] }),
-        part(1, 'text', 'Med marg', { box: [0.1, 0.3, 0.8, 0.4] }),
+        part(1, 'text', 'Med marg', { box: [0.1, 0.3, 0.9, 0.4] }),
+        part(2, 'document_index', 'Langt navn', { box: [0.1, 0.5, 0.9, 0.6] }),
       ]),
     ]);
     await screen.findByRole('button', { name: /Hele bredden/ });
-    const wide = [...document.querySelectorAll('.uib-document-parts-frame')].map((frame) =>
-      frame.hasAttribute('data-wide'),
+    const places = [...document.querySelectorAll('.uib-document-parts-frame')].map((frame) =>
+      frame.getAttribute('data-name-place'),
     );
-    expect(wide).toEqual([true, false]);
+    expect(places).toEqual(['inside', null, 'above']);
   });
 
   it('draws only the page in view of a PDF with hundreds of pages', async () => {
