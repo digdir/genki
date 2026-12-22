@@ -5,6 +5,7 @@ export {
   CapabilityRegistry,
   checkCapability,
   createKernel,
+  principalRef,
   type CapabilitySource,
   type KernelLimits,
   type KernelOptions,
