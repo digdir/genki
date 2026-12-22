@@ -57,4 +57,35 @@ describe('the service page shell', () => {
   it('wraps the links under Instruksjoner, so Oppsett is no wider than a phone', () => {
     expect(block(sheets.setup, '.v3-setup-instr-actions {')).toMatch(/flex-wrap: wrap;/);
   });
+
+  it('lets the panel be narrower than what it shows, and wraps its tab labels to fit', () => {
+    expect(block(sheets.v3, '.v3-rail {')).toMatch(/min-inline-size: 0;/);
+    const tab = block(sheets.v3, ".v3-rail-top [role='tab'] {");
+    expect(tab).toMatch(/flex-shrink: 1;/);
+    expect(tab).toMatch(/white-space: normal;/);
+  });
+
+  it('makes the tab labels smaller only in a narrow panel', () => {
+    expect(block(sheets.v3, ".v3-rail-top [role='tab'] {")).not.toMatch(/font-size|padding/);
+    expect(block(sheets.v3, '.v3-rail-top {')).toMatch(/container: v3-rail-top \/ inline-size;/);
+    expect(block(sheets.v3, '@container v3-rail-top (max-width: 490px) {')).toMatch(/font-size:/);
+  });
+
+  it('keeps the line under the selected tab on the edge of the bar', () => {
+    expect(block(sheets.v3, ".v3-rail-top [role='tablist'] {")).toMatch(/align-self: flex-end;/);
+  });
+
+  it('puts the value of a row on its own line when the column is narrow, also on a wide screen', () => {
+    const narrow = block(sheets.setup, '@container v3-main (max-width: 520px) {');
+    expect(narrow).toMatch(/\.v3-setup-row\[data-plain\] \.v3-setup-row-value \{[^}]*1 \/ -1;/);
+  });
+
+  it('puts the tools of the large instructions editor below its heading when both do not fit', () => {
+    expect(block(sheets.setup, '.v3-setup-big-head {')).toMatch(/flex-wrap: wrap;/);
+  });
+
+  it('puts the outline above the large instructions editor when the column is narrow', () => {
+    const narrow = block(sheets.setup, '@container v3-main (max-width: 520px) {');
+    expect(narrow).toMatch(/\.v3-setup-big-body \{\s*grid-template-columns: minmax\(0, 1fr\);/);
+  });
 });

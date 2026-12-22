@@ -190,6 +190,7 @@
   top: var(--v3-head-h);
   block-size: calc(100dvh - var(--v3-head-h));
   flex: 0 0 auto;
+  min-inline-size: 0;
   display: flex;
   flex-direction: column;
   background: var(--ds-color-neutral-background-tinted);
@@ -240,6 +241,7 @@
 }
 
 .v3-rail-top {
+  container: v3-rail-top / inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -249,7 +251,20 @@
 }
 
 .v3-rail-top [role='tablist'] {
+  align-self: flex-end;
   border-bottom: none;
+}
+
+.v3-rail-top [role='tab'] {
+  flex-shrink: 1;
+  white-space: normal;
+}
+
+@container v3-rail-top (max-width: 490px) {
+  .v3-rail-top [role='tab'] {
+    padding-inline: var(--ds-size-2);
+    font-size: var(--ds-body-sm-font-size);
+  }
 }
 
 .v3-rail-panel {
