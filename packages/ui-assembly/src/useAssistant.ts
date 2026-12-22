@@ -2077,7 +2077,12 @@ export const useAssistant = ({
     if (chatZone === 'secondary') setRequest({ action: 'open', side: 'secondary' });
   }, [chatZone]);
 
+  /** A source clicked in the answer: in Dokumentvisning while a document shows there, else Kilder. */
   const showSources = (turnId: string, target: SourceTarget, footnote?: number) => {
+    if (documentShows) {
+      openDocument(turnId, target, 'answer');
+      return;
+    }
     setActiveId(turnId);
     setSourceTarget({ ...target });
     setShownFootnote(footnote);
@@ -2089,6 +2094,8 @@ export const useAssistant = ({
   const documentZone = documentOn ? zoneOf(layout, 'document-view') : undefined;
   // In the main column beside Chat, an open document stands in the conversation's place.
   const documentOverChat = documentZone === 'main' && where('chat') === 'main';
+  // The panel's other tools hide the document without closing it.
+  const documentShows = !!openDoc && (documentZone === 'main' || tool === 'document-view');
   const documentTurn = openDoc ? namedTurns.find((t) => t.id === openDoc.turnId) : undefined;
   const documentAnswer = documentTurn?.answer;
   // The opened document's file from the host, asked once per document while `file` is on.
@@ -2146,14 +2153,15 @@ export const useAssistant = ({
     [documentAnswer, footnotes],
   );
 
-  /**
-   * A footnote, a document under the answer or «Vis i dokumentet» in Kilder opens the document:
-   * in the secondary panel on the Dokumentvisning tool, or in the main column.
-   */
+  /** Opens a document in its zone; from the answer in place of another, the first way back is kept. */
   const openDocument = (turnId: string, target: SourceTarget, returnTo: DocumentViewReturn) => {
-    const focused = document.activeElement;
-    opener.current = focused instanceof HTMLElement ? focused : undefined;
-    setOpenDoc({ turnId, target: { ...target }, returnTo, toolBefore: tool });
+    if (openDoc && documentShows && returnTo === 'answer') {
+      setOpenDoc({ ...openDoc, turnId, target: { ...target } });
+    } else {
+      const focused = document.activeElement;
+      opener.current = focused instanceof HTMLElement ? focused : undefined;
+      setOpenDoc({ turnId, target: { ...target }, returnTo, toolBefore: tool });
+    }
     if (documentZone === 'secondary') {
       setTool('document-view');
       setRequest({ action: 'open', side: 'secondary' });

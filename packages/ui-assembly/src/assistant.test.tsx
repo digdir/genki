@@ -3287,6 +3287,96 @@ describe('the whole document in Dokumentvisning, from the host', () => {
     await waitFor(() => expect(frame()?.getAttribute('src')).toBe('/files/43'));
   });
 
+  describe('a source clicked in the answer while a document shows', () => {
+    const withKilder = () => turnOn(state('sources-only'), 'document-view');
+    const tab = (name: string) => screen.getByRole('tab', { name, hidden: true });
+    const chosen = (name: string) => tab(name).getAttribute('aria-selected') === 'true';
+    const shownDocument = (name: string) =>
+      waitFor(() =>
+        expect(
+          document.querySelector('.uib-document-view h3, .uib-document-view h4')?.textContent,
+        ).toBe(name),
+      );
+    const openTwo = async (layout: AssistantLayout) => {
+      history.replaceState(null, '', '/?t=t-old');
+      draw(layout, twoDocuments(), true);
+      await waitFor(() => expect(footnotes()).toHaveLength(2));
+    };
+    // The first footnote opens Kilder, and «Vis i dokumentet» there opens its document.
+    const fromKilder = async (layout: AssistantLayout) => {
+      await openTwo(layout);
+      fireEvent.click(footnotes()[0] as HTMLElement);
+      const show = (
+        await screen.findAllByRole('button', {
+          name: 'Vis i dokumentet, Tildelingsbrev 2022',
+          hidden: true,
+        })
+      )[0] as HTMLElement;
+      show.focus();
+      fireEvent.click(show);
+      await shownDocument('Tildelingsbrev 2022');
+      return show;
+    };
+
+    it('keeps Dokumentvisning open and shows the clicked source there', async () => {
+      await fromKilder(withKilder().layout);
+      fireEvent.click(footnotes()[1] as HTMLElement);
+      await waitFor(() =>
+        expect(document.querySelector('.uib-document-view')?.textContent).toContain(
+          'Årsrapporten sier det samme.',
+        ),
+      );
+      expect(chosen('Dokumentvisning')).toBe(true);
+    });
+
+    it('keeps the panel on Chat’s own tool when the document shows in the main column', async () => {
+      const layout = placeIn(
+        placeIn(withKilder(), 'document-view', 'main'),
+        'chat',
+        'secondary',
+      ).layout;
+      await fromKilder(layout);
+      fireEvent.click(tab('Samtale'));
+      fireEvent.click(footnotes()[1] as HTMLElement);
+      await waitFor(() =>
+        expect(document.querySelector('.uia-main-document')?.textContent).toContain(
+          'Årsrapporten sier det samme.',
+        ),
+      );
+      expect(chosen('Samtale')).toBe(true);
+    });
+
+    it('opens Kilder as before when the reader has left Dokumentvisning for another tool', async () => {
+      await fromKilder(withKilder().layout);
+      fireEvent.click(tab('Kilder'));
+      fireEvent.click(footnotes()[1] as HTMLElement);
+      await waitFor(() => expect(chosen('Kilder')).toBe(true));
+      expect(document.querySelector('.uib-document-view')?.textContent).not.toContain(
+        'Årsrapporten sier det samme.',
+      );
+    });
+
+    it('goes back to Kilder, where the reader started, on «Tilbake» after several sources', async () => {
+      const show = await fromKilder(withKilder().layout);
+      for (const next of [1, 0, 1]) fireEvent.click(footnotes()[next] as HTMLElement);
+      fireEvent.click(await screen.findByRole('button', { name: 'Tilbake til kildene' }));
+      await waitFor(() => expect(chosen('Kilder')).toBe(true));
+      await waitFor(() => expect(document.activeElement).toBe(show));
+    });
+
+    it('goes back to the answer and the tool shown before on «Tilbake» after several sources', async () => {
+      const layout = placeIn(turnOff(withKilder(), 'sources'), 'approach', 'secondary').layout;
+      await openTwo(layout);
+      fireEvent.click(tab('Fremgangsmåte'));
+      fireEvent.click(footnotes()[0] as HTMLElement);
+      await shownDocument('Tildelingsbrev 2022');
+      fireEvent.click(footnotes()[1] as HTMLElement);
+      await shownDocument('Årsrapport 2021');
+      fireEvent.click(screen.getByRole('button', { name: 'Tilbake til svaret' }));
+      await waitFor(() => expect(chosen('Fremgangsmåte')).toBe(true));
+    });
+  });
+
   it('asks nothing again for another excerpt of the document already open', async () => {
     const documentFile = vi.fn(async (id: string) => pdf(id));
     await open(documentFile);

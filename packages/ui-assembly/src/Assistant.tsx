@@ -584,7 +584,7 @@ const AssistantLayout = ({
   // The document stands where the conversation was, with Dokumentvisning beside Chat in «Innhold».
   const chatHidden = a.documentOverChat && !!a.openDoc;
 
-  /** A footnote, or a document under the answer: Kilder when it is there, else Dokumentvisning. */
+  /** A footnote, or a document under the answer: Kilder, or Dokumentvisning when it shows or is alone. */
   const follow = (
     turn: ConversationAnswer,
     target: SourceTarget,
@@ -1454,8 +1454,7 @@ const AssistantLayout = ({
         returnTo={a.openDoc?.returnTo}
         // Asked in the thread, where Chat is: without it there is nowhere to ask.
         onAsk={chatZone ? a.askAboutDocument : undefined}
-        // Its hint names what opens a document here: «Vis i dokumentet» in Kilder, or else a
-        // footnote, which goes to Kilder whenever Kilder is placed.
+        // Its hint, shown with no document open: a footnote opens one only without Kilder.
         opensFrom={sourcesOn ? 'sources' : 'answer'}
         corpus={a.corpus?.label}
         headingLevel={3}
