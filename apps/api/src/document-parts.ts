@@ -237,6 +237,14 @@ const partView = (
 
 const numberOf = (value: unknown) => (typeof value === 'number' ? value : null);
 
+/** The headings a chunk starts with are plain lines where its chunking took their marks out. */
+const withHeadings = <P extends { kind: string; text: string }>(parts: P[], path: string[]) => {
+  const other = parts.findIndex((part) => !path.includes(part.text.trim()));
+  return parts.map((part, i) =>
+    part.kind === 'text' && (other < 0 || i < other) ? { ...part, kind: 'section_header' } : part,
+  );
+};
+
 /** A section made from the index's chunks: each is split as Markdown, so every part knows its chunk. */
 const fromChunks = (
   unit: number,
@@ -245,7 +253,13 @@ const fromChunks = (
 ): DocumentPartsAnswer['unit'] => {
   const sections = hits.map((hit) => {
     const position = hit.position ?? 0;
-    const parts = markdownParts(hit.text).flatMap((u) => u.parts);
+    const headingPath = Array.isArray(hit.fields.headingPath)
+      ? hit.fields.headingPath.map(String)
+      : [];
+    const parts = withHeadings(
+      markdownParts(hit.text).flatMap((u) => u.parts),
+      headingPath,
+    );
     const place = { id: hit.id, position };
     return {
       parts: parts.map((part): DocumentPartView => ({
@@ -265,9 +279,7 @@ const fromChunks = (
         ...place,
         text: hit.text,
         contextLine: null,
-        headingPath: Array.isArray(hit.fields.headingPath)
-          ? hit.fields.headingPath.map(String)
-          : [],
+        headingPath,
         pageFrom: numberOf(hit.fields.page),
         pageTo: numberOf(hit.fields.pageEnd) ?? numberOf(hit.fields.page),
         // A hit's fields are its document's and its chunk's in one: the document's are shown apart.

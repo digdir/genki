@@ -32,6 +32,9 @@ const pieceName = (t: T, piece: PieceFrame) => {
     : t('documentParts.piecesN', { from, to });
 };
 
+/** How far across a page a frame can reach and still have room for its name in the margin. */
+const widest = 0.92;
+
 interface FramesProps {
   frames: Frame[];
   selected: DocumentPartItem[];
@@ -65,6 +68,7 @@ const FrameItem = ({
       data-color={colourOf(frame.name)}
       data-name={frame.name}
       data-current={current || undefined}
+      data-wide={(frame.box && frame.box[2] > widest) || undefined}
       data-mate={shareChunk(selected, frame.parts) || undefined}
       style={frame.box ? placed(frame.box) : undefined}
     >

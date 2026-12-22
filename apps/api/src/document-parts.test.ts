@@ -97,6 +97,20 @@ const documents: IndexDocument[] = [
     phrases: [],
   },
   {
+    id: 'veiledning',
+    title: 'Veiledning',
+    fields: { type: 'upload' },
+    chunks: [
+      {
+        id: 'veiledning-0',
+        position: 0,
+        text: 'Veiledning\n\nFør du starter\n\nLes planen.\n\nVeiledning',
+        metadata: { headingPath: ['Veiledning', 'Før du starter'] },
+      },
+    ],
+    phrases: [],
+  },
+  {
     id: 'rapport',
     title: 'Årsrapport',
     fields: {
@@ -434,6 +448,23 @@ describe("reading a document's parts", () => {
 
     expect(answer.unit?.parts.every((p) => !('searched' in p) && p.chunks.length === 0)).toBe(true);
     expect(answer.unit?.chunks).toHaveLength(3);
+  });
+
+  it('knows a heading whose marks the chunking took out, by the chunk’s heading path', async () => {
+    const { parts } = await boot();
+    const { unit } = await parts(tenantDoc(datasets.filer.id, 'veiledning', '/parts'));
+    expect(unit?.parts.map((p) => [p.text, p.kind])).toEqual([
+      ['Veiledning', 'section_header'],
+      ['Før du starter', 'section_header'],
+      ['Les planen.', 'text'],
+      ['Veiledning', 'text'],
+    ]);
+    expect(unit?.chunks[0]?.parts.map((p) => p.kind)).toEqual([
+      'section_header',
+      'section_header',
+      'text',
+      'text',
+    ]);
   });
 
   it('makes parts from each chunk when a document has no stored parts, and ties each part to its chunk', async () => {

@@ -260,6 +260,20 @@ describe('the parts drawn on a PDF', () => {
     expect((await frame('Hele siden: Andre side.')).closest('li')?.style.height).toBe('100%');
   });
 
+  it('a part out to the page’s edge has its name inside the frame, not over what is beside the page', async () => {
+    open([
+      unitOf([
+        part(0, 'text', 'Hele bredden', { box: [0, 0, 1, 0.2] }),
+        part(1, 'text', 'Med marg', { box: [0.1, 0.3, 0.8, 0.4] }),
+      ]),
+    ]);
+    await screen.findByRole('button', { name: /Hele bredden/ });
+    const wide = [...document.querySelectorAll('.uib-document-parts-frame')].map((frame) =>
+      frame.hasAttribute('data-wide'),
+    );
+    expect(wide).toEqual([true, false]);
+  });
+
   it('draws only the page in view of a PDF with hundreds of pages', async () => {
     const pages = Array.from({ length: 600 }, (_, i) => unitOf([part(i, 'text', `Avsnitt ${i}`)]));
     const { load, loadPdf } = open(
