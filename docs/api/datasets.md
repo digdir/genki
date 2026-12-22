@@ -69,7 +69,7 @@ In the portal, Avansert (Advanced) on a dataset's Innstillinger tab, and in Kata
 | `phrases`             | Shown as unavailable, with the API's reason                                                                                                     | Not in the form                                     |
 | `parallelism`         | Not in the form: no run there reads it; only an engine switch's time estimate does                                                              | Not in the form                                     |
 | `maxFacetValues`      | Not in the form: the engine does not take it                                                                                                    | Not in the form: it is stored, but nothing reads it |
-| `links`               | Not in the form: set in git                                                                                                                     | Not in the form: set in git                         |
+| `links`               | Not in the form: set in git or through the API                                                                                                  | Not in the form: set in git or through the API      |
 
 An alias is stored with the organisation number in front, `991825827/rapporter`, and a service names it so. A service can be published with an alias as its dataset, and its filters are checked against that dataset. An alias another dataset has is refused with `alias ... is taken`. A save that takes away an alias a published service names is refused with `... is used by a published service` (path `spec.aliases`).
 

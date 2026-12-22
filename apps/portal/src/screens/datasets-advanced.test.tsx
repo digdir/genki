@@ -7,7 +7,6 @@ import { mockAnsattporten } from '../auth';
 import { exampleOrganisations, mockFetch, type FeatureMockOptions } from '../mock';
 import { exampleLiveDatasets } from '../mock/datasets';
 import { expectAccessible } from '../test-utils';
-import { aliasChange } from './datasets/advanced-model';
 
 document.getAnimations ??= () => [];
 beforeAll(() => {
@@ -200,7 +199,7 @@ describe('the advanced dataset settings (issue 1439)', () => {
     type(names, 'gammelt\nIkke gyldig');
     save();
     expect((await screen.findAllByText(/Skriv et helt tall fra 1 til 100/)).length).toBe(2);
-    expect(screen.getAllByText(/Linje 2: start med a til z eller et tall/).length).toBe(2);
+    expect(screen.getAllByText(/Linje 2: bruk små bokstaver/).length).toBe(2);
     expect(writes).toEqual([]);
   });
 
@@ -212,9 +211,92 @@ describe('the advanced dataset settings (issue 1439)', () => {
     expect(writes[0]?.body).not.toHaveProperty('maxDocumentFailures');
   });
 
-  it('an alias added elsewhere since the form opened is kept', () => {
-    const saved = { failures: '', aliases: 'a\nb' };
-    const stored = { scope: '999888777', aliases: ['999888777/a', '999888777/b', '999888777/c'] };
-    expect(aliasChange(stored, { ...saved, aliases: 'a\nd' }, saved)).toEqual(['a', 'c', 'd']);
+  const datasetWrites = (writes: { url: string; body: unknown }[]) =>
+    writes.filter((w) => !isPipeline(w)).map((w) => (w.body as { aliases?: string[] }).aliases);
+
+  it('a name added elsewhere since the form opened is kept, and shown after the save', async () => {
+    let elsewhere = false;
+    const writes = await open({}, (url, method) =>
+      elsewhere && method === 'GET' && /\/datasets\/sider$/.test(url)
+        ? Response.json({
+            ...exampleLiveDatasets.find((d) => d.id === 'nettsider'),
+            id: 'sider',
+            fullId,
+            scope: '999888777',
+            aliases: ['999888777/gammelt', '999888777/andres'],
+          })
+        : method === 'PUT'
+          ? void (elsewhere = false)
+          : undefined,
+    );
+    elsewhere = true;
+    type(names, 'gammelt\nnytt');
+    save();
+    await waitFor(() => expect(datasetWrites(writes)).toEqual([['gammelt', 'andres', 'nytt']]));
+    await waitFor(() => expect(valueOf(names)).toBe('gammelt\nandres\nnytt'));
+  });
+
+  it("a name typed with the organisation's prefix is the same name without it", async () => {
+    const writes = await open();
+    type(names, 'gammelt\n999888777/gammelt\n999888777/nytt');
+    save();
+    await waitFor(() => expect(datasetWrites(writes)).toEqual([['gammelt', 'nytt']]));
+    await waitFor(() => expect(valueOf(names)).toBe('gammelt\nnytt'));
+    type(names, 'gammelt');
+    save();
+    await waitFor(() => expect(datasetWrites(writes)).toHaveLength(2));
+    expect(datasetWrites(writes)[1]).toEqual(['gammelt']);
+  });
+
+  it('a name a published service uses is refused at the names field', async () => {
+    const message = '999888777/gammelt brukes av en publisert tjeneste';
+    await open({}, (url, method) =>
+      method === 'PUT' && !url.includes('/pipelines/')
+        ? refusal([{ path: 'spec.aliases', message }])
+        : undefined,
+    );
+    type(names, '');
+    save();
+    await waitFor(() => expect(screen.getAllByText(new RegExp(message))).toHaveLength(2));
+    expect(screen.getByLabelText(names).getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('a limit saved before the names were refused counts as saved', async () => {
+    const writes = await open({}, (url, method) =>
+      method === 'PUT' && !url.includes('/pipelines/')
+        ? refusal([{ path: 'spec.aliases', message: 'opptatt' }])
+        : undefined,
+    );
+    type(failures, '20');
+    type(names, 'delt');
+    save();
+    expect(
+      await screen.findByText(/Kilden og innlesingen er lagret, men ikke resten/),
+    ).toBeTruthy();
+    type(names, 'gammelt');
+    await waitFor(() =>
+      expect(screen.queryByText('Du har endringer som ikke er lagret')).toBeNull(),
+    );
+    expect(valueOf(failures)).toBe('20');
+    expect(writes.filter(isPipeline)).toHaveLength(1);
+  });
+
+  it('a stored name that starts with a sign does not stop another change', async () => {
+    const writes = await open({ view: { aliases: ['999888777/_x'] } });
+    type(names, '_x\nnytt');
+    save();
+    await waitFor(() => expect(datasetWrites(writes)).toEqual([['_x', 'nytt']]));
+  });
+
+  it('names in another order, or with a blank line, send nothing for the dataset', async () => {
+    const writes = await open({ view: { aliases: ['999888777/a', '999888777/b'] } });
+    type(names, 'b\n\na');
+    type(failures, '20');
+    save();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByText('Du har endringer som ikke er lagret')).toBeNull(),
+    );
+    expect(writes.every(isPipeline)).toBe(true);
   });
 });

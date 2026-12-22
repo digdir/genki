@@ -502,7 +502,7 @@ const datasets = {
   failuresDefault: 'Empty means {count}.',
   aliasesFull: 'Services write the name with {prefix} in front.',
   aliasProblem:
-    'Line {line}: start with a to z or a digit, and otherwise use only lowercase letters, digits, full stops, hyphens, underscores and slashes.',
+    'Line {line}: use lowercase a to z, digits, full stops, hyphens, underscores and slashes.',
   technical: 'Technical details',
   factEngine: 'Search engine',
   factDatasetId: 'Document collection id',

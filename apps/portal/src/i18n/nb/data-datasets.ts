@@ -494,7 +494,7 @@ export const datasets = defineNamespace({
   failuresDefault: 'Tomt betyr {count}.',
   aliasesFull: 'Tjenester skriver navnet med {prefix} foran.',
   aliasProblem:
-    'Linje {line}: start med a til z eller et tall, og bruk ellers bare små bokstaver, tall, punktum, bindestrek, understrek og skråstrek.',
+    'Linje {line}: bruk små bokstaver a til z, tall, punktum, bindestrek, understrek og skråstrek.',
   technical: 'Tekniske detaljer',
   factEngine: 'Søkemotor',
   factDatasetId: 'Dokumentsamlings-id',

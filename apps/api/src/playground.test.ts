@@ -373,6 +373,38 @@ describe('the playground', () => {
     expect(refused.body).toMatchObject({ policy: { block: modelId } });
   });
 
+  it('refuses a draft that names a not-allowed dataset by its id or an alias', async () => {
+    const { run, platform } = await boot();
+    await platform.configEntries.append({
+      ...openPolicy,
+      version: 2,
+      spec: {
+        rules: [
+          {
+            id: 'ikke-nettsider',
+            match: { kind: 'dataset', id: 'digdir/public-docs' },
+            effect: 'not_allowed',
+            ownedBy: 'digdir',
+            text: 'Ikke tillatt i testen.',
+          },
+        ],
+      },
+    });
+    const draft = service('svar', 'Svar på bokmål.');
+    for (const dataset of ['digdir/public-docs', 'digdir/default']) {
+      const definition = {
+        ...draft,
+        spec: { ...draft.spec, knowledge: { datasets: [{ dataset }] } },
+      };
+      const refused = await run({
+        setup: { service: { id: 'svar', version: 'draft', definition }, output: 'text' },
+        input: { text: 'Hei' },
+      });
+      expect(refused.status, dataset).toBe(403);
+      expect(refused.body, dataset).toMatchObject({ policy: { block: 'digdir/public-docs' } });
+    }
+  });
+
   it('compare returns two results with their own cost', async () => {
     const { run } = await boot();
 

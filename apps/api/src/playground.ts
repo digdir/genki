@@ -822,7 +822,10 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       ].filter((m): m is string => typeof m === 'string');
       const checks = [
         ...models.map((m) => verdict(policy, 'model', m, modelResidency(m) ?? null)),
-        ...datasetIds(spec).map((d) => verdict(policy, 'dataset', d, datasetResidency(d) ?? null)),
+        // By id, so an alias names no way around a rule about the dataset (issue 1439).
+        ...datasetIds(spec)
+          .map((d) => deps.knowledge.resolve(d) ?? d)
+          .map((d) => verdict(policy, 'dataset', d, datasetResidency(d) ?? null)),
         ...strings(spec.skills).map((s) => verdict(policy, 'skill', bareId(s), null)),
         ...toolIds(spec.tools).map((t) => verdict(policy, 'tool', bareId(t), null)),
         ...Object.keys(record(spec.guardrails)).map((g) => verdict(policy, 'guardrail', g, null)),

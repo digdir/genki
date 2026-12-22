@@ -26,6 +26,7 @@ import { datasetContentRights, useRights } from '../../Shell';
 import type {
   DatasetDeleteResult,
   DatasetDetailView,
+  DatasetView,
   PipelineSource,
   PipelineView,
   Schedule,
@@ -53,6 +54,7 @@ import {
   advancedProblems,
   advancedRefusal,
   aliasChange,
+  aliasesChanged,
   besidesAdvanced,
   withFailures,
   type AdvancedForm,
@@ -430,6 +432,7 @@ export const SourceSettings = ({
       t,
       form.advanced,
       saved.advanced,
+      view.scope ?? tenant,
       runSettings.status === 'ready' ? runSettings.data : undefined,
     );
     setAdvanced(refusedHere);
@@ -511,7 +514,8 @@ export const SourceSettings = ({
       const scopeChanged = form.searchScope !== saved.searchScope;
       const residencyChanged = form.residency !== saved.residency;
       const filtersChanged = JSON.stringify(form.filters) !== JSON.stringify(saved.filters);
-      const aliasesChanged = form.advanced.aliases !== saved.advanced.aliases;
+      const namesChanged = aliasesChanged(form.advanced, saved.advanced, view.scope ?? tenant);
+      let stored: DatasetView | undefined;
       const licence = licenceChange(form.licence, saved.licence);
       if (
         form.name.trim() !== view.name ||
@@ -519,10 +523,10 @@ export const SourceSettings = ({
         scopeChanged ||
         residencyChanged ||
         filtersChanged ||
-        aliasesChanged ||
+        namesChanged ||
         Object.keys(licence).length > 0
       )
-        await api.datasets.rename(
+        stored = await api.datasets.rename(
           tenant,
           view.id,
           {
@@ -532,7 +536,7 @@ export const SourceSettings = ({
             ...(residencyChanged ? { residency: form.residency } : {}),
             ...(filtersChanged ? filterChange(view, form.filters, seen) : {}),
             // Applied to the names stored now, so one added since the form opened is kept.
-            ...(aliasesChanged
+            ...(namesChanged
               ? {
                   aliases: aliasChange(
                     await api.datasets.get(tenant, view.id),
@@ -545,7 +549,16 @@ export const SourceSettings = ({
           },
           why,
         );
-      setSaved(form);
+      // The names as stored, so one added elsewhere is shown and can be taken away.
+      const after = {
+        ...form,
+        advanced: {
+          ...form.advanced,
+          aliases: advancedOf(stored ?? view, undefined).aliases,
+        },
+      };
+      setForm((f) => (f === form ? after : f));
+      setSaved(after);
       setReason('');
       setTried(false);
       onSaved(tRef.current('datasets.savedAt', { time: fmt.time(new Date()) }));
