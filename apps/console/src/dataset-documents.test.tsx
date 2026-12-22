@@ -30,6 +30,7 @@ const platform = (routes: Routes) => {
     const call = `${init?.method ?? 'GET'} ${url.pathname.replace(/^\/api/, '')}${url.search}`;
     calls.push(call);
     const [status, body] = routes[call]?.() ?? [404, { title: 'Not found' }];
+    if (body instanceof Uint8Array) return new Response(new Uint8Array(body), { status });
     return new Response(JSON.stringify(body), {
       status,
       headers: { 'content-type': 'application/json' },
@@ -107,6 +108,15 @@ const parts: DocumentPartsData = {
     chunks: [],
   },
 };
+const hit = {
+  id: 'brev-1#3',
+  document: 'brev-1',
+  title: 'Tildelingsbrev 1',
+  position: 3,
+  score: 0.5,
+  text: 'Gode og sikre fellesløsninger.',
+  fields: {},
+};
 const listAt = (query: string) => `GET ${base}/documents?${query}`;
 const partsAt = (doc: string) => `GET ${base}/documents/${doc}/parts?file=1&unit=1&from=0`;
 
@@ -137,7 +147,7 @@ describe('a dataset’s documents in the console', () => {
     expect(screen.getByText('21 dokumenter')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Neste' }));
     expect(await screen.findByText('Tildelingsbrev 21')).toBeTruthy();
-    fireEvent.change(screen.getByRole('textbox', { name: 'Søk i titler' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Søk i titler/ }), {
       target: { value: ' 2025 ' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Søk' }));
@@ -176,6 +186,7 @@ describe('a dataset’s documents in the console', () => {
     opener.focus();
     fireEvent.click(opener);
     const dialog = await partsWindow();
+    within(dialog).getByRole('button', { name: 'Neste' }).focus();
     expect(
       await within(dialog).findByRole('button', { name: 'Avsnitt: Digdir skal rapportere.' }),
     ).toBeTruthy();
@@ -183,6 +194,120 @@ describe('a dataset’s documents in the console', () => {
     await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
     expect(document.activeElement).toBe(opener);
   });
+
+  it('gives a way back from a page that has become empty', async () => {
+    kudosAt('documents');
+    const { api } = platform(
+      platformRoutes({
+        [listAt('limit=20&offset=0')]: () => [200, listOf([letter(1)], { total: 21 })],
+        [listAt('limit=20&offset=20')]: () => [200, listOf([], { total: 20, offset: 20 })],
+      }),
+    );
+    render(<Datasets api={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Neste' }));
+    expect(await screen.findByText('Ingen dokumenter å vise.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige' }));
+    expect(await screen.findByText('Tildelingsbrev 1')).toBeTruthy();
+  });
+
+  it('a new search does not keep the pages of the last one', async () => {
+    kudosAt('documents');
+    const { api } = platform(
+      platformRoutes({
+        [listAt('limit=20&offset=0')]: () => [200, listOf([letter(1)], { total: 41 })],
+      }),
+    );
+    const read = api.datasetDocuments;
+    api.datasetDocuments = (base, asked, signal) =>
+      asked.query ? new Promise(() => {}) : read(base, asked, signal);
+    render(<Datasets api={api} />);
+    await screen.findByRole('button', { name: 'Neste' });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Søk i titler/ }), {
+      target: { value: '2025' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Søk' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Neste' })).toBeNull());
+  });
+
+  it('says how many documents wait or failed, and that an estimate is one', async () => {
+    kudosAt('documents');
+    const { api } = platform(
+      platformRoutes({
+        [listAt('limit=20&offset=0')]: () => [
+          200,
+          listOf([letter(1)], {
+            total: 40,
+            totalExact: false,
+            statusCounts: { indexed: 40, failed: 1, pending: 2 },
+          }),
+        ],
+      }),
+    );
+    render(<Datasets api={api} />);
+    expect(await screen.findByText('Omtrent 40 dokumenter')).toBeTruthy();
+    expect(screen.getByText('3 dokumenter venter eller feilet, og vises ikke her.')).toBeTruthy();
+  });
+
+  it('a dataset another organisation opened to all has no document list, and its hits open nothing', async () => {
+    const org = '999888777';
+    const id = '111222333/notater';
+    at(`/datasets?tenant=${org}&id=${encodeURIComponent(id)}&tab=documents`);
+    const { api, calls } = platform({
+      'GET /operator/tenants': () => [
+        200,
+        { data: [{ orgNumber: org, name: 'Testetaten', status: 'active', services: 1 }] },
+      ],
+      [`GET /tenants/${org}/catalog?kind=dataset`]: () => [
+        200,
+        { data: [{ ...kudos, id, scope: '111222333', spec: { name: 'Notater' } }] },
+      ],
+      [`GET /tenants/${org}/datasets`]: () => [200, { data: [] }],
+      [`POST /tenants/${org}/datasets/notater/search`]: () => [
+        200,
+        { dataset: id, profile: 'content', filters: {}, limit: 10, tookMs: 8, hits: [hit] },
+      ],
+    });
+    render(<Datasets api={api} />);
+    expect(await screen.findByRole('tab', { name: 'Oversikt' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Dokumenter' })).toBeNull();
+    expect(calls.some((call) => call.includes('/documents'))).toBe(false);
+    fireEvent.click(screen.getByRole('tab', { name: 'Søk' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Søketekst' }), {
+      target: { value: 'fellesløsninger' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Søk' }));
+    const hits = await screen.findByRole('list', { name: 'Treff' });
+    expect(within(hits).queryByRole('button', { name: /Vis deler/ })).toBeNull();
+  });
+
+  it('says why the parts cannot be read', async () => {
+    kudosAt('documents');
+    const { api } = platform(
+      platformRoutes({
+        [listAt('limit=20&offset=0')]: () => [200, listOf([letter(1)])],
+        [partsAt('brev-1')]: () => [503, { type: 'urn:genai:problem:dataset-parts-not-ready' }],
+      }),
+    );
+    render(<Datasets api={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Vis deler/ }));
+    expect(await screen.findByText(/Databasen er ikke klar til å vise deler/)).toBeTruthy();
+  });
+
+  it.each([
+    [200, new Uint8Array([37, 80, 68, 70]), undefined],
+    [413, { title: 'Too large' }, 'too-large'],
+    [404, { type: 'urn:genai:problem:dataset-document-file', reason: 'owner-only' }, 'owner-only'],
+  ])(
+    'a PDF answered with %i gives its bytes, or why it cannot be shown',
+    async (status, body, why) => {
+      const { api } = platform({
+        [`GET ${base}/documents/brev-1/file?file=1`]: () => [status, body],
+      });
+      const read = api.documentPdf(base, 'brev-1', 1);
+      if (why) await expect(read).rejects.toMatchObject({ reason: why });
+      else expect(await read).toEqual(body);
+    },
+  );
 
   it('draws a document the same way as the shared view the portal uses', async () => {
     kudosAt('documents');
@@ -192,7 +317,9 @@ describe('a dataset’s documents in the console', () => {
     const drawn = async () => {
       const dialog = await partsWindow();
       await within(dialog).findByRole('button', { name: /^Avsnitt/ });
-      return dialog.querySelector('.uib-document-parts-page')?.innerHTML;
+      return dialog
+        .querySelector('.uib-document-parts-page')
+        ?.innerHTML.replace(/_r_\w+_|:r\w+:/g, 'id');
     };
     render(<Datasets api={api} />);
     fireEvent.click(await screen.findByRole('button', { name: /^Vis deler/ }));
@@ -222,7 +349,7 @@ describe('a dataset’s documents in the console', () => {
     );
     render(<Datasets api={api} />);
     expect(await screen.findByText(/gir ikke ut dokumenter/)).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: 'Søk i titler' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /^Søk i titler/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Prøv igjen' })).toBeNull();
   });
 
@@ -264,16 +391,7 @@ describe('a dataset’s documents in the console', () => {
 });
 
 describe('a search hit in the console', () => {
-  const hit = {
-    id: 'brev-1#3',
-    document: 'brev-1',
-    title: 'Tildelingsbrev 1',
-    position: 3,
-    score: 0.5,
-    text: 'Gode og sikre fellesløsninger.',
-    fields: {},
-  };
-  const search = async (hits: unknown[]) => {
+  const search = async (hits: unknown[], extra: Routes = {}) => {
     kudosAt('search');
     const { api } = platform(
       platformRoutes({
@@ -281,6 +399,7 @@ describe('a search hit in the console', () => {
           200,
           { dataset: kudos.id, profile: 'content', filters: {}, limit: 10, tookMs: 84, hits },
         ],
+        ...extra,
       }),
     );
     render(<Datasets api={api} />);
@@ -299,6 +418,30 @@ describe('a search hit in the console', () => {
     close(dialog);
     await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
     expect(screen.getByText('Gode og sikre fellesløsninger.')).toBeTruthy();
+  });
+
+  it('opens with all that is stored about its document', async () => {
+    const hits = await search([hit], {
+      [`GET ${base}/documents/brev-1`]: () => [
+        200,
+        {
+          ...letter(1),
+          original: { name: 'brev.pdf', size: 2048 },
+          fields: { mottaker: 'Digdir' },
+        },
+      ],
+    });
+    fireEvent.click(within(hits).getByRole('button', { name: /^Vis deler/ }));
+    const dialog = await partsWindow();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Hele dokumentet' }));
+    expect(await within(dialog).findByText('Lest inn')).toBeTruthy();
+    expect(within(dialog).getByText(/^brev\.pdf, /)).toBeTruthy();
+    const raw = within(dialog)
+      .getByText('Lagrede felter: dokumentet')
+      .closest('details, u-details') as HTMLDetailsElement;
+    raw.open = true;
+    fireEvent(raw, new Event('toggle'));
+    expect(await within(dialog).findByText(/"mottaker": "Digdir"/)).toBeTruthy();
   });
 
   it('names its chunk Søkebit, counted from one as in the view, not Del', async () => {

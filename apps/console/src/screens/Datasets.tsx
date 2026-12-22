@@ -518,7 +518,11 @@ const Detail = ({
 }) => {
   const t = useT();
   const readOnly = !editableIn(entry, tenant);
-  const shown = readOnly ? tabs.filter((x) => readOnlyTabs.includes(x.id)) : tabs;
+  // Another organisation's dataset gives its documents only through its owner.
+  const opened = Boolean(tenant && ![undefined, 'platform', tenant.id].includes(entry.scope));
+  const shown = (readOnly ? tabs.filter((x) => readOnlyTabs.includes(x.id)) : tabs).filter(
+    (x) => !opened || x.id !== 'documents',
+  );
   const current: Tab = shown.find((x) => x.id === tab)?.id ?? 'overview';
   const scoped = tenant ? { tenant: tenant.id } : {};
   const linkTo = (next: Tab) => hrefOf({ ...scoped, id: entry.id, tab: next });
@@ -561,7 +565,13 @@ const Detail = ({
                 ingestionsHref={readOnly ? undefined : linkTo('ingestions')}
               />
             ) : x.id === 'search' ? (
-              <DatasetSearch api={api} base={datasetBase} entry={entry} drafts={drafts} />
+              <DatasetSearch
+                api={api}
+                base={datasetBase}
+                entry={entry}
+                drafts={drafts}
+                opensDocuments={!opened}
+              />
             ) : x.id === 'documents' ? (
               <DatasetDocuments key={datasetBase} api={api} base={datasetBase} />
             ) : x.id === 'ingestions' ? (

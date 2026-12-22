@@ -168,9 +168,16 @@ const failureOf = (error: unknown, t: T): Outcome & { kind: 'failed' } => {
 interface HitsProps {
   api: ApiClient;
   base: string;
+  opensDocuments: boolean;
 }
 
-const Hit = ({ api, base, hit, rank }: HitsProps & { hit: DatasetSearchHit; rank: number }) => {
+const Hit = ({
+  api,
+  base,
+  opensDocuments,
+  hit,
+  rank,
+}: HitsProps & { hit: DatasetSearchHit; rank: number }) => {
   const t = useT();
   const f = useFormat();
   const pages =
@@ -198,7 +205,7 @@ const Hit = ({ api, base, hit, rank }: HitsProps & { hit: DatasetSearchHit; rank
           <pre className="sm">{JSON.stringify(hit.fields, null, 2)}</pre>
         </details>
       ) : null}
-      {hit.document ? (
+      {hit.document && opensDocuments ? (
         <div>
           <DocumentPartsButton
             api={api}
@@ -215,7 +222,7 @@ const Hit = ({ api, base, hit, rank }: HitsProps & { hit: DatasetSearchHit; rank
   );
 };
 
-const Answer = ({ api, base, answer }: HitsProps & { answer: DatasetSearchAnswer }) => {
+const Answer = ({ answer, ...open }: HitsProps & { answer: DatasetSearchAnswer }) => {
   const t = useT();
   const applied = Object.entries(answer.filters);
   return (
@@ -250,7 +257,7 @@ const Answer = ({ api, base, answer }: HitsProps & { answer: DatasetSearchAnswer
       ) : (
         <ol className="plain stack" aria-label={t('datasetSearch.hits')}>
           {answer.hits.map((hit, i) => (
-            <Hit key={`${hit.id}-${i}`} api={api} base={base} hit={hit} rank={i + 1} />
+            <Hit key={`${hit.id}-${i}`} {...open} hit={hit} rank={i + 1} />
           ))}
         </ol>
       )}
@@ -264,11 +271,14 @@ export const DatasetSearch = ({
   base,
   entry,
   drafts,
+  opensDocuments = true,
 }: {
   api: ApiClient;
   base: string;
   entry: ConfigEntry;
   drafts?: SearchDrafts | undefined;
+  /** Whether a hit's document can be opened from here. */
+  opensDocuments?: boolean;
 }) => {
   const t = useT();
   const tRef = useRef(t);
@@ -440,7 +450,9 @@ export const DatasetSearch = ({
           ) : null}
         </Alert>
       ) : null}
-      {outcome?.kind === 'answer' ? <Answer api={api} base={base} answer={outcome.answer} /> : null}
+      {outcome?.kind === 'answer' ? (
+        <Answer api={api} base={base} opensDocuments={opensDocuments} answer={outcome.answer} />
+      ) : null}
     </section>
   );
 };

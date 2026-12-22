@@ -85,6 +85,7 @@ import type {
   EndpointTestResult,
   KnowledgeEndpoint,
   ConversionState,
+  DatasetDocument,
   DatasetDocumentsPage,
   DatasetEngine,
   EngineSwitch,
@@ -1299,6 +1300,8 @@ export const createApiClient = ({
         }`,
         { signal },
       ),
+    datasetDocument: (base: string, doc: string, signal?: AbortSignal) =>
+      reasoned<DatasetDocument>('GET', `${base}/documents/${encodeURIComponent(doc)}`, { signal }),
     documentParts: (
       base: string,
       doc: string,

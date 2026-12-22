@@ -104,7 +104,7 @@ The body is `{ query, filters?, profile?, limit? }`: `filters` in the shape a ru
 - A search on the knowledge database that runs past the timeout: `504`, never partial hits. The statement timeout is reported there as a `timeout` error, also in a run's search notes. On other engines a timeout answers `502`, like any engine failure.
 - The search runs as a short kernel task (`platform/dataset-search`), so a vector search's query embedding counts against the organisation's usage and quota like a run's (`429` when the monthly quota is used up), and the route is closed in lockdown like a run. The task holds no query, the query is not logged, and the search is not a change in the audit log.
 
-The console shows a search panel on each dataset's Søk tab (Dokumentsamlinger); genki-admin has the tool `search_dataset`.
+The console shows a search panel on each dataset's Søk tab (Dokumentsamlinger), and lists its indexed documents on the Dokumenter tab; both open a document's parts with "Vis deler". genki-admin has the tool `search_dataset`.
 
 ## Listing a dataset's documents
 

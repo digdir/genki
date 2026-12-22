@@ -88,8 +88,9 @@ export const DatasetDocuments = ({ api, base }: { api: ApiClient; base: string }
     [api, base, asked],
   );
   // The last page stays while the next is read, so the reader keeps their place.
-  const [last, setLast] = useState<DatasetDocumentsPage>();
-  if (state.status === 'ready' && state.data !== last) setLast(state.data);
+  const [last, setLast] = useState<{ query: string; page: DatasetDocumentsPage }>();
+  if (state.status === 'ready' && state.data !== last?.page)
+    setLast({ query: asked.query, page: state.data });
   const unsupported =
     state.status === 'error' &&
     state.error instanceof ApiError &&
@@ -104,13 +105,19 @@ export const DatasetDocuments = ({ api, base }: { api: ApiClient; base: string }
     event.preventDefault();
     setAsked({ query: typed.trim(), page: 1 });
   };
-  const answer = state.status === 'ready' ? state.data : last;
+  const answer =
+    state.status === 'ready' ? state.data : last?.query === asked.query ? last.page : undefined;
+  const count = answer && (answer.found ?? answer.total);
+  const unlisted = answer?.statusCounts
+    ? answer.statusCounts.failed + answer.statusCounts.pending
+    : 0;
   return (
     <div className="stack">
       {answer && !answer.listing.query ? null : (
         <form className="toolbar" role="search" onSubmit={submit}>
           <Textfield
             label={t('datasets.searchTitles')}
+            description={t('datasets.searchTitlesHint')}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
           />
@@ -126,7 +133,9 @@ export const DatasetDocuments = ({ api, base }: { api: ApiClient; base: string }
       ) : (
         <div className="stack" aria-busy={state.status === 'loading'}>
           <Paragraph data-size="sm" className="meta" role="status">
-            {t('datasets.documentCount', { count: answer.found ?? answer.total })}
+            {t(answer.totalExact ? 'datasets.documentCount' : 'datasets.documentCountAbout', {
+              count: count ?? 0,
+            })}
           </Paragraph>
           <TableRegion label={t('datasets.tabDocuments')}>
             <table className="ds-table">
@@ -152,13 +161,16 @@ export const DatasetDocuments = ({ api, base }: { api: ApiClient; base: string }
               </tbody>
             </table>
           </TableRegion>
-          <Pages
-            page={asked.page}
-            answer={answer}
-            onPage={(page) => setAsked({ ...asked, page })}
-          />
         </div>
       )}
+      {unlisted > 0 ? (
+        <Paragraph data-size="sm" className="meta">
+          {t('datasets.documentsUnlisted', { count: unlisted })}
+        </Paragraph>
+      ) : null}
+      {answer ? (
+        <Pages page={asked.page} answer={answer} onPage={(page) => setAsked({ ...asked, page })} />
+      ) : null}
     </div>
   );
 };

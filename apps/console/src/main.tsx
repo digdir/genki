@@ -11,6 +11,19 @@ import { mockEntra, operatorRole } from './auth';
 import { bffLogin } from './bff-login';
 import { setting } from './runtime-config';
 
+const reloadedFor = 'genki:reloaded-for';
+// After a deploy an open page may ask for a file that is gone; it reloads once.
+window.addEventListener('vite:preloadError', (event) => {
+  try {
+    if (window.sessionStorage.getItem(reloadedFor) === import.meta.url) return;
+    window.sessionStorage.setItem(reloadedFor, import.meta.url);
+  } catch {
+    return;
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+
 const useMock = setting('API') === 'mock';
 const language = storedPreference(window.localStorage, 'genai.console.language');
 const send: typeof fetch = (input, init) => {
