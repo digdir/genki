@@ -79,7 +79,8 @@ const owners: Record<string, { sheets: string[]; texts: Record<string, Record<st
     },
   };
 
-const notABlock = ['shell', 'declarative', 'markdown', 'states', 'seasonal'];
+// No service has document-parts, so none can style it: only the admin apps draw it.
+const notABlock = ['shell', 'declarative', 'markdown', 'states', 'seasonal', 'document-parts'];
 
 const variableUses = (css: string) => {
   const text = css
@@ -125,7 +126,7 @@ const designsystemet = [
 const manifestOf = (block: string) => builtInLooks[block as keyof typeof builtInLooks];
 
 describe('the looks of the built-in blocks', () => {
-  it('give every block stylesheet one built-in block, but the shell, the declarative renderer and the parts several blocks draw', () => {
+  it('give every block stylesheet one built-in block, but the shell, the declarative renderer, the parts several blocks draw and the admin apps’ document parts', () => {
     const sheets = readdirSync(src, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
