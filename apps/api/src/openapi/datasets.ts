@@ -454,6 +454,15 @@ const ListedPipeline = ScheduledPipeline.extend({
     .describe(
       'Whether a run of this pipeline would start: a pipeline that is off says why, in the language Accept-Language names (issue 1436)',
     ),
+  settings: z
+    .object({
+      maxDocumentFailures: z.object({ available: z.boolean() }),
+      phrases: z.object({ available: z.boolean(), reason: z.string().optional() }),
+    })
+    .optional()
+    .describe(
+      "Whether a run on the dataset's engine reads each run setting, and why not, in the language Accept-Language names (issue 1439)",
+    ),
 }).openapi('IngestionListedPipeline');
 const BackendStatus = z
   .object({ name: z.string(), available: z.boolean(), reason: z.string().optional() })

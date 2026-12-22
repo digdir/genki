@@ -229,6 +229,37 @@ describe('configuration schemas (ADR 0030)', () => {
     expect(mock).toEqual(schemas.get('KudosSource@v1'));
   });
 
+  it('/schemas serves DatasetRunSettings with its ranges and defaults, labelled in bokmål and English (issue 1439)', async () => {
+    const { schemas, listing } = await served();
+    expect(listing.data.map((e) => e.kind)).toContain('DatasetRunSettings');
+    const schema = schemas.get('DatasetRunSettings@v1') as Json;
+    expect(schema['x-right']).toBe('manage-datasets');
+    const of = (name: string) => (schema.properties as Record<string, Json>)[name] as Json;
+    expect(Object.keys(schema.properties as Json)).toEqual([
+      'maxDocumentFailures',
+      'phrases',
+      'aliases',
+    ]);
+    expect(of('maxDocumentFailures')).toMatchObject({ maximum: 100_000, default: 10 });
+    expect((of('aliases').items as Json).pattern).toBeTruthy();
+    for (const name of ['maxDocumentFailures', 'phrases', 'aliases']) {
+      const label = of(name)['x-label'] as Record<string, string>;
+      expect(label.nb?.trim(), name).toBeTruthy();
+      expect(label.en?.trim(), name).toBeTruthy();
+    }
+  });
+
+  it('serves the DatasetRunSettings schema the portal mock serves', async () => {
+    const { schemas } = await served();
+    const mock = JSON.parse(
+      readFileSync(
+        join(repo, 'apps', 'portal', 'src', 'mock', 'dataset-run-settings-schema.json'),
+        'utf8',
+      ),
+    ) as unknown;
+    expect(mock).toEqual(schemas.get('DatasetRunSettings@v1'));
+  });
+
   it('serves the ParquetMapping schema the portal mock serves', async () => {
     const { schemas } = await served();
     const mock = JSON.parse(

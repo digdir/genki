@@ -38,6 +38,8 @@ import {
   kudosSourceSpec,
   parquetMapping,
   parquetMappingSchemaLabels,
+  pipelineSpec,
+  runSettingsSchemaLabels,
 } from '@genai/ingest';
 import { pluginManifest, pluginManifestSchemaLabels, type PluginManifest } from '@genai/plugins';
 import { knowledgeCatalog, knowledgeCatalogSchemaLabels } from '@genai/port-knowledge';
@@ -57,7 +59,7 @@ import {
   type BlockRegistry,
 } from '@genai/strategy-step-flow';
 import type { Context } from 'hono';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { v1ErrorContent } from './frontend-openapi.js';
 import { problemContent } from './http.js';
 import { t } from './i18n/index.js';
@@ -385,6 +387,17 @@ export const schemaEntries = (sources: SchemaSources): SchemaEntry[] => {
       text('Utvalg fra Kudos', 'Slice of Kudos'),
       kudosSourceSpec,
       [kudosSourceSchemaLabels],
+      datasets,
+    ),
+    top(
+      'DatasetRunSettings',
+      text('Avanserte innstillinger for en dokumentsamling', 'Advanced dataset settings'),
+      z.strictObject({
+        maxDocumentFailures: pipelineSpec.shape.maxDocumentFailures,
+        phrases: pipelineSpec.shape.phrases,
+        aliases: shapeOf(element(shapeOf(knowledgeCatalog, 'datasets')), 'aliases'),
+      }),
+      [runSettingsSchemaLabels],
       datasets,
     ),
     top('Price', text('Pris', 'Price'), catalogPrice, [priceSchemaLabels], operator),

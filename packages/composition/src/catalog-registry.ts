@@ -183,6 +183,9 @@ const registryOnly: Partial<Record<CatalogKind, string[]>> = {
 
 const knownDatasetFields = new Set([...catalogDatasetFields, ...(registryOnly.dataset ?? [])]);
 
+const aliasesIn = (spec: Record<string, unknown> | undefined): string[] =>
+  Array.isArray(spec?.aliases) ? spec.aliases.map(String) : [];
+
 /** Stored dataset fields a later version added: kept in the entry, left out of the run catalog. */
 export const unknownDatasetFields = (spec: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(spec).filter(([k]) => !knownDatasetFields.has(k)));
@@ -900,6 +903,19 @@ export class CatalogRegistry {
       });
       const problems = this.#check(candidate, groupOf[input.kind]);
       if (problems.length > 0) return { ok: false, errors: problems };
+      if (input.kind === 'dataset') {
+        const kept = aliasesIn(candidate.get(keyOf(input.kind, id))?.spec);
+        const gone = aliasesIn(existing?.spec).filter((alias) => !kept.includes(alias));
+        // A service that names a removed alias would lose its dataset without a word (issue 1439).
+        const used = gone.length > 0 ? (await this.#options.references?.())?.datasets : undefined;
+        const errors = gone
+          .filter((alias) => used?.has(alias))
+          .map((alias) => ({
+            path: 'spec.aliases',
+            message: `${alias} is used by a published service`,
+          }));
+        if (errors.length > 0) return { ok: false, errors };
+      }
       return this.#commit(input, id, spec, false, edited);
     });
   }

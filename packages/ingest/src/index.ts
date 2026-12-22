@@ -26,6 +26,7 @@ export * from './kudos-earlier-ids.js';
 export * from './kudos-downloads.js';
 export * from './kudos-rate.js';
 export * from './kudos-labels.js';
+export * from './run-settings-labels.js';
 export * from './phrase-archive.js';
 export * from './phrases.js';
 export * from './parquet.js';

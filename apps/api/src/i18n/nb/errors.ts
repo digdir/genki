@@ -24,6 +24,7 @@ export const catalogErrors = defineNamespace({
     'oppdeling fra konverteringen krever et datasett i kunnskapsdatabasen, der konverteringen lagres',
   knowledgeSourceKind:
     'en kilde av typen {kind} kan ikke fylle et datasett i kunnskapsdatabasen ennå',
+  aliasTaken: 'navnet {alias} er alt i bruk',
   knowledgeBusy: 'kunnskapsserveren er opptatt, prøv igjen',
   noKnowledgeServer: 'ingen kunnskapsserver er satt opp',
   onlyPlatformShared: 'bare plattformens endepunkter deles',

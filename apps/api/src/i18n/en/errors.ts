@@ -25,6 +25,7 @@ export const catalogErrors = {
     'a parts chunking needs a dataset on the knowledge database, where conversion parts are stored',
   knowledgeSourceKind:
     'a source of kind {kind} cannot fill a dataset on the knowledge database yet',
+  aliasTaken: 'alias {alias} is taken',
   knowledgeBusy: 'the knowledge server is busy, try again',
   noKnowledgeServer: 'no knowledge server configured',
   onlyPlatformShared: 'only platform endpoints are shared',
