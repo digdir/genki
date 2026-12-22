@@ -744,6 +744,46 @@ describe('knowledge.ingest and knowledge.index', () => {
     ]);
     expect(rows).toHaveLength(1);
   }, 60_000);
+  it('a timeout while listing one page without lastmod fails that document and the run continues', async () => {
+    const url = (name: string) => `https://www.example.no/${name}.md`;
+    const s = await scenario(
+      { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' },
+      {
+        hosts: unpaced(),
+        web: {
+          resolve: async () => ['93.184.216.34'],
+          fetch: (async (asked: string | URL | Request) => {
+            if (String(asked) === url('treg'))
+              throw new DOMException('The operation timed out.', 'TimeoutError');
+            return new Response(
+              String(asked).endsWith('sitemap.xml')
+                ? `<urlset>${['a', 'treg', 'b'].map((n) => `<url><loc>${url(n)}</loc></url>`).join('')}</urlset>`
+                : '# Side\n\nInnhold.',
+            );
+          }) as typeof fetch,
+        },
+      },
+    );
+    const run = await startRun(s.dataset.id);
+    await handler(
+      s.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    expect(s.sent).toHaveLength(3);
+    const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
+    const ended = await Promise.allSettled(
+      s.sent.map((data) => index(job(knowledgeIndexQueue.name, data))),
+    );
+    expect(ended.filter((e) => e.status === 'rejected')).toHaveLength(1);
+    expect(await reportOf(run)).toMatchObject({ new: 3, stored: 2 });
+    expect(await docsIn(s.generation)).toHaveLength(2);
+    const { rows } = await admin.query<{ state: string; reason: string }>(
+      `select state, reason from src_documents where number = any($1::bigint[]) and state = 'failed'`,
+      [s.sent.map((data) => data.record)],
+    );
+    expect(rows).toEqual([{ state: 'failed', reason: 'TimeoutError' }]);
+  }, 60_000);
+
   it('an index job reports a re-checked page and a removed document as done', async () => {
     const pages: Record<string, string> = {
       'https://www.example.no/sitemap.xml':
