@@ -563,6 +563,7 @@ export const DocumentView = ({
                   hidden={whole}
                   onReady={() => setDrawing({ key: drawKey, state: 'ready' })}
                   onFail={() => setDrawing({ key: drawKey, state: 'failed' })}
+                  onGone={() => setDrawing((d) => (d?.state === 'ready' ? undefined : d))}
                 />
               ) : null}
               {whole || !cited ? <PdfView url={framed} title={documentTitle} /> : null}

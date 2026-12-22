@@ -266,6 +266,25 @@ describe('the cited place on its PDF page', () => {
     }
   });
 
+  it('coming back to cited pages that must be drawn anew says it is fetching until they are', async () => {
+    const two = [
+      reportWith(regions),
+      { index: 2, title: 'Notat', documentId: 'n', excerpts: [{ chunkId: 'n1', text: 'Notat.' }] },
+    ];
+    const drawn = (target: SourceTarget) => (
+      <DocumentView sources={two} target={target} file={file} />
+    );
+    const { rerender } = render(drawn(targeted('838 ansatte')));
+    await act(async () => {});
+    rerender(drawn({ documentId: 'n', chunkId: 'n1' }));
+    await act(async () => {});
+    draw.mockImplementation(() => new Promise<void>(() => {}));
+    rerender(drawn(targeted('838 ansatte')));
+    await act(async () => {});
+    expect(screen.getByText('Henter dokumentet …')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Vis hele PDF-en' })).toBeNull();
+  });
+
   it('says it is fetching the document until the page is drawn', async () => {
     let finish = () => {};
     draw.mockImplementation(() => new Promise<void>((done) => (finish = done)));

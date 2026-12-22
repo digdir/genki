@@ -18,6 +18,8 @@ export interface CitedPagesProps {
   onReady: () => void;
   /** The file or a page of it cannot be drawn: the host shows the browser's viewer instead. */
   onFail: () => void;
+  /** The drawn pages are gone, so they must be drawn anew to be shown again. */
+  onGone: () => void;
 }
 
 const percent = (fraction: number) => `${fraction * 100}%`;
@@ -61,11 +63,12 @@ export const CitedPages = ({
   hidden,
   onReady,
   onFail,
+  onGone,
 }: CitedPagesProps) => {
   const t = useT();
   const area = useRef<HTMLDivElement>(null);
-  const told = useRef({ onReady, onFail });
-  told.current = { onReady, onFail };
+  const told = useRef({ onReady, onFail, onGone });
+  told.current = { onReady, onFail, onGone };
   const [drawn, setDrawn] = useState<string>();
   const { pages } = places;
   const key = `${url}\n${pages.map((p) => p.page).join(',')}`;
@@ -93,6 +96,7 @@ export const CitedPages = ({
     return () => {
       left = true;
       close();
+      told.current.onGone();
     };
   }, [key]);
 
