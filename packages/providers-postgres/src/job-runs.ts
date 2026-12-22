@@ -136,12 +136,12 @@ const lockPipeline = (client: PoolClient, of: PipelineOf) =>
     `${of.dataset}#${of.pipeline}`,
   ]);
 
-/** Whether the pipeline was removed, or is being removed, after the version a run was started with. */
+/** Whether a removal that ended, or is open, came after a run's version; a failed one may be of a live pipeline. */
 const removedSince = async (client: PoolClient, of: PipelineOf, version: number) =>
   (
     await client.query(
       `select 1 from ingestion_executions
-        where dataset = $1 and pipeline = $2 and removes and status <> 'cancelled'
+        where dataset = $1 and pipeline = $2 and removes and status not in ('cancelled', 'failed')
           and pipeline_version > $3 limit 1`,
       [of.dataset, of.pipeline, version],
     )
@@ -381,6 +381,7 @@ export class PostgresJobRuns {
   }): Promise<JobRunResult> {
     try {
       return await withTenant(this.pool, executionScope(input.dataset), async (client) => {
+        await lockPipeline(client, input);
         const { rows: found } = await client.query<Row>(
           `select * from ingestion_executions
             where id = $1 and dataset = $2 and pipeline = $3 and runs_as_jobs for update`,
@@ -388,6 +389,12 @@ export class PostgresJobRuns {
         );
         if (found[0]?.status !== 'waiting')
           return { ok: false as const, conflict: true, message: approveMessage };
+        if (await removedSince(client, input, found[0].pipeline_version))
+          return {
+            ok: false as const,
+            conflict: true,
+            message: removedSinceMessage(input.dataset, input.pipeline),
+          };
         const { rows: open } = await client.query<{ status: string; removes: boolean | null }>(
           `select status, removes from ingestion_executions
             where dataset = $1 and pipeline = $2 and runs_as_jobs and status in ('queued', 'running')

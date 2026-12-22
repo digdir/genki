@@ -629,6 +629,69 @@ describe('ingestion runs as jobs', () => {
     expect(await prepared.push(['rec-b'])).toEqual({});
   });
 
+  it('a removal that failed because its deletion was never saved leaves the live pipeline able to run', async () => {
+    const { save, start, dataset, succeeded } = boot();
+    const pipeline = await save();
+    await succeeded(pipeline);
+    // As when the API stops after the run commits: the pipeline stays live, the worker fails the run.
+    await db.pool.query(
+      `insert into ingestion_executions (id, scope, dataset, pipeline, pipeline_version, backend,
+         status, started_by, started_at, runs_as_jobs, removes)
+       values ($1, $2, $3, 'kudos', $4, 'knowledge-jobs', 'failed', 'test', '2026-12-01T00:00:00Z', true, true)`,
+      [crypto.randomUUID(), tenant, dataset, pipeline.version + 1],
+    );
+    expect(await start(pipeline)).toMatchObject({ ok: true, value: { status: 'running' } });
+  });
+
+  it('a stopped run from before a removal is not approved once the pipeline is saved again', async () => {
+    const { save, start, service, dataset, succeeded } = boot();
+    const pipeline = await save();
+    await succeeded(pipeline);
+    const open = await start(pipeline);
+    if (!open.ok) throw new Error('the run should start');
+    const removed = await service.removeWithDocuments(removal(dataset));
+    if (!removed.ok || !removed.run) throw new Error('no removal run');
+    await brake(open.value.id);
+    await endedAs(removed.run.id, 'succeeded');
+    await save();
+    expect(await service.approve(approval(dataset, open.value.id))).toMatchObject({
+      ok: false,
+      conflict: true,
+      errors: [{ message: expect.stringMatching(/from before its documents were removed/) }],
+    });
+    expect(await recordOf(open.value.id)).toMatchObject({ status: 'waiting' });
+  });
+
+  it('a delete that starts while a push is being recorded sees that push', async () => {
+    const sender = { ...ingestSender(api), ...pushSender(api) };
+    let sending = () => {};
+    const reached = new Promise<void>((resolve) => (sending = resolve));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const { service, dataset, saveUploads, succeeded, push } = boot({
+      sender: {
+        ...sender,
+        push: async (...args) => {
+          sending();
+          await held;
+          return sender.push(...args);
+        },
+      },
+    });
+    await succeeded(await saveUploads());
+    const pushing = push(['rec-a']);
+    await reached;
+    const removing = service.removeWithDocuments({ ...removal(dataset), id: 'filer' });
+    const early = await Promise.race([
+      removing,
+      new Promise((resolve) => setTimeout(() => resolve('waits'), 500)),
+    ]);
+    release();
+    expect(early).toBe('waits');
+    expect(await pushing).toMatchObject({ run: expect.any(String) });
+    expect(await removing).toMatchObject({ ok: false, conflict: true });
+  });
+
   it('disabling a pipeline starts no removal and keeps its documents', async () => {
     const { save, service, dataset, succeeded } = boot();
     const pipeline = await save();
