@@ -1030,6 +1030,49 @@ describe('tenant catalog entries', () => {
     });
   });
 
+  it('publishes a service that names a dataset by an alias, and then keeps that alias and dataset (issue 1439)', async () => {
+    const { call, platform } = await boot();
+    await call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    const path = `/tenants/${digdir}/datasets/interne-sider`;
+    const named = service({
+      spec: {
+        knowledge: { datasets: [{ dataset: `${digdir}/sider` }] },
+        variants: [
+          { id: 'default', filters: { fields: [{ field: 'type', 'selected-options': ['a'] }] } },
+        ],
+      },
+    });
+    const publish = () => platform.definitions.publish(named, 'test', 'test', files);
+    await call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: {
+        id: 'interne-sider',
+        name: 'Interne sider',
+        residency: 'norway',
+        index: { endpoint: 'sok' },
+        filters: { type: 'multiselect' },
+      },
+    });
+    expect((await publish()).ok).toBe(false);
+
+    const aliased = await call(path, 'kari', { method: 'PUT', body: { aliases: ['sider'] } });
+    expect(aliased.status).toBe(200);
+    expect(await publish()).toMatchObject({ ok: true });
+
+    const taken = await call(path, 'kari', { method: 'PUT', body: { aliases: [] } });
+    expect(taken.status).toBe(400);
+    expect((await json<{ errors: unknown }>(taken)).errors).toEqual([
+      { path: 'spec.aliases', message: `${digdir}/sider is used by a published service` },
+    ]);
+    const removed = await call(`/tenants/${digdir}/catalog/dataset/interne-sider`, 'kari', {
+      method: 'DELETE',
+    });
+    expect(removed.status).toBeGreaterThanOrEqual(400);
+    expect(platform.catalog.get('dataset', `${digdir}/interne-sider`)).toBeDefined();
+  });
+
   it('refuses tenant endpoints that use platform secrets, plain HTTP or private hosts', async () => {
     const { call } = await boot();
     const put = (body: unknown) =>

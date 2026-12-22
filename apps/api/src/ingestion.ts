@@ -125,6 +125,9 @@ export interface BackendStatus {
   reason?: string;
 }
 
+const knowledgePhrasesMessage =
+  'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them';
+
 export class IngestionUnavailable extends Error {
   constructor(message: string) {
     super(message);
@@ -696,6 +699,15 @@ export class IngestionService {
     };
   }
 
+  /** The run settings a run on this dataset's engine reads, and why not (issue 1439). */
+  runSettings(target: IngestionTarget) {
+    const { available } = this.availability(target);
+    const phrases = this.options.jobs?.runsAsJobs(target.dataset)
+      ? { available: false, reason: knowledgePhrasesMessage }
+      : { available };
+    return { maxDocumentFailures: { available }, phrases };
+  }
+
   async pipelineIdsEver(scope: string, dataset: string): Promise<string[]> {
     return (await this.options.store.latest({ kind, scope }))
       .filter((e) => e.id.startsWith(`${dataset}#`))
@@ -841,8 +853,7 @@ export class IngestionService {
     if (spec.phrases)
       return {
         path: 'spec.phrases',
-        message:
-          'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them',
+        message: knowledgePhrasesMessage,
       };
     const others = (await this.options.store.latest({ kind, scope: input.scope })).filter(
       (e) =>

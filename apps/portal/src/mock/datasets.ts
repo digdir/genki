@@ -758,6 +758,10 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
         if (change.residency) dataset.residency = change.residency;
         if (change.filters) dataset.filters = change.filters;
         if (change.facets) dataset.facets = change.facets;
+        if (change.aliases)
+          dataset.aliases = change.aliases.map((a) =>
+            a.startsWith(`${tenant}/`) ? a : `${tenant}/${a}`,
+          );
         if (change.valueTypes) dataset.valueTypes = change.valueTypes;
         if (change.licence === null) delete dataset.licence;
         else if (change.licence) dataset.licence = change.licence;
@@ -893,6 +897,15 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
               p.spec.enabled === false
                 ? { available: false, reason: 'innlesingen er slått av' }
                 : { available: true },
+            // As the API on the knowledge database, where search phrases are refused (issue 1439).
+            settings: {
+              maxDocumentFailures: { available: true },
+              phrases: {
+                available: false,
+                reason:
+                  'søkefraser kan ikke fylle et datasett i kunnskapsdatabasen før innlesingsoppsettet har dem',
+              },
+            },
           })),
         });
       if (method === 'POST') {

@@ -12,7 +12,7 @@ import { InMemoryIngestionBackend, type JobRunStore } from './ingestion.js';
 const digdir = '991825827';
 const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir };
 
-const boot = async () => {
+const boot = async (ingestion = new InMemoryIngestionBackend()) => {
   const platform = await createPlatform({
     catalogs: {
       models: { endpoints: {}, models: [] },
@@ -25,7 +25,7 @@ const boot = async () => {
     configurables: {
       store: new InMemoryConfigEntryStore(),
       scheduleIntervalMs: 0,
-      ingestion: new InMemoryIngestionBackend(),
+      ingestion,
       jobRuns: {
         runsAsJobs: (dataset) => dataset === `${digdir}/kunnskap`,
         runs: {} as unknown as JobRunStore,
@@ -187,5 +187,74 @@ describe('a paused pipeline on the pipelines list (issue 1436)', () => {
       available: false,
       reason: 'the pipeline is turned off',
     });
+  });
+});
+
+interface ListedSettings {
+  data: {
+    settings: {
+      maxDocumentFailures: { available: boolean };
+      phrases: { available: boolean; reason?: string };
+    };
+  }[];
+}
+
+describe('the run settings on the pipelines list (issue 1439)', () => {
+  it("the pipelines list says search phrases cannot be used on the knowledge database, with the reason in the request's language", async () => {
+    const { call, pipelines } = await boot();
+    for (const dataset of ['kunnskap', 'annet'])
+      expect((await call(pipelines(dataset), { body: { id: 'filer', ...upload } })).status).toBe(
+        201,
+      );
+    const settings = async (dataset: string, language: string) =>
+      ((await (await call(pipelines(dataset), { language })).json()) as ListedSettings).data[0]
+        ?.settings;
+    expect(await settings('kunnskap', 'en')).toEqual({
+      maxDocumentFailures: { available: true },
+      phrases: {
+        available: false,
+        reason:
+          'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them',
+      },
+    });
+    expect((await settings('kunnskap', 'nb'))?.phrases.reason).toBe(
+      'søkefraser kan ikke fylle et datasett i kunnskapsdatabasen før innlesingsoppsettet har dem',
+    );
+    expect((await settings('annet', 'nb'))?.phrases).toEqual({ available: true });
+  });
+
+  it('the pipelines list says no run setting is read on an engine genki cannot fill', async () => {
+    const backend = Object.assign(new InMemoryIngestionBackend(), {
+      unavailableFor: () => 'no index writer',
+    });
+    const { call, pipelines } = await boot(backend);
+    await call(pipelines('annet'), { body: { id: 'filer', ...upload } });
+    const listed = (await (await call(pipelines('annet'))).json()) as ListedSettings;
+    expect(listed.data[0]?.settings).toEqual({
+      maxDocumentFailures: { available: false },
+      phrases: { available: false },
+    });
+  });
+});
+
+describe('the other names of a dataset (issue 1439)', () => {
+  it("an alias another dataset already has is refused in the request's language", async () => {
+    const { call } = await boot();
+    const put = (dataset: string, aliases: string[], language: string) =>
+      call(`/tenants/${digdir}/datasets/${dataset}`, {
+        method: 'PUT',
+        body: { aliases },
+        language,
+      });
+    const refusal = async (language: string) => {
+      const response = await put('kunnskap', ['ledig', 'delt'], language);
+      expect(response.status).toBe(400);
+      const { errors } = (await response.json()) as { errors: { path: string; message: string }[] };
+      expect(errors.every((e) => /^datasets\.\d+\.aliases\.\d+$/.test(e.path))).toBe(true);
+      return [...new Set(errors.map((e) => e.message))];
+    };
+    expect((await put('annet', ['delt'], 'nb')).status).toBe(200);
+    expect(await refusal('nb')).toEqual([`navnet ${digdir}/delt er alt i bruk`]);
+    expect(await refusal('en')).toEqual([`alias ${digdir}/delt is taken`]);
   });
 });

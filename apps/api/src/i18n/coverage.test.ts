@@ -147,12 +147,13 @@ describe('API message coverage', () => {
       '../../../../packages/ingest/src/source-refused.ts',
       ...['reconciler', 'knowledge-jobs', 'heavy-work'].map((f) => `../../../worker/src/${f}.ts`),
     ];
-    // chunkingLockMessage refuses a changed pipeline; no run ever has it.
+    // Two messages refuse a pipeline when it is saved; no run ever has them.
+    const refusals = /^(chunking changes through|search phrases cannot fill)/;
     const written = files
       .flatMap((file) =>
         messageConstants(file, readFileSync(new URL(file, import.meta.url), 'utf8')),
       )
-      .filter((m) => !m.startsWith('chunking changes through'));
+      .filter((m) => !refusals.test(m));
     expect(written.length).toBeGreaterThan(8);
     const entries = (c: typeof en) => shapes({ knowledgeErrors: c.knowledgeErrors });
     const [inEnglish, inBokmal] = [entries(en), entries(nb as unknown as typeof en)];

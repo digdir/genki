@@ -273,6 +273,11 @@ export interface PipelineView {
   spec: PipelineInput & Record<string, unknown>;
   /** Whether a run would start, and the API's reason when not, in the person's language. */
   availability?: { available: boolean; reason?: string };
+  /** The run settings the dataset's engine reads; absent from an older API (issue 1439). */
+  settings?: {
+    maxDocumentFailures: { available: boolean };
+    phrases: { available: boolean; reason?: string };
+  };
 }
 
 export interface ExecutionView {
@@ -343,6 +348,7 @@ export interface NewEndpointDataset {
 
 export interface DatasetChange {
   name?: string;
+  aliases?: string[];
   description?: string;
   searchScope?: SearchScope;
   residency?: Residency;

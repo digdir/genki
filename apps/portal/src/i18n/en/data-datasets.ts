@@ -497,6 +497,12 @@ const datasets = {
   discard: 'Discard',
   saveChanges: 'Save the changes',
   savedAt: 'Saved at {time}. The change is in Log, Changes.',
+  advancedHeading: 'Advanced',
+  failuresProblem: 'Enter a whole number from 1 to {max}.',
+  failuresDefault: 'Empty means {count}.',
+  aliasesFull: 'Services write the name with {prefix} in front.',
+  aliasProblem:
+    'Line {line}: use lowercase a to z, digits, full stops, hyphens, underscores and slashes.',
   technical: 'Technical details',
   factEngine: 'Search engine',
   factDatasetId: 'Document collection id',

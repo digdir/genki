@@ -489,6 +489,12 @@ export const datasets = defineNamespace({
   discard: 'Forkast',
   saveChanges: 'Lagre endringene',
   savedAt: 'Lagret kl. {time}. Endringen står i Logg, Endringer.',
+  advancedHeading: 'Avansert',
+  failuresProblem: 'Skriv et helt tall fra 1 til {max}.',
+  failuresDefault: 'Tomt betyr {count}.',
+  aliasesFull: 'Tjenester skriver navnet med {prefix} foran.',
+  aliasProblem:
+    'Linje {line}: bruk små bokstaver a til z, tall, punktum, bindestrek, understrek og skråstrek.',
   technical: 'Tekniske detaljer',
   factEngine: 'Søkemotor',
   factDatasetId: 'Dokumentsamlings-id',

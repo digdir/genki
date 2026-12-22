@@ -1451,6 +1451,11 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       const locale = negotiate(c.req.header('accept-language'));
       const say = (text: string) => (locale ? translateMessage(text, locale) : text);
       const chunking = await deps.ingestion.chunking(guard.scope, item.id);
+      const { maxDocumentFailures, phrases } = deps.ingestion.runSettings(ingestionTarget(item));
+      const settings = {
+        maxDocumentFailures,
+        phrases: phrases.reason ? { ...phrases, reason: say(phrases.reason) } : phrases,
+      };
       return c.json({
         data: await Promise.all(
           pipelines.map(async (p) => ({
@@ -1459,6 +1464,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
             availability: p.spec.enabled
               ? { available: true }
               : { available: false, reason: say(pipelineOffMessage) },
+            settings,
           })),
         ),
         backend: deps.ingestion.availability(ingestionTarget(item)),

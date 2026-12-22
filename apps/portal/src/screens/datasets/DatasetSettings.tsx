@@ -26,6 +26,7 @@ import { datasetContentRights, useRights } from '../../Shell';
 import type {
   DatasetDeleteResult,
   DatasetDetailView,
+  DatasetView,
   PipelineSource,
   PipelineView,
   Schedule,
@@ -47,6 +48,18 @@ import {
   type KudosForm,
   type KudosProblems,
 } from './kudos-model';
+import { AdvancedSettings } from './AdvancedSettings';
+import {
+  advancedOf,
+  advancedProblems,
+  advancedRefusal,
+  aliasChange,
+  aliasesChanged,
+  besidesAdvanced,
+  withFailures,
+  type AdvancedForm,
+  type AdvancedProblems,
+} from './advanced-model';
 import { PageFields } from './PageFields';
 import {
   besidesPageFields,
@@ -118,6 +131,8 @@ interface SourceForm {
   parquet: ShownFields;
   /** The fields a website or upload source reads from each HTML page (issue 1438). */
   pageFields: PageFieldsForm;
+  /** When a run stops, and the dataset's other names (issue 1439). */
+  advanced: AdvancedForm;
 }
 
 const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): SourceForm => {
@@ -134,6 +149,7 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
       source?.kind === 'parquet' || source?.kind === 'jsonl' ? source.mapping : undefined,
     ),
     pageFields: pageFieldsOf(source),
+    advanced: advancedOf(view, pipeline),
     schedule: pipeline?.spec.schedule ?? 'none',
     enabled: pipeline?.spec.enabled !== false,
     searchScope: view.searchScope ?? 'tenant',
@@ -198,11 +214,13 @@ const pipelineFields = [
   'schedule',
   'enabled',
 ] as const;
-const pipelinePart = (form: SourceForm) =>
-  Object.fromEntries(pipelineFields.map((key) => [key, form[key]])) as Pick<
+const pipelinePart = (form: SourceForm) => ({
+  ...(Object.fromEntries(pipelineFields.map((key) => [key, form[key]])) as Pick<
     SourceForm,
     (typeof pipelineFields)[number]
-  >;
+  >),
+  failures: form.advanced.failures,
+});
 
 const frequencies: [Schedule, PlainKey, PlainKey][] = [
   ['daily', 'datasets.scheduleNightly', 'datasets.scheduleNightlyHelp'],
@@ -298,6 +316,8 @@ export const SourceSettings = ({
   const [partly, setPartly] = useState(false);
   const [kudosProblems, setKudosProblems] = useState<KudosProblems>({});
   const [fieldProblems, setFieldProblems] = useState<PageFieldProblems>({});
+  const [advanced, setAdvanced] = useState<AdvancedProblems>({});
+  const runSettings = useSchema(api.getJson, 'DatasetRunSettings');
   const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
   const source = pipeline?.spec.source;
   const [kudosSchema, retryKudosSchema] = useKudosSchema(api, source?.kind === 'kudos');
@@ -383,6 +403,7 @@ export const SourceSettings = ({
     setFailure('');
     setKudosProblems({});
     setFieldProblems({});
+    setAdvanced({});
   };
 
   const save = async () => {
@@ -405,6 +426,18 @@ export const SourceSettings = ({
     setFieldProblems(unsent);
     if (Object.keys(unsent).length > 0) {
       setFailure(pageFieldWords(unsent));
+      return;
+    }
+    const refusedHere = advancedProblems(
+      t,
+      form.advanced,
+      saved.advanced,
+      view.scope ?? tenant,
+      runSettings.status === 'ready' ? runSettings.data : undefined,
+    );
+    setAdvanced(refusedHere);
+    if (Object.keys(refusedHere).length > 0) {
+      setFailure(Object.values(refusedHere).join(' '));
       return;
     }
     const mappingChanged = JSON.stringify(form.parquet) !== JSON.stringify(saved.parquet);
@@ -468,7 +501,7 @@ export const SourceSettings = ({
           stored.spec.source.kind === source.kind ? stored.spec.source : source,
         );
         const spec = {
-          ...stored.spec,
+          ...withFailures(stored.spec, form.advanced, saved.advanced),
           name: form.name.trim(),
           source: sent,
           ...(form.schedule !== saved.schedule ? { schedule: form.schedule } : {}),
@@ -481,6 +514,8 @@ export const SourceSettings = ({
       const scopeChanged = form.searchScope !== saved.searchScope;
       const residencyChanged = form.residency !== saved.residency;
       const filtersChanged = JSON.stringify(form.filters) !== JSON.stringify(saved.filters);
+      const namesChanged = aliasesChanged(form.advanced, saved.advanced, view.scope ?? tenant);
+      let stored: DatasetView | undefined;
       const licence = licenceChange(form.licence, saved.licence);
       if (
         form.name.trim() !== view.name ||
@@ -488,9 +523,10 @@ export const SourceSettings = ({
         scopeChanged ||
         residencyChanged ||
         filtersChanged ||
+        namesChanged ||
         Object.keys(licence).length > 0
       )
-        await api.datasets.rename(
+        stored = await api.datasets.rename(
           tenant,
           view.id,
           {
@@ -499,11 +535,30 @@ export const SourceSettings = ({
             ...(scopeChanged ? { searchScope: form.searchScope } : {}),
             ...(residencyChanged ? { residency: form.residency } : {}),
             ...(filtersChanged ? filterChange(view, form.filters, seen) : {}),
+            // Applied to the names stored now, so one added since the form opened is kept.
+            ...(namesChanged
+              ? {
+                  aliases: aliasChange(
+                    await api.datasets.get(tenant, view.id),
+                    form.advanced,
+                    saved.advanced,
+                  ),
+                }
+              : {}),
             ...licence,
           },
           why,
         );
-      setSaved(form);
+      // The names as stored, so one added elsewhere is shown and can be taken away.
+      const after = {
+        ...form,
+        advanced: {
+          ...form.advanced,
+          aliases: advancedOf(stored ?? view, undefined).aliases,
+        },
+      };
+      setForm((f) => (f === form ? after : f));
+      setSaved(after);
       setReason('');
       setTried(false);
       onSaved(tRef.current('datasets.savedAt', { time: fmt.time(new Date()) }));
@@ -512,15 +567,22 @@ export const SourceSettings = ({
       setKudosProblems(refused);
       const fields = pageFieldRefusal(error, form.pageFields, pageFieldsOf(sent).meta);
       setFieldProblems(fields);
-      const rest = besidesPageFields(error);
+      const names = advancedRefusal(error);
+      setAdvanced(names);
+      const rest = besidesAdvanced(besidesPageFields(error));
       setFailure(
         refusalWords(refused) ||
-          [pageFieldWords(fields), rest === undefined ? '' : failureText(tRef.current, rest)]
+          [
+            pageFieldWords(fields),
+            names.aliases,
+            rest === undefined ? '' : failureText(tRef.current, rest),
+          ]
             .filter(Boolean)
             .join(' '),
       );
       if (pipelineSaved) {
-        setSaved((s) => ({ ...s, ...pipelinePart(form) }));
+        const { failures, ...part } = pipelinePart(form);
+        setSaved((s) => ({ ...s, ...part, advanced: { ...s.advanced, failures } }));
         setPartly(true);
       }
     } finally {
@@ -833,6 +895,20 @@ export const SourceSettings = ({
             ))}
           </Fieldset>
         </section>
+      ) : null}
+      {ownScope ? (
+        <AdvancedSettings
+          schema={runSettings}
+          settings={pipeline?.settings}
+          prefix={`${view.scope ?? tenant}/`}
+          value={form.advanced}
+          problems={advanced}
+          onChange={(patch) => {
+            set({ advanced: { ...form.advanced, ...patch } });
+            setFailure('');
+            setAdvanced({});
+          }}
+        />
       ) : null}
       {children}
       {dirty ? (

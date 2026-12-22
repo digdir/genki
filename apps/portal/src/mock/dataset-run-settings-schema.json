@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "maxDocumentFailures": {
+      "default": 10,
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 100000,
+      "x-label": {
+        "nb": "Stopp innlesingen når så mange dokumenter har feilet",
+        "en": "Stop the ingestion when this many documents have failed"
+      },
+      "x-help": {
+        "nb": "Gjelder fra neste innlesing. Filer som ikke kan leses, hoppes over og telles ikke med. Dokumentene som er lest inn før den stopper, blir med.",
+        "en": "Applies from the next ingestion. Files that cannot be read are skipped and not counted. Documents ingested before it stops are kept."
+      },
+      "x-widget": "number",
+      "x-right": "manage-datasets"
+    },
+    "phrases": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": { "nb": "Modell", "en": "Model" },
+          "x-widget": "text"
+        },
+        "fallbackModel": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": { "nb": "Reservemodell", "en": "Fallback model" },
+          "x-widget": "text"
+        },
+        "perChunk": {
+          "default": 5,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "x-label": { "nb": "Fraser per tekstbit", "en": "Phrases per chunk" },
+          "x-widget": "number"
+        }
+      },
+      "required": ["model"],
+      "additionalProperties": false,
+      "x-label": { "nb": "Søkefraser", "en": "Search phrases" },
+      "x-right": "manage-datasets"
+    },
+    "aliases": {
+      "default": [],
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._/-]*$" },
+      "x-label": { "nb": "Andre navn", "en": "Other names" },
+      "x-help": {
+        "nb": "Ett per linje. En tjeneste kan bruke et av dem i stedet for id-en. Et navn en publisert tjeneste bruker, kan ikke tas bort.",
+        "en": "One per line. A service can use one of them instead of the id. A name a published service uses cannot be removed."
+      },
+      "x-widget": "list",
+      "x-right": "manage-datasets"
+    }
+  },
+  "additionalProperties": false,
+  "x-right": "manage-datasets",
+  "$id": "/schemas/DatasetRunSettings@v1",
+  "x-label": {
+    "nb": "Avanserte innstillinger for en dokumentsamling",
+    "en": "Advanced dataset settings"
+  },
+  "x-apiVersion": "genai/v1"
+}

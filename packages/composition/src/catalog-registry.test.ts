@@ -267,7 +267,7 @@ const unknownEndpoints = (catalog: unknown): CatalogProblem[] => {
 
 const leftoverOn = (
   store: InMemoryConfigEntryStore,
-  used: { models?: string[]; rerankers?: string[] } = {},
+  used: { models?: string[]; rerankers?: string[]; datasets?: string[] } = {},
 ) =>
   new CatalogRegistry({
     seed: emptySeed,
@@ -276,7 +276,7 @@ const leftoverOn = (
     apply: () => {},
     references: async () => ({
       models: new Set(used.models),
-      datasets: new Set(),
+      datasets: new Set(used.datasets),
       rerankers: new Set(used.rerankers),
     }),
     now: () => new Date('2026-11-20T10:35:00Z'),
@@ -693,5 +693,44 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
     });
 
     await expect(registry.initialize()).rejects.toThrow('datasets.0');
+  });
+});
+
+describe('the other names of a dataset (issue 1439)', () => {
+  const published = async (datasets: string[]) => {
+    const registry = leftoverOn(new InMemoryConfigEntryStore(), { datasets });
+    await registry.initialize();
+    const publish = (aliases: string[]) =>
+      registry.publish({
+        kind: 'dataset',
+        scope: 'platform',
+        id: 'digdir/docs',
+        spec: dataset('server', { aliases }),
+        by: 'kari',
+        reason: 'test',
+      });
+    await registry.publish({
+      kind: 'knowledge-endpoint',
+      scope: 'platform',
+      id: 'server',
+      spec: remote,
+      by: 'kari',
+      reason: 'test',
+    });
+    expect(await publish(['digdir/used', 'digdir/free'])).toMatchObject({ ok: true });
+    return publish;
+  };
+
+  it('refuses to take away an alias a published service uses', async () => {
+    const publish = await published(['digdir/used']);
+    expect(await publish(['digdir/free'])).toEqual({
+      ok: false,
+      errors: [{ path: 'spec.aliases', message: 'digdir/used is used by a published service' }],
+    });
+  });
+
+  it('takes away an alias no published service uses', async () => {
+    const publish = await published(['digdir/used']);
+    expect(await publish(['digdir/used'])).toMatchObject({ ok: true });
   });
 });
