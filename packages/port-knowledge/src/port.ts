@@ -1,4 +1,5 @@
 import type { ConversionState, ConverterKey } from './conversions.js';
+import type { DocumentPartsRead, DocumentPartsRequest } from './document-parts.js';
 import type { PartKind, PartRegion, UnitKind } from './parts.js';
 import type { IndexDocument } from './writer.js';
 export const residencies = ['norway', 'eu', 'global'] as const;
@@ -197,6 +198,8 @@ export interface KnowledgePort {
   range(document: string, from: number, to: number): Promise<Hit[]>;
   /** The parts around a chunk made from parts; none for a chunk made from pages. */
   parts?(chunkId: string, read: PartRead, n: number, budget: number): Promise<PartsRead>;
+  /** One page or section of a document's parts, from what the index stored (issue 1777). */
+  documentParts?(request: DocumentPartsRequest): Promise<DocumentPartsRead>;
   facets(
     fields: string[],
     filters?: Record<string, FilterValue>,

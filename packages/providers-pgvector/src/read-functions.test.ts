@@ -3,6 +3,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   KnowledgeRouter,
+  maxDocumentParts,
   tombstoneHash,
   type DatasetConfig,
   type IndexDocument,
@@ -243,6 +244,7 @@ describe('read functions on the knowledge server', () => {
       `select * from kn_fetch($1, $2, array['a#0'])`,
       `select * from kn_range($1, $2, 'a', 0, 1)`,
       `select * from kn_parts($1, $2, 'a', 'units', 1, 1000)`,
+      `select * from kn_document_parts($1, $2, 'a', 1, 1, 0)`,
       `select * from kn_facets($1, $2, array['type'], '[]')`,
       `select * from kn_documents($1, $2, null, '[]', 10, 0)`,
       `select * from kn_resolve_citation($1, $2, array['a'], array['hash-a'])`,
@@ -436,6 +438,7 @@ describe('read functions on the knowledge server', () => {
       `select data_version from kn_range($1, $2, 'v', 0, 1)`,
       `select data_version from kn_facets($1, $2, array['type'], '[]')`,
       `select data_version from kn_documents($1, $2, null, '[]', 10, 0)`,
+      `select data_version from kn_document_parts($1, $2, 'v', 1, 1, 0)`,
       `select data_version from kn_resolve_citation($1, $2, array['v', 'ingen'], array['x', 'y'])`,
       `select (kn_generation($1, $2)->>'dataVersion')::bigint as data_version`,
     ];
@@ -1567,11 +1570,11 @@ const adapterTarget =
   };
 
 /** Stores units as a convert job does, under a conversion number of their own, and returns it. */
-const storeUnits = async (units: ConversionUnit[], sha256: string) => {
+const storeUnits = async (units: ConversionUnit[], sha256: string, version = '2') => {
   const { rows } = await owner.query<{ id: string }>(
     `insert into src_conversions (sha256, converter, version, settings_hash, derivation, derivation_version, pages)
-     values ($1, 'docling', '2', 'fixture', 'docling-parts', 1, '{}') returning id::text`,
-    [sha256],
+     values ($1, 'docling', $2, 'fixture', 'docling-parts', 1, '{}') returning id::text`,
+    [sha256, version],
   );
   const id = rows[0]?.id as string;
   await owner.query(
@@ -1730,6 +1733,273 @@ describe('reading the parts around a hit on the knowledge server', () => {
         client.release();
       }
     }
+  });
+});
+
+describe("reading a document's parts on the knowledge server", () => {
+  const kai = dataset('digdir/kai', 0, { filters: {} });
+  const generation = 'g-20261222-kai';
+  const table = '| kai | meter |\n| --- | --- |\n| nord | 120 |';
+  const pagesDoc = (id: string, sha256: string): IndexDocument => ({
+    id,
+    title: id,
+    fields: {},
+    chunks: [1, 2].map((page) => ({
+      id: `${id}-${page}`,
+      position: page - 1,
+      text: `Side ${page} lest som side.`,
+      file: `${id}.pdf`,
+      fileSha256: sha256,
+      pageFrom: page,
+      pageTo: page,
+    })),
+    phrases: [],
+  });
+  const read = async (document: string, unit = 1, file = 1, from = 0) => {
+    const answer = await connectionOf().documentParts?.(
+      routed(kai, generation),
+      { document, file, unit, from },
+      signal,
+    );
+    if (!answer) throw new Error('the connection reads no document parts');
+    return answer;
+  };
+  const seqs = (answer: Awaited<ReturnType<typeof read>>) => answer.unit?.parts.map((p) => p.seq);
+
+  beforeAll(async () => {
+    await addChunkColumns(owner);
+    const [report, attachment] = partsFiles;
+    const ids: [string, string] = [
+      await storeUnits(report, 'kai-rapport'),
+      await storeUnits(attachment, 'kai-vedlegg'),
+    ];
+    // A newer reading of the report's bytes, which the index was not cut from.
+    await storeUnits(attachment, 'kai-rapport', '3');
+    await storeUnits(attachment, 'kai-sider');
+    await storeUnits(report, 'kai-sider', '3');
+    await owner.query(
+      `insert into src_conversions (sha256, converter, version, settings_hash, derivation, derivation_version, pages)
+       values ('kai-tekst', 'text-layer', '1', 'fixture', 'text-layer', 1, array['Første side.', 'Andre side.'])`,
+    );
+    const [withParts] = partsDocuments(ids);
+    const conversion = ids[0];
+    const start = partsFiles[0][1]?.parts.find((p) => p.kind === 'table')?.start ?? 0;
+    const cut = [0, 15, 30].map((at, i) => ({
+      id: `tabell-${i + 1}`,
+      position: i,
+      text: table.slice(at, i === 2 ? undefined : at + 15),
+      file: 'rapport.pdf',
+      pageFrom: 2,
+      pageTo: 4,
+      conversion,
+      seqFrom: 5,
+      seqTo: 5,
+      textStart: start + at,
+      textEnd: start + (i === 2 ? table.length : at + 15),
+      contextLine: 'Årsrapport for havna > Bakgrunn',
+    }));
+    await fill(kai, generation, [
+      withParts as IndexDocument,
+      { id: 'tabell', title: 'Tabell', fields: {}, chunks: cut, phrases: [] },
+      pagesDoc('sider', 'kai-sider'),
+      pagesDoc('tekst', 'kai-tekst'),
+      {
+        ...pagesDoc('notat', 'kai-notat'),
+        chunks: [{ id: 'notat-1', position: 0, text: '# Notat', metadata: { seksjon: 'A' } }],
+      },
+    ]);
+  });
+
+  it('reads the parts of one page or section at a time, and never the whole document', async () => {
+    const answer = await read('havn', 5);
+    expect(answer.unit).toMatchObject({
+      unit: 5,
+      kind: 'page',
+      label: '7',
+      width: 595,
+      height: 842,
+    });
+    expect(seqs(answer)).toEqual([8, 9, 10]);
+    expect(answer.files[0]).toMatchObject({ units: 6, unitKind: 'page', parts: 15 });
+    expect((await read('havn', 99)).unit).toBeUndefined();
+    expect((await read('finnes-ikke')).files).toEqual([]);
+  });
+
+  it('returns the parts that start on an earlier page and reach this one', async () => {
+    expect(seqs(await read('havn', 4))).toEqual([5, 7]);
+  });
+
+  it('returns page headers and footers with the body parts', async () => {
+    const answer = await read('havn', 3);
+    expect(answer.unit?.parts.map((p) => [p.seq, p.layer])).toEqual([
+      [5, 'body'],
+      [6, 'furniture'],
+    ]);
+  });
+
+  it('returns the conversion the active index was built from, with its reader and version', async () => {
+    const [file] = (await read('havn')).files;
+    expect(file).toMatchObject({
+      number: 1,
+      sha256: 'kai-rapport',
+      source: 'index',
+      conversion: {
+        converter: 'docling',
+        version: '2',
+        derivation: 'docling-parts',
+        derivationVersion: 1,
+      },
+      chunks: 5,
+      positions: [0, 4],
+    });
+  });
+
+  it('returns the newest stored parts of the same file when the index was cut page by page, and says so', async () => {
+    const answer = await read('sider', 2);
+    expect(answer.files[0]).toMatchObject({ source: 'newest', sha256: 'kai-sider', units: 6 });
+    expect(seqs(answer)).toEqual([3, 4, 5]);
+  });
+
+  it("gives a page-cut dataset's chunks by their stored page numbers", async () => {
+    const answer = await read('sider', 2);
+    expect(answer.unit?.chunks.map((c) => c.id)).toEqual(['sider-2']);
+    expect(answer.unit?.chunks[0]).toMatchObject({ seqFrom: null, parts: [], pageFrom: 2 });
+  });
+
+  it('gives each part the chunks it was cut into, from what the index stored and never from matching text', async () => {
+    const chunks = (await read('havn', 5)).unit?.chunks ?? [];
+    expect(chunks.map((c) => [c.id, c.seqFrom, c.seqTo])).toEqual([['havn-rapport-5', 8, 10]]);
+    expect(chunks[0]?.parts.map((p) => [p.seq, p.kind, p.unit])).toEqual([
+      [8, 'section_header', 5],
+      [9, 'text', 5],
+      [10, 'text', 5],
+    ]);
+  });
+
+  it('a table cut into three chunks lists all three, with the text span of each', async () => {
+    const answer = await read('tabell', 3);
+    const chunks = answer.unit?.chunks ?? [];
+    expect(chunks.map((c) => c.id)).toEqual(['tabell-1', 'tabell-2', 'tabell-3']);
+    const part = answer.unit?.parts.find((p) => p.seq === 5);
+    expect(chunks[0]?.textStart).toBe(part?.start);
+    expect(chunks[1]?.textStart).toBe(chunks[0]?.textEnd);
+    expect(chunks[2]?.textEnd).toBe(part?.end);
+    expect(chunks.every((c) => c.contextLine === 'Årsrapport for havna > Bakgrunn')).toBe(true);
+    expect(chunks[2]?.parts.map((p) => [p.seq, p.unit])).toEqual([[5, 2]]);
+  });
+
+  it('reads one file of a document with several', async () => {
+    const answer = await read('havn', 1, 2);
+    expect(answer.files.map((f) => [f.number, f.sha256])).toEqual([
+      [1, 'kai-rapport'],
+      [2, 'kai-vedlegg'],
+    ]);
+    expect(answer.unit?.parts.map((p) => p.text)).toEqual(['Vedlegget lister kaiene.']);
+    expect(answer.unit?.chunks.map((c) => c.id)).toEqual(['havn-vedlegg-1']);
+  });
+
+  it('gives a PDF read only as plain text as one part a page', async () => {
+    const answer = await read('tekst', 2);
+    expect(answer.files[0]).toMatchObject({ source: 'pages', units: 2, unitKind: 'page' });
+    expect(answer.unit?.parts.map((p) => [p.kind, p.text])).toEqual([['text', 'Andre side.']]);
+    expect(answer.unit?.chunks.map((c) => c.id)).toEqual(['tekst-2']);
+  });
+
+  it('says a document with nothing stored but its chunks is read from them', async () => {
+    const answer = await read('notat');
+    expect(answer.files).toEqual([
+      { number: 1, sha256: null, source: 'chunks', chunks: 1, positions: [0, 0] },
+    ]);
+    expect(answer.unit).toBeUndefined();
+  });
+
+  it('cuts a page with too many parts and says where to go on', async () => {
+    const many = Array.from({ length: maxDocumentParts + 5 }, (_, seq) => ({
+      seq,
+      kind: 'text' as const,
+      layer: 'body' as const,
+      level: null,
+      headingPath: [],
+      text: `Avsnitt ${seq}`,
+      start: seq * 20,
+      end: seq * 20 + 10,
+      regions: [{ unit: 1, start: seq * 20, end: seq * 20 + 10 }],
+      native: `#/texts/${seq}`,
+    }));
+    await storeUnits(
+      [
+        {
+          unit: 1,
+          kind: 'section',
+          label: null,
+          width: null,
+          height: null,
+          textStart: 0,
+          textEnd: many.length * 20,
+          unitTo: 1,
+          seqFrom: 0,
+          seqTo: many.length - 1,
+          parts: many,
+        },
+      ],
+      'kai-lang',
+    );
+    await writer().store(kai, generation, pagesDoc('lang', 'kai-lang'));
+    const first = await read('lang');
+    expect(first.unit?.parts).toHaveLength(maxDocumentParts);
+    expect(first.unit?.next).toBe(maxDocumentParts);
+    const rest = await read('lang', 1, 1, first.unit?.next);
+    expect(seqs(rest)).toEqual([300, 301, 302, 303, 304]);
+    expect(rest.unit?.next).toBeUndefined();
+  });
+
+  it("reads parts through the read function only, as the API's database role", async () => {
+    expect(readFunctions).toContain(
+      'kn_document_parts(text, text, text, integer, integer, integer)',
+    );
+    for (const name of ['src_conversions', 'src_conversion_units'])
+      expect(await refusal(() => asReader(`select 1 from ${name}`, [], [kai.id])), name).toBe(
+        '42501',
+      );
+    // A conversion is found from the document's own chunks: the caller cannot name one.
+    const { rows } = await owner.query<{ args: string[] }>(
+      `select p.proargnames[1:pronargs] as args from pg_proc p
+        where p.pronamespace = 'public'::regnamespace and p.proname = 'kn_document_parts'`,
+    );
+    expect(rows.map((r) => r.args)).toEqual([
+      ['p_dataset', 'p_generation', 'p_document', 'p_file', 'p_unit', 'p_from'],
+    ]);
+  });
+
+  it('answers that parts are not ready when the database has no read function yet', async () => {
+    const signature = 'kn_document_parts(text, text, text, integer, integer, integer)';
+    await owner.query(`alter function ${signature} rename to kn_document_parts_away`);
+    try {
+      await expect(read('havn')).rejects.toMatchObject({ code: 'unsupported' });
+    } finally {
+      await owner.query(
+        `alter function ${signature.replace('kn_document_parts', 'kn_document_parts_away')} rename to kn_document_parts`,
+      );
+    }
+  });
+
+  it('kn_document_parts reads one partition', async () => {
+    const { rows } = await owner.query<{ sql: string }>(
+      `select kn_document_parts_sql($1, $2, 'havn', 1, 5, 0) as sql`,
+      [kai.id, generation],
+    );
+    const { rows: plan } = await owner.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(
+      `explain (format json) ${rows[0]?.sql ?? ''}`,
+    );
+    const relations = new Set<string>();
+    const walk = (node: PlanNode) => {
+      if (node['Relation Name']) relations.add(node['Relation Name']);
+      node.Plans?.forEach(walk);
+    };
+    walk(plan[0]?.['QUERY PLAN'][0].Plan as PlanNode);
+    expect([...relations].filter((r) => r.startsWith('kn_chunks'))).toEqual([
+      partitionOf('kn_chunks', generation),
+    ]);
   });
 });
 

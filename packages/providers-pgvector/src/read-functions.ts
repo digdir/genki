@@ -1,6 +1,8 @@
 import {
   clauseFits,
   kindsOf,
+  maxDocumentParts,
+  maxDocumentPartsCharacters,
   maxPartsAround,
   maxPartsBudget,
   type DatasetConfig,
@@ -73,6 +75,7 @@ export const readFunctions = [
   'kn_fetch(text, text, text[])',
   'kn_range(text, text, text, integer, integer)',
   'kn_parts(text, text, text, text, integer, integer)',
+  'kn_document_parts(text, text, text, integer, integer, integer)',
   'kn_facets(text, text, text[], jsonb)',
   'kn_documents(text, text, text[], jsonb, integer, integer)',
   'kn_resolve_citation(text, text, text[], text[])',
@@ -91,6 +94,7 @@ export const readHelpers = [
   'kn_fetch_sql(text, text, text[])',
   'kn_range_sql(text, text, text, integer, integer)',
   'kn_parts_sql(text, text, text, text, integer, integer)',
+  'kn_document_parts_sql(text, text, text, integer, integer, integer)',
   'kn_facets_sql(text, text, text, jsonb)',
   'kn_documents_sql(text, text, text[], jsonb, integer, integer)',
   'kn_resolve_citation_sql(text, text, text[], text[])',
@@ -484,6 +488,121 @@ const createFunctions = (filtered: FilteredSearch) => [
          order by 1 nulls last',
          ds, g, p_chunk_id, n, rows_sql, chosen, budget);
      end $$`,
+  // One page or section of a document (issue 1777). Its files and their conversions come from the
+  // document's own chunks, never from the caller; a file whose chunks name no conversion is read from
+  // the newest stored parts of the same bytes, then from its stored pages. `PartsSource` names each.
+  `create or replace function kn_document_parts_sql(p_dataset text, p_generation text, p_document text, p_file integer, p_unit integer, p_from integer)
+     returns text language plpgsql stable set search_path = pg_catalog, public as $$
+     declare
+       ds text := quote_literal(p_dataset); g text := quote_literal(p_generation); link text;
+     begin
+       -- A server whose chunks have no parts columns yet holds no chunk made from parts (issue 635).
+       link := case when exists (select 1 from pg_attribute where attrelid = 'kn_chunks'::regclass
+                                   and attname = 'conversion' and not attisdropped)
+         then 'k.conversion, k.seq_from, k.seq_to, k.text_start, k.text_end, k.context_line'
+         else 'null::bigint as conversion, null::int as seq_from, null::int as seq_to, null::int as text_start, null::int as text_end, null::text as context_line' end;
+       return format(
+         'with c as materialized (
+             select k.id, k.position, k.text, k.metadata, k.file_sha256, k.page_from, k.page_to, k.heading_path, %4$s
+               from kn_chunks k
+              where k.dataset = %1$s and k.generation = %2$s and k.doc_id = %3$L),
+           held as (
+             select coalesce(c.file_sha256, s.sha256, '''') as key, c.position, c.id, s.id as conversion
+               from c left join src_conversions s on s.id = c.conversion),
+           grouped as (
+             select row_number() over (order by min(h.position), h.key)::int as n, nullif(h.key, '''') as sha256,
+                    max(h.conversion) as conversion, count(*)::int as chunks,
+                    min(h.position) as first, max(h.position) as last
+               from held h group by h.key),
+           files as materialized (
+             select f.n, f.sha256, f.chunks, f.first, f.last,
+                    case when f.conversion is not null then ''index'' when p.id is not null then ''newest''
+                         when t.sha256 is not null then ''pages'' else ''chunks'' end as source,
+                    coalesce(f.conversion, p.id) as conversion, t.pages
+               from grouped f
+               left join lateral (
+                 select s.id from src_conversions s
+                  where f.conversion is null and s.sha256 = f.sha256 and s.failure is null
+                    and exists (select 1 from src_conversion_units u where u.conversion = s.id)
+                  order by s.id desc limit 1) p on true
+               left join lateral (
+                 select s.sha256, s.pages, s.converter, s.version, s.derivation, s.derivation_version from src_conversions s
+                  where f.conversion is null and p.id is null and s.sha256 = f.sha256 and s.failure is null
+                    and cardinality(s.pages) > 0
+                  order by s.created_at desc limit 1) t on true),
+           described as (
+             select f.n, jsonb_strip_nulls(jsonb_build_object(
+                      ''source'', f.source, ''conversion'', coalesce(s.reader, t.reader),
+                      ''units'', coalesce(u.units, cardinality(f.pages)),
+                      ''unitKind'', coalesce(u.kind, case when f.pages is not null then ''page'' end), ''parts'', u.parts))
+                      || jsonb_build_object(''number'', f.n, ''sha256'', f.sha256, ''chunks'', f.chunks,
+                           ''positions'', jsonb_build_array(f.first, f.last)) as file
+               from files f
+               left join lateral (
+                 select jsonb_build_object(''converter'', x.converter, ''version'', x.version,
+                          ''derivation'', x.derivation, ''derivationVersion'', x.derivation_version) as reader
+                   from src_conversions x where x.id = f.conversion) s on true
+               left join lateral (
+                 select jsonb_build_object(''converter'', x.converter, ''version'', x.version,
+                          ''derivation'', x.derivation, ''derivationVersion'', x.derivation_version) as reader
+                   from src_conversions x
+                  where f.source = ''pages'' and x.sha256 = f.sha256 and x.failure is null and cardinality(x.pages) > 0
+                  order by x.created_at desc limit 1) t on true
+               left join lateral (
+                 select max(x.unit) as units, max(x.seq_to) + 1 as parts, min(x.kind) as kind
+                   from src_conversion_units x where x.conversion = f.conversion) u on true),
+           one as (select * from files where n = %5$s),
+           place as (
+             select u.kind, u.label, u.width, u.height from one join src_conversion_units u on u.conversion = one.conversion and u.unit = %6$s
+             union all
+             select ''page'', null, null, null from one where one.pages is not null and %6$s <= cardinality(one.pages)),
+           found as (
+             select (x->>''seq'')::int as seq, x
+               from one join src_conversion_units u on u.conversion = one.conversion and u.unit <= %6$s and u.unit_to >= %6$s
+               cross join lateral jsonb_array_elements(u.parts) x
+              where (x->>''seq'')::int >= %7$s
+                and exists (select 1 from jsonb_array_elements(x->''regions'') r where (r->>''unit'')::int = %6$s)
+             union all
+             select 0, jsonb_build_object(''seq'', 0, ''kind'', ''text'', ''layer'', ''body'', ''level'', null,
+                      ''headingPath'', ''[]''::jsonb, ''text'', one.pages[%6$s], ''start'', null, ''end'', null,
+                      ''regions'', jsonb_build_array(jsonb_build_object(''unit'', %6$s, ''start'', null, ''end'', null)), ''native'', '''')
+               from one where one.pages is not null and %7$s = 0 and btrim(one.pages[%6$s]) <> ''''),
+           sized as (
+             select f.seq, f.x, row_number() over w as nth,
+                    sum(char_length(coalesce(f.x->>''text'', '''')) + char_length(coalesce(f.x->>''html'', ''''))) over w as total
+               from found f window w as (order by f.seq)),
+           -- One part is always returned, so a read that goes on never stands still.
+           shown as materialized (select * from sized where nth = 1 or (nth <= %8$s and total <= %9$s)),
+           linked as (
+             select c.*, one.conversion as of from c, one
+              where case when one.source = ''index''
+                then c.conversion = one.conversion and exists (select 1 from shown s
+                       where s.x->>''layer'' = ''body'' and s.seq between c.seq_from and c.seq_to)
+                else c.file_sha256 = one.sha256 and %6$s between c.page_from and coalesce(c.page_to, c.page_from) end)
+         select jsonb_strip_nulls(jsonb_build_object(
+             ''chunking'', (select k.recipe->''chunking''->o.owner from kn_generations k
+                 join src_documents d on d.dataset = %1$s and d.id = %3$L cross join lateral unnest(d.owners) with ordinality o(owner, at)
+                where k.generation = %2$s and k.recipe->''chunking'' ? o.owner order by o.at limit 1)))
+           || jsonb_build_object(
+             ''files'', (select coalesce(jsonb_agg(d.file order by d.n), ''[]'') from described d),
+             ''unit'', (select jsonb_build_object(''unit'', %6$s, ''kind'', p.kind, ''label'', p.label, ''width'', p.width, ''height'', p.height,
+                 ''parts'', (select coalesce(jsonb_agg(s.x order by s.seq), ''[]'') from shown s),
+                 ''next'', (select min(s.seq) from sized s where s.seq > (select max(seq) from shown)),
+                 ''chunks'', (select coalesce(jsonb_agg(jsonb_build_object(''id'', l.id, ''position'', l.position, ''text'', l.text,
+                     ''contextLine'', l.context_line, ''headingPath'', coalesce(to_jsonb(l.heading_path), ''[]''), ''metadata'', l.metadata,
+                     ''pageFrom'', l.page_from, ''pageTo'', l.page_to, ''seqFrom'', l.seq_from, ''seqTo'', l.seq_to,
+                     ''textStart'', l.text_start, ''textEnd'', l.text_end,
+                     ''parts'', (select coalesce(jsonb_agg(jsonb_build_object(''seq'', y.seq, ''kind'', y.x->>''kind'', ''level'', y.x->''level'',
+                         ''unit'', y.x->''regions''->0->''unit'', ''text'', left(coalesce(y.x->>''text'', ''''), 120)) order by y.seq), ''[]'')
+                       from (select (x->>''seq'')::int as seq, x from src_conversion_units u cross join lateral jsonb_array_elements(u.parts) x
+                              where l.conversion = l.of and u.conversion = l.of and u.seq_from <= l.seq_to and u.seq_to >= l.seq_from
+                                and (x->>''seq'')::int between l.seq_from and l.seq_to and x->>''layer'' = ''body''
+                              order by 1 limit %8$s) y)) order by l.position, l.id), ''[]'')
+                   from (select * from linked order by position, id limit %8$s) l))
+               from place p)) as answer',
+         ds, g, p_document, link, greatest(coalesce(p_file, 1), 1), greatest(coalesce(p_unit, 1), 1), greatest(coalesce(p_from, 0), 0),
+         ${maxDocumentParts}, ${maxDocumentPartsCharacters});
+     end $$`,
   `create or replace function kn_facets_sql(p_dataset text, p_generation text, p_field text, p_filters jsonb)
      returns text language plpgsql stable set search_path = pg_catalog, public as $$
      declare
@@ -595,6 +714,14 @@ const createFunctions = (filtered: FilteredSearch) => [
        perform kn_attached(p_dataset, p_generation);
        return query execute kn_versioned_sql(p_generation,
          kn_parts_sql(p_dataset, p_generation, p_chunk_id, p_read, p_n, p_budget));
+     end $$`,
+  `create or replace function kn_document_parts(p_dataset text, p_generation text, p_document text, p_file integer, p_unit integer, p_from integer)
+     returns table (answer jsonb, data_version bigint) ${definer} as $$
+     begin
+       perform kn_allowed(p_dataset);
+       perform kn_attached(p_dataset, p_generation);
+       return query execute kn_versioned_sql(p_generation,
+         kn_document_parts_sql(p_dataset, p_generation, p_document, p_file, p_unit, p_from));
      end $$`,
   `create or replace function kn_facets(p_dataset text, p_generation text, p_fields text[], p_filters jsonb)
      returns table (field text, value text, count integer, data_version bigint) ${definer} as $$
