@@ -67,7 +67,8 @@ describe('the service page shell', () => {
 
   it('makes the tab labels smaller only in a narrow panel', () => {
     expect(block(sheets.v3, ".v3-rail-top [role='tab'] {")).not.toMatch(/font-size|padding/);
-    expect(block(sheets.v3, '@container v3-rail-top (max-width: 480px) {')).toMatch(/font-size:/);
+    expect(block(sheets.v3, '.v3-rail-top {')).toMatch(/container: v3-rail-top \/ inline-size;/);
+    expect(block(sheets.v3, '@container v3-rail-top (max-width: 490px) {')).toMatch(/font-size:/);
   });
 
   it('keeps the line under the selected tab on the edge of the bar', () => {
@@ -77,6 +78,10 @@ describe('the service page shell', () => {
   it('puts the value of a row on its own line when the column is narrow, also on a wide screen', () => {
     const narrow = block(sheets.setup, '@container v3-main (max-width: 520px) {');
     expect(narrow).toMatch(/\.v3-setup-row\[data-plain\] \.v3-setup-row-value \{[^}]*1 \/ -1;/);
+  });
+
+  it('puts the tools of the large instructions editor below its heading when both do not fit', () => {
+    expect(block(sheets.setup, '.v3-setup-big-head {')).toMatch(/flex-wrap: wrap;/);
   });
 
   it('puts the outline above the large instructions editor when the column is narrow', () => {

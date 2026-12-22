@@ -253,7 +253,6 @@
 .v3-rail-top [role='tablist'] {
   align-self: flex-end;
   border-bottom: none;
-  min-inline-size: 0;
 }
 
 .v3-rail-top [role='tab'] {
@@ -261,7 +260,7 @@
   white-space: normal;
 }
 
-@container v3-rail-top (max-width: 480px) {
+@container v3-rail-top (max-width: 490px) {
   .v3-rail-top [role='tab'] {
     padding-inline: var(--ds-size-2);
     font-size: var(--ds-body-sm-font-size);

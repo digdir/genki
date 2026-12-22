@@ -285,6 +285,7 @@ textarea.v3-setup-instr {
 
 .v3-setup-big-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
