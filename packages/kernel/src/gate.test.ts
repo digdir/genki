@@ -869,6 +869,26 @@ describe('a call that fails after the provider billed', () => {
     expect(audit).toMatchObject([{ outcome: 'failed', usage: { inputTokens: 7 } }]);
   });
 
+  it('the named units a failed call was billed for are metered, without a count that is not one', async () => {
+    const metered: Usage[] = [];
+    const audit: GateRecord[] = [];
+    await expect(
+      createGate().call(
+        contextFor({}, metered, audit),
+        targetFor({}, 'embedding', 'embed', 'open'),
+        { ...laneEmbed, usage: (result) => (result as { usage?: Usage }).usage },
+        ['hei'],
+        async () => {
+          throw billedFailure(new Error('the job failed'), {
+            units: { job: 1, page: -1, line: Number.NaN },
+          });
+        },
+      ),
+    ).rejects.toThrow('the job failed');
+    expect(metered).toEqual([{ units: { job: 1 } }]);
+    expect(audit).toMatchObject([{ outcome: 'failed', usage: { units: { job: 1 } } }]);
+  });
+
   it('a stream that fails after the provider billed meters the usage the error carries', async () => {
     const metered: Usage[] = [];
     const audit: GateRecord[] = [];
@@ -907,7 +927,7 @@ describe('a call that fails after the provider billed', () => {
         { ...laneEmbed, usage: (result) => (result as { usage?: Usage }).usage },
         ['hei'],
         async () => {
-          throw billedFailure(new Error('odd'), { inputTokens: -1 });
+          throw billedFailure(new Error('odd'), { inputTokens: -1, units: { job: -1 } });
         },
       ),
     ).rejects.toThrow('odd');

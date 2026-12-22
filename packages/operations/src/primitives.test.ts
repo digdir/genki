@@ -353,6 +353,79 @@ describe('errors and checks', () => {
     expect(audit[0]?.outcome).toBe('failed');
   });
 
+  describe('an ordered same-names check', () => {
+    const ordered = () =>
+      parseDescriptor(
+        yamlOf('example/token-score@1')
+          .replace('- same-names:\n', '- same-names:\n          ordered: true\n')
+          .replaceAll(
+            'answers: [{ object: { name: plain,',
+            "answers: [{ object: { name: { either: [plain, 'null'] },",
+          )
+          .replace('scores: $response.answers', 'scores: []')
+          .replace(/summary: \{ \$join.*\n/, 'summary: ok\n'),
+      );
+    const answers = (...names: (string | null)[]) => [
+      token,
+      json({ answers: names.map((name) => ({ name, score: 0.1 })), usage: { tokens: 7 } }),
+    ];
+
+    for (const [what, names] of [
+      ['missing', ['urgent']],
+      ['extra', ['urgent', 'polite', 'polite']],
+      ['reordered', ['polite', 'urgent']],
+      ['under another name', ['urgent', 'other']],
+    ] as const)
+      it(`fails the call when an answer is ${what}`, async () => {
+        const { outcome, audit } = await call(ordered(), input, answers(...names));
+        expect((outcome as { error: Error }).error).toBeInstanceOf(OperationError);
+        expect((outcome as { error: Error }).error.message).toMatch(/do not match .* in order/);
+        expect(audit[0]?.outcome).toBe('failed');
+      });
+
+    it('takes an unnamed answer as the answer at its position', async () => {
+      expect('result' in (await call(ordered(), input, answers('urgent', null))).outcome).toBe(
+        true,
+      );
+      const moved = await call(ordered(), input, answers(null, 'urgent'));
+      expect('error' in moved.outcome).toBe(true);
+    });
+  });
+
+  it('an unordered same-names check passes answers in another order', async () => {
+    const { outcome } = await call(score(), input, [
+      token,
+      json({
+        answers: [
+          { name: 'polite', score: 0.9 },
+          { name: 'urgent', score: 0.1 },
+        ],
+        usage: { tokens: 1 },
+      }),
+    ]);
+    expect('result' in outcome).toBe(true);
+  });
+
+  it('a call that fails a check still meters what the provider billed', async () => {
+    const { audit, metered } = await call(score(), input, [
+      token,
+      json({ answers: [{ name: 'urgent', score: 0.1 }], usage: { tokens: 7 } }),
+    ]);
+    expect(metered).toEqual([{ inputTokens: 7, requests: 1 }]);
+    expect(audit[0]).toMatchObject({ outcome: 'failed', usage: { inputTokens: 7 } });
+  });
+
+  it('a job that fails its check still meters the named units billed before it', async () => {
+    const started = json({ id: 'job_1', status: 'queued' });
+    const { metered, audit } = await call(
+      example('example/transcribe-job@1'),
+      { audio: { mediaType: 'audio/wav', data: wav } },
+      [started, json({ id: 'job_1', status: 'failed' }), json({ deleted: true })],
+    );
+    expect(metered).toEqual([{ units: { job: 1 } }]);
+    expect(audit[0]?.outcome).toBe('failed');
+  });
+
   it('an answer that fails a count check fails the call', async () => {
     const { outcome } = await call(example('example/ocr@1'), { image: png, language: 'nb' }, [
       { type: 'application/x-ndjson', headers: { 'x-pages': '0' }, body: '' },

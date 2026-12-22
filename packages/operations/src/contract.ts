@@ -22,9 +22,16 @@ import {
 } from '@genai/kernel';
 import { syntheticNationalId } from '@genai/kernel/gate-contract';
 import { z } from 'zod';
-import { settingNamePattern, type Descriptor, type Step } from './descriptor.js';
+import { settingNamePattern, type Check, type Descriptor, type Step } from './descriptor.js';
 import { recordedBody } from './encoding.js';
-import { describedCall, describedSend, type RecordedRequest } from './executor.js';
+import {
+  checkProblem,
+  describedCall,
+  describedSend,
+  type RecordedRequest,
+  type SendOptions,
+} from './executor.js';
+import { evaluate, pathsOf, type Scope } from './mapping.js';
 import { unwrapped } from './shape.js';
 import { sessionChecks, type SessionFixture } from './session-contract.js';
 import { sessionOfDescriptor } from './session.js';
@@ -468,7 +475,7 @@ const run = async (
   fixture: OperationFixture,
   input: unknown,
   guards: readonly PayloadGuard[] = [],
-  inspect?: (shape: Shape, value: unknown) => void,
+  seen: Pick<SendOptions, 'inspect' | 'checking'> = {},
 ) => {
   const kept = keptInMemory(mediaTypesOf(descriptor.output).length > 1);
   const objects = memoryLedger();
@@ -567,7 +574,7 @@ const run = async (
         sleep: async () => undefined,
       },
       deployment: fixture.deployment,
-      ...(inspect ? { inspect } : {}),
+      ...seen,
     },
     input,
   ).then(
@@ -599,6 +606,69 @@ const same = (label: string, actual: unknown, expected: unknown) =>
 
 const outsideShape = (input: unknown) =>
   Array.isArray(input) ? [...input, 42] : { ...(input as object), unrecorded_field: true };
+
+const withListAt = (value: unknown, path: string[], list: unknown[]): unknown => {
+  const [key, ...rest] = path;
+  if (key === undefined) return list;
+  if (Array.isArray(value))
+    return value.map((v, i) => (i === Number(key) ? withListAt(v, rest, list) : v));
+  return isRecord(value) ? { ...value, [key]: withListAt(value[key], rest, list) } : value;
+};
+
+/** A mapping that cannot read the answer fails the call, so it refuses the answer. */
+const refuses = (check: Check, scope: Scope) => {
+  try {
+    return checkProblem(check, scope) !== undefined;
+  } catch {
+    return true;
+  }
+};
+
+/** The answer with an item missing, extra or moved in a list `actual` reads, where that breaks what was asked. */
+const tamperedAnswers = (check: Check & { kind: 'same-names' }, scope: Scope) => {
+  const asked = { ...check, expected: { $literal: evaluate(check.expected, scope) } };
+  return pathsOf(check.actual)
+    .filter((path) => /^\$response(\.|$)/.test(path))
+    .flatMap((path) => {
+      const items = evaluate(path, scope);
+      if (!Array.isArray(items) || items.length === 0) return [];
+      const tampered: [string, unknown[]][] = [
+        ['missing', items.slice(0, -1)],
+        ['extra', [...items, items[0]]],
+        ['reordered', [...items].reverse()],
+      ];
+      return tampered.map(([how, list]) => ({
+        how,
+        response: withListAt(scope.response, path.split('.').slice(1), list),
+      }));
+    })
+    .filter(({ response }) => refuses(asked, { ...scope, response }));
+};
+
+/** Tries each same-names check, on its own, on the recorded answer with an item missing, extra or moved. */
+const tamperedAnswersFail = async (
+  descriptor: Descriptor,
+  fixture: OperationFixture,
+): Promise<string[]> => {
+  if (
+    ![...descriptor.steps, ...descriptor.finally].some((s) =>
+      s.checks.some((c) => c.kind === 'same-names'),
+    )
+  )
+    return [];
+  const problems = new Set<string>();
+  const { outcome } = await run(descriptor, fixture, fixture.input, [], {
+    checking: (step, scope) => {
+      for (const check of step.checks)
+        if (check.kind === 'same-names')
+          for (const { how, response } of tamperedAnswers(check, scope))
+            if (!refuses(check, { ...scope, response }))
+              problems.add(`step ${step.name}: the check passed with an answer ${how}`);
+    },
+  });
+  if ('error' in outcome) problems.add(`the call failed: ${String(outcome.error)}`);
+  return [...problems];
+};
 
 const checks: {
   name: string;
@@ -675,6 +745,10 @@ const checks: {
         ...left.map((o) => `${o.step}.${o.field} ${o.objectId} was left at the provider`),
       ];
     },
+  },
+  {
+    name: 'a declared same-names check fails a tampered recorded answer',
+    run: tamperedAnswersFail,
   },
   {
     name: 'only input text reaches a text field on the wire',

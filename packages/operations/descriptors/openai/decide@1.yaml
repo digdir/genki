@@ -150,6 +150,11 @@ wire:
             object:
               reasoning_tokens?: { number: { integer: true, min: 0 } }
           total_tokens?: { number: { integer: true, min: 0 } }
+checks:
+  - same-names:
+      expected: { $each: $input.questions, $map: $item.name }
+      actual: { $each: $response.answers, $map: $item.name }
+      ordered: true
 result:
   answers: $response.answers
   usage: $usage

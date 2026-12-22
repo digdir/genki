@@ -88,6 +88,98 @@ describe('the operation@1 suite', () => {
       'predicate: only input text reaches a text field on the wire',
     );
   });
+
+  describe('a declared same-names check', () => {
+    const yaml = readFileSync(join(bundledDescriptorDir, 'openai', 'decide@1.yaml'), 'utf8');
+    const asked = 'expected: { $each: $input.questions, $map: $item.name }';
+    const got = 'actual: { $each: $response.answers, $map: $item.name }';
+    const suite = async (changes: [string, string][]) => {
+      const changed = changes.reduce((text, [from, to]) => {
+        expect(text).toContain(from);
+        return text.replace(from, to);
+      }, yaml);
+      const descriptor = parseDescriptor(changed);
+      const fixtures = fixturesFor(fixtureDir, descriptor.id).filter(
+        (f) => f.name === 'choice-and-score',
+      );
+      expect(fixtures).toHaveLength(1);
+      return contractFailures(await operationContract(descriptor, fixtures));
+    };
+    const letThrough = (...how: string[]) => ({
+      check: 'choice-and-score: a declared same-names check fails a tampered recorded answer',
+      problems: how.map((h) => `step call: the check passed with an answer ${h}`),
+    });
+    const blind = asked.replace('$input.questions', '$response.answers');
+
+    it('that reads the answer as what was asked fails the suite', async () => {
+      expect(await suite([[asked, blind]])).toEqual([letThrough('missing', 'extra', 'reordered')]);
+    });
+
+    it('that is blind fails the suite also when another check fails the tampered call', async () => {
+      const counted = `ordered: true\n  - count: { of: $response.answers, sameAs: $input.questions }`;
+      expect(
+        await suite([
+          [asked, blind],
+          ['ordered: true', counted],
+        ]),
+      ).toEqual([letThrough('missing', 'extra', 'reordered')]);
+    });
+
+    it('that reads its names behind a default is tried too', async () => {
+      const behind = got.replace('$response.answers', '{ $coalesce: [$response.answers, []] }');
+      expect(
+        await suite([
+          [asked, blind],
+          [got, behind],
+        ]),
+      ).toEqual([letThrough('missing', 'extra', 'reordered')]);
+      expect(await suite([[got, behind]])).toEqual([]);
+    });
+
+    it('may read the input beside the answer', async () => {
+      const both = '$map: { $concat: [$item.name, $input.questions.0.name] }';
+      expect(
+        await suite([
+          [asked, asked.replace('$map: $item.name', both)],
+          [got, got.replace('$map: $item.name', both)],
+        ]),
+      ).toEqual([]);
+    });
+
+    it('that cannot be read on a tampered answer refuses it', async () => {
+      const joined = (list: string) => `$map: { $join: [[$item.name, ${list}.1.name], '/'] }`;
+      expect(
+        await suite([
+          [asked, asked.replace('$map: $item.name', joined('$input.questions'))],
+          [got, got.replace('$map: $item.name', joined('$response.answers'))],
+        ]),
+      ).toEqual([]);
+    });
+
+    it('that is blind to a second list it reads fails the suite', async () => {
+      const second =
+        "$map: { $concat: [$item.name, { $join: [{ $each: $response.answers.0.probabilities, $map: $item.value }, '/'] }] }";
+      const expected = asked.replace('$map: $item.name', second);
+      const actual = got.replace('$map: $item.name', second);
+      expect(
+        await suite([
+          [asked, expected],
+          [got, actual],
+        ]),
+      ).toEqual([letThrough('missing', 'extra', 'reordered')]);
+    });
+
+    it('is not asked to refuse a move that still answers every question in order', async () => {
+      const unnamed =
+        '$map: { $if: { test: $item.name, equals: severity, then: null, else: same } }';
+      expect(
+        await suite([
+          [asked, asked.replace('$map: $item.name', '$map: same')],
+          [got, got.replace('$map: $item.name', unnamed)],
+        ]),
+      ).toEqual([]);
+    });
+  });
 });
 
 const imageYaml = `

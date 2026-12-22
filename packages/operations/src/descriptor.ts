@@ -211,7 +211,11 @@ const statusRule = z.union([
 
 const checkFile = z.union([
   z.strictObject({
-    'same-names': z.strictObject({ expected: z.unknown(), actual: z.unknown() }),
+    'same-names': z.strictObject({
+      expected: z.unknown(),
+      actual: z.unknown(),
+      ordered: z.boolean().default(false),
+    }),
   }),
   z.strictObject({
     count: z.strictObject({
@@ -427,7 +431,7 @@ export type SecretPlacement =
 export type BindClass = { kind: 'secret' } | { kind: 'url' } | { kind: 'shape'; shape: Shape };
 
 export type Check =
-  | { kind: 'same-names'; expected: unknown; actual: unknown }
+  | { kind: 'same-names'; expected: unknown; actual: unknown; ordered: boolean }
   | { kind: 'count'; of: unknown; sameAs?: unknown; min?: number; max?: number }
   | { kind: 'one-of'; value: unknown; in: unknown };
 

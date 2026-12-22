@@ -129,6 +129,38 @@ describe('the generic rerank adapter', () => {
     ]);
   });
 
+  it('a described rerank answer that fails a check meters what the provider billed', async () => {
+    const descriptor = parseDescriptor(
+      readFileSync(join(bundledDescriptorDir, 'compatible', 'rerank@1.yaml'), 'utf8')
+        .replace('id: compatible/rerank@1', 'id: fake/rerank-checked@1')
+        .replace('usage:\n', 'checks:\n  - count: { of: $response.results, min: 5 }\nusage:\n'),
+    );
+    const router = new RerankRouter({
+      catalog: { endpoints: {}, rerankers: [] },
+      models: gatewayModels('https://gateway.example', {
+        apis: { rerank: descriptor.id },
+      }),
+      adapters: [],
+      descriptors: descriptorRegistry([descriptor]),
+      secrets: envSecrets({ K: 'k' }),
+      gate: {
+        ...createGate({ tier: 'test' }),
+        egress: () => async () => Response.json({ results: [{ index: 0, relevance_score: 0.5 }] }),
+      },
+    });
+    const metered: unknown[] = [];
+
+    const result = await router
+      .open(
+        { kind: 'reranker', id: 'gw/sigma2-qwen-reranker' },
+        { ...ctx, meter: async (usage) => void metered.push(usage) },
+      )
+      .rerank({ query: 'q', documents: ['a'] });
+
+    expect(result.degraded?.message).toBe('the reranker is unavailable');
+    expect(metered).toEqual([{ requests: 1 }]);
+  });
+
   it("a described rerank call reads the connection's settings", async () => {
     const descriptor = parseDescriptor(
       readFileSync(join(bundledDescriptorDir, 'compatible', 'rerank@1.yaml'), 'utf8')
