@@ -77,6 +77,13 @@ export const removalOpenMessage = (dataset: string, pipeline: string) =>
 export const laterRunMessage =
   'a later run of the pipeline stopped at the change brake too; approve that one instead';
 
+/** A run from before its pipeline's removal run would bring back the documents that run deletes. */
+export const removedSinceMessage = (dataset: string, pipeline: string) =>
+  `this run of ${dataset}/${pipeline} is from before its documents were removed; start a new run instead`;
+
+export const pushOpenMessage = (dataset: string, pipeline: string) =>
+  `files of ${dataset}/${pipeline} are being stored; wait for that run or cancel it before you delete the pipeline`;
+
 export const sentBackMessage = 'only an ended run that runs as jobs can be sent back';
 
 export const ingestStillEndingMessage = (dataset: string, pipeline: string) =>
@@ -100,7 +107,7 @@ export type JobRunResult =
  */
 export type PushRunResult =
   | { ok: true; value: IngestionExecution; joined?: string }
-  | { ok: false; message: string; missing?: true };
+  | { ok: false; message: string; missing?: true; removed?: true };
 
 interface StartInput {
   id: string;
@@ -118,6 +125,28 @@ interface StartInput {
   removes?: true;
 }
 
+interface PipelineOf {
+  dataset: string;
+  pipeline: string;
+}
+
+/** A pipeline's starts, pushes, send-backs and removal take turns, so each sees the runs before it. */
+const lockPipeline = (client: PoolClient, of: PipelineOf) =>
+  client.query(`select pg_advisory_xact_lock(hashtext('genai-pipeline-runs'), hashtext($1))`, [
+    `${of.dataset}#${of.pipeline}`,
+  ]);
+
+/** Whether the pipeline was removed, or is being removed, after the version a run was started with. */
+const removedSince = async (client: PoolClient, of: PipelineOf, version: number) =>
+  (
+    await client.query(
+      `select 1 from ingestion_executions
+        where dataset = $1 and pipeline = $2 and removes and status <> 'cancelled'
+          and pipeline_version > $3 limit 1`,
+      [of.dataset, of.pipeline, version],
+    )
+  ).rows.length > 0;
+
 /**
  * The API's side of runs that run as jobs, as genai_runtime: a run's record and its ingest job
  * commit together, at most one run per pipeline is open and at most one waits (ADR 0042).
@@ -132,6 +161,7 @@ export class PostgresJobRuns {
     const scope = executionScope(input.dataset);
     try {
       return await withTenant(this.pool, scope, async (client) => {
+        await lockPipeline(client, input);
         const { rows: open } = await client.query<{ status: string; removes: boolean | null }>(
           `select status, removes from ingestion_executions
             where dataset = $1 and pipeline = $2 and runs_as_jobs and status in ('queued', 'running')
@@ -151,14 +181,33 @@ export class PostgresJobRuns {
             conflict: true,
             message: queuedRunExistsMessage(input.dataset, input.pipeline),
           };
-        // Approved after the removal, a run that waits would list the documents back too.
-        if (input.removes)
+        if (!input.removes && (await removedSince(client, input, input.pipelineVersion)))
+          return {
+            ok: false as const,
+            conflict: true,
+            message: removedSinceMessage(input.dataset, input.pipeline),
+          };
+        if (input.removes) {
+          // Its push would store a document after the removal has read what to delete.
+          const { rows: pushes } = await client.query(
+            `select 1 from ingestion_executions
+              where dataset = $1 and pipeline = $2 and push and status = 'running' limit 1`,
+            [input.dataset, input.pipeline],
+          );
+          if (pushes.length > 0)
+            return {
+              ok: false as const,
+              conflict: true,
+              message: pushOpenMessage(input.dataset, input.pipeline),
+            };
+          // Approved after the removal, a run that waits would list the documents back too.
           await client.query(
             `update ingestion_executions
                 set status = 'cancelled', cancel_requested_at = $3, cancelled_by = $4, ended_at = $3
               where dataset = $1 and pipeline = $2 and runs_as_jobs and status = 'waiting'`,
             [input.dataset, input.pipeline, input.startedAt, input.startedBy],
           );
+        }
         const status = open.length > 0 ? 'queued' : 'running';
         const { rows } = await client.query<Row>(
           `insert into ingestion_executions (id, scope, dataset, pipeline, pipeline_version, backend,
@@ -215,6 +264,13 @@ export class PostgresJobRuns {
     if (!send) return { ok: false as const, missing: true as const, message: noPushQueueMessage };
     try {
       return await withTenant(this.pool, executionScope(input.dataset), async (client) => {
+        await lockPipeline(client, input);
+        if (await removedSince(client, input, input.pipelineVersion))
+          return {
+            ok: false as const,
+            removed: true as const,
+            message: removedSinceMessage(input.dataset, input.pipeline),
+          };
         const { rows } = await client.query<Row>(
           `insert into ingestion_executions (id, scope, dataset, pipeline, pipeline_version, backend,
              status, started_by, started_at, runs_as_jobs, admitted_at, push)
@@ -382,6 +438,7 @@ export class PostgresJobRuns {
   }): Promise<JobRunResult> {
     try {
       return await withTenant(this.pool, executionScope(input.dataset), async (client) => {
+        await lockPipeline(client, input);
         const { rows: found } = await client.query<Row>(
           `select * from ingestion_executions
             where id = $1 and dataset = $2 and pipeline = $3 for update`,
@@ -390,10 +447,18 @@ export class PostgresJobRuns {
         const run = found[0];
         if (!run || !run.runs_as_jobs || !['succeeded', 'failed'].includes(run.status))
           return { ok: false as const, message: sentBackMessage };
+        if (await removedSince(client, input, run.pipeline_version))
+          return {
+            ok: false as const,
+            conflict: true,
+            message: removedSinceMessage(input.dataset, input.pipeline),
+          };
+        // Its approval goes: a new listing meets the change brake again (ADR 0042).
         const { rows: reopened } = await client.query<Row>(
           `update ingestion_executions
               set status = 'running', ended_at = null, error = null, admitted_at = $2,
-                  cancel_requested_at = null, cancelled_by = null
+                  cancel_requested_at = null, cancelled_by = null,
+                  approved_at = null, approved_by = null
             where id = $1 returning *`,
           [run.id, input.at],
         );

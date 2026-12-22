@@ -383,6 +383,16 @@ export const knowledgeErrors = defineNamespace({
     'innlesingen er slettet, så kjøringen kan ikke godkjennes; avbryt den i stedet',
   approvePipelineExists:
     'innlesingen finnes, så kjøringen som fjerner dokumentene, kan ikke godkjennes; avbryt den i stedet',
+  approveSourceChanged:
+    'innlesingen leser en annen kilde enn da kjøringen startet, så kjøringen kan ikke godkjennes; avbryt den og start en ny',
+  sendBackPipelineDeleted:
+    'innlesingen er slettet, så kjøringen kan ikke sendes tilbake: den ville lest inn dokumentene igjen',
+  sendBackPipelineExists:
+    'innlesingen finnes, så kjøringen som fjerner dokumentene, kan ikke sendes tilbake',
+  jobRunRemovedSince:
+    'denne kjøringen av {dataset}/{pipeline} er fra før dokumentene ble fjernet; start en ny kjøring i stedet',
+  jobRunPushOpen:
+    'filer i {dataset}/{pipeline} blir lagret; vent på den kjøringen eller avbryt den før du sletter innlesingen',
   notApproveRun: 'du kan ikke godkjenne denne kjøringen',
   jobRunNotSentBack: 'bare en avsluttet kjøring som går som jobber, kan sendes tilbake',
   jobRunOpen:

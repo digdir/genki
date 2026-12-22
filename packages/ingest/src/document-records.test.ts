@@ -1476,6 +1476,44 @@ describe('the change brake', () => {
     expect(takeover.stopped).toEqual([{ new: 140, changed: 60, deleted: 0, unchanged: 0 }]);
   });
 
+  it("a pipeline's first run is not exempt for documents of its own it changes or deletes", async () => {
+    // Its earlier runs stored them and then failed, so none has succeeded yet.
+    const change = await braked(
+      [...ids(100).map(changed), ...ids(500, 100).map((id) => listed(id))],
+      ids(100).map((id) => owned(id)),
+      { first: true },
+    );
+    expect(change.applies).toBe(0);
+    expect(change.stopped).toEqual([{ new: 500, changed: 100, deleted: 0, unchanged: 0 }]);
+    const gone = await braked(
+      [],
+      ids(60).map((id) => owned(id)),
+      { first: true },
+    );
+    expect(gone.applies).toBe(0);
+    expect(gone.stopped).toEqual([{ new: 0, changed: 0, deleted: 60, unchanged: 0 }]);
+    // With 50 or fewer it cannot be stopped, so each page is written as it is listed.
+    const few = await braked(
+      ids(200).map((id) => listed(id)),
+      ids(50).map((id) => owned(id)),
+      { first: true },
+    );
+    expect(few.stopped).toEqual([]);
+    expect(few.applies).toBeGreaterThan(10);
+  });
+
+  it('copied records a pipeline has not taken over do not raise its limit', async () => {
+    const run = await braked(
+      [],
+      [
+        ...ids(100).map((id) => owned(id)),
+        ...ids(10_000, 100).map((id) => owned(id, { copied: true })),
+      ],
+    );
+    expect(run.applies).toBe(0);
+    expect(run.stopped).toEqual([{ new: 0, changed: 0, deleted: 100, unchanged: 0 }]);
+  });
+
   it('a removal deletes only the documents no other pipeline owns, in pages', async () => {
     const applied: { kind: string; id: string }[][] = [];
     const sent: string[] = [];

@@ -39,7 +39,7 @@ export type PipelineSeedOutcome = {
   errors?: { path: string; message: string }[];
 };
 
-type Pipelines = Pick<IngestionService, 'get' | 'save' | 'versions'>;
+type Pipelines = Pick<IngestionService, 'executions' | 'get' | 'save' | 'versions'>;
 
 const withoutEnabled = (spec: object) => {
   const rest: Record<string, unknown> = { ...spec };
@@ -65,8 +65,12 @@ export const seedPipelines = async (
   for (const seed of seeds) {
     const current = await ingestion.get(platformScope, seed.dataset, seed.id);
     const last = (await ingestion.versions(platformScope, seed.dataset, seed.id)).at(-1);
-    // Deleted by a person, its documents went with it (issue 249): a restart brings neither back.
-    if (last?.deleted && last.by !== pipelineSeedActor) {
+    // Deleted by a person with its documents (issue 249): a restart brings neither back.
+    if (
+      last?.deleted &&
+      last.by !== pipelineSeedActor &&
+      (await ingestion.executions(seed.dataset, seed.id)).some((run) => run.removes)
+    ) {
       outcomes.push({ dataset: seed.dataset, id: seed.id, state: 'kept' });
       continue;
     }

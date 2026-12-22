@@ -1718,6 +1718,16 @@ describe('ingestion pipelines', () => {
       ).toBe(403);
   });
 
+  it('a key not granted the dataset cannot delete its pipeline', async () => {
+    const { call } = await readmitSetup();
+    const at = `/tenants/${digdir}/datasets/sider/pipelines/nettsider`;
+
+    expect(
+      (await call(at, 'nokkel', { method: 'DELETE', reason: 'Kilden er avviklet nå' })).status,
+    ).toBe(403);
+    expect((await call(at, 'erik')).status).toBe(200);
+  });
+
   it('a key not granted the dataset cannot admit its run again', async () => {
     const { call, admitted, readmit } = await readmitSetup();
 

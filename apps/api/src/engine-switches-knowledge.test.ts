@@ -826,6 +826,33 @@ describe('switching a dataset into the knowledge database', () => {
     expect((await booted.worker.executions.get('stoppet'))?.status).toBe('waiting');
   });
 
+  it('a switch out of the knowledge database holds every pipeline of its dataset too', async () => {
+    const entries = new InMemoryConfigEntryStore();
+    const booted = await boot({ entries });
+    await folderDataset(booted, 'ut-av-basen');
+    const dataset = `${digdir}/ut-av-basen`;
+    await entries.append({
+      kind: 'engine-switch',
+      scope: digdir,
+      id: `${dataset}:ut`,
+      version: 1,
+      spec: { dataset, from: 'knowledge-pg', to: 'lokal', state: 'running', cleanup: [] },
+      deleted: false,
+      by: 'test',
+      reason: 'Test',
+      at: new Date().toISOString(),
+    });
+    const at = `${base('ut-av-basen')}/pipelines/filer`;
+    for (const [path, init] of [
+      [`${at}/execute`, { body: {} }],
+      [at, { method: 'DELETE' }],
+    ] as const) {
+      const held = await booted.call(path, init);
+      expect(held.status, path).toBe(409);
+      expect(JSON.stringify(await held.json()), path).toContain(`${dataset}:ut`);
+    }
+  });
+
   it("a switch's own runs are not held by it", async () => {
     const booted = await boot();
     await folderDataset(booted, 'egne');

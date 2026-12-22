@@ -588,14 +588,16 @@ const brakeDocuments = 50;
 
 /** The change brake of one run (ADR 0042, "Ingestion runs"); an approved run has none. */
 export interface ChangeBrake {
-  /** The pipeline's first run in the dataset: only the copied records it takes over count. */
+  /** The pipeline's first run in the dataset: its new documents do not count. */
   first: boolean;
   /** Called with the run's whole counts instead of writing anything. */
   stop: (counts: RunCounts) => Promise<unknown>;
 }
 
+/** A copied record is the copy's, not the pipeline's, until a run takes it over, which is a change. */
 const overBrake = (owned: OwnedRecord[]) => {
-  const limit = owned.filter((record) => record.state !== 'deleted').length * brakeShare;
+  const own = owned.filter((record) => record.state !== 'deleted' && !record.copied);
+  const limit = own.length * brakeShare;
   return (changes: number) => changes > brakeDocuments && changes > limit;
 };
 
@@ -640,13 +642,12 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
   };
   const brake = options.brake;
   const over = overBrake(owned);
-  const copied = new Set(owned.flatMap((record) => (record.copied ? [record.id] : [])));
-  // A first run with nothing to take over cannot be stopped, so it writes each page as it lists.
-  const braking = brake !== undefined && (!brake.first || copied.size > 0);
-  let takenOver = 0;
+  const live = owned.filter((record) => record.state !== 'deleted').length;
+  // A first run with too few records to be stopped for writes each page as it lists.
+  const braking = brake !== undefined && (!brake.first || live > brakeDocuments);
   const tooMany = (counts: RunCounts) =>
-    over(brake?.first ? takenOver : counts.new + counts.changed + counts.deleted);
-  // Changes wait here for the whole count, at most the brake's limit of them, and are let go past it.
+    over((brake?.first ? 0 : counts.new) + counts.changed + counts.deleted);
+  // Changes wait here for the whole count and are let go past the limit; a first run's new ones too.
   let held: RunPlan[] = [];
   let page: ListedDocument[] = [];
   const flush = async () => {
@@ -656,7 +657,6 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
     if (await stop()) return;
     const plan = planner.page(listed, options.listing.newOnly?.() ?? false);
     if (!braking) return write(plan);
-    for (const w of plan.writes) if (w.kind === 'changed' && copied.has(w.listed.id)) takenOver++;
     if (tooMany(plan.counts)) held = [];
     else held.push(plan);
   };

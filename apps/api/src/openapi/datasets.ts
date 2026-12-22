@@ -1359,7 +1359,7 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
         ...guarded(base, 'manage-datasets'),
         404: either('No such dataset or pipeline'),
         409: either(
-          'A run of the pipeline is queued, or an engine switch or a delete holds the dataset',
+          'A run of the pipeline is queued, files pushed to it are being stored, or an engine switch or a delete holds the dataset',
         ),
       },
     }),
@@ -1435,7 +1435,7 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
         ...guarded(base, 'manage-datasets'),
         404: either('No such dataset'),
         409: either(
-          'The run does not wait for approval, another run of the pipeline is queued, its pipeline is deleted, or an engine switch or a delete holds the dataset',
+          'The run does not wait for approval, another run of the pipeline is queued, its pipeline is deleted or reads another source, or an engine switch or a delete holds the dataset',
         ),
       },
     }),
@@ -1453,7 +1453,7 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
         ...guarded(base, 'manage-datasets'),
         404: either('No such dataset'),
         409: either(
-          'The pipeline has another open run, or the run wrote to a generation its switch discarded',
+          'The pipeline has another open run, the run is from before its pipeline was deleted, the pipeline of a removal run exists again, or the run wrote to a generation its switch discarded',
         ),
       },
     }),

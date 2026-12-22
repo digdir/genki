@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Principal, Usage } from '@genai/contracts';
 import {
   defaultStrategy,
@@ -302,7 +303,9 @@ export interface JobRunStore {
     admittedAt: string;
     records: string[];
   }): Promise<
-    { ok: true; value: Execution; joined?: string } | { ok: false; message: string; missing?: true }
+    | { ok: true; value: Execution; joined?: string }
+    // `removed`: its pipeline has been deleted since it was read.
+    | { ok: false; message: string; missing?: true; removed?: true }
   >;
 }
 
@@ -438,6 +441,15 @@ export const approveDeletedMessage =
 
 export const approveRemovalMessage =
   'the pipeline exists, so the run that removes its documents cannot be approved; cancel the run instead';
+
+export const approveChangedMessage =
+  'the pipeline reads another source than when the run started, so its run cannot be approved; cancel it and start a new one';
+
+export const sendBackDeletedMessage =
+  'the pipeline is deleted, so its run cannot be sent back: it would list its documents again';
+
+export const sendBackRemovalMessage =
+  'the pipeline exists, so the run that removes its documents cannot be sent back';
 
 export const deleteHoldMessage = (dataset: string) =>
   `the dataset ${dataset} is being deleted; its pipelines do not run`;
@@ -1065,7 +1077,7 @@ export class IngestionService {
           records,
         });
         if (started.ok) return { run: started.joined ?? started.value.id };
-        if (started.missing) return {};
+        if (started.missing || started.removed) return {};
         throw new Error(started.message);
       },
     };
@@ -1229,8 +1241,20 @@ export class IngestionService {
         };
   }
 
+  /** A deleted pipeline's own run would list its documents back, and a removal would delete a live one's. */
+  async #removalRefused(
+    input: { scope: string; dataset: string; pipeline: string },
+    run: Execution,
+  ) {
+    // A switch's copy run names a pipeline that was never saved, so it is not a deleted one's.
+    const last = (await this.versions(input.scope, input.dataset, input.pipeline)).at(-1);
+    if (run.removes) return last?.deleted ? undefined : sendBackRemovalMessage;
+    return last?.deleted ? sendBackDeletedMessage : undefined;
+  }
+
   /** Reopens a run that runs as jobs and has the worker send its dead letters back (ADR 0042). */
   async redrive(input: {
+    scope: string;
     dataset: string;
     pipeline: string;
     execution: string;
@@ -1255,7 +1279,10 @@ export class IngestionService {
         errors: [{ path: 'execution', message: 'only a run that runs as jobs can be sent back' }],
       };
     const run = await this.options.executions.get(input.execution);
-    const refused = run?.dataset === input.dataset ? await this.#sendBackRefused(run) : undefined;
+    const refused =
+      run?.dataset === input.dataset && run.pipeline === input.pipeline
+        ? ((await this.#sendBackRefused(run)) ?? (await this.#removalRefused(input, run)))
+        : undefined;
     if (refused)
       return { ok: false, conflict: true, errors: [{ path: 'execution', message: refused }] };
     const sent = await jobs.runs.redrive({
@@ -1338,9 +1365,14 @@ export class IngestionService {
     if (!jobs) return conflict('runs on the knowledge database need the job queue');
     const run = await this.options.executions.get(input.execution);
     if (run?.dataset === input.dataset && run.pipeline === input.pipeline) {
-      const exists = (await this.get(input.scope, input.dataset, input.pipeline)) !== undefined;
+      const versions = await this.versions(input.scope, input.dataset, input.pipeline);
+      const last = versions.at(-1);
+      const exists = last !== undefined && !last.deleted;
       if (run.removes ? exists : !exists)
         return conflict(run.removes ? approveRemovalMessage : approveDeletedMessage);
+      const listed = versions.find((version) => version.version === run.pipelineVersion);
+      if (!run.removes && listed && !isDeepStrictEqual(listed.spec.source, last?.spec.source))
+        return conflict(approveChangedMessage);
     }
     const approved = await jobs.runs.approve({
       dataset: input.dataset,

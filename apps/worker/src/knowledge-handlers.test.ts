@@ -155,6 +155,8 @@ const scenario = async (
     catalogEmbedding?: DatasetConfig['embedding'];
     embedded?: string[];
     bound?: () => void;
+    /** The pipeline's last saved version; as the API leaves it, deleted for a removal run. */
+    latestPipeline?: () => { version: number; deleted: boolean };
     /** `knowledge.heavyThreshold` and `knowledge.nightWindow` as the worker reads them. */
     heavy?: {
       threshold: number;
@@ -261,6 +263,8 @@ const scenario = async (
     runs: runRecords,
     // As main.ts: a removal run names its pipeline's deleted version, which has no source.
     pipeline: async (run) => (run.removes ? undefined : spec),
+    latestPipeline: async (run) =>
+      extra.latestPipeline?.() ?? { version: run.pipelineVersion, deleted: run.removes === true },
     dataset: (id) => {
       stillStarting();
       return id === dataset.id ? dataset : undefined;
@@ -1303,6 +1307,33 @@ describe('the change brake', () => {
     ]);
     expect(rows).toEqual([{ owners: ['other'] }]);
     expect(await reportOf(run)).toMatchObject({ deleted: 51, removed: 51 });
+  }, 90_000);
+
+  it('a removal deletes nothing until its deleted version is saved, nor once its pipeline is saved again', async () => {
+    let latest = { version: 0, deleted: false };
+    const s = await scenario({}, undefined, { latestPipeline: () => latest });
+    await files(s, 2, 'Første');
+    await runOnce(s);
+    const run = await startRun(s.dataset.id, { removes: true });
+    const ingest = () =>
+      handler(
+        s.work.platform,
+        knowledgeIngestQueue.name,
+      )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    const states = async () =>
+      (
+        await admin.query<{ state: string }>(`select state from src_documents where dataset = $1`, [
+          s.dataset.id,
+        ])
+      ).rows.map((r) => r.state);
+    const before = await states();
+    await expect(ingest()).rejects.toThrow(/not saved yet/);
+    latest = { version: 2, deleted: false };
+    await expect(ingest()).rejects.toThrow(/saved again/);
+    expect(await states()).toEqual(before);
+    latest = { version: 1, deleted: true };
+    await ingest();
+    expect(await states()).toEqual(['deleted', 'deleted']);
   }, 90_000);
 
   it('a small removal needs no approval, and the pipeline saved again after it has a first run', async () => {

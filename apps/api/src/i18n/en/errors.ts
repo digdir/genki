@@ -382,6 +382,16 @@ export const knowledgeErrors = {
     'the pipeline is deleted, so its run cannot be approved; cancel the run instead',
   approvePipelineExists:
     'the pipeline exists, so the run that removes its documents cannot be approved; cancel the run instead',
+  approveSourceChanged:
+    'the pipeline reads another source than when the run started, so its run cannot be approved; cancel it and start a new one',
+  sendBackPipelineDeleted:
+    'the pipeline is deleted, so its run cannot be sent back: it would list its documents again',
+  sendBackPipelineExists:
+    'the pipeline exists, so the run that removes its documents cannot be sent back',
+  jobRunRemovedSince:
+    'this run of {dataset}/{pipeline} is from before its documents were removed; start a new run instead',
+  jobRunPushOpen:
+    'files of {dataset}/{pipeline} are being stored; wait for that run or cancel it before you delete the pipeline',
   notApproveRun: 'not allowed to approve this run',
   jobRunNotSentBack: 'only an ended run that runs as jobs can be sent back',
   jobRunOpen:

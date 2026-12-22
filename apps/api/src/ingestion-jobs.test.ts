@@ -460,6 +460,175 @@ describe('ingestion runs as jobs', () => {
     });
   });
 
+  /** As the worker ends a run, its jobs done. */
+  const endedAs = async (id: string, status: 'succeeded' | 'failed') => {
+    await db.pool.query(
+      `update ingestion_executions set status = $2, ended_at = started_at where id = $1`,
+      [id, status],
+    );
+    await db.pool.query(`delete from pgboss.job where data ->> 'run' = $1`, [id]);
+  };
+  const sendBack = (dataset: string, execution: string, pipeline = 'kudos') => ({
+    scope: tenant,
+    dataset,
+    pipeline,
+    execution,
+    by: 'employee:test:siri',
+    reason: 'Kilden svarer igjen',
+  });
+
+  it('a run of a deleted pipeline is not sent back, which would list its documents again', async () => {
+    const { save, start, service, dataset } = boot();
+    const failed = await start(await save());
+    if (!failed.ok) throw new Error('the run should start');
+    await endedAs(failed.value.id, 'failed');
+    const removed = await service.removeWithDocuments(removal(dataset));
+    if (!removed.ok || !removed.run) throw new Error('no removal run');
+    // While the removal waits for approval, and once it has ended.
+    await brake(removed.run.id);
+    for (const step of [async () => undefined, () => endedAs(removed.run?.id ?? '', 'succeeded')]) {
+      await step();
+      expect(await service.redrive(sendBack(dataset, failed.value.id))).toMatchObject({
+        ok: false,
+        conflict: true,
+        errors: [{ message: expect.stringMatching(/pipeline is deleted/) }],
+      });
+    }
+    // Nor once the pipeline is saved again: the run is from before the removal.
+    await save();
+    expect(await service.redrive(sendBack(dataset, failed.value.id))).toMatchObject({
+      ok: false,
+      conflict: true,
+      errors: [{ message: expect.stringMatching(/from before its documents were removed/) }],
+    });
+    expect(await recordOf(failed.value.id)).toMatchObject({ status: 'failed' });
+  });
+
+  it('a failed removal is sent back while its pipeline is deleted, not once it is saved again', async () => {
+    const { save, service, dataset, succeeded } = boot();
+    await succeeded(await save());
+    const removed = await service.removeWithDocuments(removal(dataset));
+    if (!removed.ok || !removed.run) throw new Error('no removal run');
+    await endedAs(removed.run.id, 'failed');
+    expect(await service.redrive(sendBack(dataset, removed.run.id))).toMatchObject({
+      ok: true,
+      value: { status: 'running', removes: true },
+    });
+    await endedAs(removed.run.id, 'failed');
+    await save();
+    expect(await service.redrive(sendBack(dataset, removed.run.id))).toMatchObject({
+      ok: false,
+      conflict: true,
+      errors: [{ message: expect.stringMatching(/pipeline exists/) }],
+    });
+    expect(await recordOf(removed.run.id)).toMatchObject({ status: 'failed' });
+  });
+
+  it("a switch's copy run, whose pipeline was never saved, is sent back", async () => {
+    const { service, dataset } = boot();
+    const id = crypto.randomUUID();
+    await db.pool.query(
+      `insert into ingestion_executions (id, scope, dataset, pipeline, pipeline_version, backend,
+         status, started_by, started_at, runs_as_jobs, engine_switch)
+       values ($1, $2, $3, '_copy', 0, 'knowledge-jobs', 'failed', 'test', '2026-12-01T00:00:00Z', true, 's:1')`,
+      [id, tenant, dataset],
+    );
+    expect(await service.redrive(sendBack(dataset, id, '_copy'))).toMatchObject({ ok: true });
+  });
+
+  it('a run read before its pipeline was removed does not start after the removal', async () => {
+    const { save, start, service, dataset, succeeded } = boot();
+    const pipeline = await save();
+    await succeeded(pipeline);
+    const removed = await service.removeWithDocuments(removal(dataset));
+    if (!removed.ok || !removed.run) throw new Error('no removal run');
+    await endedAs(removed.run.id, 'succeeded');
+    expect(await start(pipeline)).toMatchObject({ ok: false, conflict: true });
+    expect(await start(await save())).toMatchObject({ ok: true });
+  });
+
+  it('sending a run back takes its approval away, so a new listing meets the change brake again', async () => {
+    const { save, start, service, dataset } = boot();
+    const started = await start(await save());
+    if (!started.ok) throw new Error('the run should start');
+    await brake(started.value.id);
+    await service.approve(approval(dataset, started.value.id));
+    await endedAs(started.value.id, 'failed');
+    const sent = await service.redrive(sendBack(dataset, started.value.id));
+    if (!sent.ok) throw new Error(JSON.stringify(sent.errors));
+    expect(sent.value.approvedAt).toBeUndefined();
+    expect(sent.value.approvedBy).toBeUndefined();
+  });
+
+  it('a stopped run is not approved once its pipeline reads another source, and is while it is only paused', async () => {
+    const { save, start, service, dataset } = boot();
+    const pipeline = await save();
+    const started = await start(pipeline);
+    if (!started.ok) throw new Error('the run should start');
+    await brake(started.value.id);
+    const change = async (spec: object) => {
+      const saved = await service.save({
+        scope: tenant,
+        dataset,
+        id: 'kudos',
+        spec: { ...pipeline.spec, ...spec },
+        by: 'kari',
+        reason: 'Test',
+      });
+      if (!saved.ok) throw new Error(JSON.stringify(saved.errors));
+    };
+    await change({ source: { ...pipeline.spec.source, types: ['Årsrapport', 'Tildelingsbrev'] } });
+    expect(await service.approve(approval(dataset, started.value.id))).toMatchObject({
+      ok: false,
+      conflict: true,
+      errors: [{ message: expect.stringMatching(/another source/) }],
+    });
+
+    const paused = boot();
+    const own = await paused.save();
+    const run = await paused.start(own);
+    if (!run.ok) throw new Error('the run should start');
+    await brake(run.value.id);
+    await paused.service.save({
+      scope: tenant,
+      dataset: paused.dataset,
+      id: 'kudos',
+      spec: { ...own.spec, enabled: false },
+      by: 'kari',
+      reason: 'Pause',
+    });
+    expect(await paused.service.approve(approval(paused.dataset, run.value.id))).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it('a pipeline is not deleted while a push run of it is open, and no push starts while it is being removed', async () => {
+    const { service, dataset, saveUploads, succeeded, push } = boot();
+    await succeeded(await saveUploads());
+    const { run } = await push(['rec-a']);
+    const uploads = { ...removal(dataset), id: 'filer' };
+    expect(await service.removeWithDocuments(uploads)).toMatchObject({
+      ok: false,
+      conflict: true,
+      errors: [{ message: expect.stringMatching(/files of .* are being stored/) }],
+    });
+    expect(await service.get(tenant, dataset, 'filer')).toMatchObject({ id: 'filer' });
+    await endedAs(run ?? '', 'succeeded');
+
+    // Prepared before the delete, as an upload request beside it is.
+    const prepared = await service.preparePush({
+      scope: tenant,
+      dataset,
+      by: 'employee:test:kari',
+    });
+    if (!prepared.ok || !prepared.push) throw new Error('the dataset takes no push');
+    const removed = await service.removeWithDocuments(uploads);
+    if (!removed.ok || !removed.run) throw new Error('no removal run');
+    expect(await prepared.push(['rec-b'])).toEqual({});
+    await endedAs(removed.run.id, 'succeeded');
+    expect(await prepared.push(['rec-b'])).toEqual({});
+  });
+
   it('disabling a pipeline starts no removal and keeps its documents', async () => {
     const { save, service, dataset, succeeded } = boot();
     const pipeline = await save();

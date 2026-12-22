@@ -574,6 +574,7 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
     const target = `pipeline:${dataset}/${String(input.id)}`;
     if (!mayWrite(principal, scope)) return refused(target, 'not allowed to send this run back');
     const sent = await deps.ingestion.redrive({
+      scope,
       dataset,
       pipeline: String(input.id),
       execution: String(input.execution),
@@ -1573,11 +1574,14 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     app.delete(`${base}/datasets/:dataset/pipelines/:id`, async (c) => {
       const guard = await access(c, 'manage-datasets');
       if ('response' in guard) return guard.response;
-      const dataset = datasetFor(c, guard.scope);
-      if (!dataset || !(await deps.ingestion.get(guard.scope, dataset, param(c, 'id'))))
+      const item = itemFor(c, guard.scope);
+      if (!item) return problem(c, 404, 'Not found');
+      const refusedKey = keyRefused(c, guard.principal, item);
+      if (refusedKey) return refusedKey;
+      if (!(await deps.ingestion.get(guard.scope, item.id, param(c, 'id'))))
         return problem(c, 404, 'Not found');
       return perform(c, guard.principal, 'platform.pipeline.delete', guard.scope, {
-        dataset,
+        dataset: item.id,
         id: param(c, 'id'),
       });
     });

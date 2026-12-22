@@ -186,6 +186,10 @@ export interface KnowledgeHandlerDeps {
   };
   /** The pipeline's spec at the version the run was started with. */
   pipeline(run: IngestionExecution): Promise<unknown>;
+  /** The last saved version of the run's pipeline: a removal deletes only while it is deleted. */
+  latestPipeline(
+    run: IngestionExecution,
+  ): Promise<{ version: number; deleted: boolean } | undefined>;
   /** The dataset as the catalog names it now, with its active generation. */
   dataset(id: string, signal: AbortSignal): DatasetConfig | undefined;
   /**
@@ -735,6 +739,12 @@ export const knowledgeWork = (
       if (await cancelled()) return;
       const brake = await brakeOf(run);
       if (run.removes) {
+        // The API commits the run before it saves the deleted version, which may still be refused.
+        const latest = await deps.latestPipeline(run);
+        if (!latest || latest.version < run.pipelineVersion)
+          throw new Error(`the deletion of pipeline ${run.pipeline} is not saved yet`);
+        if (!latest.deleted)
+          throw new Error(`pipeline ${run.pipeline} is saved again, so its documents stay`);
         const removed = run.report?.removed ?? 0;
         await removeOwned({
           records: deps.records,
