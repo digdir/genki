@@ -25,10 +25,11 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.removeAttribute('open');
 };
 
+const stop = vi.fn((_canvas: HTMLCanvasElement) => {});
 const draw = vi.fn(async (_page: number, _canvas: HTMLCanvasElement, _width: number) => {});
 beforeEach(() => {
   draw.mockReset().mockResolvedValue(undefined);
-  vi.mocked(openPdf).mockReset().mockResolvedValue({ draw, close: vi.fn() });
+  vi.mocked(openPdf).mockReset().mockResolvedValue({ draw, stop, close: vi.fn() });
 });
 afterEach(cleanup);
 
@@ -123,11 +124,17 @@ const open = (
   units: DocumentPartsUnitItem[],
   file: Partial<DocumentPartsFileItem> = {},
   over: Partial<DocumentPartsProps> = {},
+  chunking?: DocumentPartsData['chunking'],
 ) => {
   const files = [pdfFile({ units: units.length, ...file })];
   const load = vi.fn(async ({ unit }: { unit: number }): Promise<DocumentPartsData> => {
     const read = units[unit - 1];
-    return { files, file: 1, ...(read ? { unit: { ...read, unit } } : {}) };
+    return {
+      files,
+      file: 1,
+      ...(chunking ? { chunking } : {}),
+      ...(read ? { unit: { ...read, unit } } : {}),
+    };
   });
   const loadPdf = vi.fn(async () => new Uint8Array(bytes));
   render(
@@ -275,6 +282,12 @@ describe('the parts drawn on a PDF', () => {
     expect(places).toEqual(['inside', null, 'above']);
   });
 
+  it('a picture that fills the page is still a picture', async () => {
+    open([unitOf([part(0, 'picture', '', { box: [0, 0, 1, 1] })])]);
+    await frame(/^Bilde/);
+    expect(screen.queryByText(/leste bare teksten/)).toBeNull();
+  });
+
   it('draws only the page in view of a PDF with hundreds of pages', async () => {
     const pages = Array.from({ length: 600 }, (_, i) => unitOf([part(i, 'text', `Avsnitt ${i}`)]));
     const { load, loadPdf } = open(
@@ -352,6 +365,50 @@ describe('a PDF that is not drawn', () => {
     expect(await screen.findByText(/for stor/)).toBeTruthy();
   });
 
+  it('one page that cannot be drawn is blank alone, and can be tried again', async () => {
+    draw.mockImplementation(async (page) => {
+      if (page === 1) throw new Error('broken');
+    });
+    open([unitOf([paragraph]), unitOf([part(9, 'text', 'Neste side.', { on: 2 })])]);
+    expect(await screen.findByText(/PDF-en kan ikke tegnes her/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Neste' }));
+    await frame('Avsnitt: Neste side.');
+    expect(screen.getByRole('img', { name: 'Side 2 i Tildelingsbrev 2025' })).toBeTruthy();
+    expect(screen.queryByText(/PDF-en kan ikke tegnes her/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Forrige' }));
+    draw.mockResolvedValue(undefined);
+    fireEvent.click(await screen.findByRole('button', { name: 'Prøv igjen' }));
+    expect(await screen.findByRole('img', { name: 'Side 1 i Tildelingsbrev 2025' })).toBeTruthy();
+  });
+
+  it('stops drawing a page the reader has left', async () => {
+    draw.mockImplementation(() => new Promise(() => {}));
+    open([unitOf([paragraph]), unitOf([part(9, 'text', 'Neste side.', { on: 2 })])]);
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
+    const [, left] = draw.mock.calls[0] ?? [];
+    fireEvent.click(screen.getByRole('button', { name: 'Neste' }));
+    await waitFor(() => expect(stop).toHaveBeenCalledWith(left));
+  });
+
+  it('a paragraph across a page break has on each blank page the text that stands there', async () => {
+    const text = 'Først på siden. Så på neste.';
+    const long = part(2, 'text', text, {
+      start: 200,
+      end: 200 + text.length,
+      regions: [
+        { unit: 1, box: [0.1, 0.9, 0.9, 0.95], start: 200, end: 215 },
+        { unit: 2, box: [0.1, 0.05, 0.9, 0.1], start: 216, end: 200 + text.length },
+      ],
+    });
+    open([unitOf([long]), unitOf([long])], { pdf: { available: false, reason: 'not-kept' } });
+    const drawn = async () =>
+      (await frame(/^Avsnitt/)).closest('li')?.querySelector('.uib-document-parts-text')
+        ?.textContent;
+    expect(await drawn()).toBe('Først på siden.');
+    fireEvent.click(screen.getByRole('button', { name: 'Neste' }));
+    await waitFor(async () => expect(await drawn()).toBe('Så på neste.'));
+  });
+
   it('a page pdf.js cannot draw becomes the blank page', async () => {
     draw.mockRejectedValue(new Error('broken'));
     open([unitOf([paragraph])]);
@@ -377,6 +434,21 @@ describe('a document without pages', () => {
     expect(await frame('Avsnitt: Slik søker du.')).toBeTruthy();
     expect(screen.getByText(/ikke det opprinnelige utseendet/)).toBeTruthy();
     expect(screen.getByText('Seksjon 1 av 2')).toBeTruthy();
+  });
+
+  it('a Markdown file with stored parts is not called a web page or a Word file', async () => {
+    open([section([unplaced(0, 'text', 'Les planen.')])], {
+      ...word,
+      conversion: {
+        converter: 'markdown',
+        version: '1',
+        derivation: 'markdown-parts',
+        derivationVersion: 1,
+      },
+    });
+    await frame('Avsnitt: Les planen.');
+    expect(screen.getByText(/^Filen har ingen faste sider/)).toBeTruthy();
+    expect(screen.queryByText(/Word-filer/)).toBeNull();
   });
 
   it('a document made from chunks says so', async () => {
@@ -499,6 +571,71 @@ describe('a chosen part', () => {
     await waitFor(() => expect(pressed()).toEqual(['Overskrift, nivå 2: Oppdrag under mål 3.1']));
   });
 
+  it('turning the page of a PDF read only as text shows the next page’s own text', async () => {
+    const page = (n: number) =>
+      unitOf([part(0, 'text', `Teksten på side ${n}`, { on: n, box: [0, 0, 1, 1] })], [chunk(n)]);
+    open([page(1), page(2)], { source: 'pages' });
+    await frame(/^Hele siden/);
+    expect(within(panel()).getByText('Søkebiter på side 1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Neste' }));
+    expect(await within(panel()).findByText('Søkebiter på side 2')).toBeTruthy();
+    const raw = await openRaw('Rått innhold: delen');
+    expect(raw.textContent).toContain('Teksten på side 2');
+  });
+
+  it('a list shows the place and the characters of all its items', async () => {
+    const item = (seq: number, start: number) =>
+      part(seq, 'list_item', `Punkt ${seq}`, {
+        start,
+        end: start + 10,
+        chunks: [{ id: 'c0', position: 0, start, end: start + 10 }],
+      });
+    open([unitOf([item(1, 1000), item(2, 1020), item(3, 1040)], [chunk(0)])]);
+    fireEvent.click(await frame(/^Liste/));
+    const text = panel().textContent?.replace(/\s/g, ' ');
+    expect(text).toContain('tegn 1 000 til 1 050');
+    expect(text).toContain('side 1, boks 0,10 0,05 0,90 0,19');
+  });
+
+  it('a part whose chunk is not among those read is not said to be outside search', async () => {
+    const unknown = part(1, 'text', 'Etter en lang tabell.');
+    delete unknown.searched;
+    open([unitOf([unknown], [], { chunksCut: true })]);
+    await frame(/^Avsnitt/);
+    expect(within(panel()).queryByText(/ikke med i søket/)).toBeNull();
+    expect(within(panel()).getByText(/Vi viser ikke søkebiten/)).toBeTruthy();
+  });
+
+  it('a menu’s place in search is left out where it is not stored', async () => {
+    const unknown = part(1, 'page_header', 'Topp', {
+      layer: 'furniture',
+    });
+    delete unknown.searched;
+    open([unitOf([unknown])], { source: 'newest' });
+    fireEvent.click(await screen.findByLabelText('Vis meny, topp og bunn'));
+    fireEvent.click(await frame(/^Topptekst/));
+    expect(within(panel()).queryByText('Brukes i søk')).toBeNull();
+  });
+
+  it('a heading-split dataset’s chunks are not said to be cut page by page', async () => {
+    const chunking = { strategy: { kind: 'header-based' } };
+    open([unitOf([paragraph], [chunk(0)])], { source: 'newest' }, {}, chunking);
+    expect(await screen.findByText(/ikke delt etter delene. Vi viser/)).toBeTruthy();
+    expect(screen.queryByText(/side for side/)).toBeNull();
+    fireEvent.click(within(panel()).getByLabelText('Hele dokumentet'));
+    expect(within(panel()).getByText('Delene er lest med')).toBeTruthy();
+    expect(within(panel()).queryByText('Lest med')).toBeNull();
+  });
+
+  it('a part made from a chunk says nothing of its place when no heading is stored', async () => {
+    open([unitOf([part(1, 'text', 'Uten overskrift')], [], { kind: 'section' })], {
+      source: 'chunks',
+      unitKind: 'section',
+    });
+    await frame(/^Avsnitt/);
+    expect(within(panel()).queryByText('Øverst')).toBeNull();
+  });
+
   it('a part that is not in search says so', async () => {
     open([unitOf([part(1, 'picture', '', { searched: false }), paragraph])]);
     fireEvent.click(await frame(/^Bilde/));
@@ -509,7 +646,14 @@ describe('a chosen part', () => {
   it('a page-cut dataset lists the page’s chunks and says they were not cut from the parts', async () => {
     const untied = part(1, 'text', 'Fra Docling.');
     delete untied.searched;
-    open([unitOf([untied], [chunk(6), chunk(7)])], { source: 'newest' });
+    open(
+      [unitOf([untied], [chunk(6), chunk(7)])],
+      { source: 'newest' },
+      {},
+      {
+        strategy: { kind: 'page' },
+      },
+    );
     await frame('Avsnitt: Fra Docling.');
     expect(screen.getByText(/delt side for side, ikke etter delene/)).toBeTruthy();
     expect(within(panel()).getByText('Søkebiter på side 1')).toBeTruthy();

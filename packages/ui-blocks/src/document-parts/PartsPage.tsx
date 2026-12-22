@@ -79,11 +79,7 @@ const FrameItem = ({
     >
       {text ? (
         <div className="uib-document-parts-text">
-          {frame.name === 'table' ? (
-            <Markdown text={frameText(frame)} links={false} />
-          ) : (
-            frameText(frame)
-          )}
+          {frame.name === 'table' ? <Markdown text={frameText(frame)} links={false} /> : frame.text}
         </div>
       ) : null}
       <span className="uib-document-parts-label" aria-hidden="true">
@@ -150,6 +146,7 @@ const Canvas = ({
     );
     return () => {
       left = true;
+      pdf.stop(target);
     };
   }, [pdf, page]);
   return (

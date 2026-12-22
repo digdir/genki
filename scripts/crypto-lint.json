@@ -155,5 +155,11 @@
     "under": "packages/providers-documents/src/",
     "literal": "sha256",
     "reason": "Kent's knowledge pipeline; content addresses and stored sha256 fields, not edited by this lane"
+  },
+  {
+    "file": "packages/ui-blocks/src/document-parts/parts.ts",
+    "literal": "SHA-256",
+    "count": 1,
+    "reason": "the browser compares a PDF with the stored sha256 of the file genki read, through Web Crypto, which @genai/crypto-policy/node cannot give it"
   }
 ]

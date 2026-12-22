@@ -50,13 +50,21 @@ describe('the files pdf.js loads by address', () => {
     expect(plugins.map((plugin) => plugin.name)).toContain('pdfjs-assets');
   });
 
-  it('are served by every app that imports the view that draws a document’s parts', () => {
-    const draws = globSync('apps/*/src/**/*.tsx', { cwd: repo })
-      .filter((file) => read(file).includes("from '@genai/ui-blocks/document-parts'"))
+  it('are served by every app that imports the view that draws a document’s parts', async () => {
+    const draws = globSync('apps/*/src/**/*.{ts,tsx}', { cwd: repo })
+      .filter((file) => /['"]@genai\/ui-blocks\/document-parts['"]/.test(read(file)))
       .map((file) => file.split(sep)[1]);
     expect(draws).toContain('portal');
-    for (const app of new Set(draws))
-      expect(read(`apps/${app}/vite.config.ts`), app).toContain('pdfjsAssets()');
+    for (const app of new Set(draws)) {
+      const { default: config } = (await import(join(repo, `apps/${app}/vite.config.ts`))) as {
+        default: { plugins?: unknown[] };
+      };
+      const plugins = (config.plugins ?? []).flat() as { name?: string }[];
+      expect(
+        plugins.map((plugin) => plugin.name),
+        app,
+      ).toContain('pdfjs-assets');
+    }
   });
 
   it('is asked for at the addresses the app serves, and the browser and the worker share a version', () => {

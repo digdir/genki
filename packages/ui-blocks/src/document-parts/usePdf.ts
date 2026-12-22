@@ -67,6 +67,5 @@ export const usePdf = (
   return {
     state,
     retry: () => setAttempt((n) => n + 1),
-    cannotDraw: () => setState({ status: 'blank', why: 'undrawable' }),
   };
 };

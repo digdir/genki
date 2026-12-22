@@ -38,6 +38,12 @@ export const nbDocumentParts = defineNamespace({
   pdfTooLarge: 'PDF-en er for stor til å vises her.',
   pdfFailed: 'Vi fikk ikke hentet PDF-en.',
   pdfUndrawable: 'PDF-en kan ikke tegnes her.',
+  noteText:
+    'Filen har ingen faste sider. Vi viser innholdet genki leste, ikke det opprinnelige utseendet.',
+  noteUntiedOther:
+    'Søkebitene i denne dokumentsamlingen er ikke delt etter delene. Vi viser søkebitene på samme side.',
+  pieceNotShown: 'Vi viser ikke søkebiten denne delen ligger i.',
+  partsReadWith: 'Delene er lest med',
   noteSection:
     'Nettsider og Word-filer har ingen faste sider. Vi viser innholdet genki leste, ikke det opprinnelige utseendet.',
   noteChunks:
@@ -172,6 +178,11 @@ export const enDocumentParts = {
   pdfTooLarge: 'The PDF is too large to show here.',
   pdfFailed: 'We could not fetch the PDF.',
   pdfUndrawable: 'The PDF cannot be drawn here.',
+  noteText: 'The file has no fixed pages. We show the content genki read, not the original layout.',
+  noteUntiedOther:
+    'The search chunks in this collection were not cut from the parts. We show the search chunks on the same page.',
+  pieceNotShown: 'We do not show the search chunk this part is in.',
+  partsReadWith: 'The parts were read with',
   noteSection:
     'Web pages and Word files have no fixed pages. We show the content genki read, not how it originally looked.',
   noteChunks:

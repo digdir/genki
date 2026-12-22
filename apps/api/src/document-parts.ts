@@ -227,22 +227,38 @@ const partView = (
   { native: _native, seq, ...part }: ConversionPart,
   chunks: PartInChunk[],
   tied: boolean,
+  cut = false,
 ): DocumentPartView => ({
   key: String(seq),
   seq,
   ...part,
-  ...(tied ? { searched: chunks.length > 0 } : {}),
+  // With chunks left out of the read, a part without one may be in one of those.
+  ...(tied && (chunks.length > 0 || !cut) ? { searched: chunks.length > 0 } : {}),
   chunks,
 });
 
 const numberOf = (value: unknown) => (typeof value === 'number' ? value : null);
 
-/** The headings a chunk starts with are plain lines where its chunking took their marks out. */
-const withHeadings = <P extends { kind: string; text: string }>(parts: P[], path: string[]) => {
-  const other = parts.findIndex((part) => !path.includes(part.text.trim()));
-  return parts.map((part, i) =>
-    part.kind === 'text' && (other < 0 || i < other) ? { ...part, kind: 'section_header' } : part,
-  );
+/** A chunk's parts under its heading path, which names the headings that lost their marks in it. */
+const underPath = (parts: ConversionPart[], path: string[]) => {
+  let named = 0;
+  const taken = new Set<number>();
+  for (const heading of path) {
+    const at = parts.findIndex((part, i) => i >= named && part.text.trim() === heading.trim());
+    if (at < 0) continue;
+    taken.add(at);
+    named = at + 1;
+  }
+  const last = Math.max(-1, ...taken);
+  return parts.map((part, i) => {
+    const heading = taken.has(i) ? path.findIndex((h) => h.trim() === part.text.trim()) : -1;
+    const above = heading >= 0 ? path.slice(0, heading) : i > last ? path : [];
+    return {
+      ...part,
+      ...(heading >= 0 ? { kind: 'section_header' as const } : {}),
+      headingPath: part.headingPath.length > 0 ? part.headingPath : above,
+    };
+  });
 };
 
 /** A section made from the index's chunks: each is split as Markdown, so every part knows its chunk. */
@@ -256,7 +272,7 @@ const fromChunks = (
     const headingPath = Array.isArray(hit.fields.headingPath)
       ? hit.fields.headingPath.map(String)
       : [];
-    const parts = withHeadings(
+    const parts = underPath(
       markdownParts(hit.text).flatMap((u) => u.parts),
       headingPath,
     );
@@ -370,7 +386,12 @@ export const readDocumentParts = async (
     unit: {
       ...place,
       parts: parts.map((part) =>
-        partView(part, tied ? chunks.flatMap((chunk) => inChunk(part, chunk)) : [], tied),
+        partView(
+          part,
+          tied ? chunks.flatMap((chunk) => inChunk(part, chunk)) : [],
+          tied,
+          place.chunksCut,
+        ),
       ),
       chunks: chunks.map((chunk) => chunkView(document, chunk)),
     },

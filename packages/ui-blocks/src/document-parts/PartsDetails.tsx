@@ -9,6 +9,7 @@ import {
   fileOf,
   isFurniture,
   nameOf,
+  placesOf,
   rawText,
   type Frame,
 } from './parts.js';
@@ -73,17 +74,18 @@ const useRange = () => {
 const Piece = ({
   chunk,
   data,
-  part,
+  parts = [],
 }: {
   chunk: DocumentPartsChunkItem;
   data: DocumentPartsData;
-  part?: DocumentPartItem | undefined;
+  parts?: DocumentPartItem[];
 }) => {
   const t = useT();
   const f = useFormat();
   const range = useRange();
   const n = chunk.position + 1;
-  const held = part?.chunks.find((link) => link.id === chunk.id);
+  const held = parts.flatMap((part) => part.chunks.filter((link) => link.id === chunk.id));
+  const [from, to] = [held[0]?.start, held[held.length - 1]?.end];
   const fields = Object.keys(chunk.metadata).length > 0;
   return (
     <div className="uib-document-parts-chunk">
@@ -92,11 +94,11 @@ const Piece = ({
           [t('documentParts.piece'), t('documentParts.pieceValue', { n, total: chunkTotal(data) })],
           [
             t('documentParts.takes'),
-            held?.start === undefined || held.end === undefined
+            from === undefined || to === undefined
               ? undefined
               : t('documentParts.takesSpan', {
-                  from: f.number(held.start),
-                  to: f.number(held.end),
+                  from: f.number(from),
+                  to: f.number(to),
                 }),
           ],
           [t('documentParts.id'), chunk.id],
@@ -151,15 +153,18 @@ export const PartDetails = ({ data, selected, onGoTo }: PartDetailsProps) => {
   const tied = file?.source === 'index' || file?.source === 'chunks';
   const ids = chunkIds(parts);
   const chunks = tied ? selected.chunks.filter((chunk) => ids.has(chunk.id)) : [];
-  const places = first.regions.map((region) =>
+  const places = placesOf(parts).map((region) =>
     region.box
       ? t('documentParts.placeBox', {
           page: region.unit,
           box: region.box.map((side) => f.decimal(side, 2)).join(' '),
         })
-      : region.locator?.value,
+      : 'locator' in region
+        ? region.locator?.value
+        : undefined,
   );
-  const searched = parts.some(isFurniture) ? false : first.searched;
+  const { searched } = first;
+  const top = file?.source === 'chunks' ? undefined : t('documentParts.top');
   const heading =
     chunks.length < 2
       ? t('documentParts.pieceOfPart')
@@ -187,9 +192,7 @@ export const PartDetails = ({ data, selected, onGoTo }: PartDetailsProps) => {
           [t('documentParts.order'), range(first.seq, last.seq)],
           [
             t('documentParts.under'),
-            isFurniture(first)
-              ? undefined
-              : first.headingPath.join(' › ') || t('documentParts.top'),
+            isFurniture(first) ? undefined : first.headingPath.join(' › ') || top,
           ],
           [
             t('documentParts.inSearch'),
@@ -213,9 +216,11 @@ export const PartDetails = ({ data, selected, onGoTo }: PartDetailsProps) => {
             {chunks.length > 0 ? heading : t('documentParts.pieceHeading')}
           </Heading>
           {chunks.length > 0 ? (
-            chunks.map((chunk) => <Piece key={chunk.id} chunk={chunk} data={data} part={first} />)
+            chunks.map((chunk) => <Piece key={chunk.id} chunk={chunk} data={data} parts={parts} />)
           ) : (
-            <Paragraph data-size="sm">{t('documentParts.notInSearch')}</Paragraph>
+            <Paragraph data-size="sm">
+              {t(searched === false ? 'documentParts.notInSearch' : 'documentParts.pieceNotShown')}
+            </Paragraph>
           )}
         </>
       ) : (
@@ -431,7 +436,9 @@ export const WholeDocument = ({ title, data, facts, fields, read }: WholeDocumen
               file.source === 'chunks' ? undefined : counted(file.units),
             ],
             [
-              t('documentParts.readWith'),
+              t(
+                file.source === 'newest' ? 'documentParts.partsReadWith' : 'documentParts.readWith',
+              ),
               file.source === 'chunks'
                 ? t('documentParts.readNow', { converter: 'markdown-parts 1' })
                 : file.conversion && t('documentParts.readerVersion', { ...file.conversion }),

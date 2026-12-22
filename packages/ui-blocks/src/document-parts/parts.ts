@@ -67,7 +67,12 @@ export const nameOf = (
   if (source === 'pages') return 'wholePage';
   if ((part.kind === 'page_header' || part.kind === 'page_footer') && pageNumber.test(part.text))
     return 'pageNumber';
-  if (part.layer === 'body' && part.regions.length > 0 && part.regions.every((r) => isWhole(r.box)))
+  if (
+    part.layer === 'body' &&
+    part.kind === 'text' &&
+    part.regions.length > 0 &&
+    part.regions.every((r) => isWhole(r.box))
+  )
     return 'wholePage';
   const place = part.regions[0]?.locator?.value ?? '';
   if (part.layer !== 'body' && place) {
@@ -83,9 +88,26 @@ export interface Frame {
   id: string;
   name: PartName;
   parts: DocumentPartItem[];
+  /** What stands in the frame: of a part in several places, only the text of this one. */
+  text: string;
   /** Absent in a section, which has no page to be placed on. */
   box?: Box;
 }
+
+/** The part's text in one of its places, when the stored spans say which. */
+const textIn = (
+  part: DocumentPartItem,
+  region: DocumentPartItem['regions'][number] | undefined,
+) => {
+  const letters = [...part.text];
+  const [from, to] = [region?.start, region?.end];
+  if (part.start === null || part.end === null || typeof from !== 'number') return part.text;
+  if (typeof to !== 'number' || letters.length !== part.end - part.start) return part.text;
+  return letters
+    .slice(from - part.start, to - part.start)
+    .join('')
+    .trim();
+};
 
 const chunkKey = (part: DocumentPartItem) => part.chunks.map((c) => c.id).join('\n');
 const union = (a: Box, b: Box): Box => [
@@ -108,20 +130,23 @@ export const framesOf = (
   for (const part of unit.parts) {
     const name = nameOf(part, source);
     if (isFurniture(part) && !furniture && name !== 'pageNumber') continue;
-    const here = part.regions.flatMap((r) => (r.unit === unit.unit && r.box ? [r.box] : []));
+    const here = part.regions.filter((r) => r.unit === unit.unit && r.box);
     const unplaced: Box | undefined = name === 'wholePage' ? [0, 0, 1, 1] : undefined;
-    const boxes = here.length > 0 ? here : [unplaced];
-    boxes.forEach((box, i) => {
+    const places = here.length > 0 ? here : [undefined];
+    places.forEach((region, i) => {
+      const box = region?.box ?? unplaced;
+      const text = textIn(part, region);
       const last = frames[frames.length - 1];
       const same = last !== undefined && last.name === name && last.parts[0]?.layer === part.layer;
       const list =
         name === 'list_item' && last && chunkKey(last.parts[0] ?? part) === chunkKey(part);
       if (last && same && (name === 'wholePage' || (list && goesOn(last.box, box)))) {
         if (!last.parts.includes(part)) last.parts.push(part);
+        last.text += `\n${text}`;
         if (last.box && box) last.box = union(last.box, box);
         return;
       }
-      frames.push({ id: `${part.key}/${i}`, name, parts: [part], ...(box ? { box } : {}) });
+      frames.push({ id: `${part.key}/${i}`, name, parts: [part], text, ...(box ? { box } : {}) });
     });
   }
   return frames;
@@ -172,6 +197,18 @@ export const fileOf = (data: DocumentPartsData): DocumentPartsFileItem | undefin
 export const chunkTotal = (data: DocumentPartsData) =>
   Math.max(0, ...data.files.map((file) => file.positions[1] + 1));
 
+/** Where a frame's parts stand: each place of one part, or per page what a list's items cover. */
+export const placesOf = (parts: DocumentPartItem[]) => {
+  const regions = parts.flatMap((part) => part.regions);
+  if (parts.length < 2) return regions;
+  const pages = new Map<number, Box>();
+  for (const { unit, box } of regions) {
+    const before = pages.get(unit);
+    if (box) pages.set(unit, before ? union(before, box) : box);
+  }
+  return pages.size > 0 ? [...pages].map(([unit, box]) => ({ unit, box })) : regions.slice(0, 1);
+};
+
 /** The next read of a page, added to what was read of it before. */
 export const joined = (
   before: DocumentPartsUnitItem,
@@ -186,6 +223,7 @@ export const joined = (
       (a, b) => a.position - b.position,
     ),
   };
+  if (more.chunksCut) after.chunksCut = true;
   delete after.next;
   return more.next === undefined ? after : { ...after, next: more.next };
 };

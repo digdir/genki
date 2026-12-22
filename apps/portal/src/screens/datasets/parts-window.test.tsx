@@ -11,7 +11,11 @@ import { DocumentPanel } from './DocumentPanel';
 import { PartsWindow } from './PartsWindow';
 
 const { openPdf } = vi.hoisted(() => ({
-  openPdf: vi.fn(async (_bytes: Uint8Array) => ({ draw: async () => {}, close: () => {} })),
+  openPdf: vi.fn(async (_bytes: Uint8Array) => ({
+    draw: async () => {},
+    stop: () => {},
+    close: () => {},
+  })),
 }));
 vi.mock('../../../../../packages/ui-blocks/src/document-view/pdfjs', () => ({ openPdf }));
 
@@ -144,6 +148,56 @@ describe('«Vis deler» in the portal', () => {
     expect(new Uint8Array(openPdf.mock.lastCall?.[0] ?? [])).toEqual(new Uint8Array(pdf));
     expect(sent.map((headers) => headers.get('authorization'))).toEqual(['Bearer the-login']);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('closing the window stops the PDF’s download', async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const api = createApiClient({
+      baseUrl: '/api',
+      token: () => 'test',
+      fetch: async (_input, init) => {
+        signals.push(init?.signal);
+        return new Response('%PDF-1.7');
+      },
+    }).datasets;
+    const closing = new AbortController();
+    await api.documentPdf('t', 'd', 'x', 1, closing.signal);
+    expect(signals).toEqual([closing.signal]);
+
+    const loadPdf = vi.fn(async (..._asked: unknown[]) => new Uint8Array());
+    const window1 = render(
+      <PartsWindow
+        api={
+          {
+            datasets: {
+              documentPdf: loadPdf,
+              documentParts: async () => ({
+                files: [
+                  {
+                    number: 1,
+                    sha256: 'a',
+                    source: 'index',
+                    unitKind: 'page',
+                    chunks: 0,
+                    positions: [0, 0],
+                  },
+                ],
+                file: 1,
+              }),
+            },
+          } as unknown as Parameters<typeof PartsWindow>[0]['api']
+        }
+        tenant="t"
+        dataset="d"
+        doc={document1()}
+        onClose={() => {}}
+      />,
+    );
+    await waitFor(() => expect(loadPdf).toHaveBeenCalled());
+    const signal = loadPdf.mock.lastCall?.at(-1) as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    window1.unmount();
+    expect(signal.aborted).toBe(true);
   });
 
   it('says why a file or its parts are refused, in the API’s own reason', async () => {

@@ -109,6 +109,27 @@ describe('drawing a page with pdf.js', () => {
     expect(state).toBe('failed');
   });
 
+  it('a page that stands still after the reader has left it fails no later page', async () => {
+    const { pdf } = await drawing();
+    await vi.advanceTimersByTimeAsync(2000);
+    render.mockReturnValue(Promise.resolve());
+    await pdf.draw(2, document.createElement('canvas'), 300);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(pdf.draw(3, document.createElement('canvas'), 300)).resolves.toBeUndefined();
+  });
+
+  it('stops a page that is read or drawn when it is left', async () => {
+    const { canvas, pdf } = await drawing();
+    cancel.mockClear();
+    pdf.stop(canvas);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    render.mockClear();
+    const early = pdf.draw(2, canvas, 300).catch(() => 'given up');
+    pdf.stop(canvas);
+    expect(await early).toBe('given up');
+    expect(render).not.toHaveBeenCalled();
+  });
+
   it('opens a PDF from its address, or from the bytes a host fetched with its login', async () => {
     await openPdf('/file.pdf');
     expect(asked).toHaveBeenLastCalledWith(expect.objectContaining({ url: '/file.pdf' }));

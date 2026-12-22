@@ -77,6 +77,8 @@ export const DocumentParts = ({
   const [follow, setFollow] = useState(false);
   const [pieces, setPieces] = useState(false);
   const [furniture, setFurniture] = useState(false);
+  /** The pages pdf.js could not draw: the others are drawn all the same. */
+  const [undrawn, setUndrawn] = useState<ReadonlySet<string>>(new Set());
   const [tab, setTab] = useState<'part' | 'document'>('part');
   const [typed, setTyped] = useState<string>();
   const loads = useRef(load);
@@ -126,6 +128,12 @@ export const DocumentParts = ({
   const source = file?.source;
   const pdf = usePdf(file, loadPdf);
   const frames = unit ? framesOf(unit, furniture, source) : [];
+  const why = pdf.state.status === 'blank' ? pdf.state.why : undefined;
+  const blank = why ?? (undrawn.has(placeKey) ? 'undrawable' : undefined);
+  const drawAgain = () => {
+    if (why) return pdf.retry();
+    setUndrawn((before) => new Set([...before].filter((key) => key !== placeKey)));
+  };
   const units = file?.units ?? 1;
   const paged = file?.unitKind === 'page';
   const untied = source === 'newest' || source === 'pages';
@@ -163,9 +171,13 @@ export const DocumentParts = ({
     }
     const kept = chosen?.parts ?? [];
     const keys = new Set(kept.map((part) => part.key));
-    const stays = frames.some(
-      ({ parts }) => parts.some((part) => keys.has(part.key)) || shareChunk(kept, parts),
-    );
+    // The text of an unsplit page has the same key on every page.
+    const left = source === 'pages' && chosen?.unit !== unit.unit;
+    const stays =
+      !left &&
+      frames.some(
+        ({ parts }) => parts.some((part) => keys.has(part.key)) || shareChunk(kept, parts),
+      );
     const body = frames.filter(({ parts }) => parts[0]?.layer === 'body');
     const first = body.find(({ name }) => name === 'table') ?? body[0];
     if (stays) return;
@@ -175,6 +187,7 @@ export const DocumentParts = ({
   const goTo = (next: number) => {
     setTyped(undefined);
     setFollow(false);
+    setWanted(undefined);
     if (next >= 1 && next <= units) setPlace({ file: place.file, unit: next });
   };
   const goToTyped = () => {
@@ -196,15 +209,24 @@ export const DocumentParts = ({
         : ''
       : t('documentParts.section', { n: place.unit, total: units });
 
+  const cut = known?.chunking?.strategy as { kind?: unknown } | undefined;
   const whole = frames.length > 0 && frames.every(({ name }) => name === 'wholePage');
   const notes = [
     ...(whole ? [t('documentParts.noteWhole')] : []),
     ...(source === 'chunks'
       ? [t('documentParts.noteChunks')]
       : file?.unitKind === 'section'
-        ? [t('documentParts.noteSection')]
+        ? [
+            t(
+              file.conversion?.derivation === 'markdown-parts'
+                ? 'documentParts.noteText'
+                : 'documentParts.noteSection',
+            ),
+          ]
         : []),
-    ...(untied ? [t('documentParts.noteUntied')] : []),
+    ...(untied
+      ? [t(cut?.kind === 'page' ? 'documentParts.noteUntied' : 'documentParts.noteUntiedOther')]
+      : []),
   ];
 
   const page = () => {
@@ -236,11 +258,11 @@ export const DocumentParts = ({
     if (!unit) return <Paragraph>{t('documentParts.noPartsInFile')}</Paragraph>;
     return (
       <>
-        {pdf.state.status === 'blank' ? (
+        {blank ? (
           <Alert data-color="warning" data-size="sm">
-            {t(blankTexts[pdf.state.why])} {t('documentParts.blank')}
-            {pdf.state.why === 'failed' ? (
-              <Button variant="tertiary" data-size="sm" onClick={pdf.retry}>
+            {t(blankTexts[blank])} {t('documentParts.blank')}
+            {blank === 'failed' || blank === 'undrawable' ? (
+              <Button variant="tertiary" data-size="sm" onClick={drawAgain}>
                 {t('documentParts.retry')}
               </Button>
             ) : null}
@@ -265,8 +287,8 @@ export const DocumentParts = ({
           }}
           follow={follow}
           pieces={pieces && !untied}
-          pdf={pdf.state.status === 'ready' ? pdf.state.pdf : undefined}
-          onUndrawable={pdf.cannotDraw}
+          pdf={pdf.state.status === 'ready' && !blank ? pdf.state.pdf : undefined}
+          onUndrawable={() => setUndrawn((before) => new Set([...before, placeKey]))}
         />
         {adding === 'failed' ? (
           <Alert data-color="danger" data-size="sm" role="alert">
@@ -312,6 +334,7 @@ export const DocumentParts = ({
                 onChange={(event) => {
                   setTyped(undefined);
                   setChosen(undefined);
+                  setWanted(undefined);
                   setPlace({ file: Number(event.currentTarget.value), unit: 1 });
                 }}
               >

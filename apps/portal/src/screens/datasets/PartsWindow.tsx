@@ -50,7 +50,7 @@ export const PartsWindow = ({
       ]}
       fields={doc.fields}
       load={(place, signal) => api.datasets.documentParts(tenant, dataset, doc.id, place, signal)}
-      loadPdf={(file) => api.datasets.documentPdf(tenant, dataset, doc.id, file)}
+      loadPdf={(file, signal) => api.datasets.documentPdf(tenant, dataset, doc.id, file, signal)}
       explain={(error) => {
         const key = error instanceof ApiError ? problems[error.problem?.type ?? ''] : undefined;
         return key && t(key);

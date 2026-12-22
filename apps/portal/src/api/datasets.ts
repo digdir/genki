@@ -628,12 +628,20 @@ export const datasetsApi = (ctx: ApiContext) => {
         `${dataset(tenant, id)}/documents/${enc(doc)}/parts?file=${file}&unit=${unit}&from=${from}`,
         signal,
       ),
-    documentPdf: async (tenant: string, id: string, doc: string, file: number) => {
+    documentPdf: async (
+      tenant: string,
+      id: string,
+      doc: string,
+      file: number,
+      signal?: AbortSignal,
+    ) => {
       if (!ctx.send) throw new Error('downloads need a raw sender');
       const response = await ctx.send(
         'GET',
         `${dataset(tenant, id)}/documents/${enc(doc)}/file?file=${file}`,
         undefined,
+        undefined,
+        signal,
       );
       if (response.ok) return new Uint8Array(await response.arrayBuffer());
       const error = await failed(response);

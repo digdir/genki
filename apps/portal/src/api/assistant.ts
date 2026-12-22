@@ -175,6 +175,7 @@ export type RawSend = (
   path: string,
   body: unknown,
   headers?: Record<string, string>,
+  signal?: AbortSignal,
 ) => Promise<Response>;
 
 export class AssistantRequestError extends Error {

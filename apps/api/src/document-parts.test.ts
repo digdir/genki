@@ -459,12 +459,25 @@ describe("reading a document's parts", () => {
       ['Les planen.', 'text'],
       ['Veiledning', 'text'],
     ]);
+    expect(unit?.parts.map((p) => p.headingPath)).toEqual([
+      [],
+      ['Veiledning'],
+      ['Veiledning', 'Før du starter'],
+      ['Veiledning', 'Før du starter'],
+    ]);
     expect(unit?.chunks[0]?.parts.map((p) => p.kind)).toEqual([
       'section_header',
       'section_header',
       'text',
       'text',
     ]);
+  });
+
+  it('knows no part as outside search when some of the page’s chunks were left out', async () => {
+    const cut = { ...stored, unit: { ...stored.unit, chunksCut: true } } as DocumentPartsRead;
+    const { parts } = await boot({ parts: () => cut });
+    const { unit } = await parts(tenantDoc(datasets.filer.id, 'rapport', '/parts'));
+    expect(unit?.parts.map((p) => p.searched)).toEqual([undefined, true, undefined]);
   });
 
   it('makes parts from each chunk when a document has no stored parts, and ties each part to its chunk', async () => {
