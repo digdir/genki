@@ -227,4 +227,48 @@ describe('«Spør» on a setup section', () => {
     await within(await rail()).findByRole('textbox', { name: 'Spørsmål om tjenesten' });
     expect(within(await rail()).queryByText('Om: Verktøy')).toBeNull();
   });
+
+  const openWithKeyboard = async (name: string) => {
+    const button = await screen.findByRole('button', { name }, { timeout: 15000 });
+    button.focus();
+    fireEvent.click(button);
+    return button;
+  };
+  const closePanel = async () => {
+    const close = within(await rail()).getByRole('button', { name: 'Lukk' });
+    close.focus();
+    fireEvent.click(close);
+  };
+
+  it(
+    'closing the panel puts focus back on the «Spør» button that opened it',
+    { timeout: 40000 },
+    async () => {
+      await renderLive('#/services/rapportassistenten/setup', setup([], replyWith()));
+      const button = await openWithKeyboard('Spør om Instruksjoner');
+      await closePanel();
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    },
+  );
+
+  it(
+    'focus goes back to the «Spør» button also after asking about another section inside the panel',
+    { timeout: 40000 },
+    async () => {
+      const turns: AssistantTurnRequest[] = [];
+      await renderLive(
+        '#/services/rapportassistenten/setup',
+        setup(turns, replyWith(['modell', toModel])),
+      );
+      const button = await openWithKeyboard('Spør om Instruksjoner');
+      await send(turns);
+      const [shown] = await cards();
+      const other = within(shown as HTMLElement).getByRole('button', { name: 'Spør om Modell' });
+      other.focus();
+      fireEvent.click(other);
+      await within(await rail()).findByText('Om: Modell');
+      await closePanel();
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    },
+  );
 });

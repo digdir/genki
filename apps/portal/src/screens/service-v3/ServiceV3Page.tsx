@@ -173,19 +173,25 @@ export const ServiceV3Page = ({
   const focusPane = useRef(false);
   // Runs the focus effect also when the pane is already open on the same tab.
   const [focusAsked, setFocusAsked] = useState(0);
-  const opener = useRef<Element | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const rememberOpener = useCallback(() => {
+    const from = document.activeElement;
+    if (!(from instanceof HTMLElement) || from === document.body) return;
+    // A control inside the panel is gone once it closes, so the one that opened it stays.
+    if (!document.getElementById(`v3-rail-${routeId}`)?.contains(from)) opener.current = from;
+  }, [routeId]);
   const show = useCallback(
     (next: RailPane, { focus = false }: { focus?: boolean } = {}) => {
+      rememberOpener();
       if (focus) {
         focusPane.current = true;
-        opener.current = document.activeElement;
         setFocusAsked((count) => count + 1);
       }
       setRun(undefined);
       setPane(next);
       setOpen(true);
     },
-    [setOpen],
+    [setOpen, rememberOpener],
   );
   const launcher = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(open);
@@ -194,7 +200,7 @@ export const ServiceV3Page = ({
     if (wasOpen.current && !open) {
       const back = opener.current;
       opener.current = null;
-      if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus();
+      if (back?.isConnected) back.focus();
       else launcher.current?.focus();
     }
     if (open && focusPane.current)
@@ -230,6 +236,7 @@ export const ServiceV3Page = ({
         if (improve) void startImprove(ownInstructionsOf(definitionRef.current.spec));
       },
       showRun: (taskId) => {
+        rememberOpener();
         setRun(taskId);
         setOpen(true);
       },
@@ -249,6 +256,7 @@ export const ServiceV3Page = ({
       setOpen,
       pane,
       show,
+      rememberOpener,
       close,
       startImprove,
       readOnly,
