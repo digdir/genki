@@ -111,8 +111,9 @@ export const contentRoutes: ReadonlySet<string> = new Set([
   'GET /tenants/:tenant/triggers/:id/runs',
 ]);
 
-/** Page by page reads the route logs itself, once a day per document (issue 1777). */
+/** Reads of one document the route logs itself, once a day per document (issue 1777). */
 export const documentReadRoutes: ReadonlySet<string> = new Set([
+  'GET /tenants/:tenant/datasets/:id/documents/:doc',
   'GET /tenants/:tenant/datasets/:id/documents/:doc/file',
   'GET /tenants/:tenant/datasets/:id/documents/:doc/parts',
 ]);

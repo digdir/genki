@@ -9,19 +9,16 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { mockEntra, operatorRole } from './auth';
 import { bffLogin } from './bff-login';
+import { reloadOnce } from './reload-once';
 import { setting } from './runtime-config';
 
-const reloadedFor = 'genki:reloaded-for';
-// After a deploy an open page may ask for a file that is gone; it reloads once.
 window.addEventListener('vite:preloadError', (event) => {
-  try {
-    if (window.sessionStorage.getItem(reloadedFor) === import.meta.url) return;
-    window.sessionStorage.setItem(reloadedFor, import.meta.url);
-  } catch {
-    return;
-  }
-  event.preventDefault();
-  window.location.reload();
+  // Reading the storage throws where the browser blocks it.
+  const storage = {
+    getItem: (key: string) => window.sessionStorage.getItem(key),
+    setItem: (key: string, value: string) => window.sessionStorage.setItem(key, value),
+  };
+  reloadOnce(import.meta.url, storage, () => window.location.reload())(event);
 });
 
 const useMock = setting('API') === 'mock';

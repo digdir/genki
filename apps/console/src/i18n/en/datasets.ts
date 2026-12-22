@@ -36,8 +36,8 @@ export const datasets = {
   searchTitlesHint: 'Also finds words in the fields the collection can be filtered on.',
   documentCountAbout: { one: 'About {count} document', other: 'About {count} documents' },
   documentsUnlisted: {
-    one: '{count} document is pending or failed, and is not shown here.',
-    other: '{count} documents are pending or failed, and are not shown here.',
+    one: 'The list shows only what has been indexed. {count} document is pending or failed.',
+    other: 'The list shows only what has been indexed. {count} documents are pending or failed.',
   },
   documentStatus: 'Status',
   documentOriginal: 'Original file',

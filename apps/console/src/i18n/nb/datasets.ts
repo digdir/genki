@@ -34,8 +34,8 @@ export const datasets = defineNamespace({
   searchTitlesHint: 'Finner også ord i feltene samlingen kan filtreres på.',
   documentCountAbout: { one: 'Omtrent {count} dokument', other: 'Omtrent {count} dokumenter' },
   documentsUnlisted: {
-    one: '{count} dokument venter eller feilet, og vises ikke her.',
-    other: '{count} dokumenter venter eller feilet, og vises ikke her.',
+    one: 'Listen viser bare det som er lest inn. {count} dokument venter eller feilet.',
+    other: 'Listen viser bare det som er lest inn. {count} dokumenter venter eller feilet.',
   },
   documentStatus: 'Status',
   documentOriginal: 'Originalfil',

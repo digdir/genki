@@ -959,7 +959,7 @@ export interface DatasetDocumentsPage {
   /** How many the search found, when one was asked for. */
   found?: number;
   /** How many the whole dataset has of each; only the indexed are listed. */
-  statusCounts?: { indexed: number; failed: number; pending: number };
+  statusCounts?: { indexed: number | null; failed: number; pending: number };
   listing: { query: boolean };
   documents: DatasetDocument[];
 }

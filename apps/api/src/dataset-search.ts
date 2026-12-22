@@ -882,13 +882,10 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
           422,
           t('problems.datasetDocumentsUnsupported'),
         );
-      const [page, kept] = await Promise.all([
-        port.documents({ ids: [doc], limit: 1 }),
-        originals(tenant, item),
-      ]);
-      const found = page.documents.find((d) => d.id === doc);
-      if (!found)
-        return typed(c, datasetDocumentNotFoundType, 404, t('problems.datasetDocumentNotFound'));
+      const asked = await documentOf(c, opened);
+      if ('response' in asked) return asked.response;
+      const { found } = asked;
+      const kept = await originals(tenant, item);
       const readsPassages = capabilitiesOf(port.info()).includes('range');
       if (range && !readsPassages)
         return typed(

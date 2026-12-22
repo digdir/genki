@@ -245,7 +245,11 @@ describe('a dataset’s documents in the console', () => {
     );
     render(<Datasets api={api} />);
     expect(await screen.findByText('Omtrent 40 dokumenter')).toBeTruthy();
-    expect(screen.getByText('3 dokumenter venter eller feilet, og vises ikke her.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        /^Listen viser bare det som er lest inn. 3 dokumenter venter eller feilet.$/,
+      ),
+    ).toBeTruthy();
   });
 
   it('a dataset another organisation opened to all has no document list, and its hits open nothing', async () => {
