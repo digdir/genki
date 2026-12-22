@@ -1,4 +1,4 @@
-import { listingFailedMessage, SourceRefused } from '@genai/ingest';
+import { FailureBudgetExceeded, listingFailedMessage, SourceRefused } from '@genai/ingest';
 import { describe, expect, it } from 'vitest';
 import { InMemoryConfigEntryStore } from './config-store.js';
 import { InMemoryExecutionStore, IngestionService } from './ingestion.js';
@@ -53,6 +53,14 @@ describe('the error of a run inside the API (issue 1435)', () => {
     expect(await runFailingWith(new SourceRefused(quoted))).toMatchObject({
       status: 'failed',
       error: `the source refused the listing, and sending the run back gets the same answer: ${quoted.slice(0, 500)}`,
+    });
+  });
+
+  it('says an in-API run spent its failure budget with the count alone, never the last cause', async () => {
+    const cause = new Error('no route to db.kunde.no');
+    expect(await runFailingWith(new FailureBudgetExceeded(['a', 'b'], cause))).toMatchObject({
+      status: 'failed',
+      error: '2 documents failed to import; stopping the run',
     });
   });
 });
