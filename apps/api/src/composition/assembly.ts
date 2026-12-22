@@ -221,6 +221,7 @@ export const setupModuleDeps = (
     ...(input.tracing ? { tracing: input.tracing } : {}),
     connections,
     blobs: blobStore,
+    ...(input.documentFileOrigins ? { documentFileOrigins: input.documentFileOrigins } : {}),
     uploads,
     ...(input.kept ? { kept: input.kept } : {}),
     ownProject,

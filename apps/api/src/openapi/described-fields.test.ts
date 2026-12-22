@@ -97,6 +97,12 @@ const uncallable: string[] = [
   'GET /tenants/{tenant}/connectors/{id}', // 404 Not found
   'GET /tenants/{tenant}/datasets/{dataset}/conversions', // 404 Not found
   'GET /tenants/{tenant}/datasets/{dataset}/pipelines/{id}/estimate', // 409 no estimate for this source
+  'GET /operator/datasets/{id}/documents', // 422 the engine cannot list documents
+  'GET /operator/datasets/{id}/documents/{doc}', // 422 the engine cannot list documents
+  'GET /operator/datasets/{id}/documents/{doc}/file', // 422 the engine cannot list documents
+  'GET /operator/datasets/{id}/documents/{doc}/parts', // 422 the engine cannot list documents
+  'GET /tenants/{tenant}/datasets/{id}/documents/{doc}/file', // 422 the engine cannot list documents
+  'GET /tenants/{tenant}/datasets/{id}/documents/{doc}/parts', // 422 the engine cannot list documents
   'GET /tenants/{tenant}/datasets/{id}/documents/{doc}', // 422 the engine cannot list documents
   'GET /tenants/{tenant}/datasets/{id}/documents', // 422 the engine cannot list documents
   'GET /tenants/{tenant}/datasets/{id}/engine-switches/estimate', // 400 velg en søkemotor

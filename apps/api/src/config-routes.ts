@@ -62,6 +62,7 @@ import type { DatasetReader } from './dataset-readers.js';
 import { sendDatasetDrop } from './dataset-delete.js';
 import { licenceLabel } from './dataset-licences.js';
 import { datasetStatus } from './dataset-status.js';
+import { reportWithoutFolders, sourceOfRun } from './document-parts.js';
 import {
   endpointNotAllowedType,
   endpointRefusal,
@@ -1620,10 +1621,16 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       const names = await namesOf(runs.map((run) => run.startedBy));
       // A run's error in the language the request names, as the pipelines list's reasons are.
       const locale = negotiate(c.req.header('accept-language'));
-      const executions = runs.map((run) => ({
+      const sources = await Promise.all(
+        runs.map((run) =>
+          run.report ? sourceOfRun(deps.ingestion, item.scope, pipeline, run) : undefined,
+        ),
+      );
+      const executions = runs.map((run, i) => ({
         ...run,
         ...(run.error && locale ? { error: translateRunError(run.error, locale) } : {}),
         ...(names.has(run.startedBy) ? { startedByName: names.get(run.startedBy) } : {}),
+        ...(run.report ? { report: reportWithoutFolders(run.report, sources[i]) } : {}),
       }));
       return c.json({
         data: seesUsage(guard.principal, guard.scope)

@@ -217,6 +217,7 @@ const boot = async (
       people[request.headers.get('authorization')?.replace(/^Bearer /, '') ?? ''],
     access,
     searchTask,
+    reads: { contentReason: () => undefined, recordDocumentRead: async () => undefined },
     logger: (message, fields) => logged.push({ message, fields }),
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.blobs ? { blobs: options.blobs } : {}),
@@ -857,7 +858,8 @@ describe("listing a dataset's documents", () => {
   });
 
   const lastRun = (report: Record<string, unknown>): DatasetSearchDeps['ingestion'] => ({
-    list: async () => [{ id: 'filer-pipeline' }] as never,
+    versions: async () => [],
+    list: async () => [{ id: 'filer-pipeline', spec: { source: { kind: 'upload' } } }] as never,
     executions: async () =>
       [
         {
@@ -971,11 +973,16 @@ describe("listing a dataset's documents", () => {
     });
     const { app } = await boot({
       ingestion: {
-        list: async () => [{ id: 'opplasting' }, { id: 'nettsted' }] as never,
+        list: async () =>
+          ['opplasting', 'nettsted'].map((id) => ({
+            id,
+            spec: { source: { kind: 'web' } },
+          })) as never,
         executions: async (_dataset: string, pipeline: string) =>
           (pipeline === 'opplasting'
             ? [run('run-1', '2026-11-18T08:00:00Z', ['brev-7'])]
             : [run('run-2', '2026-11-18T09:00:00Z', [])]) as never,
+        versions: async () => [],
       },
     });
 

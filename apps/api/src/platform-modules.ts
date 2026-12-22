@@ -91,6 +91,8 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   };
   connections: ConnectionRegistry;
   blobs: BlobStore;
+  /** The origins a listed PDF may be fetched from (ADR 0066). */
+  documentFileOrigins?: readonly string[];
   /** The one intake for files a person sends: checks, and PDF and Word read by the worker (ADR 0077). */
   uploads: RuntimeDocumentStore;
   /** A person's kept documents («Dine dokumenter», ADR 0077); absent without a database and a worker. */
