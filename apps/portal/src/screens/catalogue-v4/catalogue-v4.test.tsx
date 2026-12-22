@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
 import { mockFetch, type FeatureMockOptions } from '../../mock';
+import { exampleDocuments } from '../../mock/datasets';
 import { renderAt } from '../../test-utils';
 import type { Organisation } from '../../types';
 import type { ExecutionView } from '../../api/datasets';
@@ -298,6 +299,23 @@ describe('changing collections and blocks in Katalog', () => {
       target: { files: [new File(['<html>'], 'notat.html', { type: 'text/html' })] },
     });
     expect(await fields.findByRole('option', { name: 'notat.html' })).toBeTruthy();
+  });
+
+  it('a file removed from Katalog while the settings are open is no longer offered there', async () => {
+    const id = '999888777/veiledere';
+    const file = { name: 'notat.html', size: 10, type: 'html' };
+    const [first] = exampleDocuments[id] ?? [];
+    if (!first) throw new Error('the example documents changed');
+    await openAs(veiledere, editor, {
+      uploads: { [id]: [file] },
+      documents: { [id]: [{ ...first, title: 'Notatet', original: file }] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre Innstillinger' }));
+    const fields = within(await screen.findByRole('region', { name: 'Felt fra sidene' }));
+    await fields.findByRole('option', { name: 'notat.html' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Flere valg for Notatet' }));
+    fireEvent.click(await screen.findByText('Fjern'));
+    await waitFor(() => expect(fields.queryByRole('option', { name: 'notat.html' })).toBeNull());
   });
 
   it("an editor can rename and describe the organisation's own collection from Katalog", async () => {

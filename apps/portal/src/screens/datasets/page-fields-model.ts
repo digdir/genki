@@ -111,7 +111,8 @@ export const pageFieldRefusal = (
     const kind = list as PageFieldKind;
     const rows = sentRows(form, kind);
     const named = kind === 'meta' ? sentMeta[Number(place)]?.name : place;
-    const hit = place === undefined ? undefined : rows.findLast(({ name }) => name === named);
+    const at = kind === 'meta' ? rows[Number(place)] : undefined;
+    const hit = at && at.name === named ? at : rows.find(({ name }) => name === named);
     // The API starts a refusal of the name itself with the name; any other is about the value.
     const part = kind === 'meta' || message.startsWith(`${place}: `) ? 'name' : 'from';
     add(hit ? rowProblemKey(kind, hit.row, part) : kind, message);

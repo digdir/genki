@@ -25,7 +25,7 @@ afterEach(cleanup);
 const recorded = (
   datasets: FeatureMockOptions['datasets'] = {},
   override?: (url: string, method: string) => Response | undefined,
-  hold?: (url: string) => Promise<void> | undefined,
+  hold?: (url: string, method: string) => Promise<void> | undefined,
 ) => {
   const writes: { url: string; method: string; body: unknown; reason: string | null }[] = [];
   const base = mockFetch(undefined, undefined, undefined, undefined, { features: { datasets } });
@@ -40,7 +40,7 @@ const recorded = (
         reason: new Headers(init?.headers).get('change-reason'),
         body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
       });
-    await hold?.(url);
+    await hold?.(url, method);
     return answer ?? base(input, init);
   };
   return { writes, fetch };
@@ -63,7 +63,7 @@ const reservedName = 'url: er et felt kilden eller søket setter selv';
 const openSaved = async (
   source: PipelineSource,
   override?: (url: string, method: string) => Response | undefined,
-  hold?: (url: string) => Promise<void> | undefined,
+  hold?: (url: string, method: string) => Promise<void> | undefined,
   uploads = [{ name: 'notat.html', size: 10, type: 'html' }],
   through?: string,
 ) => {
@@ -436,6 +436,38 @@ describe('fields from the pages (issue 1438)', () => {
       expect(await screen.findByLabelText('Opplastet fil')).toBeTruthy();
     },
   );
+
+  it('a file uploaded in the settings can be tried also when the run starts before the files are listed', async () => {
+    const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    await openSaved(
+      { kind: 'upload' },
+      undefined,
+      (url, method) =>
+        url.endsWith('/uploads') && method === 'GET'
+          ? wait(150)
+          : url.endsWith('/execute')
+            ? wait(60)
+            : undefined,
+      [],
+    );
+    await screen.findByText('Last opp en HTML-fil for å prøve feltene.');
+    fireEvent.change(await screen.findByLabelText('Last opp filer', { selector: '#last-opp' }), {
+      target: { files: [new File(['<html>'], 'notat.html', { type: 'text/html' })] },
+    });
+    expect(await screen.findByLabelText('Opplastet fil')).toBeTruthy();
+  });
+
+  it('a meta tag refused twice is marked on both rows', async () => {
+    await openSaved(website(), (url) =>
+      url.endsWith('/source-preview')
+        ? refusal([0, 1].map((n) => ({ path: `source.meta.${n}`, message: 'kan ikke brukes' })))
+        : undefined,
+    );
+    add('Metatagger', 'Legg til metatagg', 'url');
+    add('Metatagger', 'Legg til metatagg', 'url');
+    tryFields();
+    await waitFor(() => expect(screen.getAllByText('kan ikke brukes')).toHaveLength(2));
+  });
 
   it('the files are said to be on their way while they are listed, not to be missing', async () => {
     let answer = () => {};

@@ -64,6 +64,8 @@ export const DocsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
       setBusy(false);
     }
   };
+  // Read again through the cache, which passes the new list to open settings.
+  const listFiles = () => void env.api.datasets.uploads(env.tenant, item.id).catch(() => undefined);
   const docs = page.status === 'ready' ? page.data.documents : [];
   const total = page.status === 'ready' ? page.data.total : (item.dataset?.documents ?? 0);
   return (
@@ -91,8 +93,7 @@ export const DocsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
                       files,
                       t('cat4.uploadReason', { count: files.length }),
                     );
-                    // Read again through the cache, which passes the new list to open settings.
-                    void env.api.datasets.uploads(env.tenant, item.id).catch(() => undefined);
+                    listFiles();
                   });
               }}
             />
@@ -159,14 +160,15 @@ export const DocsReal = ({ item, own, x }: { item: CatItem; own: boolean; x: Tx 
                               danger: true,
                               onClick: () => {
                                 const name = d.original?.name ?? '';
-                                void act(() =>
-                                  env.api.datasets.removeUpload(
+                                void act(async () => {
+                                  await env.api.datasets.removeUpload(
                                     env.tenant,
                                     item.id,
                                     name,
                                     t('cat4.docRemoved', { name }),
-                                  ),
-                                );
+                                  );
+                                  listFiles();
+                                });
                               },
                             },
                           ]}
