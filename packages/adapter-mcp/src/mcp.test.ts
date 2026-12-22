@@ -847,6 +847,22 @@ describe('tool description wording', () => {
     );
   });
 
+  it("the MCP tool's output schema describes the page fields", () => {
+    const items = (
+      defaultOutputSchema.properties as Record<
+        string,
+        { items: { properties: Record<string, { type?: string; description?: string }> } }
+      >
+    ).chunks?.items.properties;
+    expect([items?.page?.type, items?.page_end?.type, items?.page_url?.type]).toEqual([
+      'integer',
+      'integer',
+      'string',
+    ]);
+    for (const field of ['page', 'page_end', 'page_url'])
+      expect(items?.[field]?.description).toContain('PRESENT ONLY when');
+  });
+
   it('advertises a declared query with its minimum length under the public name', () => {
     const schema = advertisedInput({
       type: 'object',
@@ -1005,6 +1021,53 @@ describe('retrieval details in structuredContent', () => {
       { chunk_id: 'c1', published_at: '2025-01-15' },
       { chunk_id: 'c2' },
     ]);
+  });
+
+  const chunksOf = (sources: Record<string, unknown>[]) => {
+    const { structured } = defaultOutput([
+      { mime: SOURCES_MIME, body: { kind: 'json', json: { sources } } },
+    ]);
+    return structuredContent(structured, 'c1').chunks;
+  };
+
+  it('an MCP chunk carries the page of its source, and the page it ends on when that is later', () => {
+    expect(
+      chunksOf([
+        { chunkId: 'c1', page: 6, pageEnd: 7 },
+        { chunkId: 'c2', page: 6, pageEnd: 6 },
+        { chunkId: 'c3', page: 6 },
+      ]),
+    ).toEqual([
+      { chunk_id: 'c1', page: 6, page_end: 7 },
+      { chunk_id: 'c2', page: 6 },
+      { chunk_id: 'c3', page: 6 },
+    ]);
+  });
+
+  it('an MCP chunk links to its PDF at its page only through an http or https address', () => {
+    const url = 'https://kudos.dfo.no/dokument/42';
+    expect(
+      chunksOf([
+        { chunkId: 'c1', url, page: 6, fileUrl: 'https://files.example/42.pdf' },
+        { chunkId: 'c2', page: 6, fileUrl: 'http://files.example/42.pdf#page=1' },
+        { chunkId: 'c3', page: 6, fileUrl: 'javascript:alert(1)' },
+        { chunkId: 'c4', page: 6, fileUrl: '/files/42.pdf' },
+      ]),
+    ).toEqual([
+      { chunk_id: 'c1', url, page: 6, page_url: 'https://files.example/42.pdf#page=6' },
+      { chunk_id: 'c2', page: 6, page_url: 'http://files.example/42.pdf#page=6' },
+      { chunk_id: 'c3', page: 6 },
+      { chunk_id: 'c4', page: 6 },
+    ]);
+  });
+
+  it('an MCP chunk without a page carries no page fields', () => {
+    expect(
+      chunksOf([
+        { chunkId: 'c1', fileUrl: 'https://files.example/42.pdf' },
+        { chunkId: 'c2', page: 0, pageEnd: 3, fileUrl: 'https://files.example/42.pdf' },
+      ]),
+    ).toEqual([{ chunk_id: 'c1' }, { chunk_id: 'c2' }]);
   });
 
   it('keeps filters the strategy already reported in its sources part', () => {
