@@ -11,6 +11,7 @@ import {
   type JobQueue,
   type JobReads,
   type JobTransaction,
+  type LostAttempt,
   type QueueBacklog,
   type QueueCounts,
   type WorkOptions,
@@ -521,6 +522,13 @@ export const openJobQueue = async (
   return PgBossJobQueue.start(pools.runtime, start);
 };
 
+/** The texts pg-boss itself fails an attempt with: past its expiry, its worker gone, or stopped. */
+const ownFailure =
+  '^(handler execution exceeded [0-9.]+s|job timed out|job heartbeat timeout|pg-boss shut down while active)$';
+
+/** pg-boss stores an error's message at the top, its supervisor's under `value`, a string as it. */
+const storedMessage = `coalesce(output ->> 'message', output -> 'value' ->> 'message', output ->> 'value')`;
+
 /** A run's jobs on one server, for the worker's role. */
 export class PgBossRunJobs implements RunJobs {
   constructor(
@@ -671,5 +679,24 @@ export class PgBossRunJobs implements RunJobs {
       [this.#names()],
     );
     return rows.map((row) => row.run);
+  }
+
+  async takeLostAttempts(): Promise<LostAttempt[]> {
+    // The mark on the row gives each attempt once; a running retry still holds the last failure.
+    const { rows } = await this.pool.query<LostAttempt>(
+      `update ${this.schema}.job
+          set output = output || '{"lostAttemptTaken": true}'
+        where name = any($1) and state in ('retry', 'active', 'failed')
+          and (completed_on is null or completed_on > now() - interval '1 day')
+          and not output ? 'lostAttemptTaken'
+          and ${storedMessage} ~ $2
+        returning name as queue, id as job,
+                  case when state = 'active' then retry_count else retry_count + 1 end as attempt,
+                  case when state <> 'failed' then 'retry'
+                       when dead_letter is not null then 'dead letter' else 'none' end as next,
+                  ${storedMessage} as message`,
+      [this.#names(), ownFailure],
+    );
+    return rows;
   }
 }

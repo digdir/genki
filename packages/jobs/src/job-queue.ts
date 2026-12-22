@@ -141,6 +141,16 @@ export interface JobQueue extends JobReads {
   stop(): Promise<void>;
 }
 
+/** An attempt the queue failed itself, such as past its expiry: no handler threw its error. */
+export interface LostAttempt {
+  queue: string;
+  job: string;
+  attempt: number;
+  next: 'retry' | 'dead letter' | 'none';
+  /** The queue's own fixed text, never a handler's error. */
+  message: string;
+}
+
 /**
  * A run's jobs on one server, found by the run id in their data (ADR 0042, "Jobs"). Only the
  * worker's role can use it: it reads the job tables, which the API's roles cannot.
@@ -181,6 +191,8 @@ export interface RunJobs {
   redrive(run: string): Promise<number>;
   /** Every run with a job that is waiting, retrying or running. */
   runs(): Promise<string[]>;
+  /** The attempts the queue failed itself, each given once, whoever asks. */
+  takeLostAttempts?(): Promise<LostAttempt[]>;
 }
 
 export class JobQueueError extends Error {}

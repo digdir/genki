@@ -186,7 +186,7 @@ import {
   replacementRuns,
 } from './knowledge-handlers.js';
 import { catalogLookups } from './catalog-lookups.js';
-import { conversionRunJobs, openWorkerJobs } from './knowledge-jobs.js';
+import { conversionRunJobs, logLostAttempts, openWorkerJobs } from './knowledge-jobs.js';
 import { platformWork } from './platform-work.js';
 import { keptReadWork, unreadableKeptPage } from './kept-documents.js';
 import {
@@ -1485,6 +1485,22 @@ const knowledgeReconciler = knowledgeRunRecords
     )
   : undefined;
 
+// Its own timer: a reconciler pass can wait minutes, and a retry starts after 30 s (issue 535).
+const lostAttempts = workerJobs
+  ? setInterval(
+      () =>
+        void (async () => {
+          if (await knowledgeRunsLease?.tryAcquire())
+            await logLostAttempts(workerJobs.runJobs, log);
+        })().catch((error: unknown) =>
+          log('the lost attempts could not be read', {
+            error: error instanceof Error ? error.name : typeof error,
+          }),
+        ),
+      20_000,
+    )
+  : undefined;
+
 const stop = () => {
   shutdown.abort();
   queueStats?.stop();
@@ -1498,6 +1514,7 @@ const stop = () => {
   hostnameDns?.stop();
   if (stoppedRunSweep) clearInterval(stoppedRunSweep);
   if (knowledgeReconciler) clearInterval(knowledgeReconciler);
+  if (lostAttempts) clearInterval(lostAttempts);
   if (nightWindowTimer) clearInterval(nightWindowTimer);
   stopFollowingChanges?.();
   following.stop();

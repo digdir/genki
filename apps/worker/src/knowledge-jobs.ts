@@ -278,6 +278,8 @@ export const failureFields = (queue: string, error: unknown): Record<string, unk
     ...reasonOf(error),
   });
 
+const knowledgeJobFailed = 'a knowledge job failed';
+
 /** Logs each failed `knowledge.*` attempt and stores only `storedError`'s error (ADR 0042). */
 const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
   new Proxy(queue, {
@@ -295,13 +297,15 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
                   try {
                     await handler(job);
                   } catch (error) {
+                    const stored = storedError(definition.name, job.data, error);
+                    // pg-boss failed it before the abort; `logLostAttempts` logs what it stored.
+                    if (job.signal.aborted) throw stored;
                     // A refused listing gets the same answer again, so its retries are skipped (issue 1752).
                     const refused =
                       definition.name === knowledgeIngestQueue.name &&
                       error instanceof SourceRefused;
                     const last = refused || job.retryCount >= definition.retryLimit;
-                    const stored = storedError(definition.name, job.data, error);
-                    log('a knowledge job failed', {
+                    log(knowledgeJobFailed, {
                       ...safeFailureFields({
                         queue: definition.name,
                         job: job.id,
@@ -322,6 +326,16 @@ const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
       return typeof value === 'function' ? value.bind(target) : value;
     },
   });
+
+/** Logs each attempt pg-boss failed itself, which no handler threw (issue 535). */
+export const logLostAttempts = async (servers: RunJobs[], log: FailureLog): Promise<void> => {
+  for (const server of servers)
+    for (const { queue, job, attempt, next, message } of (await server.takeLostAttempts?.()) ?? [])
+      log(knowledgeJobFailed, {
+        ...safeFailureFields({ queue, job, attempt, next, error: 'Error' }),
+        message,
+      });
+};
 
 /**
  * Installs the job queues on both servers and works the queues that have handlers on each:
@@ -542,6 +556,7 @@ export const conversionRunJobs = (
   redrive: (run) => jobs.redrive(run),
   runs: () => jobs.runs(),
   ...(jobs.openKeys ? { openKeys: jobs.openKeys.bind(jobs) } : {}),
+  ...(jobs.takeLostAttempts ? { takeLostAttempts: jobs.takeLostAttempts.bind(jobs) } : {}),
   ...(jobs.deadLetterError ? { deadLetterError: jobs.deadLetterError.bind(jobs) } : {}),
 });
 
