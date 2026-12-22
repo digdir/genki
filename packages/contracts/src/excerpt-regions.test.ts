@@ -128,6 +128,28 @@ describe('the boxes of a cited excerpt', () => {
     expect(regions.map((r) => r.box[1])).toEqual([0.1, 0.2]);
     expect(regions[1]).toMatchObject({ start: 18, end: 31 });
   });
+
+  it('a part never takes its place from inside another part’s text', () => {
+    const long = 'Vedlegg 2 viser alle tall for året, og resten står i tabellen under.';
+    const cut = `${long.slice(0, 40)}\n[truncated]`;
+    const parts = [
+      part(long, 0, whole(5, [0.1, 0.1, 0.9, 0.2], long, 0)),
+      part('alle tall', 80, whole(5, [0.1, 0.5, 0.9, 0.6], 'alle tall', 80)),
+    ];
+    const regions = excerptRegions(cut, read(parts), { page: 5 });
+    expect(regions).toEqual([
+      { page: 5, box: [0.1, 0.1, 0.9, 0.2], start: 0, end: [...cut].length },
+    ]);
+  });
+
+  it('a table without text takes no other table’s place', () => {
+    const rows = '| År | Ansatte |\n| --- | --- |\n| 2023 | 838 |';
+    const parts = [
+      part('', 0, whole(5, [0.1, 0.1, 0.9, 0.2], '', 0), 'table'),
+      part(`${rows}\n| 2024 | 850 |`, 2, whole(5, [0.1, 0.5, 0.9, 0.6], rows, 2), 'table'),
+    ];
+    expect(excerptRegions(rows, read(parts), { page: 5 }).map((r) => r.box[1])).toEqual([0.5]);
+  });
 });
 
 describe('boxes read from the wire', () => {

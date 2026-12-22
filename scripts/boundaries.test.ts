@@ -69,6 +69,7 @@ const cases: Record<string, [file: string, code: string, broken: boolean][]> = {
     ['packages/retrieval/src/a.ts', "type Doc = typeof import('pdfjs-dist/legacy');", true],
     ['packages/ui-blocks/src/document-view/CitedPages.tsx', "import('pdfjs-dist');", true],
     ['packages/ui-assembly/src/pdfjs.ts', "import('pdfjs-dist');", true],
+    ['packages/ui-assembly/src/pdfjs.ts', 'import(`pdfjs-dist/${build}`);', true],
     ['packages/ui-blocks/src/document-view/pdfjs.ts', "import('pdfjs-dist');", false],
     ['packages/providers-documents/src/a.ts', "import('pdfjs-dist');", false],
   ],

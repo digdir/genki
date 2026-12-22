@@ -61,6 +61,6 @@ export interface SourceTarget {
   chunkId?: string | undefined;
   documentId?: string | undefined;
   index?: number | undefined;
-  /** The words the footnote rests on, marked in the excerpt it opens. */
-  quote?: TextQuote | undefined;
+  /** The words the footnote rests on, marked in its excerpt; null when only another one's has any. */
+  quote?: TextQuote | null | undefined;
 }

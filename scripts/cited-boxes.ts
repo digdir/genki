@@ -1,4 +1,4 @@
-// Scores ADR 0095's boxes against pdf.js's words: `cited-boxes.ts <Docling JSON folder> <PDF folder>`.
+// ADR 0095's boxes against pdf.js's words: `node --conditions=source --import tsx scripts/cited-boxes.ts <json> <pdfs>`
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { excerptRegions, type ExcerptRegion } from '../packages/contracts/src/excerpt-regions.ts';

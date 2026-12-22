@@ -18,6 +18,7 @@ const importsMatching = (pattern) =>
     `ExportNamedDeclaration[source.value=/${pattern}/]`,
     `ExportAllDeclaration[source.value=/${pattern}/]`,
     `ImportExpression[source.value=/${pattern}/]`,
+    `ImportExpression[source.quasis.0.value.raw=/${pattern}/]`,
     `TSImportType[source.value=/${pattern}/]`,
     `TSExternalModuleReference[expression.value=/${pattern}/]`,
     `CallExpression[callee.name='require'][arguments.0.value=/${pattern}/]`,

@@ -281,6 +281,11 @@ describe('agent retrieval factory', () => {
 
     expect(read?.parts.map((p) => p.seq)).toEqual([...partsCases.units.seqs]);
     expect(read?.units.map((u) => u.label)).toEqual([...partsCases.units.labels]);
+    // The single-shot answer reads the same parts, for its excerpts' boxes (ADR 0095).
+    const rag = createRagRetrieval({
+      knowledge: openTarget({ adapter: engine.adapter }, dataset),
+    });
+    expect(await rag.readParts?.('havn-rapport-5', 'units', 1, 20_000, signal)).toEqual(read);
   });
 
   it('gives the agent no read around a hit where the dataset cannot read parts', async () => {

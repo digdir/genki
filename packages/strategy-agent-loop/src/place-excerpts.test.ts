@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   baseConfig,
   call,
@@ -28,7 +28,7 @@ const own: PartsAround = {
 };
 const wide: PartsAround = {
   parts: [
-    placed(8, 'Funn', 34, 5, 0.1),
+    { ...placed(8, 'Funn', 34, 5, 0.1), kind: 'table' },
     placed(9, hit, 40, 5, 0.3),
     placed(12, 'Tredje funn.', 64, 6, 0.2),
   ],
@@ -41,7 +41,7 @@ const wide: PartsAround = {
 
 const first = chunk(1, { page: 5, content: hit, fileUrl: pdf } as Partial<Chunk>);
 
-const answered = async (tool: () => ReturnType<typeof call>) => {
+const answered = async (...tools: (() => ReturnType<typeof call>)[]) => {
   const asked: unknown[] = [];
   const fake = retrieval(
     {
@@ -59,7 +59,11 @@ const answered = async (tool: () => ReturnType<typeof call>) => {
       primary: {
         loop: [
           () => result('', [call('search', { queries: ['funn'] })]),
-          () => result('', [tool()]),
+          () =>
+            result(
+              '',
+              tools.map((tool) => tool()),
+            ),
           () => result('Ferdig.'),
         ],
         read: [() => readSignal('support-found')],
@@ -87,6 +91,15 @@ describe("the agent loop's boxes", () => {
       [6, 'Tredje funn.'],
     ]);
   });
+
+  it('an excerpt read again on its own after a read around it has only its own boxes', async () => {
+    const { source } = await answered(
+      () => call('read_chunks', { around: { chunk_id: 'c1', read: 'units', n: 1 } }),
+      () => call('read_chunks', { chunk_ids: ['c1'], max_content_length: 12 }),
+    );
+    expect(source?.text).toBe('Første funn \n[truncated]');
+    expect(source?.regions?.map((r) => r.box)).toEqual([box(0.3)]);
+  });
 });
 
 describe('placing excerpts', () => {
@@ -111,6 +124,21 @@ describe('placing excerpts', () => {
     expect(await placeExcerpts([record], { readParts: never, signal, timeoutMs: 5 })).toEqual([
       record,
     ]);
+  });
+
+  it('the answer waits at most 3 seconds for its boxes', async () => {
+    vi.useFakeTimers();
+    try {
+      let given = false;
+      const never = () => new Promise<PartsAround>(() => {});
+      void placeExcerpts([record], { readParts: never, signal }).then(() => (given = true));
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(given).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(given).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the order of the records when some boxes come later than others', async () => {

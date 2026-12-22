@@ -87,4 +87,17 @@ describe('drawing a page with pdf.js', () => {
     expect(off).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
     expect(destroy).toHaveBeenCalled();
   });
+
+  // Last: it puts a pdf.js that never arrives in the place of the one above.
+  it('gives up when pdf.js itself does not arrive in 15 seconds', async () => {
+    vi.resetModules();
+    vi.doMock('pdfjs-dist', () => new Promise(() => {}));
+    const fresh = await import('./pdfjs.js');
+    let failed = false;
+    void fresh.openPdf('/file.pdf').catch(() => (failed = true));
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(failed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(failed).toBe(true);
+  });
 });

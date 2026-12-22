@@ -1,4 +1,5 @@
 /** The one browser file that imports pdf.js (ADR 0095); it is loaded only when a page is drawn. */
+import type { PDFDocumentLoadingTask } from 'pdfjs-dist';
 
 export interface OpenPdf {
   /** Draws a page as the reader sees it, `width` device pixels wide. */
@@ -18,29 +19,19 @@ const filesOf = (version: string) => {
 };
 
 export const openPdf = async (url: string): Promise<OpenPdf> => {
-  const { getDocument, GlobalWorkerOptions, version } = await import('pdfjs-dist');
-  const files = filesOf(version);
-  GlobalWorkerOptions.workerSrc = `${files}pdf.worker.js`;
-  const task = getDocument({
-    url,
-    wasmUrl: `${files}wasm/`,
-    cMapUrl: `${files}cmaps/`,
-    standardFontDataUrl: `${files}standard_fonts/`,
-    disableAutoFetch: true,
-  });
   let fail: (error: Error) => void = () => {};
   const stalled = new Promise<never>((_, reject) => {
     fail = reject;
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let working = false;
+  let task: PDFDocumentLoadingTask | undefined;
   const alive = () => {
     clearTimeout(timer);
     // A browser draws nothing in a background tab, so the wait starts again when the reader is back.
     if (!working || document.hidden) return;
     timer = setTimeout(() => fail(new Error('the PDF stopped loading')), stalledMs);
   };
-  task.onProgress = alive;
   document.addEventListener('visibilitychange', alive);
   /** The work, or the failure when the file stands still meanwhile. */
   const moving = async <T>(work: Promise<T>) => {
@@ -57,10 +48,21 @@ export const openPdf = async (url: string): Promise<OpenPdf> => {
     working = false;
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', alive);
-    void task.destroy().catch(() => undefined);
+    void task?.destroy().catch(() => undefined);
   };
   stalled.catch(() => undefined);
   try {
+    const { getDocument, GlobalWorkerOptions, version } = await moving(import('pdfjs-dist'));
+    const files = filesOf(version);
+    GlobalWorkerOptions.workerSrc = `${files}pdf.worker.js`;
+    task = getDocument({
+      url,
+      wasmUrl: `${files}wasm/`,
+      cMapUrl: `${files}cmaps/`,
+      standardFontDataUrl: `${files}standard_fonts/`,
+      disableAutoFetch: true,
+    });
+    task.onProgress = alive;
     const pdf = await moving(task.promise);
     return {
       draw: async (number, canvas, width) => {

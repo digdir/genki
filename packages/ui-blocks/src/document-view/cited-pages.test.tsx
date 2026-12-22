@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExcerptRegion } from '@genai/contracts';
 import type { SourceDocument, SourceTarget, TextQuote } from '../sources/types.js';
 import { DocumentView, type DocumentFileStatus } from './DocumentView.js';
+import { citedPlaces } from './cited-boxes.js';
 import { openPdf } from './pdfjs.js';
 
 vi.mock('./pdfjs.js', () => ({ openPdf: vi.fn() }));
@@ -120,13 +121,45 @@ describe('the cited place on its PDF page', () => {
     expect(screen.getByText('Utdraget svaret bygger på, er markert.')).toBeTruthy();
   });
 
-  it('boxes the whole excerpt when the cited words are not in it, or in no part with a box', async () => {
+  it('boxes the whole excerpt when the cited words are not in it', async () => {
     await open(targeted('står ikke her'));
     expect(boxes()).toHaveLength(3);
-    cleanup();
-    await open(targeted('tre byer'), regions.slice(0, 2));
-    expect(boxes()).toHaveLength(2);
     expect(screen.getByText('Utdraget svaret bygger på, er markert.')).toBeTruthy();
+  });
+
+  it('a footnote without words boxes the whole excerpt, though another footnote to it has words', async () => {
+    const drawn = (target: SourceTarget) => (
+      <DocumentView
+        sources={[reportWith(regions)]}
+        target={target}
+        file={file}
+        citations={[{ chunkId: 'c1', quote: quote('838 ansatte') }, { chunkId: 'c1' }]}
+      />
+    );
+    const { rerender } = render(drawn({ ...targeted(), quote: null }));
+    await act(async () => {});
+    expect(boxes()).toHaveLength(3);
+    // Kilder names only the excerpt: there the first footnote's words are boxed.
+    rerender(drawn(targeted()));
+    await act(async () => {});
+    expect(boxes()).toEqual([[5, staff]]);
+  });
+
+  it('tells copies of the same words apart by what stands after them', () => {
+    const same = 'Se tabellen. Tallet er 5.';
+    const twice = `${same} A.\n\n${same} B.`;
+    const second = twice.lastIndexOf(same);
+    const region = { page: 5, box: [0.1, 0.1, 0.9, 0.2] as [number, number, number, number] };
+    const excerpt = {
+      chunkId: 'c1',
+      text: twice,
+      regions: [
+        { ...region, start: 0, end: second - 2 },
+        { ...region, start: second, end: twice.length },
+      ],
+    };
+    const words = { ...quote('Tallet er 5.'), prefix: 'Se tabellen. ', suffix: ' B.' };
+    expect(citedPlaces(excerpt, words)?.pages[0]?.boxes.map((b) => b.text)).toEqual([`${same} B.`]);
   });
 
   it('cited words that cross a page break get a box on each page', async () => {
@@ -163,6 +196,14 @@ describe('the cited place on its PDF page', () => {
     expect(openPdf).toHaveBeenCalledTimes(1);
   });
 
+  it('«Vis hele PDF-en» opens the page the box is on, also when the excerpt starts on an earlier one', async () => {
+    await open(targeted('tre byer'));
+    fireEvent.click(screen.getByRole('button', { name: 'Vis hele PDF-en' }));
+    expect(frame()?.getAttribute('src')).toBe(
+      '/api/file?file=f1#page=6&search=tre%20byer&phrase=true',
+    );
+  });
+
   it('a footnote followed while the whole PDF is open shows its cited place', async () => {
     const { rerender } = await open(targeted('838 ansatte'));
     fireEvent.click(screen.getByRole('button', { name: 'Vis hele PDF-en' }));
@@ -183,6 +224,43 @@ describe('the cited place on its PDF page', () => {
         document.querySelector('.uib-document-view-box'),
         { block: 'nearest' },
       ]);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it('scrolls to the box once for each footnote followed, not again when the sources are read anew', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const target = targeted('838 ansatte');
+      const { rerender } = await open(target);
+      const area = document.querySelector<HTMLElement>('.uib-document-view-pages');
+      if (area) area.scrollTop = 300;
+      await new Promise((done) => requestAnimationFrame(done));
+      scroll.mockClear();
+      rerender(view(target));
+      expect(scroll).not.toHaveBeenCalled();
+      expect(area?.scrollTop).toBe(300);
+      rerender(view(targeted('hadde')));
+      expect(scroll).toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it('a second footnote on a page already drawn ends at its box, not at the top of the view', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      const { rerender } = await open(targeted('838 ansatte'));
+      rerender(view(targeted('hadde')));
+      await act(async () => {
+        await new Promise((done) => requestAnimationFrame(done));
+      });
+      expect(scrolled.at(-1)).toBe(document.querySelector('.uib-document-view-box'));
     } finally {
       delete (Element.prototype as Partial<Element>).scrollIntoView;
     }
@@ -222,6 +300,15 @@ describe('where no box can be drawn', () => {
     expect(openPdf).not.toHaveBeenCalled();
   });
 
+  it('cited words in a part without a box show the browser’s viewer, never boxes round other paragraphs', async () => {
+    await open(targeted('tre byer'), regions.slice(0, 2));
+    expect(boxes()).toEqual([]);
+    expect(frame()?.getAttribute('src')).toBe(
+      '/api/file?file=f1#page=5&search=tre%20byer&phrase=true',
+    );
+    expect(openPdf).not.toHaveBeenCalled();
+  });
+
   it('a PDF or a page that cannot be drawn shows the browser’s viewer with the search words', async () => {
     vi.mocked(openPdf).mockRejectedValue(new Error('no such PDF'));
     await open(targeted('838 ansatte'));
@@ -248,6 +335,6 @@ describe('where no box can be drawn', () => {
   it('pdf.js is loaded only when a PDF with boxes opens: its file imports it on the call', () => {
     const code = readFileSync(`${import.meta.dirname}/pdfjs.ts`, 'utf8');
     expect(code).not.toMatch(/^import(?! type)/m);
-    expect(code).toContain("await import('pdfjs-dist')");
+    expect(code).toContain("await moving(import('pdfjs-dist'))");
   });
 });

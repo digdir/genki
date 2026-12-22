@@ -39,7 +39,7 @@ Docker must be running: the Postgres and pgvector suites start containers with T
 ## Repository rules
 
 - **Ports and adapters.** The kernel and the ports know only contracts. Models, search engines, rerankers and tools sit behind ports in `packages/port-*`; providers plug in at the edge.
-- **Vendor SDKs only in `packages/providers-*`,** and only composition roots import providers. The import rules in `eslint.config.js` (`npm run lint`) enforce both.
+- **Vendor SDKs only in `packages/providers-*`,** and only composition roots import providers. The one exception is pdf.js in `packages/ui-blocks/src/document-view/pdfjs.ts`, which draws a cited PDF page in the browser ([ADR 0095](docs/adr/0095-a-cited-pdf-page-is-drawn-in-the-browser.md)). The import rules in `eslint.config.js` (`npm run lint`) enforce both.
 - **Configuration and API first.** A new service, variant, prompt, dataset or guardrail is a definition, not code. Anything the portal or console can do goes through the API, so other frontends can do it too. New code is a package behind a contract, wired in `packages/composition`. The README's "Configuration or code?" table says which is which.
 - **Generic platform.** Kunnskapsassistenten and Kudos are examples. Do not build behaviour that only one service can use.
 - **English in code, two languages for users.** Code, config keys, routes and API fields are English. Text a user sees goes through the i18n catalogues ([packages/i18n/README.md](packages/i18n/README.md)), with bokmål as the source and English beside it, including error texts the apps show. A bokmål screen never shows English, and the other way round.

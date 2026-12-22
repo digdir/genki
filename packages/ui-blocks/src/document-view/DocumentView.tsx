@@ -291,7 +291,7 @@ export const DocumentView = ({
   // Kilder and the chips name only the excerpt: then its first footnote's words are marked.
   const quote =
     shown?.quote ??
-    (marked === undefined
+    (marked === undefined || shown?.quote === null
       ? undefined
       : pairing?.uses
           .get(marked)
@@ -318,9 +318,6 @@ export const DocumentView = ({
       ? pageExcerpt
       : undefined;
   const pdfUrl = pdf?.url.split('#', 1)[0];
-  const framed = fileExcerpt
-    ? `${pdfUrl}#page=${fileExcerpt.page}${pdfSearch(fileExcerpt, quote)}`
-    : pdf?.url;
   // Its cited part is drawn with a box, where the excerpt knows its place on the page.
   const places = useMemo(
     () => (smallScreen ? undefined : citedPlaces(fileExcerpt, quote)),
@@ -332,6 +329,10 @@ export const DocumentView = ({
   const drawState = drawing?.key === drawKey ? drawing.state : undefined;
   const cited = places && drawState !== 'failed' ? places : undefined;
   const whole = cited !== undefined && wholeFor !== undefined && wholeFor === shown;
+  // The whole PDF opens where the first box is, which may be a later page than the excerpt's first.
+  const framed = fileExcerpt
+    ? `${pdfUrl}#page=${cited?.pages[0]?.page ?? fileExcerpt.page}${pdfSearch(fileExcerpt, quote)}`
+    : pdf?.url;
   // A file the view cannot show is as none: the excerpts, and a line saying so.
   const fileMissed = fileState !== undefined && !fileLoading && !pdf;
 
@@ -374,10 +375,13 @@ export const DocumentView = ({
       fitRoom(jumpsRow);
       const passage = landing.chunkId ? passageRefs.current.get(landing.chunkId) : undefined;
       // On the title, the block's top is shown too, so the way back stays in sight.
-      (passage ?? rootRef.current)?.scrollIntoView?.({
-        behavior: prefersStill() ? 'auto' : 'smooth',
-        block: 'start',
-      });
+      const place = passage ?? rootRef.current;
+      // A page already drawn has scrolled to its box, which the top would push out of a low window.
+      if (drawState !== 'ready')
+        place?.scrollIntoView?.({
+          behavior: prefersStill() ? 'auto' : 'smooth',
+          block: 'start',
+        });
       (passage ?? headRef.current)?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(id);
@@ -555,6 +559,7 @@ export const DocumentView = ({
                   url={pdfUrl}
                   title={documentTitle}
                   places={cited}
+                  target={shown}
                   hidden={whole}
                   onReady={() => setDrawing({ key: drawKey, state: 'ready' })}
                   onFail={() => setDrawing({ key: drawKey, state: 'failed' })}

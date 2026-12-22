@@ -46,11 +46,25 @@ const drawable = (box: unknown): box is RegionBox => {
 
 const isTable = (part: PlacedPart) => part.kind === 'table' || part.kind === 'document_index';
 
+/** Where a part stands in the text on lines of its own, so never inside another part's text. */
+const placeOf = (text: string, part: PlacedPart, from: number) => {
+  if (!part.text) return -1;
+  let at = text.indexOf(part.text, from);
+  while (at >= 0) {
+    const end = at + part.text.length;
+    if ((at === 0 || text[at - 1] === '\n') && (end === text.length || text[end] === '\n'))
+      return at;
+    at = text.indexOf(part.text, at + 1);
+  }
+  return -1;
+};
+
 /** Each part's span of the excerpt's text; none for a part the text does not hold. */
 const spansIn = (text: string, parts: PlacedPart[]) => {
   let cursor = 0;
   return parts.map((part, i) => {
-    const at = part.text ? text.indexOf(part.text, cursor) : -1;
+    if (!part.text) return undefined;
+    const at = placeOf(text, part, cursor);
     if (at >= 0) {
       cursor = at + part.text.length;
       return { from: at, to: cursor, whole: true };
@@ -58,7 +72,7 @@ const spansIn = (text: string, parts: PlacedPart[]) => {
     // A run of a table's rows, or a part cut at a limit: the text up to the next part it holds.
     const next = parts
       .slice(i + 1)
-      .map((p) => (p.text ? text.indexOf(p.text, cursor) : -1))
+      .map((p) => placeOf(text, p, cursor))
       .find((n) => n >= 0);
     const gap = text.slice(cursor, next);
     const from = cursor + gap.length - gap.trimStart().length;

@@ -24,8 +24,11 @@ export const pdfjsAssets = (): Plugin => ({
   name: 'pdfjs-assets',
   configureServer(server) {
     const files = pdfjsFiles();
+    // This runs before Vite takes the app's base off the address, such as the preview's `/preview/`.
+    const { base } = server.config;
     server.middlewares.use((req, res, next) => {
-      const file = files.get((req.url ?? '').split('?', 1)[0]?.slice(1) ?? '');
+      const path = (req.url ?? '').split('?', 1)[0] ?? '';
+      const file = path.startsWith(base) ? files.get(path.slice(base.length)) : undefined;
       if (!file) return next();
       const script = /\.m?js$/.test(file);
       res.setHeader('content-type', script ? 'text/javascript' : 'application/octet-stream');

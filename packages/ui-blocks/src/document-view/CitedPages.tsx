@@ -3,12 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { CitedPage, CitedPlaces } from './cited-boxes.js';
 import { useT } from './i18n.js';
 import { openPdf } from './pdfjs.js';
+import type { SourceTarget } from '../sources/types.js';
 
 export interface CitedPagesProps {
   /** The PDF's address, without a fragment. */
   url: string;
   title: string;
   places: CitedPlaces;
+  /** The footnote followed: the view scrolls to its box once, also when the sources are read anew. */
+  target: SourceTarget | undefined;
   /** Kept but not shown, while the reader looks at the whole PDF. */
   hidden: boolean;
   /** Every page is drawn. */
@@ -50,7 +53,15 @@ const Page = ({ title, page, boxes }: CitedPage & { title: string }) => {
 };
 
 /** The cited pages of a PDF, drawn by genki, with a box round each cited part (ADR 0095). */
-export const CitedPages = ({ url, title, places, hidden, onReady, onFail }: CitedPagesProps) => {
+export const CitedPages = ({
+  url,
+  title,
+  places,
+  target,
+  hidden,
+  onReady,
+  onFail,
+}: CitedPagesProps) => {
   const t = useT();
   const area = useRef<HTMLDivElement>(null);
   const told = useRef({ onReady, onFail });
@@ -93,7 +104,7 @@ export const CitedPages = ({ url, title, places, hidden, onReady, onFail }: Cite
     const above = box.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     scroller.scrollTop += above - scroller.clientHeight / 4;
     box.scrollIntoView?.({ block: 'nearest' });
-  }, [ready, places]);
+  }, [ready, target]);
 
   return (
     <div className="uib-document-view-cited-pages" hidden={hidden}>

@@ -7,7 +7,7 @@ This file is enough to start. [REVIEW.md](REVIEW.md) is what every pull request 
 ## Where things are
 
 - `apps/api`: the platform API. `apps/portal`, `apps/console`: its frontends. `apps/assistant`: the hosted assistant. `apps/worker`: durable jobs.
-- `packages/kernel` and `packages/port-*`: contracts only. `packages/providers-*`: the only place a vendor SDK is imported. `packages/composition`: wires them.
+- `packages/kernel` and `packages/port-*`: contracts only. `packages/providers-*`: the only place a vendor SDK is imported, but for the one browser file that draws PDFs with pdf.js (ADR 0095). `packages/composition`: wires them.
 - `packages/definitions`: the service definition schema. `packages/i18n` and each app's `src/i18n`: user-facing text, bokmål and English.
 - `docs/adr`: decisions. `docs/security`: what genki protects. `docs/architecture/modules`: the module atlas. `docs/components`: the component pages.
 

@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { pdfjsFiles } from './vite-pdfjs.ts';
+import assistant from '../apps/assistant/vite.config.ts';
+import { pdfjsAssets, pdfjsFiles } from './vite-pdfjs.ts';
 
 const repo = join(import.meta.dirname, '..');
 const read = (file: string) => readFileSync(join(repo, file), 'utf8');
@@ -21,6 +23,27 @@ describe('the files pdf.js loads by address', () => {
     ])
       expect(names).toContain(`assets/pdfjs-${version}/${name}`);
     expect(files.filter(([, file]) => !existsSync(file))).toEqual([]);
+  });
+
+  it.each(['/', '/preview/'])('are served in development for an app at %s', (base) => {
+    let serve = (_req: unknown, _res: unknown, _next: () => void) => {};
+    const server = { config: { base }, middlewares: { use: (fn: typeof serve) => (serve = fn) } };
+    (pdfjsAssets().configureServer as (server: unknown) => void)(server);
+    const worker = [...pdfjsFiles().keys()][0];
+    const served = (url: string) => {
+      const res = new PassThrough();
+      let passed = false;
+      serve({ url }, Object.assign(res, { setHeader: () => {} }), () => (passed = true));
+      res.destroy();
+      return !passed;
+    };
+    expect(served(`${base}${worker}`)).toBe(true);
+    expect(served(`${base}src/main.tsx`)).toBe(false);
+  });
+
+  it('are served by the assistant, which shows Dokumentvisning', () => {
+    const plugins = (assistant.plugins ?? []).flat() as { name?: string }[];
+    expect(plugins.map((plugin) => plugin.name)).toContain('pdfjs-assets');
   });
 
   it('is asked for at the addresses the app serves, and the browser and the worker share a version', () => {
