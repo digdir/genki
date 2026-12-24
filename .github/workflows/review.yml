@@ -106,7 +106,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: node "$RUNNER_TEMP/review/review-size.mts" post
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.AZURE_REVIEW_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_REVIEW_TENANT_ID }}
@@ -231,7 +231,7 @@ jobs:
         name: Decide from the changed paths whether the change is security-sensitive
         run: node "$RUNNER_TEMP/review/review-cross.mts" scope
       - if: steps.scope.outputs.sensitive == 'true'
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.AZURE_REVIEW_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_REVIEW_TENANT_ID }}
@@ -303,7 +303,7 @@ jobs:
           node "$RUNNER_TEMP/review/review-summary.mts" open >> "$GITHUB_OUTPUT"
           echo "open=$(jq -c . open-findings.json)" >> "$GITHUB_OUTPUT"
       - if: steps.open.outputs.count != '0'
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.AZURE_REVIEW_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_REVIEW_TENANT_ID }}
