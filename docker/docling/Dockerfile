@@ -4,7 +4,7 @@
 # Norwegian data, Docling 2.146.0, docling-core 2.105.0, docling-ibm-models 4.0.4, CPU torch 2.15.0. docling-serve
 # 1.38.2 serves it. The version is part of each conversion's key, so an upgrade here converts files again only when
 # they have no kept conversion. The settings it runs with are set in infra/modules/containerapps.bicep.
-FROM --platform=linux/amd64 python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+FROM --platform=linux/amd64 python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 
 # Debian's mirrors keep only a package's newest build, so the packages are not pinned by version (a rebuild such as
 # +b2 would fail every deploy); the build stops instead if Tesseract is no longer 5.5.0 or the Norwegian data is not
