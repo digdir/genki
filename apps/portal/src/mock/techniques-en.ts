@@ -387,6 +387,15 @@ const pairs: [string, string][] = [
   ['Anbefalt oppsett', 'Recommended setup'],
   ['KA-svar', 'KA answer'],
   [
+    'Søker og leser kort, og svarer med kontrollerte kilder.',
+    'Searches and reads briefly, and answers with checked sources.',
+  ],
+  ['Agent med kontroll', 'Agent with checks'],
+  [
+    'Agent som søker, leser og svarer med kilder, og kontrollerer påstandene før svaret.',
+    'An agent that searches, reads and answers with sources, and checks the claims before the answer.',
+  ],
+  [
     'Sorterer spørsmålet, søker og leser i rapportene og svarer med kontrollerte kilder.',
     'Sorts the question, searches and reads the reports and answers with checked sources.',
   ],
