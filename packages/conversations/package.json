@@ -18,8 +18,8 @@
     "@genai/contracts": "0.0.0",
     "@genai/guardrails": "0.0.0",
     "@genai/kernel": "0.0.0",
-    "hono": "^4.13.27",
-    "@hono/zod-openapi": "^1.6.5",
+    "hono": "^4.13.28",
+    "@hono/zod-openapi": "^1.7.0",
     "zod": "^4.6.7"
   }
 }
