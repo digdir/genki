@@ -75,7 +75,7 @@
     "yaml": "^2.9.1"
   },
   "overrides": {
-    "glob": "^14.0.9",
+    "glob": "^15.0.0",
     "minimatch": "^11.0.12",
     "pg-boss": {
       "@opentelemetry/api": "^1.10.0"
