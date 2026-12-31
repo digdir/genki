@@ -221,6 +221,7 @@
             "search.snippets",
             "vocabulary",
             "context",
+            "followUpSources",
             "noToolCallRetry",
             "readBeforeDecline",
             "exitGuards",

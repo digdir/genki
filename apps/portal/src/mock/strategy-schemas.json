@@ -628,6 +628,20 @@
           "x-widget": "toggle",
           "x-right": "manage-services"
         },
+        "followUpSources": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Ta med kildene fra forrige svar",
+            "en": "Carry the sources of the last answer"
+          },
+          "x-help": {
+            "nb": "Et oppfølgingsspørsmål starter med utdragene forrige svar viste til, allerede lest.",
+            "en": "A follow-up question starts with the excerpts the last answer cited, already read."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
         "evaluatorTemperature": {
           "type": "number",
           "minimum": 0,

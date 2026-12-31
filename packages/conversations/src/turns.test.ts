@@ -85,6 +85,50 @@ describe('conversation turns for MCP', () => {
     });
   });
 
+  it('a follow-up question’s history names the documents and excerpts the earlier answers cited', async () => {
+    const store = new InMemoryConversationStore();
+    const turns = conversationTurns(
+      store,
+      async () => ({ principal: key }),
+      () => 'n',
+    );
+    const opened = await turns.open(request(), { agentId: 'a' });
+    if (!opened.ok) throw new Error('not opened');
+    await turns.append(request(), opened.id, { role: 'user', text: 'Hva er IT i praksis?' });
+    await turns.append(request(), opened.id, {
+      role: 'assistant',
+      text: 'IT i praksis er en rapport [1].',
+      sources: [
+        {
+          title: 'IT i praksis',
+          document_id: 'd1',
+          markers: ['1'],
+          excerpts: [
+            { chunk_id: 'c1', text: 'Cited.', markers: ['1'] },
+            { chunk_id: 'c2', text: 'Read, not cited.' },
+          ],
+        },
+        {
+          title: 'Read only',
+          document_id: 'd2',
+          excerpts: [{ chunk_id: 'c3', text: 'Not cited.' }],
+        },
+      ],
+    });
+
+    const again = await turns.open(request(), { conversationId: opened.id, agentId: 'a' });
+    if (!again.ok) throw new Error('not opened');
+
+    expect(again.history).toEqual([
+      { role: 'user', text: 'Hva er IT i praksis?' },
+      {
+        role: 'assistant',
+        text: 'IT i praksis er en rapport [1].',
+        sources: [{ title: 'IT i praksis', document_id: 'd1', chunk_ids: ['c1'] }],
+      },
+    ]);
+  });
+
   it('titles a thread with a whole question of up to 120 characters, and cuts a longer one with «…»', () => {
     const question = 'Hvordan har Digdirs lønnsutgifter utviklet seg fra 2020 til 2024?';
     expect(titleOf(question)).toBe(question);

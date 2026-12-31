@@ -181,6 +181,7 @@ describe('techniques', () => {
         closest: 'Det nærmeste Kudos har, er {documents}.',
       },
       instructionsInAnswer: true,
+      followUpSources: true,
       vocabulary: kaVocabulary(),
       citeBy: 'excerpt',
       sources: 'cited',
@@ -207,6 +208,17 @@ describe('techniques', () => {
       expect(config?.continueCutAnswers).toBeUndefined();
       expect((config?.budget as { answerSeconds?: number }).answerSeconds).toBeUndefined();
     }
+  });
+
+  it('ka-agent carries the sources of earlier answers into follow-ups in every preset but «Som i dag»', () => {
+    const ka = technique('ka-agent');
+    const presets = (ka.spec.technique?.presets ?? []).map((p) => p.id);
+
+    expect(presets).toContain('today');
+    for (const id of presets)
+      expect(compiled(ka, id).agents.research?.followUpSources).toBe(
+        id === 'today' ? undefined : true,
+      );
   });
 
   it('ka-agent «Rimelige kontroller» judges and verifies on a free gateway model and stops when the model answers', () => {

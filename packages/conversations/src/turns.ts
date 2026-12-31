@@ -18,9 +18,17 @@ import {
   type Owner,
 } from './store.js';
 
+export interface PriorSource {
+  title: string;
+  document_id?: string;
+  chunk_ids: string[];
+  own?: 'conversation' | 'kept';
+}
+
 export interface PriorTurn {
   role: 'user' | 'assistant';
   text: string;
+  sources?: PriorSource[];
 }
 
 export type OpenedTurns =
@@ -103,6 +111,24 @@ export const titleOf = (text: string) => {
 
 const unanswered = (m: Message) => m.stopped === true || m.failure !== undefined;
 
+const marked = (item: { markers?: string[] }) => (item.markers?.length ?? 0) > 0;
+
+const citedSources = (sources: MessageSource[]): PriorSource[] => {
+  const anyMarked = sources.some((s) => marked(s) || s.excerpts.some(marked));
+  return sources.flatMap((s): PriorSource[] => {
+    const excerpts = anyMarked ? s.excerpts.filter(marked) : s.excerpts;
+    if (anyMarked && !marked(s) && excerpts.length === 0) return [];
+    return [
+      {
+        title: s.title,
+        ...(s.document_id ? { document_id: s.document_id } : {}),
+        chunk_ids: [...new Set(excerpts.map((e) => e.chunk_id))],
+        ...(s.own ? { own: s.own } : {}),
+      },
+    ];
+  });
+};
+
 const answeredTurns = (branch: Message[]): PriorTurn[] => {
   const dropped = new Set(branch.filter(unanswered).flatMap((m) => (m.task ? [m.task] : [])));
   return branch.flatMap((m, at): PriorTurn[] => {
@@ -113,7 +139,8 @@ const answeredTurns = (branch: Message[]): PriorTurn[] => {
       if (m.task ? dropped.has(m.task) : next && next.role !== 'user' && unanswered(next))
         return [];
     }
-    return [{ role: m.role, text: m.text }];
+    const sources = m.role === 'assistant' && m.sources?.length ? citedSources(m.sources) : [];
+    return [{ role: m.role, text: m.text, ...(sources.length ? { sources } : {}) }];
   });
 };
 

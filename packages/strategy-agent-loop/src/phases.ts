@@ -52,6 +52,7 @@ export const agentLoopPhases: StrategyPhase[] = [
       'search.snippets',
       'vocabulary',
       'context',
+      'followUpSources',
       'noToolCallRetry',
       'readBeforeDecline',
       'exitGuards',
