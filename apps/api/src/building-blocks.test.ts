@@ -1440,11 +1440,48 @@ describe('a shared step flow definition', () => {
     spec: { purpose: 'Henter svar', steps: [{ id: 'hent', block: 'retrieve@1' }] },
   });
   const other = '999888777';
+  const share = (kind: string, id: string, spec: unknown, version = 1) => ({
+    kind,
+    scope: digdir,
+    id,
+    version,
+    spec,
+    deleted: false,
+    by: 'drift',
+    at: '2026-10-07T08:00:00Z',
+    reason: 'Deler med alle',
+  });
+  const skill = (instructions: string) => ({
+    apiVersion: 'genai/v1' as const,
+    kind: 'Skill' as const,
+    metadata: { tenant: digdir, id: 'klarsprak', name: 'Klarspråk' },
+    spec: {
+      description: 'Skriv om tekst til klarspråk.',
+      instructions,
+      examples: [],
+      tools: [],
+      attachments: [],
+    },
+  });
+  const listOf = async (
+    send: Awaited<ReturnType<typeof setup>>['send'],
+    tenant: string,
+    who: string,
+    kind: string,
+  ) =>
+    (
+      await json<BuildingBlockList>(
+        await send(`/tenants/${tenant}/building-blocks?kind=${kind}`, who),
+      )
+    ).data;
 
-  it('gives any member the latest version of a platform step flow, for its diagram and YAML', async () => {
-    const { send, store } = await setup({ blockRefs: ['retrieve@1'] });
+  it('gives any member the latest version of a shared platform step flow, for its diagram and YAML', async () => {
+    const { send, store, configEntries } = await setup({ blockRefs: ['retrieve@1'] });
     await store.publish(flow(digdir, 'basic-rag', 'Basic RAG'), 'test', 'første versjon');
     await store.publish(flow(digdir, 'basic-rag', 'Basic RAG 2'), 'test', 'andre versjon');
+    await configEntries.append(
+      share('recipe-share', 'basic-rag', { flow: 'basic-rag', state: 'shared' }),
+    );
 
     const ownRead = await send(`${base}/step_flow/basic-rag/definition`, 'erik');
     const otherRead = await send(
@@ -1484,6 +1521,79 @@ describe('a shared step flow definition', () => {
     expect(owners.status).toBe(200);
     expect(stepBlock.status).toBe(404);
     expect(outsider.status).toBe(404);
+  });
+  it('does not give another organisation the YAML of an unshared platform recipe', async () => {
+    const { send, store } = await setup({ blockRefs: ['retrieve@1'] });
+    await store.publish(flow(digdir, 'intern-flyt', 'Intern flyt'), 'test', 'første versjon');
+
+    const listed = await listOf(send, other, 'ola', 'step_flow');
+    const read = await send(
+      `/tenants/${other}/building-blocks/step_flow/intern-flyt/definition`,
+      'ola',
+    );
+    const versions = await send(
+      `/tenants/${other}/building-blocks/step_flow/intern-flyt/versions`,
+      'ola',
+    );
+
+    expect(listed.some((b) => b.id === 'intern-flyt')).toBe(false);
+    expect(read.status).toBe(404);
+    expect(versions.status).toBe(404);
+  });
+
+  it('does not show another organisation an unshared platform skill in building blocks', async () => {
+    const { send, store } = await setup();
+    const published = await store.publish(skill('Skriv enkelt.'), 'test', 'første versjon');
+    expect(published.ok).toBe(true);
+
+    const listed = await listOf(send, other, 'ola', 'skill');
+    const detail = await send(`/tenants/${other}/building-blocks/skill/klarsprak`, 'ola');
+    const versions = await send(
+      `/tenants/${other}/building-blocks/skill/klarsprak/versions`,
+      'ola',
+    );
+
+    expect(listed.some((b) => b.id === 'klarsprak')).toBe(false);
+    expect(detail.status).toBe(404);
+    expect(versions.status).toBe(404);
+  });
+
+  it('shows another organisation only the approved version of a shared platform skill', async () => {
+    const { send, store, configEntries } = await setup();
+    await store.publish(skill('Skriv enkelt.'), 'test', 'første versjon');
+    await store.publish(skill('Skriv enkelt og kort.'), 'test', 'andre versjon');
+    await store.publish(skill('Utkast som ikke er godkjent.'), 'test', 'tredje versjon');
+    await configEntries.append(
+      share('skill-share', 'klarsprak', { skill: 'klarsprak', state: 'shared', version: 2 }),
+    );
+
+    const listed = await listOf(send, other, 'ola', 'skill');
+    const versions = await json<{ data: BlockVersion[] }>(
+      await send(`/tenants/${other}/building-blocks/skill/klarsprak/versions`, 'ola'),
+    );
+
+    expect(listed.find((b) => b.id === 'klarsprak')).toMatchObject({ version: '2' });
+    expect(versions.data.map((v) => v.version)).toEqual(['2']);
+    expect(versions.data.every((v) => v.by === undefined)).toBe(true);
+  });
+
+  it('shows the platform organisation its own unshared skills and recipes', async () => {
+    const { send, store } = await setup({ blockRefs: ['retrieve@1'] });
+    await store.publish(skill('Skriv enkelt.'), 'test', 'første versjon');
+    await store.publish(skill('Skriv enkelt og kort.'), 'test', 'andre versjon');
+    await store.publish(flow(digdir, 'intern-flyt', 'Intern flyt'), 'test', 'første versjon');
+
+    const skills = await listOf(send, digdir, 'kari', 'skill');
+    const flows = await listOf(send, digdir, 'kari', 'step_flow');
+    const read = await send(`${base}/step_flow/intern-flyt/definition`, 'kari');
+    const versions = await json<{ data: BlockVersion[] }>(
+      await send(`${base}/skill/klarsprak/versions`, 'kari'),
+    );
+
+    expect(skills.find((b) => b.id === 'klarsprak')).toMatchObject({ version: '2' });
+    expect(flows.some((b) => b.id === 'intern-flyt')).toBe(true);
+    expect(read.status).toBe(200);
+    expect(versions.data.map((v) => v.version)).toEqual(['1', '2']);
   });
 });
 

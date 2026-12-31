@@ -6,6 +6,7 @@ import {
   attachRuntimeBlocks,
   blockKey,
   blockSettings,
+  isRecipeShared,
   runtimeBlocksKey,
   runtimeBlocksOf,
   traceConnectionKind,
@@ -14,6 +15,7 @@ import {
   type RuntimeBlock,
   type RuntimeBlocks,
   makerOf,
+  skillShareKind,
 } from '@genai/composition';
 import {
   serviceDataLocation,
@@ -783,6 +785,12 @@ export const createBuildingBlocksModule =
       return found.flat();
     };
 
+    const approvedSkillVersion = async (owner: string, id: string) => {
+      const spec = (await deps.configEntries.history(skillShareKind, owner, id)).at(-1)?.spec as
+        { state?: string; version?: number } | undefined;
+      return spec?.state === 'shared' ? spec.version : undefined;
+    };
+
     const sources = async (tenant: string, only?: string): Promise<Source[]> => {
       const wants = (kind: string) => only === undefined || only === kind;
       const out: Source[] = [];
@@ -957,7 +965,13 @@ export const createBuildingBlocksModule =
         : []) {
         for (const entry of await deps.definitions.list(owner)) {
           if (entry.kind !== 'Skill' && entry.kind !== 'StepFlow') continue;
-          const history = await deps.definitions.versions(entry.kind, owner, entry.id);
+          const published = await deps.definitions.versions(entry.kind, owner, entry.id);
+          const approved =
+            entry.kind === 'Skill' && owner !== tenant
+              ? await approvedSkillVersion(owner, entry.id)
+              : null;
+          const history =
+            approved === null ? published : published.filter((v) => v.version === approved);
           const latest = history.at(-1);
           if (!latest) continue;
           if (
@@ -976,6 +990,12 @@ export const createBuildingBlocksModule =
             kind === 'technique' &&
             owner !== tenant &&
             (definition as StepFlowDefinition).spec.technique?.ownOrganisationOnly
+          )
+            continue;
+          if (
+            kind === 'step_flow' &&
+            owner !== tenant &&
+            !(await isRecipeShared(deps.configEntries, owner, entry.id))
           )
             continue;
           const spec = definition.spec as {
@@ -1022,7 +1042,7 @@ export const createBuildingBlocksModule =
                 source: 'publisher',
                 version: String(v.version),
                 at: v.publishedAt,
-                ...(kind === 'technique' && owner !== tenant ? {} : { by: v.publishedBy }),
+                ...(kind !== 'step_flow' && owner !== tenant ? {} : { by: v.publishedBy }),
                 reason: v.reason,
               })),
           });
