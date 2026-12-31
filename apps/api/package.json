@@ -63,7 +63,7 @@
     "@genai/strategy-step-flow": "0.0.0",
     "@genai/ui-blocks": "0.0.0",
     "@hono/node-server": "^2.2.0",
-    "@hono/zod-openapi": "^1.7.1",
+    "@hono/zod-openapi": "^1.7.2",
     "chroma-js": "^3.3.1",
     "hono": "^4.13.28",
     "jose": "^6.3.1",
