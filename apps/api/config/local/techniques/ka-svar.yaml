@@ -2,7 +2,7 @@ apiVersion: genai/v1
 kind: StepFlow
 metadata: { tenant: '991825827', id: ka-svar, name: KA-svar }
 spec:
-  purpose: 'Svarer med kontrollerte kilder, slik Kunnskapsassistenten gjør.'
+  purpose: 'Søker og leser kort, og svarer med kontrollerte kilder.'
   technique:
     origin: agent@1
     purpose: answer
@@ -34,7 +34,7 @@ spec:
         advanced:
           temperature: 0.3
           noToolCallRetry: true
-          noAnswerText: Kildene i Kudos dekker ikke dette.
+          noAnswerText: Kildene dekker ikke dette.
           instructionsInAnswer: true
           vocabulary:
             metrics: [årsverk, ansatte, stillinger, employees, fte]
